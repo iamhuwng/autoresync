@@ -1,346 +1,519 @@
-import React, { useCallback, useEffect, useState } from 'react';
-
-import { Button, Card, toast } from '../modern';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { IconCheck, IconRefresh } from '@tabler/icons-react';
 import {
-  approvePublicBook,
-  PublicBookReadinessRefreshError,
-  listPublicBookReviewQueue,
-  rejectPublicBookReview,
-  returnPublicBookToPrivate,
-  type MaterialBookListRow,
-  type MaterialBooksRepository,
+    approvePublicBook,
+    listPublicBookReviewQueue,
+    PublicBookReadinessRefreshError,
+    rejectPublicBookReview,
+    returnPublicBookToPrivate,
+    type MaterialBookListRow,
+    type MaterialBooksRepository,
 } from '../../services/materialCatalog/materialBooks.service';
 import type { MaterialBookValidationContext } from '../../services/materialCatalog/bookValidation.service';
+import { logAuditEvent } from '../../services/auditService';
+import { useSecureService } from '../../hooks/useSecureService';
+import { ROUTES } from '../../constants/routes';
+import type { UserProfile } from '../../types/user.types';
+import {
+    AdminContextualInspector,
+    AdminLedgerTable,
+    AdminStateBlock,
+    AdminStatusPill,
+    type AdminStatusTone,
+} from './shell';
+import { toast } from '../modern/ToastNotification';
+import './admin-warm-matte.css';
 
-interface PublicBookReviewPanelProps {
-  readonly context: MaterialBookValidationContext;
-  readonly repository: MaterialBooksRepository;
-  readonly onTrackAction?: (actionName: string, metadata?: Record<string, unknown>) => void;
+export type PublicBookReviewDecision = 'approve' | 'reject' | 'returnPrivate';
+
+export interface PublicBookReviewPanelProps {
+    readonly context: MaterialBookValidationContext;
+    readonly repository: MaterialBooksRepository;
+    readonly usersById?: ReadonlyMap<string, UserProfile>;
+    readonly inspectBookId?: string | null;
+    readonly onInspectBookChange?: (bookId: string | null) => void;
+    readonly onQueueCountChange?: (count: number) => void;
+    readonly onTrackAction?: (actionName: string, metadata?: Record<string, unknown>) => void;
 }
 
-type ReviewDecision = 'approve' | 'reject' | 'returnPrivate';
+const ICT_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
 
-type ReasonSet = Readonly<{
-  approve: string;
-  reject: string;
-  returnPrivate: string;
-}>;
+function formatIctIso(value?: string): string {
+    if (!value) return 'Unknown';
+    const parsed = Date.parse(value);
+    if (!Number.isFinite(parsed)) return value;
+    return `${ICT_DATETIME_FORMATTER.format(new Date(parsed))} ICT`;
+}
 
-type ReasonState = Readonly<Record<string, ReasonSet>>;
+function getReviewStatusTone(visibility: MaterialBookListRow['visibility']): AdminStatusTone {
+    switch (visibility) {
+        case 'public-library-pending-review':
+            return 'warning';
+        case 'public-library-published':
+            return 'healthy';
+        case 'public-library-rejected':
+            return 'danger';
+        default:
+            return 'neutral';
+    }
+}
 
-const emptyReasons: ReasonSet = {
-  approve: '',
-  reject: '',
-  returnPrivate: '',
-};
-
-const panelHeaderStyle: React.CSSProperties = {
-  alignItems: 'flex-start',
-  display: 'flex',
-  gap: '1rem',
-  justifyContent: 'space-between',
-};
-
-const detailTextStyle: React.CSSProperties = {
-  color: '#64748b',
-  fontSize: '0.84rem',
-  lineHeight: 1.55,
-  margin: '0.35rem 0 0',
-};
-
-const fieldGridStyle: React.CSSProperties = {
-  display: 'grid',
-  gap: '0.75rem',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-  marginTop: '1rem',
-};
-
-const textareaStyle: React.CSSProperties = {
-  border: '1px solid rgba(148, 163, 184, 0.34)',
-  borderRadius: '8px',
-  color: '#1e293b',
-  minHeight: '78px',
-  padding: '0.6rem',
-  resize: 'vertical',
-};
-
-const getErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : 'Public Book review action failed.';
-
-const getReasons = (reasons: ReasonState, bookId: string): ReasonSet =>
-  reasons[bookId] ?? emptyReasons;
-
-const decisionActionName = (decision: ReviewDecision): string => {
-  if (decision === 'approve') {
-    return 'approvePublicBookReview';
-  }
-
-  if (decision === 'reject') {
-    return 'rejectPublicBookReview';
-  }
-
-  return 'returnPublicBookToPrivate';
-};
-
-const successMessage = (decision: ReviewDecision, title: string): string => {
-  if (decision === 'approve') {
-    return `${title} approved for public library.`;
-  }
-
-  if (decision === 'reject') {
-    return `${title} rejected from public review.`;
-  }
-
-  return `${title} returned to private.`;
-};
+function formatReviewVisibility(visibility: MaterialBookListRow['visibility']): string {
+    switch (visibility) {
+        case 'public-library-pending-review':
+            return 'Pending review';
+        case 'public-library-published':
+            return 'Published';
+        case 'public-library-rejected':
+            return 'Rejected';
+        case 'private':
+        default:
+            return 'Private';
+    }
+}
 
 export const PublicBookReviewPanel: React.FC<PublicBookReviewPanelProps> = ({
-  context,
-  repository,
-  onTrackAction,
+    context,
+    repository,
+    usersById,
+    inspectBookId,
+    onInspectBookChange,
+    onQueueCountChange,
+    onTrackAction,
 }) => {
-  const [rows, setRows] = useState<readonly MaterialBookListRow[]>([]);
-  const [reasons, setReasons] = useState<ReasonState>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+    const navigate = useNavigate();
+    const { authContext } = useSecureService();
+    const decisionSelectId = useId();
+    const reasonInputId = useId();
 
-  const loadQueue = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    const [rows, setRows] = useState<readonly MaterialBookListRow[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+    const [decision, setDecision] = useState<PublicBookReviewDecision>('approve');
+    const [reason, setReason] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [refreshingReadiness, setRefreshingReadiness] = useState(false);
 
-    try {
-      const nextRows = await listPublicBookReviewQueue({
+    const activeSelectedId = inspectBookId !== undefined ? inspectBookId : internalSelectedId;
+
+    const selectBook = useCallback(
+        (bookId: string | null) => {
+            if (onInspectBookChange) {
+                onInspectBookChange(bookId);
+            } else {
+                setInternalSelectedId(bookId);
+            }
+            setDecision('approve');
+            setReason('');
+        },
+        [onInspectBookChange]
+    );
+
+    const loadQueue = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const queue = await listPublicBookReviewQueue({ repository });
+            setRows(queue);
+            onQueueCountChange?.(queue.length);
+        } catch (err) {
+            const message =
+                err instanceof Error ? err.message : 'Failed to load public book review queue.';
+            setError(message);
+        } finally {
+            setLoading(false);
+        }
+    }, [onQueueCountChange, repository]);
+
+    useEffect(() => {
+        void loadQueue();
+    }, [loadQueue]);
+
+    const selectedRow = useMemo(() => {
+        if (!activeSelectedId) return null;
+        return rows.find((row) => row.bookId === activeSelectedId || row.id === activeSelectedId) ?? null;
+    }, [activeSelectedId, rows]);
+
+    const resolveTeacherName = useCallback(
+        (ownerId: string): string => {
+            if (!ownerId) return 'Unknown teacher';
+            const user = usersById?.get(ownerId);
+            if (!user) return ownerId;
+            return user.displayName?.trim() || user.email?.trim() || ownerId;
+        },
+        [usersById]
+    );
+
+    const handleRefreshReadiness = useCallback(async () => {
+        if (!selectedRow) return;
+        if (!repository.refreshPublicReadiness) {
+            toast.info('Public Library readiness refresh is not configured in this environment.');
+            return;
+        }
+        setRefreshingReadiness(true);
+        try {
+            await repository.refreshPublicReadiness(selectedRow.bookId);
+            onTrackAction?.('refreshPublicBookReadiness', { bookId: selectedRow.bookId });
+            toast.success('Public Library readiness refreshed.');
+            await loadQueue();
+        } catch (err) {
+            const message =
+                err instanceof Error ? err.message : 'Could not refresh Public Library readiness.';
+            toast.error(message);
+        } finally {
+            setRefreshingReadiness(false);
+        }
+    }, [loadQueue, onTrackAction, repository, selectedRow]);
+
+    const handleSubmitDecision = useCallback(async () => {
+        if (!selectedRow) return;
+        const trimmedReason = reason.trim();
+        if (!trimmedReason) {
+            toast.error('Please enter a review reason before submitting.');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            if (decision === 'approve') {
+                await approvePublicBook(selectedRow.bookId, repository, context, {
+                    reason: trimmedReason,
+                });
+                onTrackAction?.('approvePublicBookReview', { bookId: selectedRow.bookId });
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'public_book_review',
+                        targetId: selectedRow.bookId,
+                        details: {
+                            decision: 'approve',
+                            reason: trimmedReason,
+                            ownerId: selectedRow.ownerId,
+                        },
+                    },
+                    authContext
+                );
+                toast.success(`Approved "${selectedRow.title}" for the Public Library.`);
+            } else if (decision === 'reject') {
+                await rejectPublicBookReview(selectedRow.bookId, trimmedReason, repository, context);
+                onTrackAction?.('rejectPublicBookReview', { bookId: selectedRow.bookId });
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'public_book_review',
+                        targetId: selectedRow.bookId,
+                        details: {
+                            decision: 'reject',
+                            reason: trimmedReason,
+                            ownerId: selectedRow.ownerId,
+                        },
+                    },
+                    authContext
+                );
+                toast.success(`Rejected "${selectedRow.title}".`);
+            } else {
+                await returnPublicBookToPrivate(
+                    selectedRow.bookId,
+                    trimmedReason,
+                    repository,
+                    context
+                );
+                onTrackAction?.('returnPublicBookToPrivate', { bookId: selectedRow.bookId });
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'public_book_review',
+                        targetId: selectedRow.bookId,
+                        details: {
+                            decision: 'returnPrivate',
+                            reason: trimmedReason,
+                            ownerId: selectedRow.ownerId,
+                        },
+                    },
+                    authContext
+                );
+                toast.success(`Returned "${selectedRow.title}" to private visibility.`);
+            }
+
+            selectBook(null);
+            await loadQueue();
+        } catch (err) {
+            if (err instanceof PublicBookReadinessRefreshError) {
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'public_book_review',
+                        targetId: selectedRow.bookId,
+                        details: {
+                            decision: 'approve',
+                            readinessRefreshFailed: true,
+                            reason: trimmedReason,
+                        },
+                    },
+                    authContext
+                );
+                toast.warning(err.message);
+                await loadQueue();
+            } else {
+                const message =
+                    err instanceof Error ? err.message : 'Public Book review action failed.';
+                toast.error(message);
+            }
+        } finally {
+            setSubmitting(false);
+        }
+    }, [
+        authContext,
+        context,
+        decision,
+        loadQueue,
+        onTrackAction,
+        reason,
         repository,
-        testTypeConfigs: context.testTypeConfigs,
-      });
-      setRows(nextRows);
-    } catch (loadError) {
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, [context.testTypeConfigs, repository]);
+        selectBook,
+        selectedRow,
+    ]);
 
-  useEffect(() => {
-    if (context.actorRole !== 'super_admin') {
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    void loadQueue();
-  }, [context.actorRole, loadQueue]);
-
-  const updateReason = (bookId: string, decision: ReviewDecision, value: string): void => {
-    setReasons((current) => ({
-      ...current,
-      [bookId]: {
-        ...getReasons(current, bookId),
-        [decision]: value,
-      },
-    }));
-  };
-
-  const runDecision = async (row: MaterialBookListRow, decision: ReviewDecision): Promise<void> => {
-    const bookId = row.bookId;
-    const reason = getReasons(reasons, bookId)[decision].trim();
-
-    if (!reason) {
-      toast.error('Review reason is required.');
-      return;
-    }
-
-    const actionName = decisionActionName(decision);
-    setBusyAction(`${actionName}:${bookId}`);
-    onTrackAction?.(actionName, { bookId });
-
-    try {
-      if (decision === 'approve') {
-        await approvePublicBook(bookId, repository, context, { reason });
-      } else if (decision === 'reject') {
-        await rejectPublicBookReview(bookId, reason, repository, context);
-      } else {
-        await returnPublicBookToPrivate(bookId, reason, repository, context);
-      }
-
-      setRows((current) => current.filter((entry) => entry.bookId !== bookId));
-      toast.success(successMessage(decision, row.title));
-    } catch (decisionError) {
-      if (decisionError instanceof PublicBookReadinessRefreshError && decisionError.committedBook.bookId === bookId) {
-        setRows((current) => current.filter((entry) => entry.bookId !== bookId));
-        toast.warning(`${row.title} approved for public library. Book availability could not be refreshed.`);
-        onTrackAction?.(actionName, { bookId, outcome: 'approved-readiness-unavailable' });
-      } else toast.error(getErrorMessage(decisionError));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  if (context.actorRole !== 'super_admin') {
     return (
-      <Card variant="glass" style={{ padding: '1.5rem' }}>
-        <h2 style={{ color: '#1e293b', fontSize: '1.1rem', margin: 0 }}>Permission denied</h2>
-        <p style={detailTextStyle}>Only super administrators can review public Books.</p>
-      </Card>
-    );
-  }
+        <div className="admin-wm-stack">
+            <div className="admin-wm-group admin-wm-group--between">
+                <span className="admin-wm-muted admin-tabular-nums">
+                    {rows.length} pending review {rows.length === 1 ? 'book' : 'books'}
+                </span>
+                <button
+                    type="button"
+                    className="admin-wm-btn admin-wm-btn--sm"
+                    onClick={() => void loadQueue()}
+                    disabled={loading}
+                >
+                    <IconRefresh size={15} stroke={1.8} aria-hidden="true" />
+                    <span>Refresh queue</span>
+                </button>
+            </div>
 
-  if (loading) {
-    return (
-      <Card variant="glass" style={{ padding: '1.5rem' }}>
-        <h2 style={{ color: '#1e293b', fontSize: '1.1rem', margin: 0 }}>Loading public Book reviews...</h2>
-        <p style={detailTextStyle}>Reading pending public review queue.</p>
-      </Card>
-    );
-  }
+            {error ? (
+                <AdminStateBlock
+                    variant="error"
+                    title={error}
+                    actionLabel="Retry"
+                    onRetry={() => void loadQueue()}
+                />
+            ) : loading ? (
+                <AdminStateBlock variant="loading" title="Loading public book review queue..." />
+            ) : rows.length === 0 ? (
+                <AdminStateBlock variant="empty" title="No public book reviews pending." />
+            ) : (
+                <AdminLedgerTable label="Public book review queue">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Book</th>
+                                <th scope="col">Teacher</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Updated (ICT)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => {
+                                const isSelected =
+                                    selectedRow?.bookId === row.bookId ||
+                                    selectedRow?.id === row.id;
+                                return (
+                                    <tr
+                                        key={row.bookId}
+                                        tabIndex={0}
+                                        aria-selected={isSelected}
+                                        onClick={() => selectBook(row.bookId)}
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Enter' || event.key === ' ') {
+                                                event.preventDefault();
+                                                selectBook(row.bookId);
+                                            }
+                                        }}
+                                        style={{
+                                            cursor: 'pointer',
+                                            background: isSelected
+                                                ? 'var(--admin-accent-soft)'
+                                                : undefined,
+                                        }}
+                                    >
+                                        <td>
+                                            <div style={{ fontWeight: 600 }}>{row.title}</div>
+                                            {row.subtitle && (
+                                                <div className="admin-wm-dim">{row.subtitle}</div>
+                                            )}
+                                        </td>
+                                        <td>{resolveTeacherName(row.ownerId)}</td>
+                                        <td>
+                                            <AdminStatusPill
+                                                tone={getReviewStatusTone(row.visibility)}
+                                                label={formatReviewVisibility(row.visibility)}
+                                            />
+                                        </td>
+                                        <td className="admin-tabular-nums">
+                                            {formatIctIso(row.updatedAt)}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </AdminLedgerTable>
+            )}
 
-  if (error) {
-    return (
-      <Card variant="glass" style={{ padding: '1.5rem' }}>
-        <h2 style={{ color: '#1e293b', fontSize: '1.1rem', margin: 0 }}>Public Book reviews failed to load</h2>
-        <p role="alert" style={{ ...detailTextStyle, color: '#b91c1c', fontWeight: 700 }}>{error}</p>
-        <div style={{ marginTop: '1rem' }}>
-          <Button
-            variant="glass"
-            onClick={() => {
-              onTrackAction?.('retryPublicBookReviewQueue');
-              void loadQueue();
-            }}
-          >
-            Retry
-          </Button>
+            <AdminContextualInspector
+                open={Boolean(selectedRow)}
+                title={selectedRow?.title ?? 'Book review'}
+                subtitle={selectedRow ? `Book ID ${selectedRow.bookId}` : undefined}
+                onClose={() => selectBook(null)}
+                footer={
+                    selectedRow ? (
+                        <div className="admin-wm-group admin-wm-group--between">
+                            <button
+                                type="button"
+                                className="admin-wm-btn"
+                                onClick={() => void handleRefreshReadiness()}
+                                disabled={refreshingReadiness || submitting}
+                            >
+                                <IconRefresh size={15} stroke={1.8} aria-hidden="true" />
+                                <span>
+                                    {refreshingReadiness ? 'Refreshing...' : 'Refresh readiness'}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                className="admin-wm-btn admin-wm-btn--primary"
+                                onClick={() => void handleSubmitDecision()}
+                                disabled={submitting || !reason.trim()}
+                            >
+                                <IconCheck size={15} stroke={1.8} aria-hidden="true" />
+                                <span>{submitting ? 'Submitting...' : 'Submit decision'}</span>
+                            </button>
+                        </div>
+                    ) : undefined
+                }
+            >
+                {selectedRow && (
+                    <div className="admin-wm-stack">
+                        <div className="admin-wm-group">
+                            <AdminStatusPill
+                                tone={getReviewStatusTone(selectedRow.visibility)}
+                                label={formatReviewVisibility(selectedRow.visibility)}
+                            />
+                            <AdminStatusPill
+                                tone={selectedRow.status === 'ready' ? 'healthy' : 'warning'}
+                                label={selectedRow.status === 'ready' ? 'Ready' : selectedRow.status}
+                            />
+                        </div>
+
+                        <dl className="admin-kv-grid">
+                            <div>
+                                <dt>Teacher</dt>
+                                <dd>
+                                    <button
+                                        type="button"
+                                        className="admin-entity-link"
+                                        onClick={() =>
+                                            navigate(
+                                                `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(
+                                                    selectedRow.ownerId
+                                                )}`
+                                            )
+                                        }
+                                    >
+                                        {resolveTeacherName(selectedRow.ownerId)}
+                                    </button>
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Book Mode</dt>
+                                <dd>{selectedRow.bookMode}</dd>
+                            </div>
+                            <div>
+                                <dt>Authors</dt>
+                                <dd>
+                                    {selectedRow.authors.length > 0
+                                        ? selectedRow.authors.join(', ')
+                                        : 'Not listed'}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Updated (ICT)</dt>
+                                <dd className="admin-tabular-nums">
+                                    {formatIctIso(selectedRow.updatedAt)}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Test Types</dt>
+                                <dd>
+                                    {selectedRow.testTypes.length > 0
+                                        ? selectedRow.testTypes.map((t) => t.shortLabel || t.label).join(', ')
+                                        : 'None'}
+                                </dd>
+                            </div>
+                            {selectedRow.hasBrokenRefs && (
+                                <div>
+                                    <dt>Integrity</dt>
+                                    <dd>
+                                        <AdminStatusPill
+                                            tone="danger"
+                                            label={`${selectedRow.brokenRefCount ?? 1} broken reference(s)`}
+                                        />
+                                    </dd>
+                                </div>
+                            )}
+                        </dl>
+
+                        <hr className="admin-wm-divider" />
+
+                        <div className="admin-wm-field">
+                            <label htmlFor={decisionSelectId} className="admin-wm-label">
+                                Review Decision
+                            </label>
+                            <select
+                                id={decisionSelectId}
+                                className="admin-wm-select"
+                                value={decision}
+                                disabled={submitting}
+                                onChange={(event) =>
+                                    setDecision(event.currentTarget.value as PublicBookReviewDecision)
+                                }
+                            >
+                                <option value="approve">Approve</option>
+                                <option value="reject">Reject</option>
+                                <option value="returnPrivate">Return to Private</option>
+                            </select>
+                        </div>
+
+                        <div className="admin-wm-field">
+                            <label htmlFor={reasonInputId} className="admin-wm-label">
+                                Review Reason
+                            </label>
+                            <textarea
+                                id={reasonInputId}
+                                className="admin-wm-textarea"
+                                rows={4}
+                                value={reason}
+                                disabled={submitting}
+                                placeholder="Enter moderation notes for the teacher..."
+                                onChange={(event) => setReason(event.currentTarget.value)}
+                            />
+                        </div>
+                    </div>
+                )}
+            </AdminContextualInspector>
         </div>
-      </Card>
     );
-  }
-
-  return (
-    <section aria-labelledby="public-book-review-title">
-      <Card variant="glass" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
-        <div style={panelHeaderStyle}>
-          <div>
-            <h2 id="public-book-review-title" style={{ color: '#1e293b', fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>
-              Public Book Reviews
-            </h2>
-            <p style={detailTextStyle}>
-              Review Books requested for the public library. Approval writes the public-safe
-              projection; reject and return decisions remove any public projection.
-            </p>
-          </div>
-          <Button
-            variant="glass"
-            onClick={() => {
-              onTrackAction?.('retryPublicBookReviewQueue');
-              void loadQueue();
-            }}
-          >
-            Refresh
-          </Button>
-        </div>
-      </Card>
-
-      {rows.length === 0 ? (
-        <Card variant="glass" style={{ padding: '1.5rem' }}>
-          <h3 style={{ color: '#1e293b', fontSize: '1rem', margin: 0 }}>No pending public Book reviews.</h3>
-          <p style={detailTextStyle}>Books appear here after teachers request public review.</p>
-        </Card>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {rows.map((row) => {
-            const rowReasons = getReasons(reasons, row.bookId);
-            const approveBusy = busyAction === `approvePublicBookReview:${row.bookId}`;
-            const rejectBusy = busyAction === `rejectPublicBookReview:${row.bookId}`;
-            const returnBusy = busyAction === `returnPublicBookToPrivate:${row.bookId}`;
-
-            return (
-              <Card key={row.bookId} variant="glass" style={{ padding: '1.25rem' }}>
-                <div style={panelHeaderStyle}>
-                  <div>
-                    <h3 style={{ color: '#1e293b', fontSize: '1.05rem', margin: 0 }}>{row.title}</h3>
-                    <p style={detailTextStyle}>
-                      Owner: {row.ownerId} / Status: {row.status} / Updated: {row.updatedAt}
-                    </p>
-                    <p style={detailTextStyle}>
-                      Test Types: {row.testTypes.map((testType) => testType.shortLabel).join(', ') || 'None'}
-                    </p>
-                    {row.publicReview?.reason ? (
-                      <p style={detailTextStyle}>Request note: {row.publicReview.reason}</p>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div style={fieldGridStyle}>
-                  <label style={{ color: '#334155', display: 'grid', fontSize: '0.8rem', fontWeight: 800, gap: '0.35rem' }}>
-                    Approval reason for {row.title}
-                    <textarea
-                      aria-label={`Approval reason for ${row.title}`}
-                      value={rowReasons.approve}
-                      onChange={(event) => updateReason(row.bookId, 'approve', event.target.value)}
-                      style={textareaStyle}
-                    />
-                    <Button
-                      variant="success"
-                      aria-label={`Approve ${row.title}`}
-                      disabled={!rowReasons.approve.trim()}
-                      loading={approveBusy}
-                      onClick={() => {
-                        void runDecision(row, 'approve');
-                      }}
-                    >
-                      Approve
-                    </Button>
-                  </label>
-
-                  <label style={{ color: '#334155', display: 'grid', fontSize: '0.8rem', fontWeight: 800, gap: '0.35rem' }}>
-                    Rejection reason for {row.title}
-                    <textarea
-                      aria-label={`Rejection reason for ${row.title}`}
-                      value={rowReasons.reject}
-                      onChange={(event) => updateReason(row.bookId, 'reject', event.target.value)}
-                      style={textareaStyle}
-                    />
-                    <Button
-                      variant="danger"
-                      aria-label={`Reject ${row.title}`}
-                      disabled={!rowReasons.reject.trim()}
-                      loading={rejectBusy}
-                      onClick={() => {
-                        void runDecision(row, 'reject');
-                      }}
-                    >
-                      Reject
-                    </Button>
-                  </label>
-
-                  <label style={{ color: '#334155', display: 'grid', fontSize: '0.8rem', fontWeight: 800, gap: '0.35rem' }}>
-                    Return-to-private reason for {row.title}
-                    <textarea
-                      aria-label={`Return-to-private reason for ${row.title}`}
-                      value={rowReasons.returnPrivate}
-                      onChange={(event) => updateReason(row.bookId, 'returnPrivate', event.target.value)}
-                      style={textareaStyle}
-                    />
-                    <Button
-                      variant="warning"
-                      aria-label={`Return ${row.title} to private`}
-                      disabled={!rowReasons.returnPrivate.trim()}
-                      loading={returnBusy}
-                      onClick={() => {
-                        void runDecision(row, 'returnPrivate');
-                      }}
-                    >
-                      Return to private
-                    </Button>
-                  </label>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
 };
 
 export default PublicBookReviewPanel;

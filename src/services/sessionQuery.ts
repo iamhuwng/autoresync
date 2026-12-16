@@ -1,6 +1,8 @@
 import {
   equalTo,
+  get,
   limitToFirst,
+  limitToLast,
   onValue,
   orderByChild,
   query,
@@ -97,6 +99,77 @@ const toTeacherSession = (
 
   return teacherSession;
 };
+
+export interface AdminSessionsBoundedResult {
+  sessions: TeacherSession[];
+  serverTimeOffsetMs: number;
+  isServerTimeSynchronized: boolean;
+  hasMore: boolean;
+  limitApplied: number;
+}
+
+const DEFAULT_ADMIN_SESSIONS_LIMIT = 100;
+const MAX_ADMIN_SESSIONS_LIMIT = 500;
+
+/**
+ * Bounded, indexed admin session fetch that avoids an unbounded root `onValue`
+ * listener on `game_sessions` while still surfacing active, expired-unclosed,
+ * and recent completed sessions.
+ */
+export async function fetchAdminSessionsBounded(options?: {
+  limit?: number;
+}): Promise<AdminSessionsBoundedResult> {
+  const requestedLimit = options?.limit ?? DEFAULT_ADMIN_SESSIONS_LIMIT;
+  const limitApplied = Math.min(Math.max(Math.floor(requestedLimit), 10), MAX_ADMIN_SESSIONS_LIMIT);
+  const sessionsRoot = ref(database, 'game_sessions');
+
+  const [recentSnap, waitingSnap, inProgressSnap, offsetSnap] = await Promise.all([
+    get(query(sessionsRoot, orderByChild('createdAt'), limitToLast(limitApplied + 1))),
+    get(query(sessionsRoot, orderByChild('status'), equalTo('waiting'), limitToLast(limitApplied))),
+    get(query(sessionsRoot, orderByChild('status'), equalTo('in-progress'), limitToLast(limitApplied))),
+    get(ref(database, '.info/serverTimeOffset')).catch(() => null),
+  ]);
+
+  const recentEntries = Object.entries(
+    snapshotValue<Omit<TeacherSession, 'sessionCode'>>(recentSnap),
+  );
+  const hasMore = recentEntries.length > limitApplied;
+
+  const merged = new Map<string, TeacherSession>();
+  const mergeEntries = (entries: Array<[string, Omit<TeacherSession, 'sessionCode'>]>) => {
+    for (const [sessionCode, session] of entries) {
+      if (session && typeof session === 'object') {
+        merged.set(sessionCode, { ...session, sessionCode });
+      }
+    }
+  };
+
+  // Keep the latest `limitApplied` entries from the createdAt window, plus all
+  // bounded open/expired waiting & in-progress sessions so stale unclosed rooms
+  // remain actionable even when older than the recent completed window.
+  const sortedRecent = [...recentEntries].sort(
+    ([, left], [, right]) => Number(right?.createdAt ?? 0) - Number(left?.createdAt ?? 0),
+  );
+  mergeEntries(sortedRecent.slice(0, limitApplied));
+  mergeEntries(Object.entries(snapshotValue<Omit<TeacherSession, 'sessionCode'>>(waitingSnap)));
+  mergeEntries(Object.entries(snapshotValue<Omit<TeacherSession, 'sessionCode'>>(inProgressSnap)));
+
+  const sessions = [...merged.values()].sort(
+    (left, right) => Number(right.createdAt ?? 0) - Number(left.createdAt ?? 0),
+  );
+
+  const rawOffset = offsetSnap?.val();
+  const isServerTimeSynchronized = typeof rawOffset === 'number' && Number.isFinite(rawOffset);
+  const serverTimeOffsetMs = normalizeServerTimeOffset(rawOffset);
+
+  return {
+    sessions,
+    serverTimeOffsetMs,
+    isServerTimeSynchronized,
+    hasMore,
+    limitApplied,
+  };
+}
 
 export const subscribeTeacherSessions = ({
   teacherId,

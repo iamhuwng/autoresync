@@ -1,0 +1,334 @@
+/* Two-tier destructive confirmation dialog styles layered on NativeDialog. */
+
+.assignment-dialog.admin-danger-dialog {
+    --ad-surface: var(--admin-surface, #fffefa);
+    --ad-canvas: var(--admin-canvas, #faf8f3);
+    --ad-subtle: var(--admin-subtle, #f3f1ea);
+    --ad-border: var(--admin-border, #e7e3d8);
+    --ad-border-soft: var(--admin-border-soft, #efece3);
+    --ad-border-strong: var(--admin-border-strong, #d7d3c6);
+    --ad-heading: var(--admin-heading, #384a3b);
+    --ad-ink: var(--admin-ink, #2f3831);
+    --ad-muted: var(--admin-muted, #63685e);
+    --ad-accent: var(--admin-accent, #3f6a58);
+    --ad-accent-hover: var(--admin-accent-hover, #335848);
+    --ad-accent-soft: var(--admin-accent-soft, #e7f0e4);
+    --ad-accent-border: var(--admin-accent-border, #c4dac0);
+    --ad-warm: var(--admin-warm, #f4e4d8);
+    --ad-warm-ink: var(--admin-warm-ink, #8c4a2f);
+    --ad-warm-border: var(--admin-warm-border, #e2c5af);
+    --ad-danger: var(--admin-danger, #f5e2df);
+    --ad-danger-ink: var(--admin-danger-ink, #9a3d34);
+    --ad-danger-hover: var(--admin-danger-hover, #812f27);
+    --ad-danger-border: var(--admin-danger-border, #e5bdb7);
+    --ad-mono: var(--admin-mono, ui-monospace, 'SFMono-Regular', Menlo, monospace);
+}
+
+.admin-danger-dialog__icon-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.admin-danger-dialog__icon-badge--danger {
+    background: var(--ad-danger);
+    color: var(--ad-danger-ink);
+}
+
+.admin-danger-dialog__icon-badge--warning {
+    background: var(--ad-warm);
+    color: var(--ad-warm-ink);
+}
+
+.admin-danger-dialog__icon-badge--primary {
+    background: var(--ad-accent-soft);
+    color: var(--ad-accent);
+}
+
+.admin-danger-dialog__content {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__description {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__description p {
+    margin: 0;
+}
+
+.admin-danger-dialog__impact {
+    border: 1px solid var(--ad-border);
+    border-radius: 10px;
+    background: var(--ad-surface);
+    overflow: hidden;
+}
+
+.admin-danger-dialog__impact-head {
+    padding: 7px 12px;
+    background: var(--ad-canvas);
+    border-block-end: 1px solid var(--ad-border-soft);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ad-muted);
+}
+
+.admin-danger-dialog__impact-list {
+    margin: 0;
+}
+
+.admin-danger-dialog__impact-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-block-end: 1px solid var(--ad-border-soft);
+    font-size: 0.8125rem;
+}
+
+.admin-danger-dialog__impact-row:last-child {
+    border-block-end: 0;
+}
+
+.admin-danger-dialog__impact-label {
+    color: var(--ad-muted);
+    font-weight: 500;
+}
+
+.admin-danger-dialog__impact-value {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__impact-value.is-success {
+    color: var(--ad-accent);
+}
+
+.admin-danger-dialog__impact-value.is-warning {
+    color: var(--ad-warm-ink);
+}
+
+.admin-danger-dialog__impact-value.is-danger {
+    color: var(--ad-danger-ink);
+}
+
+.admin-danger-dialog__impact-value.is-neutral {
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__safety-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--ad-accent-border);
+    background: var(--ad-accent-soft);
+    color: #263d31;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.admin-danger-dialog__safety-icon {
+    flex-shrink: 0;
+    margin-block-start: 2px;
+    color: var(--ad-accent);
+}
+
+.admin-danger-dialog__safety-body {
+    min-inline-size: 0;
+}
+
+.admin-danger-dialog__phrase-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.admin-danger-dialog__phrase-label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__phrase-code {
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--ad-border-strong);
+    background: var(--ad-subtle);
+    font-family: var(--ad-mono);
+    font-size: 0.8125rem;
+    color: var(--ad-danger-ink);
+    user-select: all;
+}
+
+.admin-danger-dialog__phrase-input {
+    inline-size: 100%;
+    min-block-size: 40px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--ad-border-strong);
+    background: var(--ad-surface);
+    color: var(--ad-ink);
+    font-family: var(--ad-mono);
+    font-size: 0.875rem;
+    box-sizing: border-box;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.admin-danger-dialog__phrase-input:focus {
+    outline: none;
+    border-color: var(--ad-accent);
+    box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.14);
+}
+
+.admin-danger-dialog__phrase-input:disabled {
+    background: var(--ad-subtle);
+    color: var(--ad-muted);
+    cursor: not-allowed;
+}
+
+/* Pinned footer with reserved busy notice space (visibility: hidden, never display: none) */
+.admin-danger-dialog__footer-inner {
+    inline-size: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+}
+
+.admin-danger-dialog__busy-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-block-size: 20px;
+    font-size: 0.78125rem;
+    color: var(--ad-muted);
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.admin-danger-dialog__busy-slot.is-visible {
+    visibility: visible;
+}
+
+.admin-danger-dialog__busy-spinner {
+    inline-size: 14px;
+    block-size: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--ad-border-strong);
+    border-top-color: var(--ad-accent);
+    flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .admin-danger-dialog__busy-slot.is-visible .admin-danger-dialog__busy-spinner {
+        animation: admin-danger-spin 0.75s linear infinite;
+    }
+}
+
+@keyframes admin-danger-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.admin-danger-dialog__actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-inline-start: auto;
+}
+
+.admin-danger-dialog__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-block-size: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.admin-danger-dialog__btn:focus-visible {
+    outline: 2px solid var(--ad-accent);
+    outline-offset: 2px;
+}
+
+.admin-danger-dialog__btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.admin-danger-dialog__btn--cancel {
+    border: 1px solid var(--ad-border-strong);
+    background: var(--ad-surface);
+    color: var(--ad-ink);
+}
+
+.admin-danger-dialog__btn--cancel:hover:not(:disabled) {
+    background: var(--ad-subtle);
+}
+
+.admin-danger-dialog__btn--danger {
+    border: 1px solid var(--ad-danger-ink);
+    background: var(--ad-danger-ink);
+    color: #fffefa;
+}
+
+.admin-danger-dialog__btn--danger:hover:not(:disabled) {
+    background: var(--ad-danger-hover);
+    border-color: var(--ad-danger-hover);
+}
+
+.admin-danger-dialog__btn--warning {
+    border: 1px solid var(--ad-warm-ink);
+    background: var(--ad-warm-ink);
+    color: #fffefa;
+}
+
+.admin-danger-dialog__btn--warning:hover:not(:disabled) {
+    background: #733b23;
+    border-color: #733b23;
+}
+
+.admin-danger-dialog__btn--primary {
+    border: 1px solid var(--ad-accent);
+    background: var(--ad-accent);
+    color: #fffefa;
+}
+
+.admin-danger-dialog__btn--primary:hover:not(:disabled) {
+    background: var(--ad-accent-hover);
+    border-color: var(--ad-accent-hover);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .admin-danger-dialog__btn,
+    .admin-danger-dialog__phrase-input {
+        min-block-size: 44px;
+    }
+}

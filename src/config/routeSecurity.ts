@@ -89,6 +89,18 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
     // =========================================================================
     // ADMIN ROUTES - super_admin ONLY
     // =========================================================================
+    '/admin/overview': {
+        path: '/admin/overview', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Admin operations overview'
+    },
+    '/admin/people': {
+        path: '/admin/people', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'People and access administration'
+    },
+    '/admin/academics': {
+        path: '/admin/academics', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Classes and courses administration'
+    },
+    '/admin/health': {
+        path: '/admin/health', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Health and audit administration'
+    },
     '/admin/users': {
         path: '/admin/users',
         accessLevel: 'role-restricted',

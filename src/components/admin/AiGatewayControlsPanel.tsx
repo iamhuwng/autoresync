@@ -1,8 +1,6 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconActivity,
-  IconAlertCircle,
-  IconCheck,
   IconRefresh,
   IconShieldCheck,
   IconToggleLeft,
@@ -17,7 +15,16 @@ import {
   type AiGatewayHealth,
   type ModelSwitchesMap,
 } from '../../services/ai-port';
-import { Button, Card, toast } from '../modern';
+import { logAuditEvent } from '../../services/auditService';
+import { useAuth } from '../../hooks/useAuth';
+import type { SecurityAuthContext } from '../../types/security.types';
+import { Button, toast } from '../modern';
+import {
+  AdminDangerConfirmDialog,
+  AdminLedgerTable,
+  AdminStateBlock,
+  AdminStatusPill,
+} from './shell';
 
 interface ModelDisplayMeta {
   readonly label: string;
@@ -48,30 +55,46 @@ export interface AiGatewayControlsPanelProps {
   onTrackAction: (actionName: string, metadata?: Record<string, unknown>) => void;
 }
 
-function formatCooldownStatus(cooldownRemainingSeconds: number, cooldownReason: string | null): string {
+function formatCooldownStatus(
+  cooldownRemainingSeconds: number,
+  cooldownReason: string | null,
+): string {
   if (cooldownRemainingSeconds <= 0) {
     return 'Healthy';
   }
   const reasonLabel = cooldownReason ? ` (${cooldownReason})` : '';
-  return `Cooldown: ${cooldownRemainingSeconds}s${reasonLabel}`;
+  return `Cooldown ${cooldownRemainingSeconds}s${reasonLabel}`;
 }
 
 export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
   onKeysReconciled,
   onTrackAction,
 }) => {
+  const { user, profile } = useAuth();
   const [switches, setSwitches] = useState<ModelSwitchesMap | null>(null);
   const [health, setHealth] = useState<AiGatewayHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [togglingModelId, setTogglingModelId] = useState<ModelId | null>(null);
-  const [confirmingReconcile, setConfirmingReconcile] = useState(false);
+  const [pendingDisableModelId, setPendingDisableModelId] = useState<ModelId | null>(null);
+  const [reconcileDialogOpen, setReconcileDialogOpen] = useState(false);
   const [reconciling, setReconciling] = useState(false);
   const writeGeneration = useRef(0);
-  const reconcileButton = useRef<HTMLButtonElement>(null);
-  const confirmationId = useId();
-  const reconcileDisabled = loading || refreshing || togglingModelId !== null || reconciling;
+
+  const authContext = useMemo<SecurityAuthContext | null>(() => {
+    if (!user?.uid || !profile?.role) return null;
+    return {
+      userId: user.uid,
+      userRole: profile.role,
+      activeRole: profile.role,
+      roles: [profile.role],
+      isActive: true,
+    };
+  }, [user?.uid, profile?.role]);
+
+  const reconcileDisabled =
+    loading || refreshing || togglingModelId !== null || reconciling;
 
   const loadGatewayState = useCallback(async (isManualRefresh = false) => {
     const readGeneration = writeGeneration.current;
@@ -95,7 +118,8 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
       }
     } catch (error) {
       if (readGeneration !== writeGeneration.current) return;
-      const message = error instanceof Error ? error.message : 'AI gateway status unavailable.';
+      const message =
+        error instanceof Error ? error.message : 'AI gateway status unavailable.';
       setLoadError(message);
       if (isManualRefresh) {
         toast.error('Could not refresh AI gateway health.');
@@ -110,11 +134,7 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
     void loadGatewayState(false);
   }, [loadGatewayState]);
 
-  const handleToggleModel = async (modelId: ModelId) => {
-    if (!switches || togglingModelId !== null) return;
-    const currentlyDisabled = switches[modelId]?.disabled === true;
-    const nextDisabled = !currentlyDisabled;
-
+  const applyModelSwitch = async (modelId: ModelId, nextDisabled: boolean) => {
     setTogglingModelId(modelId);
     try {
       const updatedSwitches = await aiPort.setAiModelSwitch(modelId, nextDisabled);
@@ -122,6 +142,15 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
       setSwitches(updatedSwitches);
       setHealth((prev) => (prev ? { ...prev, switches: updatedSwitches } : prev));
       onTrackAction('toggleAiModelSwitch', { modelId, disabled: nextDisabled });
+      logAuditEvent(
+        {
+          action: 'UPDATE',
+          target: 'ai_gateway_model_switch',
+          targetId: modelId,
+          details: { disabled: nextDisabled },
+        },
+        authContext,
+      );
       const label = MODEL_DISPLAY_META[modelId]?.label ?? modelId;
       toast.success(
         nextDisabled
@@ -136,20 +165,34 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
     }
   };
 
+  const handleToggleModel = (modelId: ModelId) => {
+    if (!switches || togglingModelId !== null) return;
+    const currentlyDisabled = switches[modelId]?.disabled === true;
+    const nextDisabled = !currentlyDisabled;
+
+    if (nextDisabled) {
+      setPendingDisableModelId(modelId);
+      return;
+    }
+
+    void applyModelSwitch(modelId, false);
+  };
+
+  const handleConfirmDisableModel = async () => {
+    const modelId = pendingDisableModelId;
+    setPendingDisableModelId(null);
+    if (!modelId) return;
+    await applyModelSwitch(modelId, true);
+  };
+
   const handleRefreshHealth = async () => {
     onTrackAction('refreshAiGatewayHealth');
     await loadGatewayState(true);
   };
 
-  const handleCancelReconcile = () => {
-    setConfirmingReconcile(false);
-    onTrackAction('cancelAiKeyReconcile');
-    reconcileButton.current?.focus();
-  };
-
   const handleReconcileKeys = async () => {
-    if (!confirmingReconcile || reconcileDisabled) return;
-    setConfirmingReconcile(false);
+    if (reconcileDisabled) return;
+    setReconcileDialogOpen(false);
     setReconciling(true);
     try {
       let summary;
@@ -167,6 +210,20 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
         removed: summary.removed,
         total: summary.total,
       });
+      logAuditEvent(
+        {
+          action: 'UPDATE',
+          target: 'ai_gateway_keys',
+          targetId: 'reconcile',
+          details: {
+            added: summary.added,
+            updated: summary.updated,
+            removed: summary.removed,
+            total: summary.total,
+          },
+        },
+        authContext,
+      );
       toast.success(
         `Reconciled AI keys: ${summary.added} added, ${summary.updated} updated, ${summary.removed} removed (${summary.total} total).`,
       );
@@ -175,124 +232,99 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
         onKeysReconciled(),
         aiPort.getAiGatewayHealth(),
       ]);
-      if (healthResult.status === 'fulfilled' && readGeneration === writeGeneration.current) {
+      if (
+        healthResult.status === 'fulfilled' &&
+        readGeneration === writeGeneration.current
+      ) {
         setHealth(healthResult.value);
         setSwitches(healthResult.value.switches);
         setLoadError(null);
       }
       if (keysResult.status === 'rejected' || healthResult.status === 'rejected') {
-        toast.warning('AI keys were reconciled, but the panel could not refresh. Reload this page to see the latest state.');
+        toast.warning(
+          'AI keys were reconciled, but the panel could not refresh. Reload this page to see the latest state.',
+        );
       }
     } finally {
       setReconciling(false);
     }
   };
 
+  const pendingModelMeta = pendingDisableModelId
+    ? MODEL_DISPLAY_META[pendingDisableModelId]
+    : null;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.5rem' }}>
-      {/* Model Switches Card */}
-      <Card variant="glass" style={{ padding: '1.5rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Model Switches Sheet */}
+      <section className="admin-sheet" aria-labelledby="ai-gateway-switches-heading">
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '1rem',
+            gap: '0.85rem',
             flexWrap: 'wrap',
-            marginBottom: '1rem',
+            marginBottom: '0.9rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <IconShieldCheck size={20} style={{ color: 'var(--admin-accent, #3f6a58)' }} aria-hidden="true" />
+            <h2
+              id="ai-gateway-switches-heading"
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '10px',
-                background: 'rgba(139, 92, 246, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#7c3aed',
+                margin: 0,
+                fontFamily: 'var(--admin-serif, Georgia, serif)',
+                fontWeight: 400,
+                fontSize: '1.2rem',
+                color: 'var(--admin-heading, #384a3b)',
               }}
             >
-              <IconShieldCheck size={20} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#1e293b', margin: 0 }}>
-                AI Gateway Model Switches
-              </h2>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                Temporarily disable or re-enable individual gateway models without redeploying
-              </p>
-            </div>
+              AI Gateway Model Switches
+            </h2>
+            <AdminStatusPill tone="info" label="Worker DO/KV authority" />
           </div>
 
           <Button
             variant="outline"
             size="sm"
-            ref={reconcileButton}
-            aria-controls={confirmationId}
-            aria-expanded={confirmingReconcile}
+            style={{ minHeight: '44px' }}
             onClick={() => {
-              if (confirmingReconcile) {
-                handleCancelReconcile();
-              } else {
-                setConfirmingReconcile(true);
-                onTrackAction('openAiKeyReconcileConfirmation');
-              }
+              setReconcileDialogOpen(true);
+              onTrackAction('openAiKeyReconcileConfirmation');
             }}
             disabled={reconcileDisabled}
           >
-            <IconRefresh
-              size={15}
-              style={reconciling ? { animation: 'spin 1s linear infinite' } : undefined}
-            />
-            {reconciling ? 'Reconciling Keys…' : 'Reconcile Keys'}
+            <IconRefresh size={16} aria-hidden="true" />
+            <span>{reconciling ? 'Reconciling Keys…' : 'Reconcile Keys'}</span>
           </Button>
         </div>
 
-        <div id={confirmationId} hidden={!confirmingReconcile} style={{ marginBottom: '1rem' }}>
-          <p id={`${confirmationId}-warning`} style={{ margin: '0 0 0.75rem' }}>
-            Use this only for post-rollback recovery. Wait about 60 seconds for KV propagation to settle
-            and make sure no key edits are in progress. Reconciliation can remove keys that are missing from KV.
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <Button variant="outline" size="sm" onClick={handleCancelReconcile}>Cancel</Button>
-            <Button
-              variant="warning"
-              size="sm"
-              aria-describedby={`${confirmationId}-warning`}
-              disabled={reconcileDisabled}
-              onClick={() => void handleReconcileKeys()}
-              style={{ color: '#2a1208' }}
-            >
-              Confirm Reconciliation
-            </Button>
-          </div>
-        </div>
+        <p
+          style={{
+            margin: '0 0 1rem',
+            fontSize: '0.82rem',
+            color: 'var(--admin-muted, #63685e)',
+            padding: '0.65rem 0.85rem',
+            borderRadius: '8px',
+            background: 'var(--admin-canvas, #faf8f3)',
+            border: '1px solid var(--admin-border, #e7e3d8)',
+          }}
+        >
+          Cloudflare Worker DO/KV (<code>thcs-gemma</code>) is authoritative for gateway routing
+          and API key pools. Legacy Deno and direct browser key paths are being retired.
+        </p>
 
         {loading ? (
-          <p role="status" style={{ color: '#64748b', fontSize: '0.875rem', margin: '0.5rem 0' }}>
-            Loading AI gateway model switches…
-          </p>
+          <AdminStateBlock variant="loading" compact title="Loading AI gateway model switches…" />
         ) : loadError && !switches ? (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '10px',
-              background: 'rgba(239, 68, 68, 0.08)',
-              border: '1px solid rgba(239, 68, 68, 0.2)',
-              color: '#b91c1c',
-              fontSize: '0.875rem',
-            }}
-          >
-            <IconAlertCircle size={16} />
-            <span>Could not load AI gateway controls: {loadError}</span>
-          </div>
+          <AdminStateBlock
+            variant="error"
+            compact
+            title="Could not load AI gateway controls"
+            detail={loadError}
+            onRetry={() => void loadGatewayState(true)}
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {MODEL_IDS.map((modelId) => {
@@ -309,38 +341,46 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: '1rem',
+                    flexWrap: 'wrap',
                     padding: '0.9rem 1rem',
-                    borderRadius: '12px',
-                    background: isEnabled
-                      ? 'rgba(16, 185, 129, 0.05)'
-                      : 'rgba(148, 163, 184, 0.08)',
-                    border: `1px solid ${
-                      isEnabled
-                        ? 'rgba(16, 185, 129, 0.22)'
-                        : 'rgba(148, 163, 184, 0.28)'
-                    }`,
+                    borderRadius: '10px',
+                    background: 'var(--admin-canvas, #faf8f3)',
+                    border: '1px solid var(--admin-border, #e7e3d8)',
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 600, color: '#1e293b', fontSize: '0.9375rem' }}>
-                        {meta.label}
-                      </span>
+                  <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.55rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
                       <span
                         style={{
-                          fontSize: '0.72rem',
                           fontWeight: 600,
-                          padding: '0.15rem 0.5rem',
-                          borderRadius: '999px',
-                          background: isEnabled ? 'rgba(16, 185, 129, 0.14)' : 'rgba(100, 116, 139, 0.16)',
-                          color: isEnabled ? '#047857' : '#475569',
+                          color: 'var(--admin-ink, #2f3831)',
+                          fontSize: '0.92rem',
                         }}
                       >
-                        {isEnabled ? 'Enabled' : 'Disabled'}
+                        {meta.label}
                       </span>
+                      <AdminStatusPill
+                        tone={isEnabled ? 'healthy' : 'neutral'}
+                        label={isEnabled ? 'Enabled' : 'Disabled'}
+                      />
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
-                      <code style={{ fontFamily: 'monospace' }}>{modelId}</code> · {meta.providerLabel} · {meta.roleSummary}
+                    <div
+                      style={{
+                        fontSize: '0.8rem',
+                        color: 'var(--admin-muted, #63685e)',
+                        marginTop: '0.25rem',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      <code style={{ fontFamily: 'var(--admin-mono, monospace)' }}>{modelId}</code> ·{' '}
+                      {meta.providerLabel} · {meta.roleSummary}
                     </div>
                   </div>
 
@@ -350,24 +390,39 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
                     aria-checked={isEnabled}
                     aria-label={`Toggle ${meta.label} (${modelId})`}
                     disabled={isBusy || togglingModelId !== null}
-                    onClick={() => void handleToggleModel(modelId)}
+                    onClick={() => handleToggleModel(modelId)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.45rem 0.75rem',
+                      justifyContent: 'center',
+                      gap: '0.45rem',
+                      minHeight: '44px',
+                      minWidth: '88px',
+                      padding: '0.45rem 0.85rem',
                       borderRadius: '8px',
-                      border: `1px solid ${isEnabled ? 'rgba(16, 185, 129, 0.35)' : 'rgba(148, 163, 184, 0.4)'}`,
-                      background: isEnabled ? 'rgba(16, 185, 129, 0.12)' : 'rgba(241, 245, 249, 0.9)',
-                      color: isEnabled ? '#047857' : '#475569',
+                      border: `1px solid ${
+                        isEnabled
+                          ? 'var(--admin-accent, #3f6a58)'
+                          : 'var(--admin-border-strong, #d7d3c6)'
+                      }`,
+                      background: isEnabled
+                        ? 'var(--admin-accent-soft, #e7f0e4)'
+                        : 'var(--admin-surface, #fffefa)',
+                      color: isEnabled
+                        ? 'var(--admin-section-ink, #263d31)'
+                        : 'var(--admin-muted, #63685e)',
                       fontWeight: 600,
-                      fontSize: '0.8125rem',
+                      fontSize: '0.84rem',
                       cursor: isBusy || togglingModelId !== null ? 'not-allowed' : 'pointer',
                       opacity: isBusy ? 0.65 : 1,
                       flexShrink: 0,
                     }}
                   >
-                    {isEnabled ? <IconToggleRight size={20} /> : <IconToggleLeft size={20} />}
+                    {isEnabled ? (
+                      <IconToggleRight size={20} aria-hidden="true" />
+                    ) : (
+                      <IconToggleLeft size={20} aria-hidden="true" />
+                    )}
                     <span>{isBusy ? 'Updating…' : isEnabled ? 'On' : 'Off'}</span>
                   </button>
                 </div>
@@ -375,155 +430,95 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
             })}
           </div>
         )}
-      </Card>
+      </section>
 
-      {/* Gateway Health Card */}
-      <Card variant="glass" style={{ padding: '1.5rem' }}>
+      {/* Gateway Health Sheet */}
+      <section className="admin-sheet" aria-labelledby="ai-gateway-health-heading">
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '1rem',
+            gap: '0.85rem',
             flexWrap: 'wrap',
             marginBottom: '1rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <IconActivity size={20} style={{ color: 'var(--admin-accent, #3f6a58)' }} aria-hidden="true" />
+            <h2
+              id="ai-gateway-health-heading"
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '10px',
-                background: 'rgba(14, 165, 233, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#0284c7',
+                margin: 0,
+                fontFamily: 'var(--admin-serif, Georgia, serif)',
+                fontWeight: 400,
+                fontSize: '1.2rem',
+                color: 'var(--admin-heading, #384a3b)',
               }}
             >
-              <IconActivity size={20} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#1e293b', margin: 0 }}>
-                AI Gateway Health
-              </h2>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                Live key pool counts, quota usage, and active cooldown status
-              </p>
-            </div>
+              AI Gateway Health
+            </h2>
           </div>
 
           <Button
             variant="outline"
             size="sm"
+            style={{ minHeight: '44px' }}
             onClick={() => void handleRefreshHealth()}
             disabled={loading || refreshing}
           >
-            <IconRefresh
-              size={15}
-              style={refreshing ? { animation: 'spin 1s linear infinite' } : undefined}
-            />
-            {refreshing ? 'Refreshing…' : 'Refresh Health'}
+            <IconRefresh size={16} aria-hidden="true" />
+            <span>{refreshing ? 'Refreshing…' : 'Refresh Health'}</span>
           </Button>
         </div>
 
         {loading ? (
-          <p role="status" style={{ color: '#64748b', fontSize: '0.875rem', margin: '0.5rem 0' }}>
-            Loading AI gateway health…
-          </p>
+          <AdminStateBlock variant="loading" compact title="Loading AI gateway health…" />
         ) : loadError && !health ? (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '10px',
-              background: 'rgba(239, 68, 68, 0.08)',
-              border: '1px solid rgba(239, 68, 68, 0.2)',
-              color: '#b91c1c',
-              fontSize: '0.875rem',
-            }}
-          >
-            <IconAlertCircle size={16} />
-            <span>Gateway health unavailable: {loadError}</span>
-          </div>
+          <AdminStateBlock
+            variant="error"
+            compact
+            title="Gateway health unavailable"
+            detail={loadError}
+            onRetry={() => void handleRefreshHealth()}
+          />
         ) : health ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {/* Provider key count summary */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '0.75rem',
-              }}
-            >
-              <div
-                style={{
-                  padding: '0.85rem 1rem',
-                  borderRadius: '10px',
-                  background: 'rgba(99, 102, 241, 0.06)',
-                  border: '1px solid rgba(99, 102, 241, 0.18)',
-                }}
-              >
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#4f46e5' }}>
-                  Gemini Keys
-                </div>
-                <div style={{ fontSize: '1.125rem', fontWeight: 700, color: '#1e293b', marginTop: '0.2rem' }}>
+            <dl className="admin-kv-grid">
+              <div>
+                <dt>Gemini Keys</dt>
+                <dd style={{ fontWeight: 600 }}>
                   {health.keys.gemini.active} / {health.keys.gemini.total} active
-                </div>
+                </dd>
               </div>
-              <div
-                style={{
-                  padding: '0.85rem 1rem',
-                  borderRadius: '10px',
-                  background: 'rgba(16, 185, 129, 0.06)',
-                  border: '1px solid rgba(16, 185, 129, 0.18)',
-                }}
-              >
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#059669' }}>
-                  Groq Keys
-                </div>
-                <div style={{ fontSize: '1.125rem', fontWeight: 700, color: '#1e293b', marginTop: '0.2rem' }}>
+              <div>
+                <dt>Groq Keys</dt>
+                <dd style={{ fontWeight: 600 }}>
                   {health.keys.groq.active} / {health.keys.groq.total} active
-                </div>
+                </dd>
               </div>
-            </div>
+              <div>
+                <dt>Active Pool Entries</dt>
+                <dd style={{ fontWeight: 600 }}>{health.pools.length}</dd>
+              </div>
+            </dl>
 
-            {/* Pool activity list */}
             {health.pools.length === 0 ? (
-              <p
-                style={{
-                  color: '#64748b',
-                  fontSize: '0.875rem',
-                  textAlign: 'center',
-                  padding: '1.25rem',
-                  margin: 0,
-                  borderRadius: '10px',
-                  background: 'rgba(148, 163, 184, 0.06)',
-                  border: '1px dashed rgba(148, 163, 184, 0.35)',
-                }}
-              >
-                No model pools have recorded activity yet.
-              </p>
+              <AdminStateBlock
+                variant="empty"
+                compact
+                title="No model pools have recorded activity yet."
+              />
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    fontSize: '0.8125rem',
-                  }}
-                >
+              <AdminLedgerTable label="AI gateway pool telemetry">
+                <table style={{ minWidth: '620px' }}>
                   <thead>
-                    <tr style={{ borderBottom: '1px solid rgba(203, 213, 225, 0.7)', textAlign: 'left', color: '#475569' }}>
-                      <th style={{ padding: '0.5rem 0.6rem' }}>Provider / Model</th>
-                      <th style={{ padding: '0.5rem 0.6rem' }}>Pool Key</th>
-                      <th style={{ padding: '0.5rem 0.6rem' }}>Req / Min</th>
-                      <th style={{ padding: '0.5rem 0.6rem' }}>Req / Day</th>
-                      <th style={{ padding: '0.5rem 0.6rem' }}>Status</th>
+                    <tr>
+                      <th>Provider / Model</th>
+                      <th>Pool Key</th>
+                      <th>Req / Min</th>
+                      <th>Req / Day</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -534,53 +529,81 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
                         pool.cooldownReason,
                       );
                       return (
-                        <tr
-                          key={`${pool.provider}:${pool.keyId}:${pool.model}`}
-                          style={{ borderBottom: '1px solid rgba(226, 232, 240, 0.7)' }}
-                        >
-                          <td style={{ padding: '0.6rem', color: '#1e293b', fontWeight: 500 }}>
-                            <div>{pool.model}</div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{pool.provider}</div>
+                        <tr key={`${pool.provider}:${pool.keyId}:${pool.model}`}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{pool.model}</div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--admin-muted, #63685e)' }}>
+                              {pool.provider}
+                            </div>
                           </td>
-                          <td style={{ padding: '0.6rem', fontFamily: 'monospace', color: '#475569' }}>
+                          <td style={{ fontFamily: 'var(--admin-mono, monospace)', fontSize: '0.82rem' }}>
                             {pool.keyId}
                           </td>
-                          <td style={{ padding: '0.6rem', color: '#1e293b', fontWeight: 600 }}>
-                            {pool.requestsThisMinute}
-                          </td>
-                          <td style={{ padding: '0.6rem', color: '#1e293b', fontWeight: 600 }}>
-                            {pool.requestsToday}
-                          </td>
-                          <td style={{ padding: '0.6rem' }}>
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.3rem',
-                                padding: '0.2rem 0.55rem',
-                                borderRadius: '999px',
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                background: isCoolingDown
-                                  ? 'rgba(245, 158, 11, 0.14)'
-                                  : 'rgba(16, 185, 129, 0.14)',
-                                color: isCoolingDown ? '#b45309' : '#047857',
-                              }}
-                            >
-                              {!isCoolingDown && <IconCheck size={13} />}
-                              {statusText}
-                            </span>
+                          <td style={{ fontWeight: 600 }}>{pool.requestsThisMinute}</td>
+                          <td style={{ fontWeight: 600 }}>{pool.requestsToday}</td>
+                          <td>
+                            <AdminStatusPill
+                              tone={isCoolingDown ? 'warning' : 'healthy'}
+                              label={statusText}
+                            />
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
-              </div>
+              </AdminLedgerTable>
             )}
           </div>
         ) : null}
-      </Card>
+      </section>
+
+      {/* Tier-1 Model Disable Confirmation */}
+      <AdminDangerConfirmDialog
+        opened={pendingDisableModelId !== null}
+        onClose={() => setPendingDisableModelId(null)}
+        onConfirm={handleConfirmDisableModel}
+        tier="standard"
+        tone="warning"
+        title="Disable AI gateway model"
+        description="Traffic routed to this model will fall back to remaining enabled models in the gateway."
+        impactItems={
+          pendingDisableModelId && pendingModelMeta
+            ? [
+                { label: 'Model', value: pendingModelMeta.label, tone: 'warning' },
+                { label: 'Model ID', value: pendingDisableModelId, tone: 'neutral' },
+                { label: 'Provider', value: pendingModelMeta.providerLabel, tone: 'neutral' },
+                { label: 'Role', value: pendingModelMeta.roleSummary, tone: 'neutral' },
+              ]
+            : undefined
+        }
+        confirmLabel="Disable model"
+        safetyNotice="This change takes effect immediately in Worker DO/KV and is logged to /audit_logs."
+        busy={togglingModelId !== null}
+      />
+
+      {/* Tier-2 Reconcile Keys Confirmation */}
+      <AdminDangerConfirmDialog
+        opened={reconcileDialogOpen}
+        onClose={() => {
+          setReconcileDialogOpen(false);
+          onTrackAction('cancelAiKeyReconcile');
+        }}
+        onConfirm={handleReconcileKeys}
+        tier="high-impact"
+        tone="danger"
+        title="Reconcile AI gateway keys"
+        description="Use only for post-rollback recovery. Wait about 60 seconds for KV propagation to settle and ensure no key edits are in progress. Reconciliation removes keys that are missing from KV."
+        impactItems={[
+          { label: 'Authority', value: 'Cloudflare Worker DO/KV (thcs-gemma)', tone: 'warning' },
+          { label: 'Risk', value: 'Removes keys absent from KV snapshot', tone: 'danger' },
+        ]}
+        confirmationPhrase="RECONCILE KEYS"
+        confirmLabel="Confirm reconciliation"
+        safetyNotice="This reconciliation run is recorded in /audit_logs."
+        busy={reconciling}
+        busyMessage="Reconciling AI keys…"
+      />
     </div>
   );
 };

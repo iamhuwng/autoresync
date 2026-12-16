@@ -1170,7 +1170,13 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.adminPanel,
     name: 'Admin Panel',
-    routes: ['/admin/*'],
+    routes: [
+      ROUTES.ADMIN_OVERVIEW, ROUTES.ADMIN_DASHBOARD, ROUTES.ADMIN_PEOPLE,
+      ROUTES.ADMIN_USERS, ROUTES.ADMIN_ACADEMICS, ROUTES.ADMIN_CLASSES,
+      ROUTES.ADMIN_COURSES, ROUTES.ADMIN_MATERIALS, ROUTES.ADMIN_SESSIONS,
+      ROUTES.ADMIN_HEALTH, ROUTES.ADMIN_REPORTS, ROUTES.ADMIN_BACKUP,
+      ROUTES.ADMIN_SETTINGS, ROUTES.ADMIN_MIGRATION,
+    ],
     actions: [
       'viewDashboard',
       'manageUsers',
@@ -1222,6 +1228,16 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'switchExternalNotificationsSettingsSection',
       'externalNotificationInspectConnection',
       'externalNotificationRevokeConnection',
+      'openQuickFinder',
+      'closeQuickFinder',
+      'selectQuickFinderResult',
+      'triageActionQueue',
+      'resolveBookReview',
+      'reindexResultVisibility',
+      'viewAuditTrail',
+      'manageAccountDeletion',
+      'bulkCloseExpiredSessions',
+      'toggleSidebarRail',
     ],
     description: 'Super admin management panel',
   },
@@ -1612,14 +1628,6 @@ export function resolveFeatureFromRoute(pathname: string): FeatureId | null {
 
   for (const feature of FEATURE_REGISTRY) {
     for (const route of feature.routes) {
-      // Special case for /admin/* wildcard
-      if (route === '/admin/*') {
-        if (normalizedPath.startsWith('/admin/')) {
-          return feature.id;
-        }
-        continue;
-      }
-
       // Convert :param segments to regex wildcards
       const regexStr = '^' + route.replace(/:[^/]+/g, '[^/]+') + '$';
       try {

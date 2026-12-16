@@ -1,0 +1,239 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { AdminAcademicsWorkspace } from './AdminAcademicsWorkspace';
+
+const mockGet = vi.fn();
+const mockRef = vi.fn((_db: unknown, path: string) => ({ path }));
+const mockGetAllCourses = vi.fn();
+const mockArchiveCourse = vi.fn();
+const mockRestoreCourse = vi.fn();
+const mockHardDeleteCourse = vi.fn();
+const mockDeleteClass = vi.fn();
+const mockGetAllUsersSecure = vi.fn();
+const mockLogAuditEvent = vi.fn();
+
+vi.mock('firebase/database', () => ({
+    get: (...args: unknown[]) => mockGet(...args),
+    ref: (...args: unknown[]) => mockRef(...(args as [unknown, string])),
+}));
+
+vi.mock('../../services/firebase', () => ({
+    database: { __mock: true },
+}));
+
+vi.mock('../../services/courseManager', () => ({
+    getAllCourses: () => mockGetAllCourses(),
+    archiveCourse: (...args: unknown[]) => mockArchiveCourse(...args),
+    restoreCourse: (...args: unknown[]) => mockRestoreCourse(...args),
+    hardDeleteCourse: (...args: unknown[]) => mockHardDeleteCourse(...args),
+}));
+
+vi.mock('../../services/classManager', () => ({
+    deleteClass: (...args: unknown[]) => mockDeleteClass(...args),
+}));
+
+vi.mock('../../services/userService', () => ({
+    getAllUsersSecure: (...args: unknown[]) => mockGetAllUsersSecure(...args),
+}));
+
+vi.mock('../../services/auditService', () => ({
+    logAuditEvent: (...args: unknown[]) => mockLogAuditEvent(...args),
+}));
+
+vi.mock('../../services/restoreGuard', () => ({
+    withRestoreGuard: () => <TArgs extends unknown[], TReturn>(
+        fn: (...args: TArgs) => Promise<TReturn>
+    ) => fn,
+}));
+
+vi.mock('../../hooks/useSecureService', () => ({
+    useSecureService: () => ({
+        authContext: { userId: 'admin-1', role: 'super_admin' },
+    }),
+}));
+
+vi.mock('../../components/admin/AdminEnrollmentModal', () => ({
+    AdminEnrollmentModal: ({ opened }: { opened: boolean }) =>
+        opened ? <div data-testid="mock-enrollment-modal">Enrollment Modal</div> : null,
+}));
+
+vi.mock('../../components/modern/ToastNotification', () => ({
+    toast: {
+        success: vi.fn(),
+        error: vi.fn(),
+        warning: vi.fn(),
+        info: vi.fn(),
+    },
+}));
+
+beforeAll(() => {
+    if (!HTMLDialogElement.prototype.showModal) {
+        HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+            this.setAttribute('open', '');
+        };
+    }
+    if (!HTMLDialogElement.prototype.close) {
+        HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+            this.removeAttribute('open');
+        };
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+        HTMLElement.prototype.scrollIntoView = vi.fn();
+    }
+});
+
+describe('AdminAcademicsWorkspace', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+
+        mockGet.mockImplementation(async (targetRef: { path: string }) => {
+            if (targetRef.path === 'classes') {
+                return {
+                    val: () => ({
+                        'class-1': {
+                            name: 'IELTS Morning A1',
+                            classCode: 'CLS101',
+                            createdBy: 'teacher-1',
+                            status: 'active',
+                            courseId: 'course-1',
+                            createdAt: 1730000000000,
+                            students: {
+                                s1: { id: 's1', name: 'An', status: 'active' },
+                                s2: { id: 's2', name: 'Binh', status: 'active' },
+                                s3: { id: 's3', name: 'Chi', status: 'pending_approval' },
+                            },
+                        },
+                        'class-2': {
+                            name: 'Archived Grammar',
+                            classCode: 'CLS202',
+                            createdBy: 'teacher-1',
+                            status: 'archived',
+                            createdAt: 1720000000000,
+                            students: {},
+                        },
+                    }),
+                };
+            }
+
+            if (targetRef.path === 'course_enrollments') {
+                return {
+                    val: () => ({
+                        e1: { courseId: 'course-1', studentId: 's1', status: 'active' },
+                        e2: { courseId: 'course-1', studentId: 's2', status: 'active' },
+                        e3: { courseId: 'course-1', studentId: 's3', status: 'dropped' },
+                        e4: { courseId: 'course-2', studentId: 's4', status: 'active' },
+                    }),
+                };
+            }
+
+            if (targetRef.path === 'course_modules') {
+                return {
+                    val: () => ({
+                        m1: { courseId: 'course-1', name: 'Module 1' },
+                        m2: { courseId: 'course-1', name: 'Module 2' },
+                    }),
+                };
+            }
+
+            return { val: () => null };
+        });
+
+        mockGetAllCourses.mockResolvedValue([
+            {
+                id: 'course-1',
+                name: 'IELTS Mastery',
+                code: 'IELTS-2026',
+                type: 'IELTS',
+                ownerId: 'teacher-1',
+                visibility: 'public',
+                duration: { value: 3, unit: 'months' },
+                createdAt: 1730000000000,
+                archivedAt: null,
+                hardDeleteAt: null,
+            },
+            {
+                id: 'course-2',
+                name: 'THCS Foundation',
+                code: 'THCS-2026',
+                type: 'THCS',
+                ownerId: 'teacher-2',
+                visibility: 'private',
+                duration: { value: 6, unit: 'months' },
+                createdAt: 1725000000000,
+                archivedAt: 1731000000000,
+                hardDeleteAt: 1733592000000,
+            },
+        ]);
+
+        mockGetAllUsersSecure.mockResolvedValue([
+            { uid: 'teacher-1', displayName: 'Ms. Linh', email: 'linh@school.edu', role: 'teacher' },
+            { uid: 'teacher-2', displayName: 'Mr. Minh', email: 'minh@school.edu', role: 'teacher' },
+        ]);
+
+        mockHardDeleteCourse.mockResolvedValue({ success: true });
+        mockDeleteClass.mockResolvedValue(true);
+    });
+
+    it('renders Classes and Courses tabs and aggregates enrollment counts in a single batched read', async () => {
+        render(
+            <MemoryRouter initialEntries={['/admin/academics?tab=classes']}>
+                <AdminAcademicsWorkspace defaultTab="classes" />
+            </MemoryRouter>
+        );
+
+        expect(await screen.findByText('IELTS Morning A1')).toBeInTheDocument();
+        expect(screen.getAllByText('Ms. Linh').length).toBeGreaterThan(0);
+
+        fireEvent.click(screen.getByRole('tab', { name: /Courses/i }));
+
+        expect(await screen.findByText('IELTS Mastery')).toBeInTheDocument();
+        const courseRow = screen.getByText('IELTS Mastery').closest('tr');
+        expect(courseRow).not.toBeNull();
+        expect(within(courseRow as HTMLElement).getByText('2')).toBeInTheDocument();
+
+        const enrollmentReads = mockRef.mock.calls.filter(
+            ([, path]) => path === 'course_enrollments'
+        );
+        expect(enrollmentReads).toHaveLength(1);
+    });
+
+    it('opens the Contextual Inspector automatically from ?inspect=<id> and enforces Tier-2 phrase for permanent course delete', async () => {
+        render(
+            <MemoryRouter initialEntries={['/admin/academics?tab=courses&inspect=course-1']}>
+                <AdminAcademicsWorkspace defaultTab="courses" />
+            </MemoryRouter>
+        );
+
+        const inspector = await screen.findByRole('dialog', { name: 'IELTS Mastery' });
+        expect(within(inspector).getByText('Ms. Linh')).toBeInTheDocument();
+        expect(within(inspector).getByText('3 months')).toBeInTheDocument();
+
+        fireEvent.click(within(inspector).getByRole('button', { name: /Permanent Hard Delete/i }));
+
+        const confirmButton = await screen.findByRole('button', { name: 'Delete permanently' });
+        expect(confirmButton).toBeDisabled();
+
+        const phraseInput = screen.getByPlaceholderText('DELETE IELTS Mastery');
+        fireEvent.change(phraseInput, { target: { value: 'DELETE WRONG' } });
+        expect(confirmButton).toBeDisabled();
+
+        fireEvent.change(phraseInput, { target: { value: 'DELETE IELTS Mastery' } });
+        expect(confirmButton).toBeEnabled();
+
+        fireEvent.click(confirmButton);
+
+        await waitFor(() => {
+            expect(mockHardDeleteCourse).toHaveBeenCalledWith('course-1');
+        });
+        expect(mockLogAuditEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'DELETE',
+                target: 'course',
+                targetId: 'course-1',
+            }),
+            expect.objectContaining({ userId: 'admin-1' })
+        );
+    });
+});

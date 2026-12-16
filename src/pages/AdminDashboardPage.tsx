@@ -1,352 +1,975 @@
-/**
- * AdminDashboardPage
- * 
- * Super admin landing page with overview statistics and quick access links.
- * Replaces /lobby for super_admin users.
- * 
- * Route: /admin/dashboard
- * Allowed Roles: super_admin only
- */
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
-import { AdminLayout } from '../components/navigation';
-import { Card } from '../components/modern';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { get, ref } from 'firebase/database';
 import {
-    IconUsers,
-    IconBook,
-    IconSchool,
-    IconPlayerPlay,
-    IconFileText,
-    IconChartBar,
-    IconArrowRight
+    IconActivityHeartbeat,
+    IconArrowRight,
+    IconBroadcast,
+    IconCheck,
+    IconClipboardCheck,
+    IconDatabase,
+    IconRefresh,
+    IconShieldExclamation,
+    IconX,
 } from '@tabler/icons-react';
+import {
+    AdminContextualInspector,
+    AdminLedgerTable,
+    AdminPageHeader,
+    AdminStateBlock,
+    AdminStatusPill,
+    type AdminStatusTone,
+} from '../components/admin/shell';
+import { toast } from '../components/modern/ToastNotification';
+import { ROUTES } from '../constants/routes';
+import { useOptionalAdminShell } from '../context/AdminShellContext';
+import { useAuth } from '../hooks/useAuth';
+import { useSecureService } from '../hooks/useSecureService';
+import { cancelDeletion, type DeletedUser } from '../services/accountDeletionService';
+import {
+    approveStudentRequest,
+    denyStudentRequest,
+    getAllAssignmentRequests,
+} from '../services/assignmentManager';
+import { getRecentAuditLogs, logAuditEvent } from '../services/auditService';
+import { getPendingTypeRequests } from '../services/courseTypeService';
+import { database } from '../services/firebase';
+import type { AssignmentRequest } from '../types/assignment.types';
+import type { AuditLogEntry } from '../types/security.types';
+import '../styles/admin-workspace.css';
+import '../components/admin/admin-warm-matte.css';
 
-// Services for stats
-import { getAllUsers } from '../services/userService';
-import { getAllCourses } from '../services/courseManager';
-import { getClasses } from '../services/classManager';
-// @ts-ignore - JS module without type declarations
-import firebaseQueryOptimizer from '../services/firebaseQueryOptimizer';
+type QueueCategory =
+    | 'all'
+    | 'book_review'
+    | 'student_request'
+    | 'course_type'
+    | 'deletion'
+    | 'visibility'
+    | 'session';
 
-interface DashboardStats {
-    totalUsers: number;
-    totalCourses: number;
-    totalClasses: number;
-    totalMaterials: number;
-    loading: boolean;
-}
-
-interface QuickLink {
+interface ActionQueueItem {
     id: string;
+    category: Exclude<QueueCategory, 'all'>;
     title: string;
-    description: string;
-    icon: React.ReactNode;
-    route: string;
-    color: string;
-    bgColor: string;
+    subtitle: string;
+    timestamp: number;
+    statusLabel: string;
+    statusTone: AdminStatusTone;
+    targetRoute: string;
+    rawId: string;
+    metadata: Record<string, string>;
 }
 
-const AdminDashboardPage: React.FC = () => {
-    const { user, profile, logout } = useAuth();
-    const { navigateTo } = useNavigation('admin');
-    const [stats, setStats] = useState<DashboardStats>({
-        totalUsers: 0,
-        totalCourses: 0,
-        totalClasses: 0,
-        totalMaterials: 0,
-        loading: true
+interface DashboardCounts {
+    bookReviews: number;
+    studentRequests: number;
+    courseTypeRequests: number;
+    pendingDeletions: number;
+    unresolvedVisibility: number;
+    activeSessions: number;
+    expiredUnclosedSessions: number;
+}
+
+const ICT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const SESSION_STALE_THRESHOLD_MS = 6 * 60 * 60 * 1000;
+
+const QUEUE_FILTERS: ReadonlyArray<{ id: QueueCategory; label: string }> = [
+    { id: 'all', label: 'All' },
+    { id: 'book_review', label: 'Book Reviews' },
+    { id: 'student_request', label: 'Requests' },
+    { id: 'course_type', label: 'Course Types' },
+    { id: 'deletion', label: 'Deletions' },
+    { id: 'visibility', label: 'Visibility' },
+    { id: 'session', label: 'Sessions' },
+];
+
+function formatIctTimestamp(value: number | string | undefined | null): string {
+    if (value === undefined || value === null || value === '') {
+        return 'Unknown';
+    }
+    const date = typeof value === 'number' ? new Date(value) : new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        return 'Unknown';
+    }
+    return new Intl.DateTimeFormat('en-GB', {
+        timeZone: ICT_TIMEZONE,
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(date);
+}
+
+function resolvePipelineTone(state: string | undefined): AdminStatusTone {
+    switch (state) {
+        case 'healthy':
+            return 'healthy';
+        case 'degraded':
+            return 'warning';
+        case 'reporting_unavailable':
+            return 'danger';
+        case 'no_telemetry':
+        default:
+            return 'neutral';
+    }
+}
+
+function normalizeTimestampMs(value: unknown): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return value;
+    }
+    if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) {
+            return parsed;
+        }
+    }
+    return 0;
+}
+
+function isSessionExpiredUnclosed(session: Record<string, unknown>, now: number): boolean {
+    const status = String(session.status ?? '').toLowerCase();
+    if (status === 'completed' || status === 'ended' || status === 'closed' || status === 'archived') {
+        return false;
+    }
+    const expiresAt = normalizeTimestampMs(session.expiresAt);
+    if (expiresAt > 0 && expiresAt < now) {
+        return true;
+    }
+    const lastActivity =
+        normalizeTimestampMs(session.updatedAt) ||
+        normalizeTimestampMs(session.startedAt) ||
+        normalizeTimestampMs(session.createdAt);
+    return lastActivity > 0 && now - lastActivity > SESSION_STALE_THRESHOLD_MS;
+}
+
+function isSessionLive(session: Record<string, unknown>): boolean {
+    const status = String(session.status ?? '').toLowerCase();
+    return status === 'active' || status === 'waiting' || status === 'in-progress' || status === 'in_progress';
+}
+
+export const AdminDashboardPage: React.FC = () => {
+    const navigate = useNavigate();
+    const adminShell = useOptionalAdminShell();
+    const { user } = useAuth();
+    const { authContext } = useSecureService();
+
+    const [loading, setLoading] = useState(true);
+    const [lastUpdatedAt, setLastUpdatedAt] = useState<number>(Date.now());
+    const [failedSources, setFailedSources] = useState<string[]>([]);
+    const [queueItems, setQueueItems] = useState<ActionQueueItem[]>([]);
+    const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([]);
+    const [activeFilter, setActiveFilter] = useState<QueueCategory>('all');
+    const [selectedItem, setSelectedItem] = useState<ActionQueueItem | null>(null);
+    const [triageBusy, setTriageBusy] = useState(false);
+    const [counts, setCounts] = useState<DashboardCounts>({
+        bookReviews: 0,
+        studentRequests: 0,
+        courseTypeRequests: 0,
+        pendingDeletions: 0,
+        unresolvedVisibility: 0,
+        activeSessions: 0,
+        expiredUnclosedSessions: 0,
     });
 
-    const isSuperAdmin = profile?.role === 'super_admin';
+    const pipelineHealth = adminShell?.pipelineHealth ?? {
+        state: 'no_telemetry' as const,
+        label: 'No telemetry',
+    };
 
-    // Load dashboard statistics
-    useEffect(() => {
-        const loadStats = async () => {
-            try {
-                const [users, courses, classes, tests] = await Promise.all([
-                    getAllUsers().catch(() => []),
-                    getAllCourses().catch(() => []),
-                    getClasses().catch(() => []),
-                    firebaseQueryOptimizer.getAllTests().catch(() => [])
-                ]);
+    const loadDashboard = useCallback(async () => {
+        setLoading(true);
+        const now = Date.now();
 
-                setStats({
-                    totalUsers: users.length,
-                    totalCourses: courses.length,
-                    totalClasses: classes.length,
-                    totalMaterials: tests.length,
-                    loading: false
+        const sourceLabels = [
+            'Student requests',
+            'Course type requests',
+            'Public book reviews',
+            'Unresolved result visibility',
+            'Scheduled deletions',
+            'Live game sessions',
+            'Recent audit activity',
+        ];
+
+        const settled = await Promise.allSettled([
+            getAllAssignmentRequests(),
+            getPendingTypeRequests(),
+            get(ref(database, 'material_catalog/book_indexes/by_visibility/public-library-pending-review')),
+            get(ref(database, 'reports/result_visibility/unresolved')),
+            get(ref(database, 'deleted_users')),
+            get(ref(database, 'game_sessions')),
+            getRecentAuditLogs(8),
+        ]);
+
+        const nextFailed: string[] = [];
+        const nextQueue: ActionQueueItem[] = [];
+        const nextCounts: DashboardCounts = {
+            bookReviews: 0,
+            studentRequests: 0,
+            courseTypeRequests: 0,
+            pendingDeletions: 0,
+            unresolvedVisibility: 0,
+            activeSessions: 0,
+            expiredUnclosedSessions: 0,
+        };
+
+        // 0: Student assignment requests
+        if (settled[0].status === 'fulfilled') {
+            const requests = (settled[0].value as AssignmentRequest[]).filter(
+                (req) => req.status === 'pending'
+            );
+            nextCounts.studentRequests = requests.length;
+            requests.forEach((req) => {
+                nextQueue.push({
+                    id: `student_request:${req.id}`,
+                    category: 'student_request',
+                    title: req.studentEmail || 'Student assignment request',
+                    subtitle: `Requested by teacher ${req.teacherId}`,
+                    timestamp: normalizeTimestampMs(req.requestedAt),
+                    statusLabel: 'Pending request',
+                    statusTone: 'warning',
+                    targetRoute: `${ROUTES.ADMIN_PEOPLE}?tab=requests`,
+                    rawId: req.id,
+                    metadata: {
+                        'Request ID': req.id,
+                        'Student Email': req.studentEmail || 'Unknown',
+                        'Teacher UID': req.teacherId,
+                        'Submitted (ICT)': formatIctTimestamp(req.requestedAt),
+                    },
                 });
-            } catch (error) {
-                console.error('[AdminDashboard] Error loading stats:', error);
-                setStats(prev => ({ ...prev, loading: false }));
+            });
+        } else {
+            nextFailed.push(sourceLabels[0]);
+        }
+
+        // 1: Course type requests
+        if (settled[1].status === 'fulfilled') {
+            const pendingTypes = settled[1].value.filter((item) => item.status === 'pending');
+            nextCounts.courseTypeRequests = pendingTypes.length;
+            pendingTypes.forEach((item) => {
+                nextQueue.push({
+                    id: `course_type:${item.id}`,
+                    category: 'course_type',
+                    title: item.name,
+                    subtitle: `Course type requested by ${item.requestedBy}`,
+                    timestamp: normalizeTimestampMs(item.requestedAt),
+                    statusLabel: 'Pending taxonomy',
+                    statusTone: 'info',
+                    targetRoute: `${ROUTES.ADMIN_MATERIALS}?tab=taxonomy`,
+                    rawId: item.id,
+                    metadata: {
+                        'Request ID': item.id,
+                        'Proposed Name': item.name,
+                        'Requested By': item.requestedBy,
+                        'Requested (ICT)': formatIctTimestamp(item.requestedAt),
+                    },
+                });
+            });
+        } else {
+            nextFailed.push(sourceLabels[1]);
+        }
+
+        // 2: Public book reviews
+        if (settled[2].status === 'fulfilled') {
+            const snap = settled[2].value;
+            const raw = snap.exists() ? (snap.val() as Record<string, Record<string, unknown>>) : {};
+            const entries = Object.entries(raw || {});
+            nextCounts.bookReviews = entries.length;
+            entries.forEach(([bookId, record]) => {
+                const title = String(record?.title ?? record?.name ?? bookId);
+                const owner = String(record?.ownerId ?? record?.createdBy ?? 'Unknown author');
+                const ts = normalizeTimestampMs(record?.submittedAt ?? record?.updatedAt ?? record?.createdAt);
+                nextQueue.push({
+                    id: `book_review:${bookId}`,
+                    category: 'book_review',
+                    title,
+                    subtitle: `Public book review · ${owner}`,
+                    timestamp: ts,
+                    statusLabel: 'Pending review',
+                    statusTone: 'warning',
+                    targetRoute: `${ROUTES.ADMIN_MATERIALS}?tab=reviews`,
+                    rawId: bookId,
+                    metadata: {
+                        'Book ID': bookId,
+                        Title: title,
+                        Owner: owner,
+                        'Submitted (ICT)': formatIctTimestamp(ts),
+                    },
+                });
+            });
+        } else {
+            nextFailed.push(sourceLabels[2]);
+        }
+
+        // 3: Unresolved result visibility
+        if (settled[3].status === 'fulfilled') {
+            const snap = settled[3].value;
+            const raw = snap.exists() ? (snap.val() as Record<string, Record<string, unknown>>) : {};
+            const entries = Object.entries(raw || {});
+            nextCounts.unresolvedVisibility = entries.length;
+            entries.forEach(([resultId, entry]) => {
+                const studentId = String(entry?.studentId ?? 'Unknown student');
+                const clue = String(entry?.strongestKnownSourceClue ?? 'Ownership unresolved');
+                const ts = normalizeTimestampMs(entry?.updatedAt ?? entry?.createdAt);
+                nextQueue.push({
+                    id: `visibility:${resultId}`,
+                    category: 'visibility',
+                    title: `Result ${resultId}`,
+                    subtitle: `Student ${studentId} · ${clue}`,
+                    timestamp: ts,
+                    statusLabel: 'Unresolved visibility',
+                    statusTone: 'danger',
+                    targetRoute: `${ROUTES.ADMIN_HEALTH}?tab=integrity`,
+                    rawId: resultId,
+                    metadata: {
+                        'Result ID': resultId,
+                        'Student UID': studentId,
+                        'Source Clue': clue,
+                        'Updated (ICT)': formatIctTimestamp(ts),
+                    },
+                });
+            });
+        } else {
+            nextFailed.push(sourceLabels[3]);
+        }
+
+        // 4: Scheduled account deletions
+        if (settled[4].status === 'fulfilled') {
+            const snap = settled[4].value;
+            const raw = snap.exists() ? (snap.val() as Record<string, DeletedUser>) : {};
+            const pendingDeletions = Object.entries(raw || {})
+                .map(([key, value]) => ({ ...value, userId: value?.userId || key }))
+                .filter((record) => record.status === 'pending');
+            nextCounts.pendingDeletions = pendingDeletions.length;
+            pendingDeletions.forEach((record) => {
+                nextQueue.push({
+                    id: `deletion:${record.userId}`,
+                    category: 'deletion',
+                    title: record.email || record.userId,
+                    subtitle: `Scheduled deletion · grace ends ${formatIctTimestamp(record.scheduledDeletionAt)}`,
+                    timestamp: normalizeTimestampMs(record.requestedAt),
+                    statusLabel: 'Grace period',
+                    statusTone: 'danger',
+                    targetRoute: `${ROUTES.ADMIN_PEOPLE}?tab=deletions`,
+                    rawId: record.userId,
+                    metadata: {
+                        'User UID': record.userId,
+                        Email: record.email || 'Unknown',
+                        'Requested (ICT)': formatIctTimestamp(record.requestedAt),
+                        'Scheduled Purge (ICT)': formatIctTimestamp(record.scheduledDeletionAt),
+                    },
+                });
+            });
+        } else {
+            nextFailed.push(sourceLabels[4]);
+        }
+
+        // 5: Game sessions (active + expired-unclosed)
+        if (settled[5].status === 'fulfilled') {
+            const snap = settled[5].value;
+            const raw = snap.exists() ? (snap.val() as Record<string, Record<string, unknown>>) : {};
+            Object.entries(raw || {}).forEach(([sessionId, session]) => {
+                if (!session || typeof session !== 'object') return;
+                const expiredUnclosed = isSessionExpiredUnclosed(session, now);
+                const live = isSessionLive(session);
+                if (expiredUnclosed) {
+                    nextCounts.expiredUnclosedSessions += 1;
+                    const code = String(session.sessionCode ?? session.code ?? sessionId);
+                    const ts = normalizeTimestampMs(session.updatedAt ?? session.createdAt);
+                    nextQueue.push({
+                        id: `session:${sessionId}`,
+                        category: 'session',
+                        title: `Session ${code}`,
+                        subtitle: 'Expired unclosed session requires closure',
+                        timestamp: ts,
+                        statusLabel: 'Expired unclosed',
+                        statusTone: 'warning',
+                        targetRoute: ROUTES.ADMIN_SESSIONS,
+                        rawId: sessionId,
+                        metadata: {
+                            'Session ID': sessionId,
+                            Code: code,
+                            Status: String(session.status ?? 'unknown'),
+                            'Last Activity (ICT)': formatIctTimestamp(ts),
+                        },
+                    });
+                } else if (live) {
+                    nextCounts.activeSessions += 1;
+                }
+            });
+        } else {
+            nextFailed.push(sourceLabels[5]);
+        }
+
+        // 6: Recent audit logs
+        if (settled[6].status === 'fulfilled') {
+            setAuditEntries(settled[6].value);
+        } else {
+            nextFailed.push(sourceLabels[6]);
+            setAuditEntries([]);
+        }
+
+        nextQueue.sort((a, b) => b.timestamp - a.timestamp);
+        setCounts(nextCounts);
+        setQueueItems(nextQueue);
+        setFailedSources(nextFailed);
+        setLastUpdatedAt(Date.now());
+        setLoading(false);
+
+        adminShell?.setBadges({
+            operations: nextQueue.length,
+            people: nextCounts.studentRequests + nextCounts.pendingDeletions,
+            materials: nextCounts.bookReviews + nextCounts.courseTypeRequests,
+            sessions: nextCounts.activeSessions + nextCounts.expiredUnclosedSessions,
+        });
+    }, [adminShell]);
+
+    useEffect(() => {
+        void loadDashboard();
+    }, [loadDashboard]);
+
+    const filteredQueue = useMemo(() => {
+        if (activeFilter === 'all') {
+            return queueItems;
+        }
+        return queueItems.filter((item) => item.category === activeFilter);
+    }, [activeFilter, queueItems]);
+
+    const categoryCounts = useMemo(() => {
+        const map: Record<QueueCategory, number> = {
+            all: queueItems.length,
+            book_review: 0,
+            student_request: 0,
+            course_type: 0,
+            deletion: 0,
+            visibility: 0,
+            session: 0,
+        };
+        queueItems.forEach((item) => {
+            map[item.category] += 1;
+        });
+        return map;
+    }, [queueItems]);
+
+    const handleApproveStudentRequest = async (item: ActionQueueItem) => {
+        if (!user?.uid) {
+            toast.error('Administrator session required to approve requests.');
+            return;
+        }
+        setTriageBusy(true);
+        try {
+            const result = await approveStudentRequest(item.rawId, user.uid);
+            if (!result.success) {
+                throw new Error(result.error || 'Could not approve request.');
             }
-        };
-
-        if (user?.uid) {
-            loadStats();
-        }
-    }, [user?.uid]);
-
-    const handleLogout = async () => {
-        await logout();
-        navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
-    };
-
-    const handleSidebarNavigate = (page: string) => {
-        const pageRoutes: Record<string, string> = {
-            dashboard: 'ADMIN_DASHBOARD',
-            materials: 'ADMIN_MATERIALS',
-            users: 'ADMIN_USERS',
-            courses: 'ADMIN_COURSES',
-            classes: 'ADMIN_CLASSES',
-            sessions: 'ADMIN_SESSIONS',
-            settings: 'ADMIN_SETTINGS',
-            backup: 'ADMIN_BACKUP',
-            reports: 'ADMIN_REPORTS',
-        };
-
-        const route = pageRoutes[page];
-        if (route) {
-            navigateTo(route as any, {}, { reason: `admin_nav_${page}` });
+            logAuditEvent(
+                {
+                    action: 'UPDATE',
+                    target: 'student_request',
+                    targetId: item.rawId,
+                    details: { status: 'approved', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.success(`Approved assignment request for ${item.title}.`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to approve request.');
+        } finally {
+            setTriageBusy(false);
         }
     };
 
-    // Quick access links
-    const quickLinks: QuickLink[] = [
-        {
-            id: 'materials',
-            title: 'Materials',
-            description: 'Create and manage tests',
-            icon: <IconFileText size={32} />,
-            route: 'ADMIN_MATERIALS',
-            color: '#6366f1',
-            bgColor: 'rgba(99, 102, 241, 0.1)'
-        },
-        {
-            id: 'users',
-            title: 'User Management',
-            description: 'Manage teachers and students',
-            icon: <IconUsers size={32} />,
-            route: 'ADMIN_USERS',
-            color: '#10b981',
-            bgColor: 'rgba(16, 185, 129, 0.1)'
-        },
-        {
-            id: 'courses',
-            title: 'Courses',
-            description: 'Manage all courses in the system',
-            icon: <IconBook size={32} />,
-            route: 'ADMIN_COURSES',
-            color: '#f59e0b',
-            bgColor: 'rgba(245, 158, 11, 0.1)'
-        },
-        {
-            id: 'classes',
-            title: 'Classes',
-            description: 'View and manage all classes',
-            icon: <IconSchool size={32} />,
-            route: 'ADMIN_CLASSES',
-            color: '#ec4899',
-            bgColor: 'rgba(236, 72, 153, 0.1)'
-        },
-        {
-            id: 'sessions',
-            title: 'Live Sessions',
-            description: 'Monitor active learning sessions',
-            icon: <IconPlayerPlay size={32} />,
-            route: 'SESSIONS',
-            color: '#8b5cf6',
-            bgColor: 'rgba(139, 92, 246, 0.1)'
-        },
-        {
-            id: 'reports',
-            title: 'Production Reports',
-            description: 'Monitor errors, feature usage, and system health',
-            icon: <IconChartBar size={32} />,
-            route: 'ADMIN_REPORTS',
-            color: '#ef4444',
-            bgColor: 'rgba(239, 68, 68, 0.1)'
+    const handleDenyStudentRequest = async (item: ActionQueueItem) => {
+        if (!user?.uid) {
+            toast.error('Administrator session required to deny requests.');
+            return;
         }
-    ];
+        setTriageBusy(true);
+        try {
+            const result = await denyStudentRequest(item.rawId, user.uid);
+            if (!result.success) {
+                throw new Error(result.error || 'Could not deny request.');
+            }
+            logAuditEvent(
+                {
+                    action: 'UPDATE',
+                    target: 'student_request',
+                    targetId: item.rawId,
+                    details: { status: 'denied', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.info(`Denied assignment request for ${item.title}.`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to deny request.');
+        } finally {
+            setTriageBusy(false);
+        }
+    };
 
-    if (!isSuperAdmin) {
-        return (
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-                <h2>Access Denied</h2>
-                <p>This page is only accessible to super administrators.</p>
-            </div>
-        );
-    }
+    const handleCancelScheduledDeletion = async (item: ActionQueueItem) => {
+        setTriageBusy(true);
+        try {
+            await cancelDeletion(item.rawId);
+            logAuditEvent(
+                {
+                    action: 'UPDATE',
+                    target: 'account_deletion',
+                    targetId: item.rawId,
+                    details: { status: 'cancelled', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.success(`Cancelled scheduled deletion for ${item.title}.`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to cancel deletion.');
+        } finally {
+            setTriageBusy(false);
+        }
+    };
+
+    const pendingReviewsAndRequests =
+        counts.bookReviews + counts.studentRequests + counts.courseTypeRequests;
+    const integrityAndDeletions = counts.unresolvedVisibility + counts.pendingDeletions;
+    const totalSessionsAttention = counts.activeSessions + counts.expiredUnclosedSessions;
+
+    const reviewsTarget =
+        counts.bookReviews > 0
+            ? `${ROUTES.ADMIN_MATERIALS}?tab=reviews`
+            : `${ROUTES.ADMIN_PEOPLE}?tab=requests`;
+
+    const integrityTarget =
+        counts.unresolvedVisibility > 0
+            ? `${ROUTES.ADMIN_HEALTH}?tab=integrity`
+            : `${ROUTES.ADMIN_PEOPLE}?tab=deletions`;
+
+    const pipelineTone = resolvePipelineTone(pipelineHealth.state);
 
     return (
-        <AdminLayout
-            pageTitle="Dashboard"
-            currentPage="dashboard"
-            onNavigate={handleSidebarNavigate}
-            onLogout={handleLogout}
-            userRole={profile?.role}
-        >
-            <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-                {/* Welcome Header */}
-                <div style={{ marginBottom: '2rem' }}>
-                    <h1 style={{
-                        fontSize: '2rem',
-                        fontWeight: '700',
-                        background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        marginBottom: '0.5rem'
-                    }}>
-                        Welcome back, {profile?.displayName || 'Admin'} 👋
-                    </h1>
-                    <p style={{ color: '#64748b', fontSize: '1rem' }}>
-                        Here's an overview of your learning platform
-                    </p>
+        <div className="admin-workspace-stage">
+            <AdminPageHeader
+                title="Operations"
+                meta={
+                    <span className="admin-tabular-nums">
+                        Updated {formatIctTimestamp(lastUpdatedAt)} ICT
+                    </span>
+                }
+                actions={
+                    <button
+                        type="button"
+                        className="admin-wm-btn"
+                        onClick={() => void loadDashboard()}
+                        disabled={loading}
+                    >
+                        <IconRefresh size={15} stroke={1.85} aria-hidden="true" />
+                        <span>Refresh</span>
+                    </button>
+                }
+            />
+
+            {failedSources.length > 0 && (
+                <AdminStateBlock
+                    variant="partial"
+                    title="Some live signals could not be loaded"
+                    detail={`Unavailable sources: ${failedSources.join(', ')}. Counts reflect loaded sources only.`}
+                    onRetry={() => void loadDashboard()}
+                />
+            )}
+
+            {/* 4-Pillar Live Platform Pulse Strip */}
+            <section
+                className="admin-pulse-strip"
+                aria-label="Live platform pulse"
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                    gap: '12px',
+                }}
+            >
+                <button
+                    type="button"
+                    className="admin-sheet"
+                    onClick={() => navigate(ROUTES.ADMIN_HEALTH)}
+                    style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                    }}
+                >
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <span className="admin-wm-muted">Observability Pipeline</span>
+                        <IconActivityHeartbeat size={16} stroke={1.8} aria-hidden="true" />
+                    </div>
+                    <div>
+                        <AdminStatusPill tone={pipelineTone} label={pipelineHealth.label} />
+                    </div>
+                    <span className="admin-wm-dim">Health &amp; Audit</span>
+                </button>
+
+                <button
+                    type="button"
+                    className="admin-sheet"
+                    onClick={() => navigate(reviewsTarget)}
+                    style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                    }}
+                >
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <span className="admin-wm-muted">Pending Reviews &amp; Requests</span>
+                        <IconClipboardCheck size={16} stroke={1.8} aria-hidden="true" />
+                    </div>
+                    <div className="admin-wm-group" style={{ gap: '8px' }}>
+                        <strong className="admin-tabular-nums" style={{ fontSize: '1.375rem' }}>
+                            {pendingReviewsAndRequests}
+                        </strong>
+                        <AdminStatusPill
+                            tone={pendingReviewsAndRequests > 0 ? 'warning' : 'neutral'}
+                            label={`${counts.bookReviews} books · ${counts.studentRequests} requests`}
+                        />
+                    </div>
+                    <span className="admin-wm-dim">{counts.courseTypeRequests} course types pending</span>
+                </button>
+
+                <button
+                    type="button"
+                    className="admin-sheet"
+                    onClick={() => navigate(integrityTarget)}
+                    style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                    }}
+                >
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <span className="admin-wm-muted">Integrity &amp; Deletions</span>
+                        <IconShieldExclamation size={16} stroke={1.8} aria-hidden="true" />
+                    </div>
+                    <div className="admin-wm-group" style={{ gap: '8px' }}>
+                        <strong className="admin-tabular-nums" style={{ fontSize: '1.375rem' }}>
+                            {integrityAndDeletions}
+                        </strong>
+                        <AdminStatusPill
+                            tone={integrityAndDeletions > 0 ? 'danger' : 'neutral'}
+                            label={`${counts.unresolvedVisibility} visibility · ${counts.pendingDeletions} deletions`}
+                        />
+                    </div>
+                    <span className="admin-wm-dim">Ownership &amp; grace queue</span>
+                </button>
+
+                <div
+                    className="admin-sheet"
+                    style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                    }}
+                >
+                    <button
+                        type="button"
+                        onClick={() => navigate(ROUTES.ADMIN_SESSIONS)}
+                        style={{
+                            border: 0,
+                            background: 'transparent',
+                            padding: 0,
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            color: 'inherit',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                        }}
+                    >
+                        <div className="admin-wm-group admin-wm-group--between">
+                            <span className="admin-wm-muted">Live Sessions &amp; Recovery</span>
+                            <IconBroadcast size={16} stroke={1.8} aria-hidden="true" />
+                        </div>
+                        <div className="admin-wm-group" style={{ gap: '8px' }}>
+                            <strong className="admin-tabular-nums" style={{ fontSize: '1.375rem' }}>
+                                {totalSessionsAttention}
+                            </strong>
+                            <AdminStatusPill
+                                tone={counts.expiredUnclosedSessions > 0 ? 'warning' : 'neutral'}
+                                label={`${counts.activeSessions} live · ${counts.expiredUnclosedSessions} unclosed`}
+                            />
+                        </div>
+                    </button>
+                    <div className="admin-wm-group admin-wm-group--between">
+                        <button
+                            type="button"
+                            className="admin-entity-link"
+                            onClick={() => navigate(ROUTES.ADMIN_SESSIONS)}
+                        >
+                            <span>Open Live Sessions</span>
+                            <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            className="admin-entity-link"
+                            onClick={() => navigate(ROUTES.ADMIN_BACKUP)}
+                        >
+                            <IconDatabase size={13} stroke={1.9} aria-hidden="true" />
+                            <span>Backup</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            {/* Unified Action Queue */}
+            <section className="admin-sheet admin-wm-stack" aria-labelledby="ops-action-queue-heading">
+                <div className="admin-wm-group admin-wm-group--between">
+                    <h2 id="ops-action-queue-heading" className="admin-wm-section-title">
+                        Action Queue
+                    </h2>
+                    <span className="admin-wm-dim admin-tabular-nums">
+                        {filteredQueue.length} of {queueItems.length} items
+                    </span>
                 </div>
 
-                {/* Statistics Cards */}
-                <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                    gap: '1rem',
-                    marginBottom: '2rem'
-                }}>
-                    {[
-                        { label: 'Total Users', value: stats.totalUsers, icon: <IconUsers size={24} />, color: '#6366f1' },
-                        { label: 'Courses', value: stats.totalCourses, icon: <IconBook size={24} />, color: '#10b981' },
-                        { label: 'Classes', value: stats.totalClasses, icon: <IconSchool size={24} />, color: '#f59e0b' },
-                        { label: 'Materials', value: stats.totalMaterials, icon: <IconFileText size={24} />, color: '#ec4899' }
-                    ].map((stat) => (
-                        <Card key={stat.label} variant="glass" style={{ padding: '1.5rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                                <div style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '12px',
-                                    background: `${stat.color}15`,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: stat.color
-                                }}>
-                                    {stat.icon}
-                                </div>
-                                <div>
-                                    <div style={{
-                                        fontSize: '1.75rem',
-                                        fontWeight: '700',
-                                        color: '#1e293b'
-                                    }}>
-                                        {stats.loading ? '...' : stat.value}
-                                    </div>
-                                    <div style={{ fontSize: '0.875rem', color: '#64748b' }}>
-                                        {stat.label}
-                                    </div>
-                                </div>
-                            </div>
-                        </Card>
+                <div className="admin-chip-row" role="group" aria-label="Filter action queue">
+                    {QUEUE_FILTERS.map((filter) => (
+                        <button
+                            key={filter.id}
+                            type="button"
+                            className="admin-chip"
+                            aria-pressed={activeFilter === filter.id}
+                            onClick={() => setActiveFilter(filter.id)}
+                        >
+                            <span>{filter.label}</span>
+                            <span className="admin-tabular-nums">{categoryCounts[filter.id]}</span>
+                        </button>
                     ))}
                 </div>
 
-                {/* Quick Access Section */}
-                <div style={{ marginBottom: '2rem' }}>
-                    <h2 style={{
-                        fontSize: '1.25rem',
-                        fontWeight: '600',
-                        color: '#1e293b',
-                        marginBottom: '1rem'
-                    }}>
-                        Quick Access
+                {loading && queueItems.length === 0 ? (
+                    <AdminStateBlock variant="loading" title="Loading live queue" compact />
+                ) : filteredQueue.length === 0 ? (
+                    <AdminStateBlock
+                        variant="empty"
+                        title="No pending items in this queue"
+                        compact
+                    />
+                ) : (
+                    <AdminLedgerTable label="Operations action queue">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Status</th>
+                                    <th>Recorded (ICT)</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filteredQueue.map((item) => (
+                                    <tr key={item.id}>
+                                        <td>
+                                            <button
+                                                type="button"
+                                                className="admin-entity-link"
+                                                onClick={() => setSelectedItem(item)}
+                                            >
+                                                {item.title}
+                                            </button>
+                                            <div className="admin-wm-dim">{item.subtitle}</div>
+                                        </td>
+                                        <td>
+                                            <AdminStatusPill tone={item.statusTone} label={item.statusLabel} />
+                                        </td>
+                                        <td className="admin-tabular-nums">
+                                            {formatIctTimestamp(item.timestamp)}
+                                        </td>
+                                        <td>
+                                            <button
+                                                type="button"
+                                                className="admin-wm-btn admin-wm-btn--sm"
+                                                onClick={() => setSelectedItem(item)}
+                                            >
+                                                Inspect
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </AdminLedgerTable>
+                )}
+            </section>
+
+            {/* Recent Audit Activity */}
+            <section className="admin-sheet admin-wm-stack" aria-labelledby="ops-audit-heading">
+                <div className="admin-wm-group admin-wm-group--between">
+                    <h2 id="ops-audit-heading" className="admin-wm-section-title">
+                        Recent Audit Activity
                     </h2>
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                        gap: '1rem'
-                    }}>
-                        {quickLinks.map((link) => (
-                            <div
-                                key={link.id}
-                                style={{
-                                    padding: '1.5rem',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s ease',
-                                    border: '1px solid transparent',
-                                    background: 'rgba(255, 255, 255, 0.8)',
-                                    backdropFilter: 'blur(12px)',
-                                    borderRadius: '16px',
-                                    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
-                                }}
-                                onClick={() => navigateTo(link.route as any, {}, { reason: `dashboard_quick_${link.id}` })}
-                                onMouseEnter={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                    e.currentTarget.style.borderColor = link.color;
-                                    e.currentTarget.style.boxShadow = '0 10px 25px -5px rgba(0, 0, 0, 0.1)';
-                                }}
-                                onMouseLeave={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.borderColor = 'transparent';
-                                    e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.05)';
-                                }}
-                            >
-                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
-                                    <div style={{
-                                        width: '56px',
-                                        height: '56px',
-                                        borderRadius: '12px',
-                                        background: link.bgColor,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: link.color,
-                                        flexShrink: 0
-                                    }}>
-                                        {link.icon}
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                        <div style={{
-                                            fontSize: '1.1rem',
-                                            fontWeight: '600',
-                                            color: '#1e293b',
-                                            marginBottom: '0.25rem',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '0.5rem'
-                                        }}>
-                                            {link.title}
-                                            <IconArrowRight size={16} style={{ color: '#94a3b8' }} />
-                                        </div>
-                                        <div style={{ fontSize: '0.875rem', color: '#64748b' }}>
-                                            {link.description}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
+                    <button
+                        type="button"
+                        className="admin-entity-link"
+                        onClick={() => navigate(`${ROUTES.ADMIN_HEALTH}?tab=audit`)}
+                    >
+                        <span>Full Audit Trail</span>
+                        <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
+                    </button>
                 </div>
 
-                {/* Recent Activity Placeholder */}
-                <Card variant="glass" style={{ padding: '1.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                        <IconChartBar size={24} style={{ color: '#6366f1' }} />
-                        <h2 style={{
-                            fontSize: '1.125rem',
-                            fontWeight: '600',
-                            color: '#1e293b',
-                            margin: 0
-                        }}>
-                            Recent Activity
-                        </h2>
+                {loading && auditEntries.length === 0 ? (
+                    <AdminStateBlock variant="loading" title="Loading audit trail" compact />
+                ) : auditEntries.length === 0 ? (
+                    <AdminStateBlock variant="empty" title="No audit events recorded yet" compact />
+                ) : (
+                    <AdminLedgerTable label="Recent audit activity">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time (ICT)</th>
+                                    <th>Action</th>
+                                    <th>Target</th>
+                                    <th>Actor</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {auditEntries.map((entry) => (
+                                    <tr key={entry.id}>
+                                        <td className="admin-tabular-nums">
+                                            {formatIctTimestamp(entry.timestamp)}
+                                        </td>
+                                        <td>
+                                            <AdminStatusPill
+                                                tone={
+                                                    entry.action === 'DELETE' || entry.action === 'ACCESS_DENIED'
+                                                        ? 'danger'
+                                                        : entry.action === 'ROLE_CHANGE' || entry.action === 'STATUS_CHANGE'
+                                                            ? 'warning'
+                                                            : 'neutral'
+                                                }
+                                                label={entry.action}
+                                            />
+                                        </td>
+                                        <td>
+                                            <span>{entry.target}</span>
+                                            {entry.targetId ? (
+                                                <span className="admin-wm-dim"> · {entry.targetId}</span>
+                                            ) : null}
+                                        </td>
+                                        <td>
+                                            {entry.userId && entry.userId !== 'anonymous' ? (
+                                                <button
+                                                    type="button"
+                                                    className="admin-entity-link"
+                                                    onClick={() =>
+                                                        navigate(
+                                                            `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(entry.userId)}`
+                                                        )
+                                                    }
+                                                >
+                                                    {entry.userId}
+                                                </button>
+                                            ) : (
+                                                <span className="admin-wm-dim">anonymous</span>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </AdminLedgerTable>
+                )}
+            </section>
+
+            {/* Inline Contextual Triage Inspector */}
+            <AdminContextualInspector
+                open={Boolean(selectedItem)}
+                title={selectedItem?.title ?? 'Queue Item'}
+                subtitle={selectedItem?.subtitle}
+                onClose={() => setSelectedItem(null)}
+                footer={
+                    selectedItem ? (
+                        <div className="admin-decision-group">
+                            {selectedItem.category === 'student_request' && (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="admin-wm-btn admin-wm-btn--primary"
+                                        disabled={triageBusy}
+                                        onClick={() => void handleApproveStudentRequest(selectedItem)}
+                                    >
+                                        <IconCheck size={15} stroke={1.9} aria-hidden="true" />
+                                        <span>Approve</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="admin-wm-btn admin-wm-btn--danger"
+                                        disabled={triageBusy}
+                                        onClick={() => void handleDenyStudentRequest(selectedItem)}
+                                    >
+                                        <IconX size={15} stroke={1.9} aria-hidden="true" />
+                                        <span>Deny</span>
+                                    </button>
+                                </>
+                            )}
+                            {selectedItem.category === 'deletion' && (
+                                <button
+                                    type="button"
+                                    className="admin-wm-btn admin-wm-btn--primary"
+                                    disabled={triageBusy}
+                                    onClick={() => void handleCancelScheduledDeletion(selectedItem)}
+                                >
+                                    <span>Cancel Scheduled Deletion</span>
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="admin-wm-btn"
+                                disabled={triageBusy}
+                                onClick={() => {
+                                    const destination = selectedItem.targetRoute;
+                                    setSelectedItem(null);
+                                    navigate(destination);
+                                }}
+                            >
+                                <span>Open Workspace</span>
+                                <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
+                            </button>
+                        </div>
+                    ) : undefined
+                }
+            >
+                {selectedItem && (
+                    <div className="admin-wm-stack">
+                        <div>
+                            <AdminStatusPill
+                                tone={selectedItem.statusTone}
+                                label={selectedItem.statusLabel}
+                            />
+                        </div>
+                        <dl className="admin-kv-grid">
+                            {Object.entries(selectedItem.metadata).map(([label, value]) => (
+                                <div key={label}>
+                                    <dt>{label}</dt>
+                                    <dd>{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
                     </div>
-                    <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-                        Activity tracking and analytics coming soon. Check back for insights on user engagement,
-                        session completions, and learning progress across your platform.
-                    </p>
-                </Card>
-            </div>
-        </AdminLayout>
+                )}
+            </AdminContextualInspector>
+        </div>
     );
 };
 
