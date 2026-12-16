@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildDecisionInboxItems,
+    buildDeskDayAgenda,
     buildFanScheduleCards,
+    buildTeacherHomeStats,
+    formatDeskDuration,
+    formatOrdinalDay,
     formatRecentResultScore,
     formatRelativeAge,
 } from './teacherHomeModel';
@@ -190,5 +194,240 @@ describe('teacherHomeModel', () => {
         expect(formatRecentResultScore({ bandScore: 0, thcsData: { scaledScore: 8.5 } } as any)).toBe('8.5/10');
         expect(formatRecentResultScore({ bandScore: 0, totalScore: 34, maxScore: 40 } as any)).toBe('34/40');
         expect(formatRecentResultScore({ bandScore: 0, totalScore: 0, maxScore: 0, percentage: 88.4 } as any)).toBe('88%');
+    });
+
+    it('formats ordinal days cleanly across 1st/2nd/3rd/11th-13th/21st/31st boundaries', () => {
+        expect(formatOrdinalDay(1)).toBe('1st');
+        expect(formatOrdinalDay(2)).toBe('2nd');
+        expect(formatOrdinalDay(3)).toBe('3rd');
+        expect(formatOrdinalDay(4)).toBe('4th');
+        expect(formatOrdinalDay(11)).toBe('11th');
+        expect(formatOrdinalDay(12)).toBe('12th');
+        expect(formatOrdinalDay(13)).toBe('13th');
+        expect(formatOrdinalDay(17)).toBe('17th');
+        expect(formatOrdinalDay(21)).toBe('21st');
+        expect(formatOrdinalDay(22)).toBe('22nd');
+        expect(formatOrdinalDay(23)).toBe('23rd');
+        expect(formatOrdinalDay(31)).toBe('31st');
+    });
+
+    it('builds chronological DeskDayAgenda entries with editorial heading, semantic dots, and overdue fallback', () => {
+        const nowMs = new Date('2026-12-17T08:00:00+07:00').getTime();
+        const occurrences = [
+            {
+                occurrenceId: 'ev-speaking__2026-12-17',
+                eventId: 'ev-speaking',
+                teacherId: 't1',
+                title: 'Speaking practice',
+                localDate: '2026-12-17',
+                startMinute: 1170,
+                durationMinutes: 60,
+                startAtMs: new Date('2026-12-17T19:30:00+07:00').getTime(),
+                endAtMs: new Date('2026-12-17T20:30:00+07:00').getTime(),
+                target: { kind: 'private' as const },
+                isPast: false,
+            },
+            {
+                occurrenceId: 'ev-reading__2026-12-17',
+                eventId: 'ev-reading',
+                teacherId: 't1',
+                title: 'IELTS Reading class',
+                localDate: '2026-12-17',
+                startMinute: 540,
+                durationMinutes: 90,
+                startAtMs: new Date('2026-12-17T09:00:00+07:00').getTime(),
+                endAtMs: new Date('2026-12-17T10:30:00+07:00').getTime(),
+                target: { kind: 'class' as const, id: 'cls-1', label: 'IELTS 6.5' },
+                isPast: false,
+            },
+        ];
+
+        const deadlines = [
+            {
+                homeworkId: 'hw-writing',
+                title: 'Review writing assignments',
+                dueDateMs: new Date('2026-12-17T14:00:00+07:00').getTime(),
+                localDate: '2026-12-17',
+                dueTimeLabel: '14:00',
+                targetLabel: 'IELTS 6.5',
+                isOverdue: false,
+            },
+            {
+                homeworkId: 'hw-overdue',
+                title: 'Overdue Midterm',
+                dueDateMs: new Date('2026-12-14T12:00:00+07:00').getTime(),
+                localDate: '2026-12-14',
+                dueTimeLabel: '12:00',
+                targetLabel: 'Grade 9',
+                isOverdue: true,
+            },
+        ];
+
+        const populated = buildDeskDayAgenda({
+            selectedDay: '2026-12-17',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences,
+            deadlines,
+            homeworkRows: [],
+            classes: [],
+        });
+
+        expect(populated.dayNumber).toBe(17);
+        expect(populated.ordinalHeading).toBe('NOTES FOR THE 17TH');
+        expect(populated.selectedDayCount).toBe(3);
+        expect(populated.isShowingFallback).toBe(false);
+        expect(populated.entries.map((entry) => `${entry.dotTone}:${entry.timeLabel}:${entry.title}`)).toEqual([
+            'sage:09:00:IELTS Reading class',
+            'amber:14:00:Review writing assignments',
+            'slate:19:30:Speaking practice',
+        ]);
+
+        const emptySelected = buildDeskDayAgenda({
+            selectedDay: '2026-12-20',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences,
+            deadlines,
+            homeworkRows: [],
+            classes: [],
+        });
+
+        expect(emptySelected.ordinalHeading).toBe('NOTES FOR THE 20TH');
+        expect(emptySelected.selectedDayCount).toBe(0);
+        expect(emptySelected.overdueCount).toBe(1);
+        expect(emptySelected.isShowingFallback).toBe(true);
+        expect(emptySelected.fallbackLabel).toBe('Overdue deadlines');
+        expect(emptySelected.entries[0]?.dotTone).toBe('terra');
+        expect(emptySelected.entries[0]?.timeLabel).toBe('Overdue · Dec 14');
+
+        const pastEmpty = buildDeskDayAgenda({
+            selectedDay: '2026-12-10',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences: [],
+            deadlines: [],
+            homeworkRows: [],
+            classes: [],
+        });
+
+        expect(pastEmpty.ordinalHeading).toBe('NOTES FOR THE 10TH');
+        expect(pastEmpty.selectedDayCount).toBe(0);
+        expect(pastEmpty.entries).toHaveLength(0);
+    });
+
+    it('formats foreground desk durations and computes period-scoped TeacherHomeStats', () => {
+        expect(formatDeskDuration(0)).toBe('0m');
+        expect(formatDeskDuration(40)).toBe('<1m');
+        expect(formatDeskDuration(15 * 60)).toBe('15m');
+        expect(formatDeskDuration(120 * 60)).toBe('2h');
+        expect(formatDeskDuration(95 * 60)).toBe('1h 35m');
+
+        const classes = [
+            {
+                id: 'cls-1',
+                name: 'IELTS 6.5',
+                classCode: 'ABC123',
+                status: 'active' as const,
+                studentIds: ['stu-1', 'stu-2', 'stu-3'],
+                pendingRequestCount: 0,
+                createdAt: 1,
+                studentCount: 3,
+                activeAssignments: 1,
+                completedAssignments: 0,
+                studentActivity: [
+                    { uid: 'stu-1', isOnline: true, lastActiveAt: new Date('2026-12-17T09:00:00+07:00').getTime() },
+                    { uid: 'stu-2', isOnline: false, lastActiveAt: new Date('2026-12-03T10:00:00+07:00').getTime() },
+                    { uid: 'stu-3', isOnline: false, lastActiveAt: new Date('2026-11-20T10:00:00+07:00').getTime() },
+                ],
+            },
+        ];
+
+        const homeworkRows = [
+            {
+                id: 'hw-week',
+                status: 'active',
+                archived: false,
+                createdAt: new Date('2026-12-15T10:00:00+07:00').getTime(),
+                scheduling: { availableFrom: new Date('2026-12-15T10:00:00+07:00').getTime() },
+                stats: { submitted: 3, totalAssigned: 4 },
+            } as any,
+            {
+                id: 'hw-month',
+                status: 'active',
+                archived: false,
+                createdAt: new Date('2026-12-02T10:00:00+07:00').getTime(),
+                scheduling: { availableFrom: new Date('2026-12-02T10:00:00+07:00').getTime() },
+                stats: { submitted: 1, totalAssigned: 4 },
+            } as any,
+            {
+                id: 'hw-archived',
+                status: 'closed',
+                archived: true,
+                createdAt: new Date('2026-12-16T10:00:00+07:00').getTime(),
+            } as any,
+        ];
+
+        const weekStats = buildTeacherHomeStats({
+            period: 'week',
+            todayKey: '2026-12-17',
+            writingGradedCount: 6,
+            writingTotalCount: 10,
+            writingPendingCount: 4,
+            speakingGradedCount: 3,
+            speakingTotalCount: 4,
+            speakingPendingCount: 1,
+            writingActivity: [],
+            resultActivity: [
+                { studentId: 'stu-3', timestampMs: new Date('2026-12-16T11:00:00+07:00').getTime() },
+            ],
+            homeworkRows,
+            classes,
+            todaySeconds: 2700,
+            weekSeconds: 5400,
+            monthSeconds: 14_400,
+        });
+
+        expect(weekStats.writing).toEqual({ gradedCount: 6, totalCount: 10, pendingCount: 4, percent: 60 });
+        expect(weekStats.speaking).toEqual({ gradedCount: 3, totalCount: 4, pendingCount: 1, percent: 75 });
+        expect(weekStats.homework).toEqual({
+            assignedInPeriod: 1,
+            activeTotal: 2,
+            submittedCount: 4,
+            assignedSlotsCount: 8,
+            submissionPercent: 50,
+        });
+        // stu-1 (online) + stu-3 (submitted result Dec 16) = 2 active of 3 enrolled this week
+        expect(weekStats.students).toEqual({ activeInPeriod: 2, onlineNow: 1, totalUnique: 3, percent: 67 });
+        expect(weekStats.onlineTime.formattedToday).toBe('45m');
+        expect(weekStats.onlineTime.formattedPeriod).toBe('1h 30m');
+
+        const monthStats = buildTeacherHomeStats({
+            period: 'month',
+            todayKey: '2026-12-17',
+            writingGradedCount: 6,
+            writingTotalCount: 10,
+            writingPendingCount: 4,
+            writingActivity: [],
+            resultActivity: [
+                { studentId: 'stu-3', timestampMs: new Date('2026-12-16T11:00:00+07:00').getTime() },
+            ],
+            homeworkRows,
+            classes,
+            todaySeconds: 2700,
+            weekSeconds: 5400,
+            monthSeconds: 14_400,
+        });
+
+        expect(monthStats.homework).toEqual({
+            assignedInPeriod: 2,
+            activeTotal: 2,
+            submittedCount: 4,
+            assignedSlotsCount: 8,
+            submissionPercent: 50,
+        });
+        // All 3 students active in December (stu-2 lastActiveAt Dec 3)
+        expect(monthStats.students).toEqual({ activeInPeriod: 3, onlineNow: 1, totalUnique: 3, percent: 100 });
+        expect(monthStats.onlineTime.formattedPeriod).toBe('4h');
     });
 });

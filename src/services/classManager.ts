@@ -558,9 +558,16 @@ export async function getClass(classId: string): Promise<ClassSession | null> {
   }
 }
 
+export interface TeacherClassStudentActivity {
+  readonly uid: string;
+  readonly isOnline: boolean;
+  readonly lastActiveAt: number;
+}
+
 export interface TeacherClassWithMembers extends ClassSummary {
   studentIds: string[];
   pendingRequestCount: number;
+  studentActivity?: readonly TeacherClassStudentActivity[];
 }
 
 /**
@@ -597,17 +604,33 @@ export async function getTeacherClassesWithMembers(
       }
 
       const normalized = normalizeClassSession(id, cls);
+      const activeStudentEntries = Object.entries(normalized.students || {})
+        .filter(([, student]) => student.status !== 'removed' && student.status !== 'pending_approval');
+
       const studentIds = Array.from(new Set(
-        Object.entries(normalized.students || {})
-          .filter(([, student]) => student.status !== 'removed' && student.status !== 'pending_approval')
+        activeStudentEntries
           .map(([key, student]) => student.uid || key)
           .filter(Boolean)
       ));
+
+      const activityByUid = new Map<string, TeacherClassStudentActivity>();
+      for (const [key, student] of activeStudentEntries) {
+        const uid = student.uid || key;
+        if (!uid) continue;
+        const prev = activityByUid.get(uid);
+        const isOnline = Boolean(student.isOnline) || Boolean(prev?.isOnline);
+        const lastActiveAt = Math.max(
+          typeof student.lastActiveAt === 'number' && Number.isFinite(student.lastActiveAt) ? student.lastActiveAt : 0,
+          prev?.lastActiveAt ?? 0,
+        );
+        activityByUid.set(uid, { uid, isOnline, lastActiveAt });
+      }
 
       classes.push({
         ...buildClassSummary(id, cls),
         studentIds,
         pendingRequestCount: Object.values(normalized.students).filter(student => student.status === 'pending_approval').length,
+        studentActivity: [...activityByUid.values()],
       });
     }
 

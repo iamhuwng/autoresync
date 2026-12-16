@@ -34,20 +34,23 @@ import {
     type HomeScheduleDeadline,
     type TeacherSchedulePayloadWithTargets,
 } from '../components/teacher-schedule/scheduleUtils';
-import { TactileMonthCalendar } from '../components/teacher-home/TactileMonthCalendar';
-import { FanningScheduleDeck } from '../components/teacher-home/FanningScheduleDeck';
+import { DeskCalendarCard, DeskNotesDeck } from '../components/teacher-home/DeskSchedulePlanner';
 import { DecisionInbox, type DecisionMutationResult } from '../components/teacher-home/DecisionInbox';
+import { TeacherStatsPanel } from '../components/teacher-home/TeacherStatsPanel';
 import { PocketFoldersRow } from '../components/teacher-home/PocketFoldersRow';
 import {
     TEACHER_HOME_ORIGIN,
     buildDecisionInboxItems,
-    buildFanScheduleCards,
+    buildDeskDayAgenda,
+    buildTeacherHomeStats,
     type DecisionInboxItem,
-    type FanScheduleCard,
     type FanScheduleCardAction,
+    type TeacherStatsPeriod,
 } from '../components/teacher-home/teacherHomeModel';
 import {
+    usePlaceholderAiConnectionStatus,
     usePendingClassJoinRequests,
+    useTeacherDeskOnlineTime,
     useTeacherRecentResults,
 } from '../components/teacher-home/useTeacherHomeData';
 import '../styles/teacher-workspace.css';
@@ -85,15 +88,18 @@ function TeacherHomeContent() {
     const todayKey = getTodayVietnamKey(nowMs);
     const [monthAnchor, setMonthAnchor] = useState<string>(() => getFirstOfVietnamMonth(todayKey));
     const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>(() => todayKey);
-    const [pinnedCardId, setPinnedCardId] = useState<string | null>(null);
     const [dismissedDecisionIds, setDismissedDecisionIds] = useState<ReadonlySet<string>>(() => new Set());
     const [modalState, setModalState] = useState<ModalState>({ kind: 'closed' });
+    const [statsPeriod, setStatsPeriod] = useState<TeacherStatsPeriod>('week');
     const [homeView, setHomeView] = useState<'overview' | 'work'>('overview');
     const viewport = useRef<HTMLDivElement>(null);
 
     const attention = useTeacherHomeAttention(user?.uid ?? '', attentionRequest);
     const drafts = useTeacherDrafts({ userId: user?.uid ?? '', enabled: Boolean(user?.uid), scope: 'thcs-writing' });
     const recentResults = useTeacherRecentResults(user?.uid ?? '', resultsRequest);
+    const deskOnlineTime = useTeacherDeskOnlineTime(user?.uid ?? '', todayKey);
+    // PLACEHOLDER (#489 / BYO AI M1): Platform AI is currently always on by default; swap to owner-aware `useAIStatus()` once BYO AI merges.
+    const aiConnection = usePlaceholderAiConnectionStatus(Boolean(user?.uid));
     const pendingJoinRequests = usePendingClassJoinRequests(
         user?.uid ?? '',
         classes.status,
@@ -222,25 +228,22 @@ function TeacherHomeContent() {
         return map;
     }, [homeDeadlines]);
 
-    const fanCards = useMemo(
+    const deskDayAgenda = useMemo(
         () =>
-            buildFanScheduleCards({
+            buildDeskDayAgenda({
                 selectedDay: selectedScheduleDay,
                 todayKey,
                 nowMs,
                 occurrences: scheduleOccurrences,
-                eventsById: scheduleEventsById,
                 deadlines: homeDeadlines,
                 homeworkRows: attention.homework.rows,
                 classes: classes.rows,
-                limit: 3,
             }),
         [
             selectedScheduleDay,
             todayKey,
             nowMs,
             scheduleOccurrences,
-            scheduleEventsById,
             homeDeadlines,
             attention.homework.rows,
             classes.rows,
@@ -267,6 +270,44 @@ function TeacherHomeContent() {
         ],
     );
 
+    const homeStats = useMemo(
+        () =>
+            buildTeacherHomeStats({
+                period: statsPeriod,
+                todayKey,
+                writingGradedCount: attention.writingOverview.gradedCount,
+                writingTotalCount: attention.writingOverview.totalCount,
+                writingPendingCount: attention.writing.rows.length,
+                speakingGradedCount: recentResults.speakingSummary.gradedCount,
+                speakingTotalCount: recentResults.speakingSummary.totalCount,
+                speakingPendingCount: recentResults.speakingSummary.pendingCount,
+                writingActivity: attention.writingOverview.activityEntries,
+                resultActivity: recentResults.activityEntries,
+                homeworkRows: attention.homework.rows,
+                classes: classes.rows,
+                todaySeconds: deskOnlineTime.todaySeconds,
+                weekSeconds: deskOnlineTime.weekSeconds,
+                monthSeconds: deskOnlineTime.monthSeconds,
+            }),
+        [
+            statsPeriod,
+            todayKey,
+            attention.writingOverview.gradedCount,
+            attention.writingOverview.totalCount,
+            attention.writing.rows.length,
+            recentResults.speakingSummary.gradedCount,
+            recentResults.speakingSummary.totalCount,
+            recentResults.speakingSummary.pendingCount,
+            attention.writingOverview.activityEntries,
+            recentResults.activityEntries,
+            attention.homework.rows,
+            classes.rows,
+            deskOnlineTime.todaySeconds,
+            deskOnlineTime.weekSeconds,
+            deskOnlineTime.monthSeconds,
+        ],
+    );
+
     const attentionLoading =
         [attention.writing, attention.homework, classes].some((state) => state.status === 'loading') ||
         pendingJoinRequests.status === 'loading';
@@ -289,24 +330,13 @@ function TeacherHomeContent() {
     const handleSelectDay = (dayKey: string) => {
         trackAction('selectScheduleDay', { date: dayKey });
         setSelectedScheduleDay(dayKey);
-        setPinnedCardId(null);
         const dayMonth = getFirstOfVietnamMonth(dayKey);
         if (dayMonth !== monthAnchor) {
             setMonthAnchor(dayMonth);
         }
     };
 
-    const handleActivateFanCard = (card: FanScheduleCard) => {
-        trackAction('selectScheduleDay', { date: card.localDate, cardId: card.id, source: 'fan_deck' });
-        setPinnedCardId(card.id);
-        setSelectedScheduleDay(card.localDate);
-        const cardMonth = getFirstOfVietnamMonth(card.localDate);
-        if (cardMonth !== monthAnchor) {
-            setMonthAnchor(cardMonth);
-        }
-    };
-
-    const handleRunFanAction = (action: FanScheduleCardAction) => {
+    const handleRunScheduleAction = (action: FanScheduleCardAction) => {
         if (action.kind === 'openClass') {
             go('TEACHER_CLASS_DETAIL', { classId: action.classId }, 'openClass');
             return;
@@ -430,8 +460,8 @@ function TeacherHomeContent() {
             onWorkspaceAction={trackAction}
         >
             <div className="tactile-top-grid">
-                <div className="tactile-cal-deck-zone">
-                    <TactileMonthCalendar
+                <div className="tactile-left-col">
+                    <DeskCalendarCard
                         monthAnchor={monthAnchor}
                         todayKey={todayKey}
                         selectedDay={selectedScheduleDay}
@@ -449,20 +479,19 @@ function TeacherHomeContent() {
                         onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
                     />
 
-                    <FanningScheduleDeck
-                        cards={fanCards}
-                        activeCardId={pinnedCardId}
+                    <DeskNotesDeck
+                        agenda={deskDayAgenda}
                         scheduleStatus={schedule.status}
                         hasSchedulePayload={Boolean(schedule.payload)}
-                        onActivateCard={handleActivateFanCard}
-                        onRunAction={handleRunFanAction}
+                        onRunAction={handleRunScheduleAction}
                         onAddEvent={() => {
                             trackAction('addScheduleEvent', {
                                 date: selectedScheduleDay,
-                                source: 'home_empty_deck',
+                                source: 'home_notes',
                             });
                             setModalState({ kind: 'create', date: selectedScheduleDay });
                         }}
+                        onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
                         onRetrySchedule={() => {
                             trackAction('retrySchedule');
                             setScheduleRequest((n) => n + 1);
@@ -470,21 +499,38 @@ function TeacherHomeContent() {
                     />
                 </div>
 
-                <DecisionInbox
-                    items={decisionItems}
-                    dismissedIds={dismissedDecisionIds}
-                    isLoading={attentionLoading}
-                    errorSources={attentionErrors}
-                    onApproveJoinRequest={handleApproveJoinRequest}
-                    onDeclineJoinRequest={handleDeclineJoinRequest}
-                    onOpenItem={handleOpenDecisionItem}
-                    onDismissLater={handleDismissDecisionLater}
-                    onRetryAttention={() => {
-                        trackAction('retryAttention');
-                        setAttentionRequest((n) => n + 1);
-                        if (classes.status === 'error') setClassRequest((n) => n + 1);
-                    }}
-                />
+                <div className="tactile-right-col">
+                    <DecisionInbox
+                        items={decisionItems}
+                        dismissedIds={dismissedDecisionIds}
+                        isLoading={attentionLoading}
+                        errorSources={attentionErrors}
+                        onApproveJoinRequest={handleApproveJoinRequest}
+                        onDeclineJoinRequest={handleDeclineJoinRequest}
+                        onOpenItem={handleOpenDecisionItem}
+                        onDismissLater={handleDismissDecisionLater}
+                        onRetryAttention={() => {
+                            trackAction('retryAttention');
+                            setAttentionRequest((n) => n + 1);
+                            if (classes.status === 'error') setClassRequest((n) => n + 1);
+                        }}
+                    />
+
+                    <TeacherStatsPanel
+                        stats={homeStats}
+                        period={statsPeriod}
+                        onPeriodChange={setStatsPeriod}
+                        writingStatus={attention.writingOverview.status}
+                        speakingStatus={recentResults.status}
+                        homeworkStatus={attention.homework.status}
+                        classesStatus={classes.status}
+                        aiConnection={aiConnection}
+                        onOpenGrading={() => go('TEACHER_GRADING', undefined, 'openWorkspace')}
+                        onOpenSpeaking={() => go('TEACHER_RESULTS', undefined, 'openWorkspace')}
+                        onOpenHomework={() => go('TEACHER_HOMEWORK', undefined, 'openWorkspace')}
+                        onOpenClasses={() => go('TEACHER_CLASSES', undefined, 'openWorkspace')}
+                    />
+                </div>
             </div>
 
             <div className="tactile-bottom-zone">
