@@ -359,23 +359,24 @@ const sendJson = (request, response, body, status = 200) => {
 
 const readBoundedBody = async (request, maxBytes = INBOUND_MAX_BYTES) => {
   const claimed = Number(request.headers['content-length']);
-  if (Number.isFinite(claimed) && claimed > maxBytes) {
-    return { status: 'too_large', bytes: claimed };
+  const claimedBytes = Number.isFinite(claimed) ? claimed : 0;
+  if (claimedBytes > maxBytes) {
+    return { status: 'too_large', bytes: claimedBytes, claimedBytes };
   }
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
     if (size > maxBytes) {
-      return { status: 'too_large', bytes: size };
+      return { status: 'too_large', bytes: size, claimedBytes };
     }
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString('utf8');
   try {
-    return { status: 'ok', value: JSON.parse(raw), bytes: size };
+    return { status: 'ok', value: JSON.parse(raw), bytes: size, claimedBytes };
   } catch {
-    return { status: 'invalid_json', bytes: size };
+    return { status: 'invalid_json', bytes: size, claimedBytes };
   }
 };
 
@@ -522,20 +523,21 @@ export function createLocalAiGatewayServer({
         if (parsed.status === 'too_large') {
           return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
         }
+        const effectiveBytes = Math.max(parsed.bytes, parsed.claimedBytes);
         if (parsed.status !== 'ok' || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
-          if (parsed.bytes > INBOUND_MAX_BYTES) {
+          if (effectiveBytes > INBOUND_MAX_BYTES) {
             return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
           }
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
         }
         const body = parsed.value;
         if (typeof body.taskId !== 'string' || !body.taskId.trim()) {
-          if (parsed.bytes > INBOUND_MAX_BYTES) {
+          if (effectiveBytes > INBOUND_MAX_BYTES) {
             return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
           }
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
         }
-        if (body.taskId !== 'listening.pdf_ocr' && parsed.bytes > INBOUND_MAX_BYTES) {
+        if (body.taskId !== 'listening.pdf_ocr' && effectiveBytes > INBOUND_MAX_BYTES) {
           return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
         }
         if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((item) => typeof item !== 'string'))) {
