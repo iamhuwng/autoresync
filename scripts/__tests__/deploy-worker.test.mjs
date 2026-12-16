@@ -12,6 +12,7 @@ import {
   formatDeployWorkerError,
   parseDeployWorkerArgs,
   parseUploadedVersionId,
+  runWorkerSmokeProbe,
 } from '../deploy-worker.mjs';
 
 const uuid = '11111111-1111-4111-8111-111111111111';
@@ -118,7 +119,10 @@ test('worker happy path pins account, verifies whoami, uploads, activates, and p
         return result('');
       },
       readState: async () => reads.shift() || active(uuid),
-      fetchImpl: async () => ({ status: 204, redirected: false }),
+      fetchImpl: async () => new Response(null, {
+        status: 204,
+        headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id' },
+      }),
       sleep: async () => {},
     };
     const outcome = await deployWorker({ service: 'r2-upload-signer', cwd: root, deps });
@@ -348,7 +352,10 @@ test('production Worker deploys enforce origin/main unless --allow-non-main is p
           return result('');
         },
         readState: async () => overrideReads.shift() || active('r2-upload-signer', uuid),
-        fetchImpl: async () => ({ status: 204, redirected: false }),
+        fetchImpl: async () => new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id' },
+        }),
         sleep: async () => {},
       },
     });
@@ -369,7 +376,10 @@ test('production Worker deploys enforce origin/main unless --allow-non-main is p
           return result('');
         },
         readState: async () => spareReads.shift() || active('luyentap-qualification-upload-signer', uuid),
-        fetchImpl: async () => ({ status: 204, redirected: false }),
+        fetchImpl: async () => new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id' },
+        }),
         sleep: async () => {},
       },
     });
@@ -827,5 +837,56 @@ test('bootstrap checks absence twice and uses direct deployment with first-deplo
       assert.equal(json.priorVersionId, null);
       return true;
     });
+  }
+});
+
+test('runWorkerSmokeProbe enforces expectedAllowHeaders non-vacuously and core-4 plus qualification declare x-request-id', async () => {
+  const probe = {
+    url: 'https://r2-backup-worker.iamhuwng.workers.dev/api/backup/health',
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://kahut1.web.app',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization, content-type, x-request-id',
+    },
+    expectedStatuses: [204],
+    expectedAllowHeaders: ['x-request-id'],
+  };
+
+  await assert.rejects(
+    () => runWorkerSmokeProbe(probe, async () => new Response(null, { status: 204 })),
+    /missing Access-Control-Allow-Headers: x-request-id/u,
+  );
+  await assert.rejects(
+    () => runWorkerSmokeProbe(probe, async () => new Response(null, {
+      status: 204,
+      headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type' },
+    })),
+    /missing Access-Control-Allow-Headers: x-request-id/u,
+  );
+
+  const okUpper = await runWorkerSmokeProbe(probe, async () => new Response(null, {
+    status: 204,
+    headers: { 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Request-Id' },
+  }));
+  assert.equal(okUpper.status, 204);
+  assert.deepEqual(okUpper.allowHeaders, ['authorization', 'content-type', 'x-request-id']);
+
+  const okLower = await runWorkerSmokeProbe(probe, async () => new Response(null, {
+    status: 204,
+    headers: { 'access-control-allow-headers': 'x-request-id, authorization' },
+  }));
+  assert.deepEqual(okLower.allowHeaders, ['authorization', 'x-request-id']);
+
+  for (const service of [
+    'luyentap-book-pdf-prod',
+    'r2-upload-signer',
+    'r2-backup-worker',
+    'luyentap-notification-command',
+    'luyentap-qualification-upload-signer',
+  ]) {
+    const entry = WORKER_REGISTRY[service];
+    assert.deepEqual(entry.smokeProbe.expectedAllowHeaders, ['x-request-id'], service);
+    assert.match(entry.smokeProbe.headers['Access-Control-Request-Headers'] ?? '', /\bx-request-id\b/iu, service);
   }
 });

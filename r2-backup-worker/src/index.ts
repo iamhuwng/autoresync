@@ -31,6 +31,11 @@ import {
     rejectDisallowedBackupOrigin,
     withBackupCorsHeaders,
 } from './utils/cors';
+import {
+    emitWorkerStructuredLog,
+    extractRequestCorrelation,
+    resolveWorkerEnvironment,
+} from './utils/structured-logger';
 
 // ─── Helpers ───────────────────────────────────────────────────────────
 
@@ -283,7 +288,8 @@ async function handleRestoreStatus(
 async function handleRequest(
     request: Request,
     env: WorkerEnv,
-    ctx: ExecutionContext
+    ctx: ExecutionContext,
+    correlation?: { readonly requestId: string; readonly cfRay?: string }
 ): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -300,7 +306,7 @@ async function handleRequest(
     }
 
     if (method === 'POST' && path === '/api/reading-v2/submit') {
-        return handleReadingV2Submit(request, env);
+        return handleReadingV2Submit(request, env, correlation);
     }
 
     if (method === 'POST' && path === '/api/homework/assignments') {
@@ -404,6 +410,36 @@ async function handleRequest(
     return errorResponse('Not found', 404);
 }
 
+function classifyRouteAction(method: string, pathname: string): string {
+    if (method === 'OPTIONS') return 'cors_preflight';
+    if (method === 'POST' && pathname === '/api/reading-v2/submit') return 'reading_v2.submit';
+    if (method === 'POST' && pathname === '/api/homework/assignments') return 'homework.create_assignment';
+    if (method === 'POST' && pathname === '/api/homework/refresh-listening-v2-version') return 'homework.refresh_listening_v2';
+    if (method === 'POST' && pathname === '/api/backup/trigger') return 'backup.trigger';
+    if (method === 'POST' && pathname.startsWith('/api/backup/continue/')) return 'backup.continue';
+    if (method === 'GET' && pathname.startsWith('/api/backup/status/')) return 'backup.status';
+    if (method === 'GET' && pathname === '/api/backup/history') return 'backup.history';
+    if (method === 'GET' && pathname.startsWith('/api/backup/download/')) return 'backup.download';
+    if (method === 'GET' && pathname === '/api/backup/health') return 'backup.health';
+    if (method === 'POST' && pathname === '/api/backup/unlock') return 'backup.unlock';
+    if (method === 'POST' && pathname === '/api/backup/media/delta') return 'backup.media_delta';
+    if (method === 'GET' && pathname === '/api/backup/media/download') return 'backup.media_download';
+    if (method === 'POST' && pathname === '/api/restore/preview') return 'restore.preview';
+    if (method === 'POST' && pathname === '/api/restore/execute') return 'restore.execute';
+    if (method === 'GET' && pathname.startsWith('/api/restore/status/')) return 'restore.status';
+    return 'http.not_found';
+}
+
+function withRequestIdHeader(response: Response, requestId: string): Response {
+    const headers = new Headers(response.headers);
+    headers.set('X-Request-Id', requestId);
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+    });
+}
+
 // ─── Worker Export ─────────────────────────────────────────────────────
 
 export default {
@@ -412,16 +448,50 @@ export default {
         env: WorkerEnv,
         ctx: ExecutionContext
     ): Promise<Response> {
+        const startedAt = Date.now();
+        const correlation = extractRequestCorrelation(request);
+        const url = new URL(request.url);
+        const action = classifyRouteAction(request.method, url.pathname);
+        const environment = resolveWorkerEnvironment(env);
+
         try {
-            const response = await handleRequest(request, env, ctx);
-            if (request.method === 'OPTIONS') {
-                return response;
-            }
-            return withBackupCorsHeaders(response, request, env);
+            const response = await handleRequest(request, env, ctx, correlation);
+            const finalResponse = request.method === 'OPTIONS'
+                ? withRequestIdHeader(response, correlation.requestId)
+                : withRequestIdHeader(withBackupCorsHeaders(response, request, env), correlation.requestId);
+            emitWorkerStructuredLog({
+                service: 'r2-backup-worker',
+                environment,
+                requestId: correlation.requestId,
+                cfRay: correlation.cfRay,
+                action,
+                outcome: finalResponse.status >= 500
+                    ? 'failure'
+                    : finalResponse.status >= 400
+                        ? 'rejected'
+                        : 'success',
+                status: finalResponse.status,
+                durationMs: Math.max(0, Date.now() - startedAt),
+                errorCode: finalResponse.status >= 400 ? `http_${finalResponse.status}` : undefined,
+            });
+            return finalResponse;
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Internal server error';
-            console.error('[Worker] Unhandled error:', message);
-            return withBackupCorsHeaders(errorResponse(message, 500), request, env);
+            emitWorkerStructuredLog({
+                service: 'r2-backup-worker',
+                environment,
+                requestId: correlation.requestId,
+                cfRay: correlation.cfRay,
+                action,
+                outcome: 'failure',
+                status: 500,
+                durationMs: Math.max(0, Date.now() - startedAt),
+                errorCode: 'unhandled_exception',
+            });
+            return withRequestIdHeader(
+                withBackupCorsHeaders(errorResponse(message, 500), request, env),
+                correlation.requestId
+            );
         }
     },
 

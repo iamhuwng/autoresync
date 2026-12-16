@@ -342,7 +342,7 @@ const jsonResponse = (
   if (allowed) {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Request-Id');
   }
   return new Response(JSON.stringify(body), { status, headers });
 };
@@ -767,7 +767,7 @@ export const createStudentAuthWorkerHandlers = (options: StudentAuthWorkerOption
       if (!allowed) return responseFor({ code: 'origin_denied' }, 403, origin, false);
       const requestedHeaders = (request.headers.get('Access-Control-Request-Headers') ?? '')
         .split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
-      if (requestedHeaders.some((header) => !['authorization', 'content-type'].includes(header))) {
+      if (requestedHeaders.some((header) => !['authorization', 'content-type', 'x-request-id'].includes(header))) {
         return responseFor({ code: 'cors_header_denied' }, 403, origin, true);
       }
       if (request.method === 'OPTIONS') {
@@ -776,7 +776,7 @@ export const createStudentAuthWorkerHandlers = (options: StudentAuthWorkerOption
           headers: {
             'Access-Control-Allow-Origin': origin,
             'Access-Control-Allow-Methods': 'POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id',
             'Access-Control-Max-Age': '86400',
             'Cache-Control': 'no-store',
             Vary: 'Origin',

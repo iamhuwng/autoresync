@@ -2981,7 +2981,7 @@ var reply = /* @__PURE__ */ __name((request, status, value) => {
   if (origin && ORIGINS.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id");
   }
   return new Response(JSON.stringify({ status: value }), { status, headers });
 }, "reply");
@@ -3278,7 +3278,7 @@ function writingDenied(request) {
   if (origin && WRITING_ORIGINS.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id");
   }
   return new Response(JSON.stringify({ status: "writing_access_denied" }), { status: 403, headers });
 }

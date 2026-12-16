@@ -1,4 +1,10 @@
 import { getAuth } from 'firebase/auth';
+import { FEATURE_IDS } from '../../config/featureRegistry';
+import {
+  createTelemetryRequestId,
+  telemetryAdapter,
+  withCorrelatedRequestHeaders,
+} from '../telemetryAdapter';
 import { resolveBookDeliveryWorkerOrigin } from '../book-delivery/bookDelivery.browser';
 import type {
   BookRuntimeDraftRecord,
@@ -353,6 +359,35 @@ const terminalPath = (input: BookRuntimeDraftAddress): string => [
   input.interactionId,
 ].map((part, index) => index === 0 ? part : encodeURIComponent(part)).join('/');
 
+const isBrowserOffline = (): boolean =>
+  typeof navigator !== 'undefined' && navigator.onLine === false;
+
+const EXPECTED_CLIENT_SUBMIT_REJECTION_CODES: ReadonlySet<BookRuntimeClientErrorCode> = new Set([
+  'missing_user',
+  'token_unavailable',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'conflict',
+  'rate_limited',
+]);
+
+const isUnexpectedSubmitFailure = (error: unknown, wasOfflineBeforeSend: boolean): boolean => {
+  if (wasOfflineBeforeSend || isBrowserOffline()) {
+    return false;
+  }
+  if (error instanceof BookRuntimeClientError) {
+    if (error.status >= 400 && error.status < 500) {
+      return false;
+    }
+    if (EXPECTED_CLIENT_SUBMIT_REJECTION_CODES.has(error.code)) {
+      return false;
+    }
+    return true;
+  }
+  return true;
+};
+
 export const createBookRuntimeClient = (
   options: BookRuntimeClientOptions = {},
 ): BookRuntimeClient => {
@@ -361,7 +396,7 @@ export const createBookRuntimeClient = (
   const getIdToken = options.getIdToken ?? defaultGetIdToken;
   const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
 
-  const request = async (path: string, init: RequestInit): Promise<unknown> => {
+  const request = async (path: string, init: RequestInit, requestId?: string): Promise<unknown> => {
     let token: string;
     try {
       token = (await getIdToken(false))?.trim() ?? '';
@@ -369,6 +404,8 @@ export const createBookRuntimeClient = (
       throw new BookRuntimeClientError('token_unavailable', 401);
     }
     if (!token) throw new BookRuntimeClientError('missing_user', 401);
+    const effectiveRequestId = requestId ?? createTelemetryRequestId('book-rt');
+    const targetUrl = `${origin}${path}`;
     const run = async (forceRefresh: boolean): Promise<Response> => {
       if (forceRefresh) {
         try {
@@ -378,18 +415,35 @@ export const createBookRuntimeClient = (
         }
         if (!token) throw new BookRuntimeClientError('token_unavailable', 401);
       }
+      const extraHeaders: Record<string, string> = {};
+      if (init.headers instanceof Headers) {
+        init.headers.forEach((value, key) => {
+          extraHeaders[key] = value;
+        });
+      } else if (Array.isArray(init.headers)) {
+        for (const [key, value] of init.headers) {
+          extraHeaders[key] = value;
+        }
+      } else if (init.headers) {
+        Object.assign(extraHeaders, init.headers);
+      }
+      const headers = withCorrelatedRequestHeaders(
+        targetUrl,
+        {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...extraHeaders,
+        },
+        effectiveRequestId,
+      );
       try {
-        return await fetchImpl(`${origin}${path}`, {
+        return await fetchImpl(targetUrl, {
           ...init,
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
           referrerPolicy: 'no-referrer',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${token}`,
-            ...init.headers,
-          },
+          headers,
         });
       } catch (error) {
         throw new BookRuntimeClientError('network_failure', 0);
@@ -450,56 +504,95 @@ export const createBookRuntimeClient = (
       }
       assertSafeResponse(input.response);
 
-      const flushed = await this.saveDraft({
-        ...input,
-        operationId: input.draftOperationId,
+      const requestId = createTelemetryRequestId('book-submit');
+      const startedAtMs = Date.now();
+      const wasOfflineBeforeSend = isBrowserOffline();
+      telemetryAdapter.recordAttemptSubmitStarted({
+        engine: 'book-activity',
+        feature: FEATURE_IDS.testTaking,
+        requestId,
+        attributes: { operationKind: 'submit' },
       });
-      const acknowledgedRevision = flushed.receipt.draftRevision;
-      if (!Number.isSafeInteger(acknowledgedRevision) || (acknowledgedRevision as number) < 0) {
-        throw new BookRuntimeClientError('invalid_response');
-      }
 
-      const body = await request('/book-runtime/commands', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          operationId: input.operationId,
-          commandKind: 'submit',
-          bindingId: input.bindingId,
-          bindingRevision: input.bindingRevision,
-          contextId: input.contextId,
-          placementId: input.placementId,
-          activityId: input.activityId,
-          activityVersion: input.activityVersion,
-          interactionId: input.interactionId,
-          clientRevision: acknowledgedRevision,
-          response: input.response,
-        }),
-      });
-      const result = record(body);
-      if (!result) throw new BookRuntimeClientError('invalid_response');
-      exactKeys(result, ['status', 'receipt', 'resultStatus', 'completionStatus']);
-      const status = result.status;
-      if (status !== 'accepted' && status !== 'replayed'
-        && status !== 'conflict' && status !== 'denied') {
-        throw new BookRuntimeClientError('invalid_response');
+      try {
+        const flushed = await this.saveDraft({
+          ...input,
+          operationId: input.draftOperationId,
+        });
+        const acknowledgedRevision = flushed.receipt.draftRevision;
+        if (!Number.isSafeInteger(acknowledgedRevision) || (acknowledgedRevision as number) < 0) {
+          throw new BookRuntimeClientError('invalid_response');
+        }
+
+        const body = await request('/book-runtime/commands', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operationId: input.operationId,
+            commandKind: 'submit',
+            bindingId: input.bindingId,
+            bindingRevision: input.bindingRevision,
+            contextId: input.contextId,
+            placementId: input.placementId,
+            activityId: input.activityId,
+            activityVersion: input.activityVersion,
+            interactionId: input.interactionId,
+            clientRevision: acknowledgedRevision,
+            response: input.response,
+          }),
+        }, requestId);
+        const result = record(body);
+        if (!result) throw new BookRuntimeClientError('invalid_response');
+        exactKeys(result, ['status', 'receipt', 'resultStatus', 'completionStatus']);
+        const status = result.status;
+        if (status !== 'accepted' && status !== 'replayed'
+          && status !== 'conflict' && status !== 'denied') {
+          throw new BookRuntimeClientError('invalid_response');
+        }
+        if (result.resultStatus !== 'pending_review' && result.resultStatus !== 'submitted') {
+          throw new BookRuntimeClientError('invalid_response');
+        }
+        if (result.completionStatus !== 'completed') {
+          throw new BookRuntimeClientError('invalid_response');
+        }
+        const receipt = operationReceipt(result.receipt);
+        if (!receipt.attemptId || receipt.attemptNumber === undefined) {
+          throw new BookRuntimeClientError('invalid_response');
+        }
+        telemetryAdapter.recordAttemptSubmitSuccess({
+          engine: 'book-activity',
+          feature: FEATURE_IDS.testTaking,
+          requestId,
+          durationMs: Date.now() - startedAtMs,
+          attributes: {
+            operationKind: 'submit',
+            resultStatus: result.resultStatus,
+          },
+        });
+        return {
+          status,
+          resultStatus: result.resultStatus,
+          completionStatus: result.completionStatus,
+          receipt,
+        };
+      } catch (error) {
+        if (isUnexpectedSubmitFailure(error, wasOfflineBeforeSend)) {
+          telemetryAdapter.recordAttemptSubmitFailure({
+            engine: 'book-activity',
+            feature: FEATURE_IDS.testTaking,
+            requestId,
+            error,
+            code: error instanceof BookRuntimeClientError ? error.code : 'unexpected_error',
+            status:
+              error instanceof BookRuntimeClientError && error.status > 0
+                ? error.status
+                : undefined,
+            durationMs: Date.now() - startedAtMs,
+            attributes: { operationKind: 'submit' },
+          });
+        }
+        throw error;
       }
-      if (result.resultStatus !== 'pending_review' && result.resultStatus !== 'submitted') {
-        throw new BookRuntimeClientError('invalid_response');
-      }
-      if (result.completionStatus !== 'completed') {
-        throw new BookRuntimeClientError('invalid_response');
-      }
-      const receipt = operationReceipt(result.receipt);
-      if (!receipt.attemptId || receipt.attemptNumber === undefined) {
-        throw new BookRuntimeClientError('invalid_response');
-      }
-      return {
-        status,
-        resultStatus: result.resultStatus,
-        completionStatus: result.completionStatus,
-        receipt,
-      };
     },
 
     async readDraft(input) {

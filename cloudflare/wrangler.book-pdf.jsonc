@@ -6,6 +6,21 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
   "ratelimits": [
     {
       "name": "UPLOAD_RATE_LIMITER",
@@ -21,6 +36,7 @@
     { "tag": "v4-prd0062-prd0062b-retirement" }
   ],
   "vars": {
+    "WORKER_SERVICE_NAME": "luyentap-book-pdf-prod",
     "FIREBASE_PROJECT_ID": "temp-a1437",
     "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
     "PUBLIC_URL": "https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev",

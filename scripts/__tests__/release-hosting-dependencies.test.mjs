@@ -108,12 +108,17 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     'cloudflare/wrangler.book-source-reconciliation-preview.jsonc',
     'cloudflare/wrangler.book-source.jsonc',
     'cloudflare/wrangler.ticket87-preview.jsonc',
+    'cloudflare/wrangler.notifications-spare.jsonc',
   ]) {
     assert.deepEqual(selectHostingDependencyScope([excluded]), {
       rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
       privateAudio: false, workers: [], cloudflareCommon: false,
     });
   }
+  assert.deepEqual(selectHostingDependencyScope(['cloudflare/src/shared/structuredLogger.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
+  });
 });
 
 function fixture() {
