@@ -164,7 +164,6 @@ const MaterialProfilePage: React.FC = () => {
     const breadcrumbs = useMemo<readonly TeacherBreadcrumbItem[]>(() => {
         if (courseId) {
             return [
-                { label: 'Home', route: 'TEACHER_HOME' },
                 { label: 'Courses', route: 'TEACHER_COURSES' },
                 {
                     label: courseName || 'Course',
@@ -175,7 +174,6 @@ const MaterialProfilePage: React.FC = () => {
             ];
         }
         return [
-            { label: 'Home', route: 'TEACHER_HOME' },
             { label: 'Materials', route: 'LOBBY' },
             { label: detail?.title || 'Material' },
         ];

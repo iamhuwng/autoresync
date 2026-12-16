@@ -34,7 +34,6 @@ import {
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherBreadcrumbItem,
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
 import {
@@ -55,11 +54,6 @@ import {
     StudentsRequestModal,
 } from './teacher-students/StudentsDialogs';
 import './TeacherStudentsPage.css';
-
-const BREADCRUMBS: readonly TeacherBreadcrumbItem[] = [
-    { label: 'Home', route: 'TEACHER_HOME' },
-    { label: 'Students' },
-];
 
 type PendingDoneAction = {
     students: UserProfile[];
@@ -512,7 +506,6 @@ const TeacherStudentsPage: React.FC = () => {
                 route="TEACHER_STUDENTS"
                 pageTitle="Students"
                 documentTitle="Students — LuyenTap"
-                breadcrumbs={BREADCRUMBS}
                 onLogout={handleLogout}
                 viewportRef={viewportRef}
             >
@@ -612,7 +605,6 @@ const TeacherStudentsPage: React.FC = () => {
             route="TEACHER_STUDENTS"
             pageTitle="Students"
             documentTitle="Students — LuyenTap"
-            breadcrumbs={BREADCRUMBS}
             onLogout={handleLogout}
             viewportRef={viewportRef}
             mainClassName="ts-page-main"

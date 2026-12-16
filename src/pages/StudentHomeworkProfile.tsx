@@ -75,7 +75,6 @@ export default function StudentHomeworkProfile() {
             pageTitle="Student Homework"
             documentTitle="Student Homework · LuyenTap"
             breadcrumbs={[
-                { label: 'Home', route: 'TEACHER_HOME' },
                 { label: 'Homework', route: 'TEACHER_HOMEWORK' },
                 { label: 'Student Homework' },
             ]}

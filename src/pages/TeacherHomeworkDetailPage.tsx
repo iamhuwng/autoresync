@@ -254,7 +254,6 @@ function TeacherHomeworkDetailPage() {
 
     const resolvedTitle = homework?.title || homework?.materialTitle || 'Homework Detail';
     const breadcrumbs = useMemo(() => ([
-        { label: 'Home', route: 'TEACHER_HOME' as const },
         { label: 'Homework', route: 'TEACHER_HOMEWORK' as const },
         { label: resolvedTitle },
     ]), [resolvedTitle]);

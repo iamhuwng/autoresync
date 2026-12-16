@@ -30,7 +30,6 @@ import {
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherBreadcrumbItem,
     type TeacherMetricItem,
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
@@ -58,11 +57,6 @@ import { WritingFilterChips, WritingFilterMenu } from './teacher-grading/Writing
 import { WritingLedgerView } from './teacher-grading/WritingLedgerView';
 import { WritingInspectorPanel } from './teacher-grading/WritingInspectorPanel';
 import './TeacherGradingPage.css';
-
-const BREADCRUMBS: readonly TeacherBreadcrumbItem[] = [
-    { label: 'Home', route: 'TEACHER_HOME' },
-    { label: 'Grading' },
-];
 
 export function TeacherGradingPage(): React.ReactElement {
     const location = useLocation();
@@ -693,7 +687,6 @@ export function TeacherGradingPage(): React.ReactElement {
                 route="TEACHER_GRADING"
                 pageTitle="Grading"
                 documentTitle="Grading | LuyenTap"
-                breadcrumbs={BREADCRUMBS}
                 onLogout={handleLogout}
                 onWorkspaceAction={trackAction}
                 viewportRef={viewportRef}

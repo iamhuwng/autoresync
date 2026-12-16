@@ -37,7 +37,6 @@ import {
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherBreadcrumbItem,
     type TeacherMetricItem,
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
@@ -58,11 +57,6 @@ type SortOption = 'newest' | 'name' | 'type';
 type PendingConfirmation =
     | { readonly kind: 'archive'; readonly course: Course }
     | { readonly kind: 'delete'; readonly course: Course };
-
-const BREADCRUMBS: readonly TeacherBreadcrumbItem[] = [
-    { label: 'Home', route: 'TEACHER_HOME' },
-    { label: 'Courses' },
-];
 
 const DEFAULT_COURSE_TYPES = ['IELTS', 'TOEIC', 'THCS', 'THPT', 'Communicative'] as const;
 const VALID_TABS: readonly StatusTab[] = ['active', 'archived', 'all'];
@@ -583,7 +577,6 @@ const TeacherCoursesPage: React.FC = () => {
                 route="TEACHER_COURSES"
                 pageTitle="Courses"
                 documentTitle="Courses — LuyenTap"
-                breadcrumbs={BREADCRUMBS}
                 viewportRef={viewportRef}
                 mainClassName="teacher-courses-page"
                 topContext={

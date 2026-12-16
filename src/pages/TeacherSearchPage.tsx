@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef } from 'react';
 import { IconArrowLeft, IconSearch } from '@tabler/icons-react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { WorkspaceLedgerLayout, type TeacherBreadcrumbItem } from '../components/teacher-ui';
+import { WorkspaceLedgerLayout } from '../components/teacher-ui';
 import { useNavigation } from '../hooks/useNavigation';
 import { createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
 import {
@@ -15,8 +15,6 @@ import {
 } from '../components/navigation/TeacherSearchResults';
 import type { TeacherSearchGroup, TeacherSearchKind, TeacherSearchResult } from '../services/teacherGlobalSearch.service';
 import './TeacherSearchPage.css';
-
-const breadcrumbs: readonly TeacherBreadcrumbItem[] = [{ label: 'Home', route: 'TEACHER_HOME' }, { label: 'Search' }];
 
 function parseMultiTypes(raw: string | null | undefined): TeacherSearchKind[] {
   if (!raw) return [];
@@ -82,7 +80,7 @@ export default function TeacherSearchPage() {
       },scrollTop});
     navigateTo(row.destination.route,row.destination.params,{state:{...location.state,...state},force:true,userInitiated:true,reason:'teacher_search_result'});
   }
-  return <WorkspaceLedgerLayout route="TEACHER_SEARCH" pageTitle="Search" breadcrumbs={breadcrumbs} viewportRef={viewport} mainClassName="teacher-search-page">
+  return <WorkspaceLedgerLayout route="TEACHER_SEARCH" pageTitle="Search" viewportRef={viewport} mainClassName="teacher-search-page">
     <div className="teacher-search-masthead">
       <button className="teacher-search-back" type="button" onClick={()=>{
         search.trackAction('backToWorkspace');
