@@ -243,7 +243,7 @@
     }
 }
 
-@media (pointer: coarse), (max-width: 520px) {
+@media (max-width: 520px) {
     .class-course-modal__input,
     .class-course-modal__select,
     .class-course-modal__course,
@@ -256,3 +256,15 @@
         min-inline-size: 44px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .class-course-modal__input,
+    :where(:root[data-input-mode='touch']) .class-course-modal__select,
+    :where(:root[data-input-mode='touch']) .class-course-modal__course,
+    :where(:root[data-input-mode='touch']) .class-course-modal__clear,
+    :where(:root[data-input-mode='touch']) .class-course-modal .teacher-confirm-dialog__btn {
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .class-course-modal__clear {
+        min-inline-size: 44px;
+    }

@@ -176,12 +176,17 @@
   background: var(--hw-bg-canvas, #ffffff);
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .ac-customize-btn,
   .ac-threshold-input {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .ac-customize-btn,
+  :where(:root[data-input-mode='touch']) .ac-threshold-input {
+    min-height: 44px;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .anticheat-header,

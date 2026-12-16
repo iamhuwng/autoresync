@@ -421,27 +421,25 @@
     }
 }
 
-@media (pointer: coarse) {
-    .criteria-step-btn {
+:where(:root[data-input-mode='touch']) .criteria-step-btn {
         width: 44px;
         height: 44px;
         min-width: 44px;
         min-height: 44px;
     }
 
-    .criteria-band-guide-btn,
-    .criteria-band-guide-close {
+:where(:root[data-input-mode='touch']) .criteria-band-guide-btn,
+    :where(:root[data-input-mode='touch']) .criteria-band-guide-close {
         min-height: 44px;
         min-width: 44px;
     }
 
-    .criteria-scoring-panel__slider {
+:where(:root[data-input-mode='touch']) .criteria-scoring-panel__slider {
         min-height: 44px;
     }
 
-    .criteria-scoring-panel__slider::-webkit-slider-thumb {
+:where(:root[data-input-mode='touch']) .criteria-scoring-panel__slider::-webkit-slider-thumb {
         width: 24px;
         height: 24px;
         margin-top: -9px;
     }
-}

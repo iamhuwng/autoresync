@@ -165,13 +165,11 @@
   }
 }
 
-@media (pointer: coarse) {
-  .toast-card__action,
-  .toast-card__close {
+:where(:root[data-input-mode='touch']) .toast-card__action,
+  :where(:root[data-input-mode='touch']) .toast-card__close {
     min-height: 44px;
     min-width: 44px;
   }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .toast-card,

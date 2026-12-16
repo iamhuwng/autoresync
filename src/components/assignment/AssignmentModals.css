@@ -1,4 +1,4 @@
-﻿/* ============================================================================
+/* ============================================================================
  * AssignmentModals.css â€” Unified Warm-Matte LisV2 Native <dialog> System
  *
  * Self-contained --teacher-* fallbacks guarantee consistent warm-matte surfaces
@@ -1068,7 +1068,7 @@
 
 /* â”€â”€ Touch & Mobile Responsive (44px floor + bottom-anchored sheet) â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .assignment-dialog__close {
     width: 44px;
     height: 44px;
@@ -1083,6 +1083,20 @@
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .assignment-dialog__close {
+    width: 44px;
+    height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .assignment-dialog__btn,
+  :where(:root[data-input-mode='touch']) .assignment-dialog__input,
+  :where(:root[data-input-mode='touch']) .assignment-dialog__select,
+  :where(:root[data-input-mode='touch']) .td-pill,
+  :where(:root[data-input-mode='touch']) .td-segmented__opt,
+  :where(:root[data-input-mode='touch']) .td-reason-btn {
+    min-height: 44px;
+  }
 
 @media (max-width: 768px) {
   .assignment-dialog {

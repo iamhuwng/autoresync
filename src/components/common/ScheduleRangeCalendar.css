@@ -475,7 +475,7 @@
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .hw-sd-cal__nav {
     width: 44px;
     height: 44px;
@@ -502,6 +502,32 @@
     max-width: none;
   }
 }
+
+:where(:root[data-input-mode='touch']) .hw-sd-cal__nav {
+    width: 44px;
+    height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-sd-cal__day {
+    height: 44px;
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-sd-preset-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0.25rem 0.55rem;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-sd-ep__trigger {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-sd-time__input {
+    min-height: 44px;
+    font-size: 0.9375rem;
+    max-width: none;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .hw-sd-cal__nav,

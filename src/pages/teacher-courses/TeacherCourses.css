@@ -1,4 +1,4 @@
-﻿/* Warm Luminous Canvas & Editorial Ledger styles for Teacher Courses, Course Profile, Modules & Material Inspector */
+/* Warm Luminous Canvas & Editorial Ledger styles for Teacher Courses, Course Profile, Modules & Material Inspector */
 
 .teacher-courses-page,
 .teacher-course-detail-page,
@@ -1205,7 +1205,7 @@
     }
 }
 
-@media (pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
     .teacher-courses-page {
         padding-block-end: max(108px, calc(var(--teacher-bottom-clearance, 44px) + 72px));
     }
@@ -1240,3 +1240,37 @@
         align-items: center;
     }
 }
+
+:where(:root[data-input-mode='touch']) .teacher-courses-page {
+        padding-block-end: max(108px, calc(var(--teacher-bottom-clearance, 44px) + 72px));
+    }
+
+:where(:root[data-input-mode='touch']) .tco-btn,
+    :where(:root[data-input-mode='touch']) .tco-select,
+    :where(:root[data-input-mode='touch']) .tco-search-field input,
+    :where(:root[data-input-mode='touch']) .tco-module__rename-input {
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tco-code-btn {
+        min-block-size: 32px;
+        padding: 4px 9px;
+    }
+
+:where(:root[data-input-mode='touch']) .tco-icon-btn {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tco-search-field__clear {
+        min-inline-size: 44px;
+        min-block-size: 44px;
+        inset-inline-end: 2px;
+    }
+
+:where(:root[data-input-mode='touch']) .tco-material-row__btn,
+    :where(:root[data-input-mode='touch']) .tco-module__title-btn {
+        min-block-size: 44px;
+        display: inline-flex;
+        align-items: center;
+    }

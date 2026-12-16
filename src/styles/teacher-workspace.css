@@ -1,8 +1,8 @@
 /* Shared foundations for Teacher Home and Materials. */
 /* Retire modern.css's mobile root reduction only while a migrated workspace is mounted.
    One density decision owns type sizing; browser font preferences and zoom still apply. */
-@media (min-width: 768px) and (pointer: fine) {
-    :root:has(.teacher-workspace-viewport) { font-size: 75%; }
+@media (min-width: 768px) {
+    :root:where(:not([data-input-mode='touch'])):has(.teacher-workspace-viewport) { font-size: 75%; }
 }
 .teacher-workspace-viewport {
     --teacher-canvas: #faf8f3; --teacher-surface: #fffefa; --teacher-accent-soft: #e7f0e4;
@@ -60,7 +60,7 @@
 @container teacher-workspace (max-width: 699px) {
     .teacher-workspace-layout { --teacher-control-size: 44px; --teacher-page-inline: 14px; }
 }
-@media (pointer: coarse) { .teacher-workspace-layout { --teacher-control-size: 44px; } }
+:where(:root[data-input-mode='touch']) .teacher-workspace-layout { --teacher-control-size: 44px; }
 .teacher-workspace-route-loading {
     max-inline-size: 1300px;
     margin-inline: auto;

@@ -293,16 +293,14 @@
   cursor: not-allowed;
 }
 
-@media (pointer: coarse) {
-  .student-view-root.student-workspace-shell .student-inline-join__input,
-  .student-view-root.student-workspace-shell .student-inline-join__submit {
+:where(:root[data-input-mode='touch']) .student-view-root.student-workspace-shell .student-inline-join__input,
+  :where(:root[data-input-mode='touch']) .student-view-root.student-workspace-shell .student-inline-join__submit {
     min-height: 44px;
   }
 
-  .student-view-root.student-workspace-shell .student-inline-join__submit {
+:where(:root[data-input-mode='touch']) .student-view-root.student-workspace-shell .student-inline-join__submit {
     min-width: 44px;
   }
-}
 
 /* Centred compact frosted Search pill — sharp text, NO Ctrl K */
 .student-view-root.student-workspace-shell .student-search-pill {
@@ -337,11 +335,9 @@
   box-shadow: 0 4px 22px rgba(66, 60, 36, 0.08);
 }
 
-@media (pointer: coarse) {
-  .student-view-root.student-workspace-shell .student-search-pill {
+:where(:root[data-input-mode='touch']) .student-view-root.student-workspace-shell .student-search-pill {
     min-height: 44px;
   }
-}
 
 /* Minimized desktop floating trigger (Q5) */
 .student-view-root.student-workspace-shell .student-desktop-minimized {

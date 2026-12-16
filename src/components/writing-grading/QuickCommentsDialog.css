@@ -590,22 +590,20 @@
     }
 }
 
-@media (pointer: coarse) {
-    .quick-comment-option,
-    .quick-comments-mode-btn,
-    .quick-comments-close,
-    .quick-comments-add-input,
-    .quick-comments-add-category,
-    .quick-comments-scope-btn,
-    .quick-comments-add-btn,
-    .chip-action-btn,
-    .quick-comment-icon-btn {
+:where(:root[data-input-mode='touch']) .quick-comment-option,
+    :where(:root[data-input-mode='touch']) .quick-comments-mode-btn,
+    :where(:root[data-input-mode='touch']) .quick-comments-close,
+    :where(:root[data-input-mode='touch']) .quick-comments-add-input,
+    :where(:root[data-input-mode='touch']) .quick-comments-add-category,
+    :where(:root[data-input-mode='touch']) .quick-comments-scope-btn,
+    :where(:root[data-input-mode='touch']) .quick-comments-add-btn,
+    :where(:root[data-input-mode='touch']) .chip-action-btn,
+    :where(:root[data-input-mode='touch']) .quick-comment-icon-btn {
         min-height: 44px;
     }
 
-    .chip-action-btn,
-    .quick-comment-icon-btn,
-    .quick-comments-close {
+:where(:root[data-input-mode='touch']) .chip-action-btn,
+    :where(:root[data-input-mode='touch']) .quick-comment-icon-btn,
+    :where(:root[data-input-mode='touch']) .quick-comments-close {
         min-width: 44px;
     }
-}

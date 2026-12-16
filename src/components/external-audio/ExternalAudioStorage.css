@@ -1936,7 +1936,7 @@
 
 /* ── Touch Targets & Mobile Bottom Sheet (320px – 640px) ──────────────────── */
 
-@media (pointer: coarse), (max-width: 640px) {
+@media (max-width: 640px) {
   .ea-btn,
   .ea-btn--sm,
   .ea-tool-btn,
@@ -1966,6 +1966,35 @@
     min-height: 52px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .ea-btn,
+  :where(:root[data-input-mode='touch']) .ea-btn--sm,
+  :where(:root[data-input-mode='touch']) .ea-tool-btn,
+  :where(:root[data-input-mode='touch']) .ea-close-btn,
+  :where(:root[data-input-mode='touch']) .ea-search-input,
+  :where(:root[data-input-mode='touch']) .ea-input,
+  :where(:root[data-input-mode='touch']) .ea-account-select,
+  :where(:root[data-input-mode='touch']) .ea-breadcrumb-link,
+  :where(:root[data-input-mode='touch']) .ea-seg-btn,
+  :where(:root[data-input-mode='touch']) .external-audio-inline-btn {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ea-close-btn,
+  :where(:root[data-input-mode='touch']) .ea-tool-btn--icon,
+  :where(:root[data-input-mode='touch']) .ea-up-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ea-search-clear {
+    width: 38px;
+    height: 38px;
+  }
+
+:where(:root[data-input-mode='touch']) .ea-row {
+    min-height: 52px;
+  }
 
 @media (max-width: 600px) {
   .external-audio {

@@ -149,11 +149,15 @@
   cursor: not-allowed;
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .notification-settings-btn {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .notification-settings-btn {
+    min-height: 44px;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .notification-settings-switch,

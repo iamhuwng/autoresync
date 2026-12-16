@@ -2,6 +2,7 @@ import { BrowserRouter, useLocation } from 'react-router-dom';
 import { useEffect, useLayoutEffect, Suspense } from 'react';
 import { ToastContainer, VanillaLoader } from './components/modern';
 import { initBreadcrumbs } from './hooks/useBreadcrumbs';
+import { useDocumentInputMode } from './hooks/useDocumentInputMode';
 import { reportingService } from './services/reportingService';
 import { ConfirmDialog } from './components/modals/ConfirmDialog.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -46,6 +47,8 @@ function RoutedAppContent() {
 }
 
 function App() {
+  useDocumentInputMode();
+
   useEffect(() => {
     reportingService.initCore();
     initBreadcrumbs();

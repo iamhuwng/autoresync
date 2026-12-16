@@ -208,8 +208,6 @@
     flex-shrink: 0;
 }
 
-@media (pointer: coarse) {
-    .wr-markup-toggle-btn {
+:where(:root[data-input-mode='touch']) .wr-markup-toggle-btn {
         min-height: 44px;
     }
-}

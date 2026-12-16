@@ -812,14 +812,12 @@
     }
 }
 
-@media (pointer: coarse) {
-    .teacher-schedule-day__select,
-    .teacher-schedule-month-cell__day-btn {
+:where(:root[data-input-mode='touch']) .teacher-schedule-day__select,
+    :where(:root[data-input-mode='touch']) .teacher-schedule-month-cell__day-btn {
         min-block-size: 44px;
     }
 
-    .teacher-schedule-day__add {
+:where(:root[data-input-mode='touch']) .teacher-schedule-day__add {
         inline-size: 44px;
         block-size: 44px;
     }
-}

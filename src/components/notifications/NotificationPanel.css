@@ -550,7 +550,7 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .notification-panel-mark-all,
   .notification-panel-settings-btn,
   .notification-panel-footer-icon-btn {
@@ -566,6 +566,21 @@
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .notification-panel-mark-all,
+  :where(:root[data-input-mode='touch']) .notification-panel-settings-btn,
+  :where(:root[data-input-mode='touch']) .notification-panel-footer-icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .notification-panel-seg-btn,
+  :where(:root[data-input-mode='touch']) .notification-panel-retry-btn,
+  :where(:root[data-input-mode='touch']) .notification-panel-empty-action {
+    min-height: 44px;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .notification-panel-mark-all,

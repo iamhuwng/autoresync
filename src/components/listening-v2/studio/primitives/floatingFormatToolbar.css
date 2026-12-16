@@ -128,15 +128,13 @@
   text-decoration: line-through;
 }
 
-@media (any-hover: hover) {
-  .lisv2-float-toolbar-btn:hover:not([aria-disabled='true']):not([aria-pressed='true']):not(.lisv2-float-toolbar-accent) {
+:where(:root:not([data-input-mode='touch'])) .lisv2-float-toolbar-btn:hover:not([aria-disabled='true']):not([aria-pressed='true']):not(.lisv2-float-toolbar-accent) {
     background: var(--sheet-subtle, rgba(28, 36, 33, 0.06));
   }
 
-  .lisv2-float-toolbar-accent:hover {
+:where(:root:not([data-input-mode='touch'])) .lisv2-float-toolbar-accent:hover {
     filter: brightness(1.06);
   }
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .lisv2-float-toolbar-btn {
@@ -144,12 +142,17 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-float-toolbar-btn {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-float-toolbar-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 
 @media (forced-colors: active) {
   .lisv2-float-toolbar {

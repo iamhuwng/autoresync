@@ -151,22 +151,22 @@
   outline-offset: 2px;
 }
 
-@media (any-hover: hover) and (any-pointer: fine) and (min-width: 769px) {
-  .lisv2-comp-row-seam {
+@media (min-width: 769px) {
+  :where(:root:not([data-input-mode='touch'])) .lisv2-comp-row-seam {
     block-size: 12px;
     padding-block: 0;
   }
 
-  .lisv2-comp-row-seam-actions {
+  :where(:root:not([data-input-mode='touch'])) .lisv2-comp-row-seam-actions {
     position: absolute;
   }
 
-  .lisv2-studio-form-row:not(:hover, :focus-within) .lisv2-comp-row-actions {
+  :where(:root:not([data-input-mode='touch'])) .lisv2-studio-form-row:not(:hover, :focus-within) .lisv2-comp-row-actions {
     opacity: 0;
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-comp-row-seam-line {
     opacity: 0.35;
   }
@@ -180,6 +180,19 @@
     transform: scale(1);
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-comp-row-seam-line {
+    opacity: 0.35;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-comp-row-seam-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding-inline: 0.85rem;
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .lisv2-comp-row-seam-line,
@@ -372,7 +385,7 @@
 }
 
 /* Touch accessibility: >= 44px hit targets on coarse pointers and mobile widths (<= 768px) */
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-comp-icon-btn,
   .lisv2-studio-form-label-cell .lisv2-inline-tpl-content,
   .lisv2-comp-title-editor .lisv2-inline-tpl-content,
@@ -389,3 +402,17 @@
     min-inline-size: 44px;
   }
 }
+:where(:root[data-input-mode='touch']) .lisv2-comp-icon-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-form-label-cell .lisv2-inline-tpl-content,
+  :where(:root[data-input-mode='touch']) .lisv2-comp-title-editor .lisv2-inline-tpl-content,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-blank-pill,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-collapse-toggle,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-q-link,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-checkbox {
+    min-block-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .lisv2-comp-icon-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-q-link {
+    min-inline-size: 44px;
+  }

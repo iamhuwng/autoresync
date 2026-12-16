@@ -538,23 +538,21 @@
     display: none;
 }
 
-@media (pointer: coarse) {
-    .teacher-workspace-panel button {
+:where(:root[data-input-mode='touch']) .teacher-workspace-panel button {
         min-block-size: 44px;
     }
 
-    .teacher-workspace-breadcrumb-link,
-    .teacher-workspace-breadcrumb-more {
+:where(:root[data-input-mode='touch']) .teacher-workspace-breadcrumb-link,
+    :where(:root[data-input-mode='touch']) .teacher-workspace-breadcrumb-more {
         min-block-size: 44px;
         min-inline-size: 44px;
     }
 
-    @container teacher-workspace (min-width: 700px) and (max-width: 860px) {
+@container teacher-workspace (min-width: 700px) and (max-width: 860px) {
         .teacher-workspace-header {
             grid-template-rows: minmax(58px, auto) auto;
         }
     }
-}
 
 @media (prefers-reduced-motion: reduce) {
     .teacher-workspace-icon,

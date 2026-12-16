@@ -193,15 +193,13 @@
   font-weight: 700;
 }
 
-@media (any-hover: hover) {
-  .lisv2-anchored-popover .lisv2-prim-option-chip:hover {
+:where(:root:not([data-input-mode='touch'])) .lisv2-anchored-popover .lisv2-prim-option-chip:hover {
     border-color: var(--studio-accent-text);
   }
 
-  .lisv2-anchored-popover .lisv2-prim-option-chip:not(.is-selected):hover {
+:where(:root:not([data-input-mode='touch'])) .lisv2-anchored-popover .lisv2-prim-option-chip:not(.is-selected):hover {
     background: var(--studio-bg);
   }
-}
 
 .lisv2-anchored-popover:is(.lisv2-prim-popover, .lisv2-sb-audio-popover)[data-compact] {
   overflow-y: auto;
@@ -352,7 +350,7 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-anchored-popover.lisv2-prim-popover {
     --popover-header-height: 60px;
   }
@@ -372,3 +370,22 @@
     font-size: max(1rem, 16px);
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-anchored-popover.lisv2-prim-popover {
+    --popover-header-height: 60px;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-studio-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-option-chip,
+  :where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-strictness-summary,
+  :where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-link-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-chip-remove,
+  :where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-checkbox {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-anchored-popover .lisv2-prim-input {
+    min-block-size: 44px;
+    font-size: max(1rem, 16px);
+  }

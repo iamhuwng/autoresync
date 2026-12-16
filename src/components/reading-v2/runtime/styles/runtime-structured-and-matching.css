@@ -734,8 +734,6 @@
   max-width: 160px;
 }
 
-@media (any-hover: none) and (any-pointer: coarse) {
-  .reading-v2-runtime__matrix-wrap {
+:where(:root[data-input-mode='touch']) .reading-v2-runtime__matrix-wrap {
     --rv2-matrix-target: 44px;
   }
-}

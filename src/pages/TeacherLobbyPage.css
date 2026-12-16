@@ -907,49 +907,47 @@
   }
 }
 
-@media (pointer: coarse) {
-  .teacher-materials-stage .material-list-view[data-action-layout="ledger"] {
+:where(:root[data-input-mode='touch']) .teacher-materials-stage .material-list-view[data-action-layout="ledger"] {
     --material-action-button-size: 44px;
     --material-action-rail-width: 192px;
   }
 
-  .teacher-materials-stage :is(.material-list-row__action, .material-selection-toolbar__button, .listening-part-filter-chip) {
+:where(:root[data-input-mode='touch']) .teacher-materials-stage :is(.material-list-row__action, .material-selection-toolbar__button, .listening-part-filter-chip) {
     min-block-size: 44px;
   }
-}
 
 /* Natural compact desktop density (matches 75% reference without CSS zoom distortion) */
-@media (min-width: 768px) and (pointer: fine) {
-  .teacher-materials-stage .book-shelf-section > .cf {
+@media (min-width: 768px) {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .book-shelf-section > .cf {
     --cf-w: 94px;
     --cf-h: 122px;
   }
 
-  .teacher-materials-stage .s-tab {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .s-tab {
     height: 36px;
   }
 
-  .teacher-materials-stage .s-tab[aria-selected="true"] {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .s-tab[aria-selected="true"] {
     height: 37px;
   }
 
-  .teacher-materials-stage .material-list-view[data-action-layout="ledger"] {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .material-list-view[data-action-layout="ledger"] {
     --material-action-button-size: 28px;
     --material-action-gap: 4px;
     --material-action-rail-width: 128px;
   }
 
-  .teacher-materials-stage .material-list-row {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .material-list-row {
     min-block-size: 52px;
     padding-block: 7px;
   }
 
-  .teacher-materials-stage .material-list-row__icon-tile {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .material-list-row__icon-tile {
     inline-size: 32px;
     block-size: 32px;
   }
 
-  .teacher-materials-stage .material-list-row.is-selected .material-list-row__accent {
+  :where(:root:not([data-input-mode='touch'])) .teacher-materials-stage .material-list-row.is-selected .material-list-row__accent {
     block-size: 32px;
   }
 }

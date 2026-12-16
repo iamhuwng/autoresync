@@ -1575,7 +1575,7 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .ce-frame,
   .ce-panel,
   .ce-dialog {
@@ -1600,6 +1600,30 @@
     align-items: center;
   }
 }
+
+:where(:root[data-input-mode='touch']) .ce-frame,
+  :where(:root[data-input-mode='touch']) .ce-panel,
+  :where(:root[data-input-mode='touch']) .ce-dialog {
+    --ce-control-min: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ce-btn,
+  :where(:root[data-input-mode='touch']) .ce-btn--sm,
+  :where(:root[data-input-mode='touch']) .ce-btn--xs,
+  :where(:root[data-input-mode='touch']) .ce-rte-btn {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ce-icon-btn,
+  :where(:root[data-input-mode='touch']) .ce-icon-btn--danger-solid {
+    width: 44px;
+    height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ce-choice {
+    min-height: 44px;
+    align-items: center;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .ce-sheet--editor {

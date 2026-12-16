@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { IconX } from '@tabler/icons-react';
 import { toast } from '../../modern';
 import type { ListeningV2Document, ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import type { ListeningV2ReviewIssue } from '../../../services/listening-v2/listeningV2Validation.service';
@@ -18,6 +19,7 @@ import type {
 import { useFocusTrap } from '../runtime/hooks/useFocusTrap';
 import { ImportStatusCards, ListeningV2ExternalImportTab } from './ListeningV2ExternalImportTab';
 import { ListeningV2InAppImportTab } from './ListeningV2InAppImportTab';
+import './listeningV2ImportModal.css';
 
 export interface ListeningV2ImportModalProps {
   readonly open: boolean;
@@ -34,32 +36,49 @@ export interface ListeningV2ImportModalProps {
 
 const PART_NUMBERS: readonly ListeningV2PartNumber[] = [1, 2, 3, 4];
 
-const ImportTargetFieldset: React.FC<{
+const ImportTargetRow: React.FC<{
   readonly scopeMode: 'full-test' | 'part';
   readonly doc: ListeningV2Document;
   readonly targetMode: 'full-test' | 'slot';
   readonly targetSlot: ListeningV2PartNumber;
+  readonly disabled: boolean;
   readonly onChangeMode: (mode: 'full-test' | 'slot') => void;
   readonly onChangeSlot: (slot: ListeningV2PartNumber) => void;
-}> = ({ scopeMode, doc, targetMode, targetSlot, onChangeMode, onChangeSlot }) => (
-  <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-    <legend style={{ fontWeight: 600, fontSize: '0.8125rem', marginBottom: '0.35rem' }}>Import Target</legend>
+}> = ({ scopeMode, doc, targetMode, targetSlot, disabled, onChangeMode, onChangeSlot }) => (
+  <div className="lisv2-import-target-bar">
+    <span className="lisv2-import-target-label">Target:</span>
     {scopeMode === 'part' ? (
-      <div style={{ fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-        Standalone Listening Part (Part 1 slot {doc.parts[0].taskGroupIds.length === 0 && !doc.parts[0].libraryPin ? '— empty' : '— already populated'})
-      </div>
+      <span className="lisv2-import-pill">Part 1</span>
     ) : (
-      <div className="lisv2-studio-row" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8125rem' }}>
-          <input type="radio" name="lisv2-import-target" checked={targetMode === 'full-test'} onChange={() => onChangeMode('full-test')} />
-          Full Test (Parts 1–4)
+      <div className="lisv2-import-target-options" role="radiogroup" aria-label="Import target">
+        <label className="lisv2-import-radio">
+          <input
+            type="radio"
+            name="lisv2-import-target"
+            checked={targetMode === 'full-test'}
+            disabled={disabled}
+            onChange={() => onChangeMode('full-test')}
+          />
+          <span>Full test</span>
         </label>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8125rem' }}>
-          <input type="radio" name="lisv2-import-target" checked={targetMode === 'slot'} onChange={() => onChangeMode('slot')} />
-          Single Empty Part
+        <label className="lisv2-import-radio">
+          <input
+            type="radio"
+            name="lisv2-import-target"
+            checked={targetMode === 'slot'}
+            disabled={disabled}
+            onChange={() => onChangeMode('slot')}
+          />
+          <span>Single part</span>
         </label>
         {targetMode === 'slot' && (
-          <select aria-label="Target Part slot" className="lisv2-studio-select" value={targetSlot} onChange={(e) => onChangeSlot(Number(e.target.value) as ListeningV2PartNumber)}>
+          <select
+            aria-label="Target Part slot"
+            className="lisv2-studio-select lisv2-import-slot-select"
+            value={targetSlot}
+            disabled={disabled}
+            onChange={(e) => onChangeSlot(Number(e.target.value) as ListeningV2PartNumber)}
+          >
             {PART_NUMBERS.map((slot) => {
               const part = doc.parts[slot - 1];
               const status = part?.libraryPin ? 'pinned' : part && part.taskGroupIds.length > 0 ? 'populated' : 'empty';
@@ -69,10 +88,10 @@ const ImportTargetFieldset: React.FC<{
         )}
       </div>
     )}
-  </fieldset>
+  </div>
 );
 
-const ImportModalHeaderAndTabs: React.FC<{
+const ImportModalHeader: React.FC<{
   readonly activeTab: 'external' | 'in-app';
   readonly modalBusy: boolean;
   readonly confirmingClose: boolean;
@@ -83,25 +102,49 @@ const ImportModalHeaderAndTabs: React.FC<{
   readonly onSelectTab: (tab: 'external' | 'in-app') => void;
 }> = ({ activeTab, modalBusy, confirmingClose, readyUnappliedCount, onSafeClose, onKeepEditing, onDiscardAndClose, onSelectTab }) => (
   <>
-    <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
-      <h2 style={{ margin: 0, fontSize: '1.125rem' }}>Import Listening Content</h2>
-      <button type="button" className="lisv2-studio-btn" onClick={onSafeClose} disabled={modalBusy}>Close</button>
+    <div className="lisv2-import-header">
+      <h2 className="lisv2-import-title">Import Listening</h2>
+      <button
+        type="button"
+        className="lisv2-import-close-btn"
+        aria-label="Close"
+        onClick={onSafeClose}
+        disabled={modalBusy}
+      >
+        <IconX size={18} stroke={1.8} aria-hidden="true" />
+      </button>
     </div>
     {confirmingClose && (
-      <div role="alert" data-testid="lisv2-import-close-confirm" className="lisv2-studio-subcard" style={{ background: 'var(--studio-warn-bg)', borderColor: 'var(--studio-warn-border)', color: 'var(--studio-warn)', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <span>You have {readyUnappliedCount} ready Part(s) not yet applied to Studio. Close and discard?</span>
-        <div className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
-          <button type="button" className="lisv2-studio-btn" onClick={onKeepEditing}>Keep editing</button>
-          <button type="button" className="lisv2-studio-btn lisv2-studio-btn-danger" data-testid="lisv2-import-discard-close-btn" onClick={onDiscardAndClose}>Discard &amp; Close</button>
+      <div role="alert" data-testid="lisv2-import-close-confirm" className="lisv2-import-banner lisv2-import-banner-warn">
+        <span>Discard {readyUnappliedCount} unapplied part{readyUnappliedCount === 1 ? '' : 's'}?</span>
+        <div className="lisv2-import-inline-actions">
+          <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" onClick={onKeepEditing}>Keep</button>
+          <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact lisv2-studio-btn-danger" data-testid="lisv2-import-discard-close-btn" onClick={onDiscardAndClose}>Discard</button>
         </div>
       </div>
     )}
-    <div role="tablist" aria-label="Import workflow mode" className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
-      <button type="button" role="tab" aria-selected={activeTab === 'external'} data-testid="lisv2-import-tab-external" className={`lisv2-studio-btn ${activeTab === 'external' ? 'lisv2-studio-btn-primary' : ''}`} disabled={modalBusy} onClick={() => onSelectTab('external')}>
-        External AI (Copy Prompt / Paste JSON)
+    <div role="tablist" aria-label="Import workflow mode" className="lisv2-import-segmented">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'in-app'}
+        data-testid="lisv2-import-tab-inapp"
+        className={`lisv2-import-seg-btn ${activeTab === 'in-app' ? 'is-active' : ''}`}
+        disabled={modalBusy}
+        onClick={() => onSelectTab('in-app')}
+      >
+        In-App AI
       </button>
-      <button type="button" role="tab" aria-selected={activeTab === 'in-app'} data-testid="lisv2-import-tab-inapp" className={`lisv2-studio-btn ${activeTab === 'in-app' ? 'lisv2-studio-btn-primary' : ''}`} disabled={modalBusy} onClick={() => onSelectTab('in-app')}>
-        In-App Text Import (Workers AI)
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'external'}
+        data-testid="lisv2-import-tab-external"
+        className={`lisv2-import-seg-btn ${activeTab === 'external' ? 'is-active' : ''}`}
+        disabled={modalBusy}
+        onClick={() => onSelectTab('external')}
+      >
+        External AI
       </button>
     </div>
   </>
@@ -131,7 +174,7 @@ async function copyPromptToClipboard(promptText: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(promptText);
       toast.success('Import prompt copied to clipboard.');
-    } else toast.error('Clipboard access is unavailable. Expand "View prompt text" to copy manually.');
+    } else toast.error('Clipboard access is unavailable. Expand "View" to copy manually.');
   } catch { toast.error('Could not copy prompt to clipboard.'); }
 }
 
@@ -214,15 +257,19 @@ export const ListeningV2ImportModal: React.FC<ListeningV2ImportModalProps> = ({
   };
 
   return (
-    <div className="lisv2-studio-backdrop" role="dialog" aria-modal="true" aria-label="Import Listening V2 JSON" onClick={handleSafeClose}>
-      <div ref={panelRef} className="lisv2-studio-modal" data-testid="lisv2-import-modal" style={{ maxWidth: '700px', width: '92vw', maxHeight: '88vh', overflowY: 'auto' }} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
-        <ImportModalHeaderAndTabs
+    <div className="lisv2-studio-backdrop" role="dialog" aria-modal="true" aria-label="Import Listening" onClick={handleSafeClose}>
+      <div ref={panelRef} className="lisv2-studio-modal lisv2-import-modal" data-testid="lisv2-import-modal" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <ImportModalHeader
           activeTab={activeTab} modalBusy={modalBusy} confirmingClose={confirmingClose} readyUnappliedCount={readyUnappliedCount}
           onSafeClose={handleSafeClose} onKeepEditing={() => setConfirmingClose(false)} onDiscardAndClose={() => { setConfirmingClose(false); onClose(); }}
           onSelectTab={(tab) => { setActiveTab(tab); setLiveApplyErrors([]); onTrackAction?.('listeningV2StudioImportSwitchTab', { tab }); }}
         />
-        <ImportTargetFieldset scopeMode={scopeMode} doc={doc} targetMode={targetMode} targetSlot={targetSlot} onChangeMode={(m) => { setTargetMode(m); setConfirmedTranscriptKey(null); setLiveApplyErrors([]); }} onChangeSlot={(s) => { setTargetSlot(s); setConfirmedTranscriptKey(null); setLiveApplyErrors([]); }} />
-        <div style={{ display: activeTab === 'external' ? 'contents' : 'none' }}>
+        <ImportTargetRow
+          scopeMode={scopeMode} doc={doc} targetMode={targetMode} targetSlot={targetSlot} disabled={modalBusy}
+          onChangeMode={(m) => { if (modalBusy) return; setTargetMode(m); setConfirmedTranscriptKey(null); setLiveApplyErrors([]); }}
+          onChangeSlot={(s) => { if (modalBusy) return; setTargetSlot(s); setConfirmedTranscriptKey(null); setLiveApplyErrors([]); }}
+        />
+        <div className="lisv2-import-tab-panel" hidden={activeTab !== 'external'}>
           <ListeningV2ExternalImportTab
             doc={doc} targetIntent={targetIntent} promptText={promptText} rawJson={rawJson}
             liveApplyErrors={liveApplyErrors} confirmTranscriptReplace={confirmTranscriptReplace} modalBusy={modalBusy} applying={applying}
@@ -232,12 +279,12 @@ export const ListeningV2ImportModal: React.FC<ListeningV2ImportModalProps> = ({
             onReadyCountChange={setExternalReadyCount} onTrackAction={onTrackAction} onCancel={handleSafeClose} onApplyIr={commitValidatedIr}
           />
         </div>
-        <div style={{ display: activeTab === 'in-app' ? 'flex' : 'none', flexDirection: 'column', gap: '0.5rem' }}>
+        <div className="lisv2-import-tab-panel" hidden={activeTab !== 'in-app'}>
           {liveApplyErrors.length > 0 && <ImportStatusCards errors={liveApplyErrors} warnings={[]} summary={null} />}
           {liveApplyErrors.some((e) => e.code === 'confirm_transcript_replace') && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8125rem' }}>
+            <label className="lisv2-import-checkbox-row">
               <input type="checkbox" data-testid="lisv2-inapp-replace-transcript-confirm" checked={confirmTranscriptReplace} onChange={(e) => setConfirmedTranscriptKey(e.target.checked ? targetConfirmScope : null)} />
-              Confirm replacing existing transcript in target Part(s)
+              <span>Confirm replacing existing transcript in target Part(s)</span>
             </label>
           )}
           <ListeningV2InAppImportTab

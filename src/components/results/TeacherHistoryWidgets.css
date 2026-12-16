@@ -500,13 +500,11 @@ select.teacher-history-filters__control {
     }
 }
 
-@media (pointer: coarse) {
-    .teacher-history-filters__control,
-    .teacher-history-filter-clear {
+:where(:root[data-input-mode='touch']) .teacher-history-filters__control,
+    :where(:root[data-input-mode='touch']) .teacher-history-filter-clear {
         min-block-size: 44px;
     }
 
-    .teacher-history-filters__range-row {
+:where(:root[data-input-mode='touch']) .teacher-history-filters__range-row {
         min-block-size: 44px;
     }
-}

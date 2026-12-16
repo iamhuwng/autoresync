@@ -744,7 +744,7 @@
 }
 
 /* Touch accessibility: >= 44px x 44px touch targets on coarse pointers and mobile widths */
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-blank-pill,
   .lisv2-prim-option-chip,
   .lisv2-prim-collapse-toggle,
@@ -765,3 +765,21 @@
     min-block-size: 44px;
   }
 }
+:where(:root[data-input-mode='touch']) .lisv2-blank-pill,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-option-chip,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-collapse-toggle,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-q-link,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-chip-remove,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-checkbox,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-strictness-summary,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-option-bank button,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-popover .lisv2-studio-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-prim-panel .lisv2-studio-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-inline-tpl-selection-bar .lisv2-studio-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .lisv2-prim-input,
+  :where(:root[data-input-mode='touch']) .lisv2-inline-tpl-content {
+    min-block-size: 44px;
+  }

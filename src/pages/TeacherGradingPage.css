@@ -1305,20 +1305,18 @@
     }
 }
 
-@media (pointer: coarse) {
-    .tg-cta-btn,
-    .tg-icon-btn,
-    .tg-filter-trigger,
-    .tg-inspector-student-link {
+:where(:root[data-input-mode='touch']) .tg-cta-btn,
+    :where(:root[data-input-mode='touch']) .tg-icon-btn,
+    :where(:root[data-input-mode='touch']) .tg-filter-trigger,
+    :where(:root[data-input-mode='touch']) .tg-inspector-student-link {
         min-block-size: 44px;
     }
 
-    .tg-student-name--link {
+:where(:root[data-input-mode='touch']) .tg-student-name--link {
         min-inline-size: 44px;
         min-block-size: 44px;
         padding-block: 11px;
     }
-}
 
 @media (prefers-reduced-motion: reduce) {
     .tg-filter-group__chevron,

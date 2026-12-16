@@ -256,9 +256,7 @@
     }
 }
 
-@media (pointer: coarse) {
-    .iwsm-primary,
-    .iwsm-secondary {
+:where(:root[data-input-mode='touch']) .iwsm-primary,
+    :where(:root[data-input-mode='touch']) .iwsm-secondary {
         min-block-size: 44px;
     }
-}

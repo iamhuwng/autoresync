@@ -940,26 +940,22 @@
 }
 
 /* Coarse touch targets >= 44x44px */
-@media (pointer: coarse) {
-    .teacher-workspace-search-clear,
-    .teacher-search-filter-reset {
+:where(:root[data-input-mode='touch']) .teacher-workspace-search-clear,
+    :where(:root[data-input-mode='touch']) .teacher-search-filter-reset {
         min-inline-size: 44px;
         min-block-size: 44px;
     }
-
-    .teacher-search-type-pill,
-    .teacher-search-source-btn,
-    .teacher-global-search-warning button,
-    .teacher-global-search-results li > button,
-    .teacher-global-search-view-all,
-    .teacher-search-empty-reset {
+:where(:root[data-input-mode='touch']) .teacher-search-type-pill,
+    :where(:root[data-input-mode='touch']) .teacher-search-source-btn,
+    :where(:root[data-input-mode='touch']) .teacher-global-search-warning button,
+    :where(:root[data-input-mode='touch']) .teacher-global-search-results li > button,
+    :where(:root[data-input-mode='touch']) .teacher-global-search-view-all,
+    :where(:root[data-input-mode='touch']) .teacher-search-empty-reset {
         min-block-size: 44px;
     }
-
-    .teacher-search-kbd-hints {
+:where(:root[data-input-mode='touch']) .teacher-search-kbd-hints {
         display: none;
     }
-}
 
 /* Reduced motion: instant open/close, no transitions */
 @media (prefers-reduced-motion: reduce) {

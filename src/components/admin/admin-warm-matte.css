@@ -625,7 +625,7 @@
 }
 
 /* Mobile / coarse pointer touch target floor */
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .admin-wm-btn,
   .admin-wm-icon-btn,
   .admin-wm-tab,
@@ -640,6 +640,18 @@
     height: 44px;
   }
 }
+:where(:root[data-input-mode='touch']) .admin-wm-btn,
+  :where(:root[data-input-mode='touch']) .admin-wm-icon-btn,
+  :where(:root[data-input-mode='touch']) .admin-wm-tab,
+  :where(:root[data-input-mode='touch']) .admin-wm-menu-item,
+  :where(:root[data-input-mode='touch']) .admin-wm-input,
+  :where(:root[data-input-mode='touch']) .admin-wm-select {
+    min-height: 44px;
+  }
+:where(:root[data-input-mode='touch']) .admin-wm-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .admin-wm-spinner {

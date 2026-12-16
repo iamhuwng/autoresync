@@ -2949,18 +2949,16 @@
     }
 }
 
-@media (pointer: coarse) {
-    .hw-agenda-action-btn,
-    .hw-agenda-disclosure__btn {
+:where(:root[data-input-mode='touch']) .hw-agenda-action-btn,
+    :where(:root[data-input-mode='touch']) .hw-agenda-disclosure__btn {
         min-height: 44px;
     }
 
-    .hw-roster-student-trigger {
+:where(:root[data-input-mode='touch']) .hw-roster-student-trigger {
         min-height: 44px;
         display: inline-flex;
         align-items: center;
     }
-}
 
 @media (prefers-reduced-motion: reduce) {
     .hw-dot.is-live,

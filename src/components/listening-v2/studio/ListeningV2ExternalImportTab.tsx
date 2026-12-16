@@ -26,24 +26,29 @@ export const ImportStatusCards: React.FC<{
 }> = ({ errors, warnings, summary }) => (
   <>
     {errors.length > 0 && (
-      <div role="alert" data-testid="lisv2-import-errors" className="lisv2-studio-subcard" style={{ background: 'var(--studio-danger-bg)', borderColor: '#fecaca', color: 'var(--studio-danger)' }}>
-        <strong style={{ fontSize: '0.8125rem' }}>Validation issues ({errors.length})</strong>
-        <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem', fontSize: '0.75rem' }}>
-          {errors.slice(0, 10).map((err, idx) => <li key={`${err.path}-${err.code}-${idx}`}><code>{err.path}</code>: {err.message}</li>)}
+      <div role="alert" data-testid="lisv2-import-errors" className="lisv2-import-alert-block lisv2-import-banner-danger">
+        <strong className="lisv2-import-alert-title">Validation issues ({errors.length})</strong>
+        <ul className="lisv2-import-note-list is-danger">
+          {errors.slice(0, 10).map((err, idx) => (
+            <li key={`${err.path}-${err.code}-${idx}`}>
+              <code>{err.path}</code>: {err.message}
+            </li>
+          ))}
         </ul>
       </div>
     )}
     {summary && errors.length === 0 && (
-      <div data-testid="lisv2-import-preview-summary" className="lisv2-studio-subcard" style={{ background: 'var(--accent-wash)', borderColor: 'var(--hairline)' }}>
-        <strong style={{ fontSize: '0.8125rem', color: 'var(--accent-text)' }}>Ready to Apply</strong>
-        <div style={{ fontSize: '0.8125rem', marginTop: '0.25rem' }}>
-          Parts: <strong>{summary.partCount}</strong> · Groups: <strong>{summary.groupCount}</strong> · Questions:{' '}
-          <strong>{summary.questionCount}</strong> · Missing keys: <strong>{summary.missingAnswerCount}</strong>
-          {summary.answerReviewCount > 0 ? <> · Answer reviews: <strong>{summary.answerReviewCount}</strong></> : null}
-          {summary.noteCount > 0 ? <> · AI notes: <strong>{summary.noteCount}</strong></> : null}
+      <div data-testid="lisv2-import-preview-summary" className="lisv2-import-alert-block lisv2-import-banner-accent">
+        <div className="lisv2-import-summary-line">
+          <strong>{summary.partCount} part{summary.partCount === 1 ? '' : 's'}</strong>
+          {' · '}
+          <strong>{summary.questionCount} question{summary.questionCount === 1 ? '' : 's'}</strong>
+          {summary.missingAnswerCount > 0 && <> · {summary.missingAnswerCount} missing key{summary.missingAnswerCount === 1 ? '' : 's'}</>}
+          {summary.answerReviewCount > 0 && <> · {summary.answerReviewCount} review{summary.answerReviewCount === 1 ? '' : 's'}</>}
+          {summary.noteCount > 0 && <> · {summary.noteCount} note{summary.noteCount === 1 ? '' : 's'}</>}
         </div>
         {warnings.length > 0 && (
-          <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem', fontSize: '0.75rem', color: 'var(--studio-warn)' }}>
+          <ul className="lisv2-import-note-list is-warn">
             {warnings.slice(0, 5).map((w, idx) => <li key={`${w.path}-${idx}`}>{w.message}</li>)}
           </ul>
         )}
@@ -59,25 +64,37 @@ const ExternalPromptAndJsonSteps: React.FC<{
   readonly onJsonChange: (v: string) => void;
 }> = ({ promptText, rawJson, onCopy, onJsonChange }) => (
   <>
-    <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-      Copy the unified prompt into ChatGPT, Claude, or Gemini alongside your PDF, screenshots, or text, then paste the returned <code>lisv2-import-v1</code> JSON below.
-    </p>
-    <div className="lisv2-studio-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between' }}>
-        <strong style={{ fontSize: '0.8125rem' }}>Step 1 · Copy Prompt</strong>
-        <button type="button" className="lisv2-studio-btn" data-testid="lisv2-import-copy-prompt-btn" onClick={onCopy}>Copy Prompt</button>
+    <div className="lisv2-import-step-bar">
+      <span className="lisv2-import-step-label">1. Prompt</span>
+      <div className="lisv2-import-inline-actions">
+        <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" data-testid="lisv2-import-copy-prompt-btn" onClick={onCopy}>
+          Copy prompt
+        </button>
       </div>
-      <details style={{ fontSize: '0.75rem', color: 'var(--studio-muted)' }}>
-        <summary style={{ cursor: 'pointer' }}>View prompt text</summary>
-        <textarea readOnly rows={6} className="lisv2-studio-textarea" aria-label="Generated import prompt" style={{ marginTop: '0.4rem', fontFamily: 'monospace', fontSize: '0.75rem' }} value={promptText} />
-      </details>
     </div>
-    <div className="lisv2-studio-field">
-      <label htmlFor="lisv2-import-json-textarea" style={{ fontWeight: 600, fontSize: '0.8125rem' }}>Step 2 · Paste AI JSON Response</label>
+    <details className="lisv2-import-disclosure lisv2-import-prompt-disclosure">
+      <summary className="lisv2-import-disclosure-summary">View</summary>
+      <div className="lisv2-import-disclosure-body">
+        <textarea
+          readOnly
+          rows={6}
+          className="lisv2-studio-textarea lisv2-import-textarea lisv2-import-mono"
+          aria-label="Generated import prompt"
+          value={promptText}
+        />
+      </div>
+    </details>
+    <div className="lisv2-import-field">
+      <label htmlFor="lisv2-import-json-textarea" className="lisv2-import-step-label">2. Paste JSON</label>
       <textarea
-        id="lisv2-import-json-textarea" data-testid="lisv2-import-json-input" aria-label="Paste Listening V2 import JSON"
-        rows={7} className="lisv2-studio-textarea" style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
-        placeholder='{"schema":"lisv2-import-v1","parts":[...],"answerKey":{...}}' value={rawJson} onChange={(e) => onJsonChange(e.target.value)}
+        id="lisv2-import-json-textarea"
+        data-testid="lisv2-import-json-input"
+        aria-label="Paste Listening V2 import JSON"
+        rows={6}
+        className="lisv2-studio-textarea lisv2-import-textarea lisv2-import-mono"
+        placeholder='{"schema":"lisv2-import-v1","parts":[...]}'
+        value={rawJson}
+        onChange={(e) => onJsonChange(e.target.value)}
       />
     </div>
   </>
@@ -156,7 +173,7 @@ export const ListeningV2ExternalImportTab: React.FC<ListeningV2ExternalImportTab
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(prompt);
-        toast.success(`Fix prompt for Part ${cp.partNumber} copied to clipboard.`);
+        toast.success(`Fix prompt for Part ${cp.partNumber} copied.`);
       } else toast.error('Clipboard access is unavailable.');
     } catch { toast.error('Could not copy fix prompt.'); }
   };
@@ -167,14 +184,14 @@ export const ListeningV2ExternalImportTab: React.FC<ListeningV2ExternalImportTab
     const res = applyExternalJsonToPartCheckpoint(target, partJson, undefined, checkpoints);
     if (!res.ok) return res.errors;
     setOverrides((prev) => ({ ...prev, [cardKey]: res.checkpoint }));
-    toast.success(`Part ${partNumber} validated and ready to apply.`);
+    toast.success(`Part ${partNumber} validated and ready.`);
     return null;
   };
 
-  const applyLabel = applying ? 'Applying…' : failedCount > 0 && readyCount > 0 ? `Apply ${readyCount} of ${checkpoints.length} Parts` : 'Apply to Studio';
+  const applyLabel = applying ? 'Applying…' : failedCount > 0 && readyCount > 0 ? `Apply (${readyCount}/${checkpoints.length})` : 'Apply';
 
   return (
-    <>
+    <div className="lisv2-import-stack">
       <ExternalPromptAndJsonSteps promptText={promptText} rawJson={rawJson} onCopy={onCopy} onJsonChange={onJsonChange} />
       <ImportStatusCards errors={displayedErrors} warnings={preview?.warnings ?? []} summary={preview?.ok ? preview.summary : null} />
       {checkpoints.length > 0 && (
@@ -184,17 +201,23 @@ export const ListeningV2ExternalImportTab: React.FC<ListeningV2ExternalImportTab
         />
       )}
       {needsTranscriptConfirm && (
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8125rem' }}>
+        <label className="lisv2-import-checkbox-row">
           <input type="checkbox" data-testid="lisv2-import-replace-transcript-confirm" checked={confirmTranscriptReplace} onChange={(e) => onToggleConfirmTranscript(e.target.checked)} />
-          Replace existing transcript in {preview?.replacedTranscriptParts ?? 0} target Part(s)
+          <span>Replace existing transcript in {preview?.replacedTranscriptParts ?? 0} target Part(s)</span>
         </label>
       )}
-      <div className="lisv2-studio-row" style={{ justifyContent: 'flex-end' }}>
+      <div className="lisv2-import-footer">
         <button type="button" className="lisv2-studio-btn" onClick={onCancel} disabled={modalBusy}>Cancel</button>
-        <button type="button" className="lisv2-studio-btn lisv2-studio-btn-primary" data-testid="lisv2-import-apply-btn" disabled={!canApply} onClick={() => { if (mergedIr) void onApplyIr(mergedIr, 'external', checkpoints.flatMap((c) => c.warnings ?? []), failedCount > 0); }}>
+        <button
+          type="button"
+          className="lisv2-studio-btn lisv2-studio-btn-primary"
+          data-testid="lisv2-import-apply-btn"
+          disabled={!canApply}
+          onClick={() => { if (mergedIr) void onApplyIr(mergedIr, 'external', checkpoints.flatMap((c) => c.warnings ?? []), failedCount > 0); }}
+        >
           {applyLabel}
         </button>
       </div>
-    </>
+    </div>
   );
 };

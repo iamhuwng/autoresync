@@ -259,12 +259,17 @@
   outline-offset: 2px;
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-studio-table-boundary-btn {
     opacity: 0.85;
     --lisv2-btn-scale: 1;
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-studio-table-boundary-btn {
+    opacity: 0.85;
+    --lisv2-btn-scale: 1;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .lisv2-studio-table-boundary-btn {
@@ -374,7 +379,7 @@
 }
 
 /* Coarse pointer & mobile touch targets (>= 44px) */
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-studio-table-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
@@ -396,3 +401,20 @@
     font-size: 1.05rem;
   }
 }
+:where(:root[data-input-mode='touch']) .lisv2-studio-table-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .lisv2-studio-table-stage {
+    --lisv2-table-gutter: 3.25rem;
+  }
+:where(:root[data-input-mode='touch']) .lisv2-studio-table-stage[data-boundaries-enabled="true"] {
+    padding: var(--lisv2-table-gutter) 1.5rem 1.5rem var(--lisv2-table-gutter);
+  }
+:where(:root[data-input-mode='touch']) .lisv2-studio-table-boundary-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    inline-size: 44px;
+    block-size: 44px;
+    font-size: 1.05rem;
+  }

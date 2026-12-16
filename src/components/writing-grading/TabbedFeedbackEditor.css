@@ -189,7 +189,7 @@
     content: attr(data-placeholder-text) !important;
 }
 
-@media (max-width: 699px), (pointer: coarse) {
+@media (max-width: 699px) {
     .feedback-tab {
         min-height: 44px;
     }
@@ -199,3 +199,12 @@
         height: 38px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .feedback-tab {
+        min-height: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .feedback-toolbar-btn {
+        width: 38px;
+        height: 38px;
+    }

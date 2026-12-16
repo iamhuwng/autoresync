@@ -1591,7 +1591,7 @@
 
 /* ── Mobile & Coarse Pointer Touch Targets (44px floor) ─────────────────── */
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .thcs-btn,
   .thcs-icon-btn,
   .thcs-step-tab,
@@ -1617,6 +1617,31 @@
     inset: -7px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .thcs-btn,
+  :where(:root[data-input-mode='touch']) .thcs-icon-btn,
+  :where(:root[data-input-mode='touch']) .thcs-step-tab,
+  :where(:root[data-input-mode='touch']) .thcs-tab,
+  :where(:root[data-input-mode='touch']) .thcs-q-pill,
+  :where(:root[data-input-mode='touch']) .thcs-back-btn,
+  :where(:root[data-input-mode='touch']) .thcs-details > summary {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .thcs-icon-btn {
+    min-width: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .thcs-float-arrow {
+    width: 30px;
+    height: 30px;
+  }
+
+:where(:root[data-input-mode='touch']) .thcs-float-arrow::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
 
 @media (max-width: 768px) {
   .thcs-group-rail {
@@ -2266,7 +2291,7 @@
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .thcs-ak-grid {
     grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
   }
@@ -2277,3 +2302,13 @@
     height: auto;
   }
 }
+
+:where(:root[data-input-mode='touch']) .thcs-ak-grid {
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  }
+
+:where(:root[data-input-mode='touch']) .thcs-ak-seg button {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+  }

@@ -108,8 +108,6 @@
     outline-offset: 2px;
 }
 
-@media (pointer: coarse) {
-    .teacher-confirm-dialog__btn {
+:where(:root[data-input-mode='touch']) .teacher-confirm-dialog__btn {
         min-block-size: 44px;
     }
-}

@@ -10,12 +10,12 @@ import type {
 
 const PART_NUMBERS: readonly ListeningV2PartNumber[] = [1, 2, 3, 4];
 
-const STATUS_META: Record<ListeningV2ImportPartCheckpoint['status'], { label: string; color: string }> = {
-  pending: { label: 'Pending', color: 'var(--studio-muted)' },
-  extracting: { label: 'Extracting…', color: 'var(--accent-text)' },
-  retrying: { label: 'Retrying…', color: 'var(--studio-warn)' },
-  ready: { label: 'Ready', color: 'var(--accent-text)' },
-  failed: { label: 'Failed', color: 'var(--studio-danger)' },
+const STATUS_LABELS: Record<ListeningV2ImportPartCheckpoint['status'], string> = {
+  pending: 'Pending',
+  extracting: 'Extracting…',
+  retrying: 'Retrying…',
+  ready: 'Ready',
+  failed: 'Failed',
 };
 
 export interface ListeningV2ImportPartStatusListProps {
@@ -45,38 +45,78 @@ const PartRecoveryBox: React.FC<{
   readonly onChange: (val: string) => void;
   readonly onSave: () => void;
 }> = ({ partNumber, mode, showPromptCopy, value, errors, onChange, onSave }) => (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+  <div className="lisv2-import-recovery-box">
     {showPromptCopy && (
-      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between', fontSize: '0.75rem' }}>
-        <span style={{ color: 'var(--studio-muted)' }}>Copy Part {partNumber} prompt into your External AI, then paste JSON below:</span>
+      <div className="lisv2-import-recovery-head">
+        <span className="lisv2-import-muted">Part {partNumber} prompt</span>
         <button
-          type="button" className="lisv2-studio-btn" data-testid={`lisv2-part-copy-external-prompt-${partNumber}`}
+          type="button"
+          className="lisv2-studio-btn lisv2-studio-btn-compact"
+          data-testid={`lisv2-part-copy-external-prompt-${partNumber}`}
           onClick={() => {
             const prompt = buildListeningV2ImportPrompt({ profile: 'external', mode: 'single-part', partNumber });
             if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-              void navigator.clipboard.writeText(prompt).then(() => toast.success(`Part ${partNumber} External AI prompt copied.`));
+              void navigator.clipboard.writeText(prompt).then(() => toast.success(`Part ${partNumber} prompt copied.`));
             }
           }}
         >
-          Copy Part {partNumber} Prompt
+          Copy prompt
         </button>
       </div>
     )}
     <textarea
       data-testid={mode === 'in-app' ? `lisv2-inapp-recovery-json-${partNumber}` : `lisv2-part-paste-json-input-${partNumber}`}
-      rows={4} className="lisv2-studio-textarea" style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
-      placeholder={`Paste lisv2-import-v1 JSON for Part ${partNumber}`} value={value} onChange={(e) => onChange(e.target.value)}
+      rows={4}
+      className="lisv2-studio-textarea lisv2-import-textarea lisv2-import-mono"
+      placeholder={`Paste JSON for Part ${partNumber}`}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
     />
-    {errors.length > 0 && <div role="alert" style={{ fontSize: '0.75rem', color: 'var(--studio-danger)' }}>{errors[0]?.message}</div>}
-    <div className="lisv2-studio-row" style={{ justifyContent: 'flex-end' }}>
-      <button type="button" className="lisv2-studio-btn lisv2-studio-btn-primary" data-testid={mode === 'in-app' ? `lisv2-inapp-recovery-save-${partNumber}` : `lisv2-part-paste-json-save-${partNumber}`} onClick={onSave}>
-        Validate &amp; Save Part {partNumber}
+    {errors.length > 0 && <div role="alert" className="lisv2-import-part-error">{errors[0]?.message}</div>}
+    <div className="lisv2-import-inline-actions lisv2-import-justify-end">
+      <button
+        type="button"
+        className="lisv2-studio-btn lisv2-studio-btn-compact lisv2-studio-btn-primary"
+        data-testid={mode === 'in-app' ? `lisv2-inapp-recovery-save-${partNumber}` : `lisv2-part-paste-json-save-${partNumber}`}
+        onClick={onSave}
+      >
+        Save Part {partNumber}
       </button>
     </div>
   </div>
 );
 
-const PartStatusCard: React.FC<{
+const PartLedgerAnnotations: React.FC<{ readonly cp: ListeningV2ImportPartCheckpoint }> = ({ cp }) => {
+  const reviews = cp.answerReviews ?? [];
+  const missingKeys = cp.missingAnswerCount ?? 0;
+  return (
+    <>
+      {cp.status === 'ready' && (missingKeys > 0 || reviews.length > 0) && (
+        <div className="lisv2-import-part-meta">
+          {[missingKeys > 0 ? `${missingKeys} missing key${missingKeys === 1 ? '' : 's'}` : '', reviews.length > 0 ? `${reviews.length} review${reviews.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}
+        </div>
+      )}
+      {cp.status === 'ready' && reviews.length > 0 && (
+        <ul data-testid={`lisv2-part-answer-reviews-${cp.partNumber}`} className="lisv2-import-note-list is-warn">
+          {reviews.slice(0, 5).map((rev, idx) => <li key={`${rev.code}-${idx}`}>{rev.message}</li>)}
+          {reviews.length > 5 && <li>+{reviews.length - 5} more</li>}
+        </ul>
+      )}
+      {cp.notes && cp.notes.length > 0 && (
+        <ul data-testid={`lisv2-part-notes-${cp.partNumber}`} className="lisv2-import-note-list">
+          {cp.notes.slice(0, 4).map((note, idx) => <li key={idx}>{note}</li>)}
+        </ul>
+      )}
+      {cp.warnings && cp.warnings.length > 0 && (
+        <ul className="lisv2-import-note-list is-warn">
+          {cp.warnings.slice(0, 3).map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
+        </ul>
+      )}
+    </>
+  );
+};
+
+const PartLedgerRow: React.FC<{
   readonly cp: ListeningV2ImportPartCheckpoint;
   readonly mode: 'external' | 'in-app';
   readonly targetIntent: ListeningV2ImportTargetIntent;
@@ -97,83 +137,106 @@ const PartStatusCard: React.FC<{
   cp, mode, targetIntent, busy, isSelected, isRecovering, recoveryJson, recoveryErrors,
   onToggle, onReassign, onRetry, onCopyFix, onOpenInlineExternal, onToggleRecovery, onRecoveryChange, onSaveRecovery,
 }) => {
-  const meta = STATUS_META[cp.status];
   const routeExternal = cp.routingHint?.route === 'external-ai';
-  const reviews = cp.answerReviews ?? [];
-  const missingKeys = cp.missingAnswerCount ?? 0;
+  const showCheckbox = mode === 'in-app' && Boolean(onToggle) && (cp.status === 'pending' || cp.status === 'failed');
+  const showRecoveryActions = cp.status === 'failed' || (routeExternal && cp.status !== 'ready');
+  const statusText = cp.status === 'ready' && cp.questionCount !== undefined
+    ? `Ready · ${cp.questionCount} Q`
+    : STATUS_LABELS[cp.status];
 
   return (
-    <div data-testid={mode === 'in-app' ? `lisv2-inapp-part-${cp.partNumber}` : `lisv2-external-part-${cp.partNumber}`} className="lisv2-studio-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-        <div className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
-          {mode === 'in-app' && onToggle ? (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8125rem', fontWeight: 600 }}>
-              <input type="checkbox" checked={routeExternal ? false : isSelected} disabled={busy || routeExternal} onChange={(e) => onToggle(e.target.checked)} />
-              Part {cp.partNumber}
+    <div
+      data-testid={mode === 'in-app' ? `lisv2-inapp-part-${cp.partNumber}` : `lisv2-external-part-${cp.partNumber}`}
+      className="lisv2-import-part-row"
+    >
+      <div className="lisv2-import-part-main">
+        <div className="lisv2-import-part-left">
+          {showCheckbox && onToggle ? (
+            <label className="lisv2-import-part-check">
+              <input
+                type="checkbox"
+                checked={routeExternal ? false : isSelected}
+                disabled={busy || routeExternal}
+                onChange={(e) => onToggle(e.target.checked)}
+              />
+              <span>Part {cp.partNumber}</span>
             </label>
-          ) : <strong style={{ fontSize: '0.8125rem' }}>Part {cp.partNumber}</strong>}
-          {cp.expectedRange && <span style={{ fontSize: '0.75rem', color: 'var(--studio-muted)' }}>Q{cp.expectedRange.start}–{cp.expectedRange.end}</span>}
-          {routeExternal && cp.status !== 'ready' && <span data-testid={`lisv2-part-route-external-badge-${cp.partNumber}`} className="lisv2-studio-meta-pill" data-tone="warn">Use External AI</span>}
+          ) : (
+            <strong className="lisv2-import-part-name">Part {cp.partNumber}</strong>
+          )}
+          {cp.expectedRange && (
+            <span className="lisv2-import-part-range">Q{cp.expectedRange.start}–{cp.expectedRange.end}</span>
+          )}
+          {routeExternal && cp.status !== 'ready' && (
+            <span data-testid={`lisv2-part-route-external-badge-${cp.partNumber}`} className="lisv2-import-pill lisv2-import-pill-warn">
+              External AI
+            </span>
+          )}
         </div>
-        <div className="lisv2-studio-row" style={{ gap: '0.4rem' }}>
+
+        <div className="lisv2-import-part-right">
           {mode === 'in-app' && targetIntent.mode === 'full-test' && cp.status === 'pending' && onReassign && (
-            <select aria-label={`Assign Part number for Part ${cp.partNumber}`} className="lisv2-studio-select" value={cp.partNumber} disabled={busy} onChange={(e) => onReassign(Number(e.target.value) as ListeningV2PartNumber)}>
+            <select
+              aria-label={`Assign Part number for Part ${cp.partNumber}`}
+              className="lisv2-studio-select lisv2-import-slot-select"
+              value={cp.partNumber}
+              disabled={busy}
+              onChange={(e) => onReassign(Number(e.target.value) as ListeningV2PartNumber)}
+            >
               {PART_NUMBERS.map((n) => <option key={n} value={n}>Part {n}</option>)}
             </select>
           )}
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: meta.color }}>
-            {meta.label}{cp.status === 'ready' && cp.questionCount !== undefined ? ` (${cp.questionCount} Q)` : ''}
-          </span>
+          <span className="lisv2-import-status" data-status={cp.status}>{statusText}</span>
         </div>
       </div>
 
-      {cp.status === 'ready' && (missingKeys > 0 || reviews.length > 0) && (
-        <div style={{ fontSize: '0.75rem', color: 'var(--studio-muted)' }}>
-          {[missingKeys > 0 ? `Missing keys: ${missingKeys}` : '', reviews.length > 0 ? `Answer review items: ${reviews.length}` : ''].filter(Boolean).join(' · ')}
-        </div>
-      )}
+      <PartLedgerAnnotations cp={cp} />
 
-      {cp.status === 'ready' && reviews.length > 0 && (
-        <ul data-testid={`lisv2-part-answer-reviews-${cp.partNumber}`} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.75rem', color: 'var(--studio-warn)' }}>
-          {reviews.slice(0, 5).map((rev, idx) => <li key={`${rev.code}-${idx}`}>{rev.message}</li>)}
-          {reviews.length > 5 && <li>+{reviews.length - 5} more answer review item(s)</li>}
-        </ul>
-      )}
-
-      {routeExternal && cp.status !== 'ready' && cp.routingHint && (
-        <div style={{ fontSize: '0.75rem', color: 'var(--studio-warn)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span>{cp.routingHint.reason}</span>
-          {onOpenInlineExternal && <button type="button" className="lisv2-studio-btn" data-testid={`lisv2-part-route-external-btn-${cp.partNumber}`} disabled={busy} onClick={onOpenInlineExternal}>Open External AI</button>}
-        </div>
-      )}
-
-      {cp.notes && cp.notes.length > 0 && (
-        <ul data-testid={`lisv2-part-notes-${cp.partNumber}`} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.75rem', color: 'var(--studio-muted)' }}>
-          {cp.notes.slice(0, 4).map((note, idx) => <li key={idx}>AI note: {note}</li>)}
-        </ul>
-      )}
-
-      {cp.warnings && cp.warnings.length > 0 && (
-        <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.75rem', color: 'var(--studio-warn)' }}>
-          {cp.warnings.slice(0, 3).map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
-        </ul>
-      )}
-
-      {(cp.status === 'failed' || (mode === 'in-app' && cp.status === 'pending')) && (
-        <div style={{ fontSize: '0.75rem', color: cp.status === 'failed' ? 'var(--studio-danger)' : 'var(--studio-muted)' }}>
-          {cp.status === 'failed' && <div role="alert">{cp.errorMessage ?? 'Validation failed.'}</div>}
-          <div className="lisv2-studio-row" style={{ marginTop: '0.35rem', gap: '0.4rem', flexWrap: 'wrap' }}>
-            {cp.status === 'failed' && onRetry && !routeExternal && <button type="button" className="lisv2-studio-btn" data-testid={`lisv2-inapp-retry-part-${cp.partNumber}`} disabled={busy} onClick={onRetry}>Retry Part {cp.partNumber}</button>}
-            {cp.status === 'failed' && onCopyFix && <button type="button" className="lisv2-studio-btn" data-testid={`lisv2-part-copy-fix-prompt-${cp.partNumber}`} disabled={busy} onClick={onCopyFix}>Copy fix prompt</button>}
-            <button type="button" className="lisv2-studio-btn" data-testid={mode === 'in-app' ? `lisv2-inapp-paste-json-toggle-${cp.partNumber}` : `lisv2-part-paste-json-toggle-${cp.partNumber}`} disabled={busy} onClick={onToggleRecovery}>
-              Paste JSON for this Part
+      {showRecoveryActions && (
+        <div className="lisv2-import-part-recovery">
+          {cp.status === 'failed' && <div role="alert" className="lisv2-import-part-error">{cp.errorMessage ?? 'Validation failed.'}</div>}
+          {routeExternal && cp.routingHint?.reason && (
+            <div className="lisv2-import-part-warn">{cp.routingHint.reason}</div>
+          )}
+          <div className="lisv2-import-inline-actions">
+            {cp.status === 'failed' && onRetry && !routeExternal && (
+              <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" data-testid={`lisv2-inapp-retry-part-${cp.partNumber}`} disabled={busy} onClick={onRetry}>
+                Retry
+              </button>
+            )}
+            {cp.status === 'failed' && onCopyFix && (
+              <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" data-testid={`lisv2-part-copy-fix-prompt-${cp.partNumber}`} disabled={busy} onClick={onCopyFix}>
+                Fix prompt
+              </button>
+            )}
+            {routeExternal && onOpenInlineExternal && (
+              <button type="button" className="lisv2-studio-btn lisv2-studio-btn-compact" data-testid={`lisv2-part-route-external-btn-${cp.partNumber}`} disabled={busy} onClick={onOpenInlineExternal}>
+                External AI
+              </button>
+            )}
+            <button
+              type="button"
+              className="lisv2-studio-btn lisv2-studio-btn-compact"
+              data-testid={mode === 'in-app' ? `lisv2-inapp-paste-json-toggle-${cp.partNumber}` : `lisv2-part-paste-json-toggle-${cp.partNumber}`}
+              disabled={busy}
+              onClick={onToggleRecovery}
+            >
+              Paste JSON
             </button>
           </div>
         </div>
       )}
 
       {isRecovering && (
-        <PartRecoveryBox partNumber={cp.partNumber} mode={mode} showPromptCopy={mode === 'in-app'} value={recoveryJson} errors={recoveryErrors} onChange={onRecoveryChange} onSave={onSaveRecovery} />
+        <PartRecoveryBox
+          partNumber={cp.partNumber}
+          mode={mode}
+          showPromptCopy={mode === 'in-app'}
+          value={recoveryJson}
+          errors={recoveryErrors}
+          onChange={onRecoveryChange}
+          onSave={onSaveRecovery}
+        />
       )}
     </div>
   );
@@ -187,15 +250,23 @@ export const ListeningV2ImportPartStatusList: React.FC<ListeningV2ImportPartStat
   const [recoveryErrors, setRecoveryErrors] = useState<readonly ListeningV2ImportIssue[]>([]);
 
   return (
-    <div data-testid={mode === 'in-app' ? 'lisv2-inapp-checkpoints' : 'lisv2-external-part-status-list'} style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-      <strong style={{ fontSize: '0.8125rem' }}>{mode === 'in-app' ? 'Part Checkpoints' : 'Parsed Parts'}</strong>
+    <div
+      data-testid={mode === 'in-app' ? 'lisv2-inapp-checkpoints' : 'lisv2-external-part-status-list'}
+      className="lisv2-import-part-ledger"
+    >
       {checkpoints.map((cp, idx) => {
         const cardKey = cp.cardId ?? `${mode}-${idx}-p${cp.partNumber}`;
         return (
-          <PartStatusCard
-            key={cardKey} cp={cp} mode={mode} targetIntent={targetIntent} busy={busy}
-            isSelected={Boolean(selectedParts?.has(cp.partNumber))} isRecovering={recoveryKey === cardKey}
-            recoveryJson={recoveryJson} recoveryErrors={recoveryErrors}
+          <PartLedgerRow
+            key={cardKey}
+            cp={cp}
+            mode={mode}
+            targetIntent={targetIntent}
+            busy={busy}
+            isSelected={Boolean(selectedParts?.has(cp.partNumber))}
+            isRecovering={recoveryKey === cardKey}
+            recoveryJson={recoveryJson}
+            recoveryErrors={recoveryErrors}
             onToggle={onTogglePart ? (checked) => onTogglePart(cp.partNumber, checked) : undefined}
             onReassign={onReassignPart ? (to) => onReassignPart(cp.partNumber, to) : undefined}
             onRetry={onRetryPart ? () => onRetryPart(cp.partNumber) : undefined}
@@ -206,7 +277,11 @@ export const ListeningV2ImportPartStatusList: React.FC<ListeningV2ImportPartStat
               setRecoveryJson('');
               setRecoveryErrors([]);
             } : undefined}
-            onToggleRecovery={() => { setRecoveryKey(recoveryKey === cardKey ? null : cardKey); setRecoveryJson(''); setRecoveryErrors([]); }}
+            onToggleRecovery={() => {
+              setRecoveryKey(recoveryKey === cardKey ? null : cardKey);
+              setRecoveryJson('');
+              setRecoveryErrors([]);
+            }}
             onRecoveryChange={(val) => { setRecoveryJson(val); setRecoveryErrors([]); }}
             onSaveRecovery={() => {
               const errs = onRecoverJson(cardKey, cp.partNumber, recoveryJson);

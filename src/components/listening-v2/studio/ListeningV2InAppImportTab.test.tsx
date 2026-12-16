@@ -34,6 +34,40 @@ vi.mock('../../modern', () => ({
   },
 }));
 
+function makeReadyCheckpoint(cp: { partNumber: 1 | 2 | 3 | 4; cardId?: string; sourceText: string }, qNums: [number, number]) {
+  const [q1, q2] = qNums;
+  return {
+    ...cp,
+    status: 'ready' as const,
+    attempts: 1,
+    questionCount: 2,
+    questionNumbers: [q1, q2],
+    ir: {
+      schema: 'lisv2-import-v1' as const,
+      parts: [
+        {
+          partNumber: cp.partNumber,
+          groups: [
+            {
+              taskType: 'sentence-completion' as const,
+              instructions: 'Complete the sentences.',
+              items: [
+                { questionNumber: q1, template: `Item A: {{${q1}}}` },
+                { questionNumber: q2, template: `Item B: {{${q2}}}` },
+              ],
+            },
+          ],
+        },
+      ],
+      answerKey: {
+        [String(q1)]: { accepted: ['Taylor'] },
+        [String(q2)]: { accepted: ['Bristol'] },
+      },
+    },
+    source: 'workers-ai' as const,
+  };
+}
+
 describe('ListeningV2InAppImportTab', () => {
   afterEach(() => {
     cleanup();
@@ -54,7 +88,7 @@ describe('ListeningV2InAppImportTab', () => {
     );
   }
 
-  it('renders an accessible brushed-silver file trigger paired with a visually hidden file input and scanned PDF copy', () => {
+  it('renders an accessible brushed-silver file trigger paired with a visually hidden file input and no manual Detect Parts button', () => {
     renderTab({ mode: 'full-test' });
 
     const fileInput = screen.getByTestId('lisv2-inapp-file-input');
@@ -65,7 +99,9 @@ describe('ListeningV2InAppImportTab', () => {
     expect(silverTrigger).toHaveClass('lisv2-file-silver-btn');
     expect(silverTrigger).toHaveAttribute('for', 'lisv2-inapp-file-input');
     expect(silverTrigger).toHaveTextContent('Choose file');
-    expect(screen.getByText(/\(text or scanned\)/i)).toBeInTheDocument();
+    expect(screen.getByText('.pdf · .docx · .txt · .md')).toBeInTheDocument();
+    expect(screen.queryByTestId('lisv2-inapp-detect-parts-btn')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lisv2-inapp-answer-key-disclosure')).not.toHaveAttribute('open');
   });
 
   it('shows live scanned PDF AI OCR progress and lets the teacher stop OCR cleanly via AbortSignal', async () => {
@@ -89,9 +125,7 @@ describe('ListeningV2InAppImportTab', () => {
     const pdfFile = new File(['%PDF-1.4'], 'scanned-test.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [pdfFile] } });
 
-    expect(await screen.findByTestId('lisv2-inapp-ocr-progress')).toHaveTextContent(
-      'Reading scanned PDF with AI (page 2 of 5)…',
-    );
+    expect(await screen.findByTestId('lisv2-inapp-ocr-progress')).toHaveTextContent('Reading PDF · page 2/5…');
     expect(screen.getByTestId('lisv2-inapp-file-trigger')).toHaveTextContent('Reading file…');
 
     fireEvent.click(screen.getByTestId('lisv2-inapp-ocr-stop-btn'));
@@ -105,26 +139,26 @@ describe('ListeningV2InAppImportTab', () => {
     expect(screen.queryByTestId('lisv2-inapp-file-error')).not.toBeInTheDocument();
   });
 
-  it('updates Answer Key label, placeholder, and staged single-part checkpoint scoping when targetIntent changes', async () => {
+  it('auto-detects pasted text without Detect Parts and re-scopes Answer Key label, placeholder, and checkpoint range on targetIntent change', async () => {
     const { rerender } = renderTab({ mode: 'full-test' });
 
-    expect(screen.getByLabelText('Optional Full Test Answer Key (Q1–40)')).toHaveAttribute(
+    expect(screen.getByLabelText('Full test answer key (Q1–40)')).toHaveAttribute(
       'placeholder',
       '1. Taylor\n2. Deluxe\n11. B\n31. climate',
     );
 
-    // Stage single-part text without explicit Part headings + full-test answer key
+    // Paste single-part text without explicit Part headings + full-test answer key (auto-detects immediately)
     fireEvent.change(screen.getByTestId('lisv2-inapp-source-input'), {
       target: { value: 'Student seminar discussion\nTopic: ___' },
     });
     fireEvent.change(screen.getByTestId('lisv2-inapp-answer-key-input'), {
       target: { value: '1. Alpha\n21. Gamma\n22. Delta' },
     });
-    fireEvent.click(screen.getByTestId('lisv2-inapp-detect-parts-btn'));
 
     expect(screen.getByTestId('lisv2-inapp-part-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('lisv2-inapp-paste-json-toggle-1')).not.toBeInTheDocument();
 
-    // Switch targetIntent to Single Empty Part -> Part 3
+    // Switch targetIntent to Single part -> Part 3
     rerender(
       <ListeningV2InAppImportTab
         targetIntent={{ mode: 'slot', targetSlot: 3 }}
@@ -137,7 +171,7 @@ describe('ListeningV2InAppImportTab', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Optional Part 3 Answer Key (Q21–30)')).toHaveAttribute(
+    expect(screen.getByLabelText('Part 3 answer key (Q21–30)')).toHaveAttribute(
       'placeholder',
       '21. Taylor\n22. Deluxe',
     );
@@ -145,7 +179,6 @@ describe('ListeningV2InAppImportTab', () => {
       expect(screen.getByTestId('lisv2-inapp-part-3')).toBeInTheDocument();
     });
 
-    // Running extraction now sends Part 3 with only Q21-30 scoped answer key
     sessionMocks.runListeningV2SequentialImport.mockResolvedValueOnce([]);
     fireEvent.click(screen.getByTestId('lisv2-inapp-run-btn'));
     await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
@@ -153,7 +186,6 @@ describe('ListeningV2InAppImportTab', () => {
     expect(callArg.checkpoints[0]?.partNumber).toBe(3);
     expect(callArg.checkpoints[0]?.filteredAnswerKey).toBe('21. Gamma\n22. Delta');
 
-    // Standalone Part mode uses Part 1 (Q1-10)
     rerender(
       <ListeningV2InAppImportTab
         targetIntent={{ mode: 'standalone-part' }}
@@ -165,13 +197,13 @@ describe('ListeningV2InAppImportTab', () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText('Optional Part 1 Answer Key (Q1–10)')).toHaveAttribute(
+    expect(screen.getByLabelText('Part 1 answer key (Q1–10)')).toHaveAttribute(
       'placeholder',
       '1. Taylor\n2. Deluxe',
     );
   });
 
-  it('automatically structures scanned PDF OCR output into ready Listening V2 Parts usable directly by the modal', async () => {
+  it('auto-structures scanned PDF OCR output, collapses extracted text into <details>, and hides Extract once all parts are ready', async () => {
     const onApplyIr = vi.fn().mockResolvedValue(undefined);
     const onReadyCountChange = vi.fn();
 
@@ -182,13 +214,10 @@ describe('ListeningV2InAppImportTab', () => {
       text: [
         '**PART 1**',
         'Questions 1-2',
-        'Complete the notes below.',
         '- Name: 1 ___',
         '- City: 2 ___',
         '**PART 2**',
         'Questions 11-12',
-        'Label the map below.',
-        '[Visual diagram/map present]',
         '11. Cafe',
         '12. Library',
         '**ANSWER KEY**',
@@ -200,42 +229,9 @@ describe('ListeningV2InAppImportTab', () => {
     });
 
     sessionMocks.runListeningV2SequentialImport.mockImplementationOnce(async ({ checkpoints, onCheckpointUpdate }) => {
-      const ready = checkpoints.map((cp) => ({
-        ...cp,
-        status: 'ready' as const,
-        attempts: 1,
-        questionCount: 2,
-        questionNumbers: cp.partNumber === 1 ? [1, 2] : [11, 12],
-        ir: {
-          schema: 'lisv2-import-v1' as const,
-          parts: [
-            {
-              partNumber: cp.partNumber,
-              groups: [
-                {
-                  taskType: 'sentence-completion' as const,
-                  instructions: 'Complete the sentences.',
-                  items:
-                    cp.partNumber === 1
-                      ? [
-                          { questionNumber: 1, template: 'Name: {{1}}' },
-                          { questionNumber: 2, template: 'City: {{2}}' },
-                        ]
-                      : [
-                          { questionNumber: 11, template: 'Cafe: {{11}}' },
-                          { questionNumber: 12, template: 'Library: {{12}}' },
-                        ],
-                },
-              ],
-            },
-          ],
-          answerKey:
-            cp.partNumber === 1
-              ? { '1': { accepted: ['Taylor'] }, '2': { accepted: ['Bristol'] } }
-              : { '11': { accepted: ['A'] }, '12': { accepted: ['B'] } },
-        },
-        source: 'workers-ai' as const,
-      }));
+      const ready = checkpoints.map((cp: { partNumber: 1 | 2 | 3 | 4; cardId?: string; sourceText: string }) =>
+        makeReadyCheckpoint(cp, cp.partNumber === 1 ? [1, 2] : [11, 12]),
+      );
       onCheckpointUpdate(ready);
       return ready;
     });
@@ -253,30 +249,66 @@ describe('ListeningV2InAppImportTab', () => {
     );
 
     const fileInput = screen.getByTestId('lisv2-inapp-file-input');
-    const pdfFile = new File(['%PDF-1.4'], 'scanned-listening.pdf', { type: 'application/pdf' });
-    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['%PDF-1.4'], 'scanned-listening.pdf', { type: 'application/pdf' })] },
+    });
 
     await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
     const runArg = sessionMocks.runListeningV2SequentialImport.mock.calls[0]?.[0];
-    // Both Part 1 and map-containing Part 2 are automatically structured without external-AI lockout
     expect(runArg.checkpoints.map((c: { partNumber: number }) => c.partNumber)).toEqual([1, 2]);
     expect(runArg.answerKeyText).toContain('1. Taylor');
-    expect(runArg.answerKeyText).toContain('11. A');
 
-    // Above-the-fold ready banner & Apply Ready Parts (2) are immediately usable
-    expect(await screen.findByTestId('lisv2-inapp-ready-banner')).toHaveTextContent(
-      'Ready for Studio: 2 Part(s) (4 questions) structured.',
-    );
+    const sourceDisclosure = screen.getByTestId('lisv2-inapp-source-disclosure');
+    expect(sourceDisclosure).not.toHaveAttribute('open');
+    expect(screen.getByTestId('lisv2-inapp-file-name')).toHaveTextContent('scanned-listening.pdf');
+    expect(await screen.findByTestId('lisv2-inapp-ready-banner')).toHaveTextContent('2 parts · 4 questions ready');
+
+    // All staged parts are ready -> Extract button is hidden so primary Apply (2) stands alone
+    expect(screen.queryByTestId('lisv2-inapp-run-btn')).not.toBeInTheDocument();
     const applyBtn = screen.getByTestId('lisv2-inapp-apply-btn');
     expect(applyBtn).not.toBeDisabled();
-    expect(applyBtn).toHaveTextContent('Apply Ready Parts (2)');
+    expect(applyBtn).toHaveTextContent('Apply (2)');
 
     fireEvent.click(applyBtn);
     await waitFor(() => expect(onApplyIr).toHaveBeenCalledOnce());
     expect(onApplyIr.mock.calls[0]?.[0]?.parts.map((p: { partNumber: number }) => p.partNumber)).toEqual([1, 2]);
   });
 
-  it('scopes auto-structured multi-part scanned PDF to the chosen Single Empty Part slot', async () => {
+  it('auto-structures regular .docx and .txt uploads immediately and collapses extracted text', async () => {
+    sessionMocks.extractListeningSourceFromFile.mockResolvedValueOnce({
+      ok: true,
+      channel: 'docx',
+      text: 'PART 1\nQuestions 1-2\n1. Name ___\n2. City ___',
+    });
+
+    sessionMocks.runListeningV2SequentialImport.mockImplementationOnce(async ({ checkpoints, onCheckpointUpdate }) => {
+      const ready = checkpoints.map((cp: { partNumber: 1 | 2 | 3 | 4; cardId?: string; sourceText: string }) =>
+        makeReadyCheckpoint(cp, [1, 2]),
+      );
+      onCheckpointUpdate(ready);
+      return ready;
+    });
+
+    renderTab({ mode: 'full-test' });
+
+    const fileInput = screen.getByTestId('lisv2-inapp-file-input');
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File(['docx-bytes'], 'listening-test.docx', {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+        ],
+      },
+    });
+
+    await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
+    expect(screen.getByTestId('lisv2-inapp-source-disclosure')).not.toHaveAttribute('open');
+    expect(await screen.findByTestId('lisv2-inapp-ready-banner')).toHaveTextContent('1 part · 2 questions ready');
+    expect(screen.getByTestId('lisv2-inapp-apply-btn')).toHaveTextContent('Apply (1)');
+  });
+
+  it('scopes auto-structured multi-part scanned PDF to the chosen Single part slot', async () => {
     sessionMocks.extractListeningSourceFromFile.mockResolvedValueOnce({
       ok: true,
       channel: 'pdf-ocr',
@@ -287,13 +319,42 @@ describe('ListeningV2InAppImportTab', () => {
 
     renderTab({ mode: 'slot', targetSlot: 2 });
 
-    const fileInput = screen.getByTestId('lisv2-inapp-file-input');
-    fireEvent.change(fileInput, {
+    fireEvent.change(screen.getByTestId('lisv2-inapp-file-input'), {
       target: { files: [new File(['%PDF-1.4'], 'full-scan.pdf', { type: 'application/pdf' })] },
     });
 
     await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
     const runArg = sessionMocks.runListeningV2SequentialImport.mock.calls[0]?.[0];
     expect(runArg.checkpoints.map((c: { partNumber: number }) => c.partNumber)).toEqual([2]);
+  });
+
+  it('hides Paste JSON on pending rows and exposes Retry and Paste JSON recovery only when a part fails', async () => {
+    sessionMocks.runListeningV2SequentialImport.mockImplementationOnce(async ({ checkpoints, onCheckpointUpdate }) => {
+      const failed = checkpoints.map((cp: { partNumber: 1 | 2 | 3 | 4; cardId?: string; sourceText: string }) => ({
+        ...cp,
+        status: 'failed' as const,
+        attempts: 1,
+        errorMessage: 'Malformed JSON from model.',
+      }));
+      onCheckpointUpdate(failed);
+      return failed;
+    });
+
+    renderTab({ mode: 'full-test' });
+
+    fireEvent.change(screen.getByTestId('lisv2-inapp-source-input'), {
+      target: { value: 'PART 1\nQuestions 1-10\n1. Booking name: ___' },
+    });
+
+    // Pending row: no Paste JSON or Retry buttons cluttering the row
+    expect(screen.getByTestId('lisv2-inapp-part-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('lisv2-inapp-paste-json-toggle-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lisv2-inapp-retry-part-1')).not.toBeInTheDocument();
+
+    // Run extraction -> fails -> Retry & Paste JSON recovery actions appear
+    fireEvent.click(screen.getByTestId('lisv2-inapp-run-btn'));
+    expect(await screen.findByTestId('lisv2-inapp-retry-part-1')).toHaveTextContent('Retry');
+    expect(screen.getByTestId('lisv2-inapp-paste-json-toggle-1')).toHaveTextContent('Paste JSON');
+    expect(screen.getByTestId('lisv2-part-copy-fix-prompt-1')).toHaveTextContent('Fix prompt');
   });
 });

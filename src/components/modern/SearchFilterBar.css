@@ -188,30 +188,28 @@
   flex: 0 0 auto;
 }
 
-@media (min-width: 768px) and (pointer: fine) {
-  .search-filter-bar .modern-input,
-  .search-filter-bar .native-select,
-  .search-filter-bar .modern-btn.btn-primary {
+@media (min-width: 768px) {
+  :where(:root:not([data-input-mode='touch'])) .search-filter-bar .modern-input,
+  :where(:root:not([data-input-mode='touch'])) .search-filter-bar .native-select,
+  :where(:root:not([data-input-mode='touch'])) .search-filter-bar .modern-btn.btn-primary {
     min-height: 32px;
     height: 32px;
   }
 
-  .search-filter-bar .search-filter-bar__visibility-button {
+  :where(:root:not([data-input-mode='touch'])) .search-filter-bar .search-filter-bar__visibility-button {
     min-height: 26px;
     width: 28px;
   }
 }
 
-@media (pointer: coarse) {
-  .search-filter-bar .modern-input,
-  .search-filter-bar .native-select,
-  .search-filter-bar .modern-btn.btn-primary,
-  .search-filter-bar .search-filter-bar__visibility-button {
+:where(:root[data-input-mode='touch']) .search-filter-bar .modern-input,
+  :where(:root[data-input-mode='touch']) .search-filter-bar .native-select,
+  :where(:root[data-input-mode='touch']) .search-filter-bar .modern-btn.btn-primary,
+  :where(:root[data-input-mode='touch']) .search-filter-bar .search-filter-bar__visibility-button {
     min-height: 44px;
     height: auto;
   }
 
-  .search-filter-bar .search-filter-bar__visibility-button {
+:where(:root[data-input-mode='touch']) .search-filter-bar .search-filter-bar__visibility-button {
     min-width: 44px;
   }
-}

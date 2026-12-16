@@ -54,11 +54,15 @@
   border-color: var(--hw-accent, #3f6a58);
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .homework-config-panel__template-select {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .homework-config-panel__template-select {
+    min-height: 44px;
+  }
 
 @media (max-width: 640px) {
   .homework-config-panel__inline-row,

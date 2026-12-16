@@ -1356,7 +1356,7 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-studio-root :is(
     .lisv2-soft-btn, .lisv2-soft-seg-btn, .lisv2-soft-select, .lisv2-studio-btn,
     .lisv2-studio-overflow-item, .lisv2-studio-input, .lisv2-studio-select, .lisv2-studio-textarea,
@@ -1383,6 +1383,32 @@
     max-inline-size: 100%;
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-studio-root :is(
+    .lisv2-soft-btn, .lisv2-soft-seg-btn, .lisv2-soft-select, .lisv2-studio-btn,
+    .lisv2-studio-overflow-item, .lisv2-studio-input, .lisv2-studio-select, .lisv2-studio-textarea,
+    .lisv2-studio-issue-dismiss-btn, .lisv2-studio-issue-jump-btn, .lisv2-studio-group-summary-btn,
+    .lisv2-amb-doc-title, .lisv2-part-subtitle-input, .lisv2-amb-sub-retry, .lisv2-file-silver-btn
+  ),
+  :where(:root[data-input-mode='touch']) .lisv2-studio-root :is(.lisv2-amb-grid, .lisv2-studio-backdrop) label:has(> input:is([type='checkbox'], [type='radio'])),
+  :where(:root[data-input-mode='touch']) .lisv2-studio-root .lisv2-studio-backdrop summary {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-studio-root .lisv2-amb-sidebar label:has(> input[type='range']) {
+    min-block-size: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-studio-review-backdrop {
+    padding: 0.75rem;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-studio-review-popover {
+    max-inline-size: 100%;
+  }
 
 @media (max-width: 480px) {
   .lisv2-ed-limit-field {
@@ -1565,11 +1591,9 @@
   background: linear-gradient(180deg, #343a40 0%, #262b30 100%);
 }
 
-@media (pointer: coarse) {
-  .lisv2-file-silver-btn {
+:where(:root[data-input-mode='touch']) .lisv2-file-silver-btn {
     min-block-size: 44px;
   }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .lisv2-file-silver-btn {

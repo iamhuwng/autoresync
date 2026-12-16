@@ -1680,7 +1680,7 @@
     }
 }
 
-@media (pointer: coarse), (max-width: 699px) {
+@media (max-width: 699px) {
     .teacher-classes-page {
         padding-block-end: max(108px, calc(var(--teacher-bottom-clearance, 44px) + 72px));
     }
@@ -1713,3 +1713,35 @@
         max-inline-size: none;
     }
 }
+
+:where(:root[data-input-mode='touch']) .teacher-classes-page {
+        padding-block-end: max(108px, calc(var(--teacher-bottom-clearance, 44px) + 72px));
+    }
+
+:where(:root[data-input-mode='touch']) .tc-btn,
+    :where(:root[data-input-mode='touch']) .tc-select,
+    :where(:root[data-input-mode='touch']) .tc-search-field input,
+    :where(:root[data-input-mode='touch']) .tc-attention-strip__action,
+    :where(:root[data-input-mode='touch']) .tc-field input {
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tc-code-btn {
+        min-block-size: 32px;
+        padding: 4px 9px;
+    }
+
+:where(:root[data-input-mode='touch']) .tc-icon-btn {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tc-search-field__clear {
+        min-inline-size: 44px;
+        min-block-size: 44px;
+        inset-inline-end: 2px;
+    }
+
+:where(:root[data-input-mode='touch']) .tc-field--compact {
+        max-inline-size: none;
+    }

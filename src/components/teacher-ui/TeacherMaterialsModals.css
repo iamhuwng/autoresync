@@ -1242,7 +1242,7 @@ dialog.assignment-dialog.tm-modal .assignment-dialog__body {
     }
 }
 
-@media (pointer: coarse), (max-width: 680px) {
+@media (max-width: 680px) {
     .tm-btn,
     .tm-close-btn,
     .tm-icon-btn,
@@ -1262,6 +1262,25 @@ dialog.assignment-dialog.tm-modal .assignment-dialog__body {
         min-width: 44px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .tm-btn,
+    :where(:root[data-input-mode='touch']) .tm-close-btn,
+    :where(:root[data-input-mode='touch']) .tm-icon-btn,
+    :where(:root[data-input-mode='touch']) .tm-input,
+    :where(:root[data-input-mode='touch']) .tm-select,
+    :where(:root[data-input-mode='touch']) .tm-seg__item,
+    :where(:root[data-input-mode='touch']) .tm-chip,
+    :where(:root[data-input-mode='touch']) .tm-folder-tab,
+    :where(:root[data-input-mode='touch']) .tm-branch-node__trigger,
+    :where(:root[data-input-mode='touch']) dialog.assignment-dialog.tm-modal .assignment-dialog__close {
+        min-height: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tm-close-btn,
+    :where(:root[data-input-mode='touch']) .tm-icon-btn,
+    :where(:root[data-input-mode='touch']) dialog.assignment-dialog.tm-modal .assignment-dialog__close {
+        min-width: 44px;
+    }
 
 @media (prefers-reduced-motion: reduce) {
     .tm-spin-ring {
