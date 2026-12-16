@@ -467,6 +467,16 @@ export type BookRouter = ((request: Request, env: BookRouterEnv, executionContex
   route: (request: Request, env: BookRouterEnv, executionContext?: ExecutionContext) => Promise<Response | null>;
 };
 
+const resolveBookRouterServiceName = (env: BookRouterEnv): string => {
+  if (typeof env.WORKER_SERVICE_NAME === 'string' && env.WORKER_SERVICE_NAME.trim()) {
+    return env.WORKER_SERVICE_NAME.trim();
+  }
+  if (env.FIREBASE_PROJECT_ID === 'luyentap-pdf-qa-20261021') {
+    return 'luyentap-qualification-upload-signer';
+  }
+  return 'luyentap-book-pdf-prod';
+};
+
 export const createBookRouter = (options: BookRouterOptions = {}): BookRouter => {
   const manifest = options.manifest ?? canonicalBookRouteManifest;
   const defaultHandlerResolver = createBookRouteHandlerResolver(options.routeHandlers);
@@ -487,9 +497,7 @@ export const createBookRouter = (options: BookRouterOptions = {}): BookRouter =>
 
     const startedAt = Date.now();
     const correlation = extractRequestCorrelation(request);
-    const service = typeof env.WORKER_SERVICE_NAME === 'string' && env.WORKER_SERVICE_NAME.trim()
-      ? env.WORKER_SERVICE_NAME.trim()
-      : 'luyentap-book-pdf-prod';
+    const service = resolveBookRouterServiceName(env);
     const environment = resolveWorkerEnvironment(env);
     const logOutcome = (
       action: string,
