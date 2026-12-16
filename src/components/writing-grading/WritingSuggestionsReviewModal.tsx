@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import {
+    IconAlertTriangle,
+    IconArrowBackUp,
+    IconCheck,
+    IconPencil,
+    IconSparkles,
+    IconX,
+} from '@tabler/icons-react';
 import { NativeDialog } from '../assignment/NativeDialog';
+import { segmentEssayIntoSentences } from '../../utils/writingEssaySentences';
 import type {
+    GradingComment,
+    GradingCorrection,
     WritingSuggestionCacheDoc,
     WritingSuggestionFocus,
     WritingSuggestionItem,
@@ -8,16 +19,27 @@ import type {
     WritingSuggestionTaskResult,
     WritingSuggestionTaskRunState,
 } from '../../types/ielts-writing.types';
+import './WritingSuggestionsPanel.css';
 import './WritingSuggestionsReviewModal.css';
 
 type ReviewFilter = 'pending' | 'approved' | 'dismissed' | 'all';
 type FocusFilter = 'all' | WritingSuggestionFocus;
 type KindFilter = 'all' | WritingSuggestionKind;
 
+export interface SuggestionApprovalOverride {
+    replacementText?: string;
+    suggestedCommentText?: string;
+}
+
 interface WritingSuggestionsReviewModalProps {
     open: boolean;
     cache: WritingSuggestionCacheDoc | null;
     taskNumber: 1 | 2;
+    /** Raw student essay text used to render full sentence context with highlighted anchor */
+    essayText?: string;
+    /** Existing annotations used to surface overlap warnings before approving */
+    existingComments?: GradingComment[];
+    existingCorrections?: GradingCorrection[];
     loading: boolean;
     reloading: boolean;
     runState?: WritingSuggestionTaskRunState | null;
@@ -26,11 +48,16 @@ interface WritingSuggestionsReviewModalProps {
     approvalBlocked: boolean;
     approvalBlockedReason?: string | null;
     onClose: () => void;
+    onGenerate?: () => void;
     onReload: () => void;
     onGenerateMore: () => void;
-    onApproveSuggestion: (suggestion: WritingSuggestionItem) => void;
+    onApproveSuggestion: (suggestion: WritingSuggestionItem, override?: SuggestionApprovalOverride) => void;
     onDismissSuggestion: (suggestion: WritingSuggestionItem) => void;
     onRestoreSuggestion: (suggestion: WritingSuggestionItem) => void;
+    /** Real Undo for an approved suggestion (removes created essay mark + reverts status to pending) */
+    onUndoApprovedSuggestion?: (suggestion: WritingSuggestionItem) => void;
+    onBatchApproveSuggestions?: (suggestions: WritingSuggestionItem[]) => void;
+    onBatchDismissSuggestions?: (suggestions: WritingSuggestionItem[]) => void;
 }
 
 function createEmptyTaskResult(taskNumber: 1 | 2): WritingSuggestionTaskResult {
@@ -50,12 +77,6 @@ function getTaskSuggestions(taskResult: WritingSuggestionTaskResult): WritingSug
     ];
 }
 
-function getProposalText(suggestion: WritingSuggestionItem) {
-    return suggestion.kind === 'comment'
-        ? suggestion.suggestedCommentText || ''
-        : suggestion.replacementText || '';
-}
-
 function getFocusLabel(focus: WritingSuggestionFocus) {
     return focus === 'grammar' ? 'Grammar' : 'Lexical';
 }
@@ -64,10 +85,40 @@ function getKindLabel(kind: WritingSuggestionKind) {
     return kind === 'comment' ? 'Enhancement' : 'Correction';
 }
 
+function areSimilarTexts(a?: string, b?: string): boolean {
+    if (!a || !b) return false;
+    return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function renderSentenceWithAnchor(sentenceText: string | undefined, anchorText: string): React.ReactNode {
+    if (!sentenceText) {
+        return <span className="wsm-sentence-mark">&ldquo;{anchorText}&rdquo;</span>;
+    }
+    const idx = sentenceText.indexOf(anchorText);
+    if (idx < 0) {
+        return (
+            <>
+                {sentenceText}{' '}
+                <span className="wsm-sentence-mark">&ldquo;{anchorText}&rdquo;</span>
+            </>
+        );
+    }
+    return (
+        <>
+            {sentenceText.slice(0, idx)}
+            <mark className="wsm-sentence-mark">{sentenceText.slice(idx, idx + anchorText.length)}</mark>
+            {sentenceText.slice(idx + anchorText.length)}
+        </>
+    );
+}
+
 export default function WritingSuggestionsReviewModal({
     open,
     cache,
     taskNumber,
+    essayText = '',
+    existingComments = [],
+    existingCorrections = [],
     loading,
     reloading,
     runState = null,
@@ -76,16 +127,34 @@ export default function WritingSuggestionsReviewModal({
     approvalBlocked,
     approvalBlockedReason = null,
     onClose,
+    onGenerate,
     onReload,
     onGenerateMore,
     onApproveSuggestion,
     onDismissSuggestion,
     onRestoreSuggestion,
+    onUndoApprovedSuggestion,
+    onBatchApproveSuggestions,
+    onBatchDismissSuggestions,
 }: WritingSuggestionsReviewModalProps) {
     const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('pending');
     const [focusFilter, setFocusFilter] = useState<FocusFilter>('all');
     const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+    const [editingKey, setEditingKey] = useState<string | null>(null);
+    const [editDraftText, setEditDraftText] = useState('');
+    /** Keys approved during this open modal session stay visible inline with "Approved · Undo" */
+    const [sessionApprovedKeys, setSessionApprovedKeys] = useState<Set<string>>(() => new Set());
 
+    const sentences = useMemo(() => segmentEssayIntoSentences(essayText), [essayText]);
+    const sentenceByIndex = useMemo(() => {
+        const map = new Map<number, string>();
+        for (const s of sentences) {
+            map.set(s.index, s.text);
+        }
+        return map;
+    }, [sentences]);
+
+    const hasTaskCache = Boolean(cache?.perTask?.[taskNumber]);
     const taskResult = cache?.perTask?.[taskNumber] || createEmptyTaskResult(taskNumber);
     const allSuggestions = useMemo(() => {
         return [...getTaskSuggestions(taskResult)].sort((left, right) => {
@@ -103,19 +172,32 @@ export default function WritingSuggestionsReviewModal({
         return allSuggestions.reduce((acc, suggestion) => {
             acc.all += 1;
             acc[suggestion.reviewStatus] += 1;
+            if (suggestion.focus === 'grammar') acc.grammar += 1;
+            else acc.lexical += 1;
+            if (suggestion.kind === 'comment') acc.comment += 1;
+            else acc.correction += 1;
             return acc;
         }, {
             all: 0,
             pending: 0,
             approved: 0,
             dismissed: 0,
+            grammar: 0,
+            lexical: 0,
+            comment: 0,
+            correction: 0,
         });
     }, [allSuggestions]);
 
     const filteredSuggestions = useMemo(() => {
         return allSuggestions.filter((suggestion) => {
-            if (reviewFilter !== 'all' && suggestion.reviewStatus !== reviewFilter) {
-                return false;
+            if (reviewFilter !== 'all') {
+                const keepApprovedInline = reviewFilter === 'pending'
+                    && suggestion.reviewStatus === 'approved'
+                    && sessionApprovedKeys.has(suggestion.reviewKey);
+                if (suggestion.reviewStatus !== reviewFilter && !keepApprovedInline) {
+                    return false;
+                }
             }
             if (focusFilter !== 'all' && suggestion.focus !== focusFilter) {
                 return false;
@@ -125,7 +207,16 @@ export default function WritingSuggestionsReviewModal({
             }
             return true;
         });
-    }, [allSuggestions, focusFilter, kindFilter, reviewFilter]);
+    }, [allSuggestions, focusFilter, kindFilter, reviewFilter, sessionApprovedKeys]);
+
+    const visiblePendingItems = useMemo(
+        () => filteredSuggestions.filter((item) => item.reviewStatus === 'pending'),
+        [filteredSuggestions],
+    );
+    const visiblePendingCorrections = useMemo(
+        () => visiblePendingItems.filter((item) => item.kind === 'correction'),
+        [visiblePendingItems],
+    );
 
     const groupedSuggestions = useMemo(() => {
         const groups = new Map<number, WritingSuggestionItem[]>();
@@ -141,22 +232,72 @@ export default function WritingSuggestionsReviewModal({
             .sort((left, right) => left[0] - right[0])
             .map(([sentenceIndex, suggestions]) => ({
                 sentenceIndex,
+                sentenceText: sentenceByIndex.get(sentenceIndex),
                 suggestions,
             }));
-    }, [filteredSuggestions]);
+    }, [filteredSuggestions, sentenceByIndex]);
 
     useEffect(() => {
         if (!open) {
             return;
         }
-
         setReviewFilter('pending');
         setFocusFilter('all');
         setKindFilter('all');
+        setEditingKey(null);
+        setEditDraftText('');
+        setSessionApprovedKeys(new Set());
     }, [open, taskNumber]);
 
-    const reloadLabel = reloading ? 'Regenerating...' : 'Force Regenerate';
+    const hasExistingOverlap = (suggestion: WritingSuggestionItem): boolean => {
+        if (suggestion.reviewStatus !== 'pending') return false;
+        const anchorLower = suggestion.anchorText.trim().toLowerCase();
+        if (!anchorLower) return false;
+        const activeComments = existingComments.filter((c) => c.status === 'active');
+        if (suggestion.kind === 'comment') {
+            return activeComments.some((c) => c.anchorText.trim().toLowerCase() === anchorLower);
+        }
+        return existingCorrections.some((c) => c.anchorText.trim().toLowerCase() === anchorLower);
+    };
+
+    const handleApproveClick = (suggestion: WritingSuggestionItem, override?: SuggestionApprovalOverride) => {
+        setSessionApprovedKeys((prev) => {
+            const next = new Set(prev);
+            next.add(suggestion.reviewKey);
+            return next;
+        });
+        setEditingKey(null);
+        setEditDraftText('');
+        onApproveSuggestion(suggestion, override);
+    };
+
+    const handleUndoOrRestore = (suggestion: WritingSuggestionItem) => {
+        setSessionApprovedKeys((prev) => {
+            if (!prev.has(suggestion.reviewKey)) return prev;
+            const next = new Set(prev);
+            next.delete(suggestion.reviewKey);
+            return next;
+        });
+        if (suggestion.reviewStatus === 'approved' && onUndoApprovedSuggestion) {
+            onUndoApprovedSuggestion(suggestion);
+        } else {
+            onRestoreSuggestion(suggestion);
+        }
+    };
+
+    const startEditing = (suggestion: WritingSuggestionItem) => {
+        setEditingKey(suggestion.reviewKey);
+        setEditDraftText(
+            suggestion.kind === 'correction'
+                ? (suggestion.replacementText || '')
+                : (suggestion.suggestedCommentText || suggestion.reason || ''),
+        );
+    };
+
+    const reloadLabel = reloading ? 'Regenerating…' : 'Force Regenerate';
     const isGenerating = loading || reloading || runState?.status === 'generating';
+    const isFailed = !isGenerating && (runState?.status === 'failed' || (!hasTaskCache && cache?.status === 'failed'));
+    const isUncached = !isGenerating && !isFailed && !hasTaskCache;
 
     return (
         <NativeDialog
@@ -167,24 +308,176 @@ export default function WritingSuggestionsReviewModal({
             size="xl"
             className="teacher-modal-dialog wsm-dialog"
             headerSlot={(
-                <div className="wsm-header-actions">
-                    <button
-                        type="button"
-                        className="wsp-secondary-btn"
-                        onClick={onReload}
-                        disabled={reloading || isGenerating}
-                    >
-                        {reloadLabel}
-                    </button>
-                    {canGenerateMore && (
-                        <button
-                            type="button"
-                            className="wsp-secondary-btn"
-                            onClick={onGenerateMore}
-                            disabled={reloading || isGenerating}
-                        >
-                            Generate More
-                        </button>
+                <div className="wsm-pinned-header">
+                    <div className="wsm-header-actions">
+                        <div className="wsm-header-actions-left">
+                            {isUncached ? (
+                                <button
+                                    type="button"
+                                    className="wsp-primary-btn"
+                                    onClick={onGenerate ?? onReload}
+                                    disabled={isGenerating}
+                                >
+                                    <IconSparkles size={14} stroke={1.9} aria-hidden="true" />
+                                    <span>Generate Suggestions</span>
+                                </button>
+                            ) : (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="wsp-secondary-btn"
+                                        onClick={onReload}
+                                        disabled={reloading || isGenerating}
+                                    >
+                                        {reloadLabel}
+                                    </button>
+                                    {canGenerateMore && (
+                                        <button
+                                            type="button"
+                                            className="wsp-secondary-btn"
+                                            onClick={onGenerateMore}
+                                            disabled={reloading || isGenerating}
+                                        >
+                                            Generate More
+                                        </button>
+                                    )}
+                                </>
+                            )}
+                        </div>
+
+                        {!isGenerating && !isFailed && !isUncached && (
+                            <div className="wsm-header-batch-actions">
+                                {onBatchApproveSuggestions && visiblePendingCorrections.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="wsp-primary-btn"
+                                        disabled={approvalBlocked}
+                                        onClick={() => {
+                                            setSessionApprovedKeys((prev) => {
+                                                const next = new Set(prev);
+                                                visiblePendingCorrections.forEach((s) => next.add(s.reviewKey));
+                                                return next;
+                                            });
+                                            onBatchApproveSuggestions(visiblePendingCorrections);
+                                        }}
+                                    >
+                                        <IconCheck size={14} stroke={2} aria-hidden="true" />
+                                        <span>Approve {visiblePendingCorrections.length} Correction{visiblePendingCorrections.length === 1 ? '' : 's'}</span>
+                                    </button>
+                                )}
+                                {onBatchDismissSuggestions && visiblePendingItems.length > 1 && (
+                                    <button
+                                        type="button"
+                                        className="wsp-ghost-btn"
+                                        onClick={() => onBatchDismissSuggestions(visiblePendingItems)}
+                                    >
+                                        Dismiss {visiblePendingItems.length} Pending
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {!isGenerating && !isFailed && !isUncached && (
+                        <div className="wsm-toolbar">
+                            <div className="wsm-filter-group">
+                                <span>Review Status</span>
+                                <div className="wsm-chip-row" role="group" aria-label="Filter by review status">
+                                    <button
+                                        type="button"
+                                        aria-pressed={reviewFilter === 'pending'}
+                                        className={`wsm-chip ${reviewFilter === 'pending' ? 'active' : ''}`}
+                                        onClick={() => setReviewFilter('pending')}
+                                    >
+                                        Pending {counts.pending}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={reviewFilter === 'approved'}
+                                        className={`wsm-chip ${reviewFilter === 'approved' ? 'active' : ''}`}
+                                        onClick={() => setReviewFilter('approved')}
+                                    >
+                                        Approved {counts.approved}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={reviewFilter === 'dismissed'}
+                                        className={`wsm-chip ${reviewFilter === 'dismissed' ? 'active' : ''}`}
+                                        onClick={() => setReviewFilter('dismissed')}
+                                    >
+                                        Dismissed {counts.dismissed}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={reviewFilter === 'all'}
+                                        className={`wsm-chip ${reviewFilter === 'all' ? 'active' : ''}`}
+                                        onClick={() => setReviewFilter('all')}
+                                    >
+                                        All {counts.all}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="wsm-filter-group">
+                                <span>Focus Area</span>
+                                <div className="wsm-chip-row" role="group" aria-label="Filter by focus area">
+                                    <button
+                                        type="button"
+                                        aria-pressed={focusFilter === 'all'}
+                                        className={`wsm-chip ${focusFilter === 'all' ? 'active' : ''}`}
+                                        onClick={() => setFocusFilter('all')}
+                                    >
+                                        All
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={focusFilter === 'grammar'}
+                                        className={`wsm-chip ${focusFilter === 'grammar' ? 'active' : ''}`}
+                                        onClick={() => setFocusFilter('grammar')}
+                                    >
+                                        Grammar {counts.grammar}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={focusFilter === 'vocabulary-expression'}
+                                        className={`wsm-chip ${focusFilter === 'vocabulary-expression' ? 'active' : ''}`}
+                                        onClick={() => setFocusFilter('vocabulary-expression')}
+                                    >
+                                        Lexical {counts.lexical}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="wsm-filter-group">
+                                <span>Edit Type</span>
+                                <div className="wsm-chip-row" role="group" aria-label="Filter by edit type">
+                                    <button
+                                        type="button"
+                                        aria-pressed={kindFilter === 'all'}
+                                        className={`wsm-chip ${kindFilter === 'all' ? 'active' : ''}`}
+                                        onClick={() => setKindFilter('all')}
+                                    >
+                                        All
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={kindFilter === 'comment'}
+                                        className={`wsm-chip ${kindFilter === 'comment' ? 'active' : ''}`}
+                                        onClick={() => setKindFilter('comment')}
+                                    >
+                                        Enhancement {counts.comment}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={kindFilter === 'correction'}
+                                        className={`wsm-chip ${kindFilter === 'correction' ? 'active' : ''}`}
+                                        onClick={() => setKindFilter('correction')}
+                                    >
+                                        Correction {counts.correction}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     )}
                 </div>
             )}
@@ -193,76 +486,29 @@ export default function WritingSuggestionsReviewModal({
                 {isGenerating && (
                     <div className="wsm-state-card" role="status">
                         <p>Scanning Task {taskNumber} suggestions in this browser.</p>
-                        <p>Safe: keep grading on this page. Avoid refreshing, closing the tab, navigating away, signing out, or starting another suggestion run until this finishes.</p>
-                        {runState?.phase && (
-                            <p>{runState.phase.replace(/-/g, ' ')}. {runState.acceptedCount} finding{runState.acceptedCount === 1 ? '' : 's'} accepted so far.</p>
-                        )}
+                        <p>You can keep grading while suggestions finish generating.</p>
                     </div>
                 )}
 
-                {!isGenerating && cache?.status === 'failed' && (
+                {isUncached && (
+                    <div className="wsm-state-card">
+                        <p>No AI suggestions have been generated for Task {taskNumber} yet. Click <strong>Generate Suggestions</strong> above to run a scan.</p>
+                    </div>
+                )}
+
+                {isFailed && (
                     <div className="wsm-state-card wsm-state-card-warning" role="alert">
-                        <p>{cache.error || 'Suggestions could not be generated.'}</p>
+                        <p>{runState?.error || cache?.error || 'Suggestions could not be generated.'}</p>
                     </div>
                 )}
 
-                {!isGenerating && cache?.status !== 'failed' && (
+                {!isGenerating && !isFailed && !isUncached && (
                     <>
                         {runState?.status === 'incomplete' && (
                             <div className="wsm-state-card wsm-state-card-warning" role="status">
-                                <p>The latest run completed with partial failures. The findings below were kept, and you can generate more later.</p>
+                                <p>Some suggestion categories could not be completed. The findings below were saved, and you can generate more later.</p>
                             </div>
                         )}
-
-                        <div className="wsm-toolbar">
-                            <div className="wsm-filter-group">
-                                <span>Review Status</span>
-                                <div className="wsm-chip-row">
-                                    <button type="button" className={`wsm-chip ${reviewFilter === 'pending' ? 'active' : ''}`} onClick={() => setReviewFilter('pending')}>
-                                        Pending {counts.pending}
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${reviewFilter === 'approved' ? 'active' : ''}`} onClick={() => setReviewFilter('approved')}>
-                                        Approved {counts.approved}
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${reviewFilter === 'dismissed' ? 'active' : ''}`} onClick={() => setReviewFilter('dismissed')}>
-                                        Dismissed {counts.dismissed}
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${reviewFilter === 'all' ? 'active' : ''}`} onClick={() => setReviewFilter('all')}>
-                                        All {counts.all}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="wsm-filter-group">
-                                <span>Focus Area</span>
-                                <div className="wsm-chip-row">
-                                    <button type="button" className={`wsm-chip ${focusFilter === 'all' ? 'active' : ''}`} onClick={() => setFocusFilter('all')}>
-                                        All
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${focusFilter === 'grammar' ? 'active' : ''}`} onClick={() => setFocusFilter('grammar')}>
-                                        Grammar
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${focusFilter === 'vocabulary-expression' ? 'active' : ''}`} onClick={() => setFocusFilter('vocabulary-expression')}>
-                                        Lexical
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="wsm-filter-group">
-                                <span>Edit Type</span>
-                                <div className="wsm-chip-row">
-                                    <button type="button" className={`wsm-chip ${kindFilter === 'all' ? 'active' : ''}`} onClick={() => setKindFilter('all')}>
-                                        All
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${kindFilter === 'comment' ? 'active' : ''}`} onClick={() => setKindFilter('comment')}>
-                                        Enhancement
-                                    </button>
-                                    <button type="button" className={`wsm-chip ${kindFilter === 'correction' ? 'active' : ''}`} onClick={() => setKindFilter('correction')}>
-                                        Correction
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
 
                         {approvalBlockedReason && (
                             <div className="wsm-state-card wsm-state-card-warning" role="status">
@@ -285,54 +531,166 @@ export default function WritingSuggestionsReviewModal({
                                             </span>
                                         </div>
 
-                                        {group.suggestions.map((suggestion) => (
-                                            <article key={suggestion.reviewKey} className="wsm-card">
-                                                <div className="wsm-card-header">
-                                                    <div>
-                                                        <strong>{suggestion.title}</strong>
-                                                        <div className="wsm-meta-row">
-                                                            <span className="wsm-meta-pill">{getFocusLabel(suggestion.focus)}</span>
-                                                            <span className="wsm-meta-pill">{getKindLabel(suggestion.kind)}</span>
-                                                            <span className={`wsm-meta-pill status-${suggestion.reviewStatus}`}>{suggestion.reviewStatus}</span>
+                                        {group.suggestions.map((suggestion) => {
+                                            const isEditing = editingKey === suggestion.reviewKey;
+                                            const overlapsExisting = hasExistingOverlap(suggestion);
+                                            const showDistinctComment = suggestion.kind === 'comment'
+                                                && suggestion.suggestedCommentText
+                                                && !areSimilarTexts(suggestion.reason, suggestion.suggestedCommentText);
+
+                                            return (
+                                                <article
+                                                    key={suggestion.reviewKey}
+                                                    className={`wsm-card ${suggestion.reviewStatus === 'approved' ? 'wsm-card--approved' : ''}`}
+                                                >
+                                                    <div className="wsm-card-header">
+                                                        <div>
+                                                            <strong>{suggestion.title}</strong>
+                                                            <div className="wsm-meta-row">
+                                                                <span className="wsm-meta-pill">{getFocusLabel(suggestion.focus)}</span>
+                                                                <span className="wsm-meta-pill">{getKindLabel(suggestion.kind)}</span>
+                                                                <span className={`wsm-meta-pill status-${suggestion.reviewStatus}`}>
+                                                                    {suggestion.reviewStatus}
+                                                                </span>
+                                                                {overlapsExisting && (
+                                                                    <span className="wsm-meta-pill wsm-meta-pill--warn">
+                                                                        <IconAlertTriangle size={11} stroke={2} aria-hidden="true" />
+                                                                        <span>Overlaps existing mark</span>
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                     </div>
-                                                </div>
 
-                                                <div className="wsm-anchor">&ldquo;{suggestion.anchorText}&rdquo;</div>
-                                                <p className="wsm-reason">{suggestion.reason}</p>
-                                                <div className="wsm-proposal">{getProposalText(suggestion)}</div>
+                                                    {/* Full sentence context with inline highlighted anchor */}
+                                                    <div className="wsm-anchor">
+                                                        {renderSentenceWithAnchor(group.sentenceText, suggestion.anchorText)}
+                                                    </div>
 
-                                                <div className="wsm-actions">
-                                                    {suggestion.reviewStatus === 'pending' ? (
+                                                    {/* Inline correction diff OR non-duplicated comment proposal */}
+                                                    {suggestion.kind === 'correction' ? (
                                                         <>
-                                                            <button
-                                                                type="button"
-                                                                className="wsp-primary-btn"
-                                                                disabled={approvalBlocked}
-                                                                onClick={() => onApproveSuggestion(suggestion)}
-                                                            >
-                                                                Approve
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                className="wsp-secondary-btn"
-                                                                onClick={() => onDismissSuggestion(suggestion)}
-                                                            >
-                                                                Dismiss
-                                                            </button>
+                                                            <div className="wsm-diff-box">
+                                                                <del className="wsm-diff-original">{suggestion.anchorText}</del>
+                                                                <span className="wsm-diff-arrow" aria-hidden="true">&rarr;</span>
+                                                                <ins className="wsm-diff-replacement">{suggestion.replacementText}</ins>
+                                                            </div>
+                                                            <p className="wsm-reason">{suggestion.reason}</p>
                                                         </>
                                                     ) : (
-                                                        <button
-                                                            type="button"
-                                                            className="wsp-secondary-btn"
-                                                            onClick={() => onRestoreSuggestion(suggestion)}
-                                                        >
-                                                            Restore to Pending
-                                                        </button>
+                                                        <>
+                                                            <p className="wsm-reason">{suggestion.reason}</p>
+                                                            {showDistinctComment && (
+                                                                <div className="wsm-proposal">{suggestion.suggestedCommentText}</div>
+                                                            )}
+                                                        </>
                                                     )}
-                                                </div>
-                                            </article>
-                                        ))}
+
+                                                    {isEditing ? (
+                                                        <div className="wsm-inline-edit">
+                                                            {suggestion.kind === 'correction' ? (
+                                                                <input
+                                                                    type="text"
+                                                                    className="wsm-inline-edit-input"
+                                                                    value={editDraftText}
+                                                                    onChange={(e) => setEditDraftText(e.target.value)}
+                                                                    aria-label="Edit replacement text"
+                                                                    autoFocus
+                                                                />
+                                                            ) : (
+                                                                <textarea
+                                                                    className="wsm-inline-edit-textarea"
+                                                                    rows={3}
+                                                                    value={editDraftText}
+                                                                    onChange={(e) => setEditDraftText(e.target.value)}
+                                                                    aria-label="Edit comment text"
+                                                                    autoFocus
+                                                                />
+                                                            )}
+                                                            <div className="wsm-actions">
+                                                                <button
+                                                                    type="button"
+                                                                    className="wsp-primary-btn"
+                                                                    disabled={approvalBlocked || !editDraftText.trim()}
+                                                                    onClick={() => handleApproveClick(
+                                                                        suggestion,
+                                                                        suggestion.kind === 'correction'
+                                                                            ? { replacementText: editDraftText.trim() }
+                                                                            : { suggestedCommentText: editDraftText.trim() },
+                                                                    )}
+                                                                >
+                                                                    <IconCheck size={14} stroke={2} aria-hidden="true" />
+                                                                    <span>Save &amp; Approve</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="wsp-secondary-btn"
+                                                                    onClick={() => setEditingKey(null)}
+                                                                >
+                                                                    <IconX size={14} stroke={2} aria-hidden="true" />
+                                                                    <span>Cancel</span>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="wsm-actions">
+                                                            {suggestion.reviewStatus === 'pending' ? (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="wsp-primary-btn"
+                                                                        disabled={approvalBlocked}
+                                                                        onClick={() => handleApproveClick(suggestion)}
+                                                                    >
+                                                                        <IconCheck size={14} stroke={2} aria-hidden="true" />
+                                                                        <span>Approve</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="wsp-secondary-btn"
+                                                                        disabled={approvalBlocked}
+                                                                        onClick={() => startEditing(suggestion)}
+                                                                    >
+                                                                        <IconPencil size={13} stroke={1.9} aria-hidden="true" />
+                                                                        <span>Edit</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="wsp-ghost-btn"
+                                                                        onClick={() => onDismissSuggestion(suggestion)}
+                                                                    >
+                                                                        Dismiss
+                                                                    </button>
+                                                                </>
+                                                            ) : suggestion.reviewStatus === 'approved' ? (
+                                                                <div className="wsm-approved-inline">
+                                                                    <span className="wsm-approved-badge">
+                                                                        <IconCheck size={13} stroke={2.2} aria-hidden="true" />
+                                                                        <span>Applied to essay</span>
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="wsp-secondary-btn"
+                                                                        onClick={() => handleUndoOrRestore(suggestion)}
+                                                                    >
+                                                                        <IconArrowBackUp size={14} stroke={1.9} aria-hidden="true" />
+                                                                        <span>{onUndoApprovedSuggestion ? 'Undo' : 'Restore to Pending'}</span>
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    className="wsp-secondary-btn"
+                                                                    onClick={() => handleUndoOrRestore(suggestion)}
+                                                                >
+                                                                    Restore to Pending
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </article>
+                                            );
+                                        })}
                                     </section>
                                 ))}
                             </div>

@@ -1,17 +1,20 @@
 /**
  * commentMark — Custom TipTap Mark Extension
  *
- * Renders a comment indicator on essay text: semi-transparent category-colored
- * background + 2px dotted bottom border. Links to a GradingComment via commentId.
+ * Renders a unified Warm Editorial comment indicator on essay text via CSS classes
+ * (no inline presentation styles). Links to a GradingComment via `data-comment-id`
+ * and preserves category color metadata on `data-comment-color`.
  *
  * Priority 1001 (above Highlight's 1000) so comment style visually overrides
  * highlight when both marks overlap on the same text range.
  *
- * @see specs/grading-editor-redesign FR-5, FR-8, FR-11
  * @module extensions/commentMark
  */
 
 import { Mark, mergeAttributes } from '@tiptap/core';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { COMMENT_HIGHLIGHT_COLOR } from '../../../types/ielts-writing.types';
 
 export interface CommentMarkOptions {
@@ -35,6 +38,53 @@ declare module '@tiptap/core' {
             unsetCommentMark: () => ReturnType;
         };
     }
+}
+
+const COMMENT_MARK_ABUT_KEY = new PluginKey<DecorationSet>('commentMarkAbut');
+
+function buildAbutDecorations(doc: ProseMirrorNode): DecorationSet {
+    const decorations: Decoration[] = [];
+
+    doc.descendants((node, pos) => {
+        if (!node.isTextblock) {
+            return true;
+        }
+
+        let prevCommentId: string | null = null;
+        let offset = pos + 1;
+
+        node.forEach((child) => {
+            const childStart = offset;
+            const childEnd = offset + child.nodeSize;
+            offset = childEnd;
+
+            if (!child.isText) {
+                prevCommentId = null;
+                return;
+            }
+
+            const commentMark = child.marks.find(
+                (mark) => mark.type.name === 'commentMark'
+                    && typeof mark.attrs?.commentId === 'string'
+                    && mark.attrs.commentId.length > 0,
+            );
+            const currentCommentId = commentMark ? String(commentMark.attrs.commentId) : null;
+
+            if (currentCommentId && prevCommentId && currentCommentId !== prevCommentId) {
+                decorations.push(
+                    Decoration.inline(childStart, childEnd, {
+                        class: 'cm-abut',
+                    }),
+                );
+            }
+
+            prevCommentId = currentCommentId;
+        });
+
+        return false;
+    });
+
+    return decorations.length > 0 ? DecorationSet.create(doc, decorations) : DecorationSet.empty;
 }
 
 export const CommentMark = Mark.create<CommentMarkOptions>({
@@ -70,7 +120,7 @@ export const CommentMark = Mark.create<CommentMarkOptions>({
                 default: COMMENT_HIGHLIGHT_COLOR,
                 parseHTML: (element: HTMLElement) => element.getAttribute('data-comment-color') || COMMENT_HIGHLIGHT_COLOR,
                 renderHTML: (attributes: Record<string, string>) => {
-                    return { 'data-comment-color': attributes.color };
+                    return { 'data-comment-color': attributes.color || COMMENT_HIGHLIGHT_COLOR };
                 },
             },
         };
@@ -85,19 +135,38 @@ export const CommentMark = Mark.create<CommentMarkOptions>({
     },
 
     renderHTML({ HTMLAttributes }) {
-        const color = COMMENT_HIGHLIGHT_COLOR;
-
-        // Convert hex to rgba for semi-transparent background (12% opacity)
-        const bgColor = hexToRgba(color, 0.15);
+        const rawColor = typeof HTMLAttributes['data-comment-color'] === 'string'
+            ? HTMLAttributes['data-comment-color']
+            : COMMENT_HIGHLIGHT_COLOR;
+        const safeColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : COMMENT_HIGHLIGHT_COLOR;
+        const { style: _ignoredStyle, ...restAttributes } = HTMLAttributes;
 
         return [
             'span',
-            mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
+            mergeAttributes(this.options.HTMLAttributes, restAttributes, {
                 class: 'comment-mark',
-                'data-comment-color': COMMENT_HIGHLIGHT_COLOR,
-                style: `background-color: ${bgColor}; border-bottom: 2px dotted ${color}; padding-bottom: 1px;`,
+                'data-comment-color': safeColor,
             }),
             0, // 0 = render child content (the marked text)
+        ];
+    },
+
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: COMMENT_MARK_ABUT_KEY,
+                state: {
+                    init: (_, state) => buildAbutDecorations(state.doc),
+                    apply(tr, decorationSet) {
+                        return tr.docChanged ? buildAbutDecorations(tr.doc) : decorationSet;
+                    },
+                },
+                props: {
+                    decorations(state) {
+                        return COMMENT_MARK_ABUT_KEY.getState(state) || DecorationSet.empty;
+                    },
+                },
+            }),
         ];
     },
 
@@ -116,18 +185,5 @@ export const CommentMark = Mark.create<CommentMarkOptions>({
         };
     },
 });
-
-/**
- * Convert a hex color to rgba string.
- * @param hex - Hex color like '#ef4444'
- * @param alpha - Opacity 0-1
- */
-function hexToRgba(hex: string, alpha: number): string {
-    const cleanHex = hex.replace('#', '');
-    const r = parseInt(cleanHex.substring(0, 2), 16);
-    const g = parseInt(cleanHex.substring(2, 4), 16);
-    const b = parseInt(cleanHex.substring(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 export default CommentMark;

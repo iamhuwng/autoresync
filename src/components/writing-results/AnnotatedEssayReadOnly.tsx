@@ -16,6 +16,7 @@ import {
     type CommentTooltipPlacement,
     type OverlayPosition,
 } from '../writing-grading/annotationOverlayPosition';
+import './writingResultSurface.css';
 
 interface AnnotatedEssayReadOnlyProps {
     essayText: string;
@@ -26,6 +27,7 @@ interface AnnotatedEssayReadOnlyProps {
 interface TooltipState extends OverlayPosition {
     annotation: WritingAnnotation;
     placement: CommentTooltipPlacement;
+    arrowOffset: number;
 }
 
 export default function AnnotatedEssayReadOnly({
@@ -35,7 +37,10 @@ export default function AnnotatedEssayReadOnly({
 }: AnnotatedEssayReadOnlyProps) {
     const [tooltip, setTooltip] = useState<TooltipState | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
-    const overlayPortalRoot = typeof document !== 'undefined' ? document.body : null;
+    const tooltipRef = useRef<HTMLDivElement | null>(null);
+    const overlayPortalRoot = typeof document !== 'undefined'
+        ? ((containerRef.current?.closest('dialog') as HTMLElement | null) ?? document.body)
+        : null;
 
     const handleAnnotationClick = useCallback((annotation: WritingAnnotation, anchorElement?: HTMLElement | null) => {
         const anchorRect = anchorElement?.getBoundingClientRect();
@@ -50,6 +55,7 @@ export default function AnnotatedEssayReadOnly({
             top: position.top,
             left: position.left,
             placement: position.placement,
+            arrowOffset: position.arrowOffset,
         });
         onFeedbackSelect?.(annotation.id, anchorRect.top);
     }, [onFeedbackSelect]);
@@ -62,13 +68,29 @@ export default function AnnotatedEssayReadOnly({
         const dismissTooltip = () => {
             setTooltip(null);
         };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setTooltip(null);
+            }
+        };
+        const handlePointerDown = (event: MouseEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (!target) return;
+            if (tooltipRef.current?.contains(target)) return;
+            if (target.closest('[data-annotation-id]')) return;
+            setTooltip(null);
+        };
 
         window.addEventListener('resize', dismissTooltip);
         window.addEventListener('scroll', dismissTooltip, true);
+        document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('mousedown', handlePointerDown);
 
         return () => {
             window.removeEventListener('resize', dismissTooltip);
             window.removeEventListener('scroll', dismissTooltip, true);
+            document.removeEventListener('keydown', handleKeyDown);
+            document.removeEventListener('mousedown', handlePointerDown);
         };
     }, [tooltip]);
 
@@ -81,14 +103,14 @@ export default function AnnotatedEssayReadOnly({
         <div ref={containerRef} style={{ position: 'relative' }}>
             <div
                 style={{
-                    padding: '1.5rem',
-                    background: '#fff',
-                    borderRadius: '10px',
-                    border: '1px solid #e2e8f0',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: '15px',
+                    padding: '1.25rem 1.35rem',
+                    background: 'var(--wr-surface, #fffefa)',
+                    borderRadius: '14px',
+                    border: '1px solid var(--wr-border, #e3dfd4)',
+                    fontFamily: "Georgia, 'Iowan Old Style', serif",
+                    fontSize: '16px',
                     lineHeight: '1.85',
-                    color: '#1e293b',
+                    color: 'var(--wr-ink, #2f3831)',
                     whiteSpace: 'pre-wrap',
                     wordBreak: 'break-word',
                     minHeight: '150px',
@@ -99,24 +121,27 @@ export default function AnnotatedEssayReadOnly({
 
             {tooltip && (overlayPortalRoot
                 ? createPortal(
-                    <LegacyAnnotationTooltip tooltip={tooltip} />,
+                    <LegacyAnnotationTooltip tooltip={tooltip} tooltipRef={tooltipRef} />,
                     overlayPortalRoot,
                 )
-                : <LegacyAnnotationTooltip tooltip={tooltip} />)}
+                : <LegacyAnnotationTooltip tooltip={tooltip} tooltipRef={tooltipRef} />)}
         </div>
     );
 }
 
 function LegacyAnnotationTooltip({
     tooltip,
+    tooltipRef,
 }: {
     tooltip: TooltipState;
+    tooltipRef: React.RefObject<HTMLDivElement | null>;
 }) {
     const { annotation } = tooltip;
     const isCorrection = annotation.type === 'correction';
 
     return (
         <div
+            ref={tooltipRef}
             className="essay-comment-tooltip"
             data-comment-tooltip="true"
             data-placement={tooltip.placement}
@@ -126,20 +151,23 @@ function LegacyAnnotationTooltip({
                 left: tooltip.left,
                 zIndex: 9999,
                 maxWidth: 320,
+                ['--tooltip-arrow-offset' as string]: `${tooltip.arrowOffset}px`,
             }}
         >
-            <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#cbd5e1', marginBottom: '0.4rem' }}>
-                {isCorrection ? (annotation.categoryLabel || 'Correction') : (annotation.categoryLabel || 'Comment')}
+            <div className="essay-comment-tooltip-header">
+                <span className="essay-comment-tooltip-category">
+                    {isCorrection ? (annotation.categoryLabel || 'Correction') : (annotation.categoryLabel || 'Comment')}
+                </span>
             </div>
             {isCorrection ? (
-                <div style={{ display: 'grid', gap: '0.3rem', fontSize: '0.84rem', lineHeight: 1.5 }}>
-                    <div style={{ color: '#cbd5e1' }}>Replace with</div>
-                    <div>{annotation.correctionText || 'No replacement text'}</div>
+                <div style={{ display: 'grid', gap: '0.3rem', fontSize: '13px', lineHeight: 1.5 }}>
+                    <div style={{ color: '#c8d4c7', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Replace with</div>
+                    <div style={{ fontWeight: 600 }}>{annotation.correctionText || 'No replacement text'}</div>
                 </div>
             ) : (
                 <RichContent
                     content={annotation.commentText || ''}
-                    className="essay-comment-tooltip-body"
+                    className="essay-comment-tooltip-body wr-rich-prose"
                 />
             )}
         </div>

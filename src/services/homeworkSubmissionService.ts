@@ -640,7 +640,6 @@ export async function submitImportedHomeworkSubmission(
     if (latestAttempt?.status === 'in_progress') {
         await updateDoc(submissionRef, {
             ...(input.studentName ? { studentName: input.studentName } : {}),
-            teacherId: homework.createdBy,
             submittedAt: input.submittedAt,
             timeSpent,
             isLate,

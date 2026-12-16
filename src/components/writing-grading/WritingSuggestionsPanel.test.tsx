@@ -183,4 +183,64 @@ describe('WritingSuggestionsPanel', () => {
         expect(screen.getByRole('button', { name: 'Force Regenerate' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Open Review' })).toBeDisabled();
     });
+
+    it('renders on-demand Generate Suggestions button when task cache does not exist yet', () => {
+        const onGenerate = vi.fn();
+        render(
+            <WritingSuggestionsPanel
+                cache={null}
+                taskNumber={2}
+                loading={false}
+                reloading={false}
+                runState={null}
+                canApprove
+                canGenerateMore={false}
+                onGenerate={onGenerate}
+                onReload={vi.fn()}
+                onGenerateMore={vi.fn()}
+                onOpenReview={vi.fn()}
+            />,
+        );
+
+        const generateBtn = screen.getByRole('button', { name: 'Generate Suggestions' });
+        fireEvent.click(generateBtn);
+        expect(onGenerate).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats an expired Firestore generating lease as interrupted so teachers can regenerate', () => {
+        const onReload = vi.fn();
+        const staleAt = Date.now() - 10 * 60 * 1000;
+        render(
+            <WritingSuggestionsPanel
+                cache={null}
+                taskNumber={1}
+                loading={false}
+                reloading={false}
+                runState={{
+                    status: 'generating',
+                    updatedAt: staleAt,
+                    acceptedCount: 0,
+                    phase: 'combined-scan',
+                    lease: {
+                        runId: 'run-stale',
+                        ownerSessionId: 'old-session',
+                        startedAt: staleAt,
+                        heartbeatAt: staleAt,
+                        phase: 'combined-scan',
+                    },
+                }}
+                canApprove={false}
+                canGenerateMore={false}
+                onReload={onReload}
+                onGenerateMore={vi.fn()}
+                onOpenReview={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('The previous suggestion run was interrupted before finishing.')).toBeInTheDocument();
+        const reloadBtn = screen.getByRole('button', { name: 'Force Regenerate' });
+        expect(reloadBtn).not.toBeDisabled();
+        fireEvent.click(reloadBtn);
+        expect(onReload).toHaveBeenCalledTimes(1);
+    });
 });

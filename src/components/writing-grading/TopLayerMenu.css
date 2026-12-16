@@ -1,0 +1,98 @@
+/* Shared Top-Layer Portaled Menu & Listbox Styles (Warm-Matte Teacher Tokens) */
+
+.wgp-top-layer-menu {
+    z-index: 220;
+    min-width: 152px;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 4px;
+    background: var(--teacher-surface, #fffefa);
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    border-radius: 9px;
+    box-shadow: 0 12px 28px rgba(47, 56, 49, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
+    box-sizing: border-box;
+}
+
+.wgp-top-layer-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 9px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--teacher-ink, #2f3831);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.wgp-top-layer-item:hover {
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
+.wgp-top-layer-item:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: -2px;
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
+.wgp-top-layer-item[aria-selected='true'] {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-section-ink, #263d31);
+    font-weight: 600;
+}
+
+.wgp-top-layer-item--danger {
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.wgp-top-layer-item--danger:hover,
+.wgp-top-layer-item--danger:focus-visible {
+    background: var(--teacher-red, #f5e2df);
+}
+
+.wgp-top-layer-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.wgp-top-layer-check {
+    margin-inline-start: auto;
+    color: var(--teacher-accent, #3f6a58);
+    flex-shrink: 0;
+}
+
+.wgp-cluster-menu-item-meta {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--teacher-heading, #384a3b);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wgp-cluster-menu-item-excerpt {
+    font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+    color: var(--teacher-muted, #63685e);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+@media (pointer: coarse) {
+    .wgp-top-layer-item {
+        min-height: 44px;
+    }
+}

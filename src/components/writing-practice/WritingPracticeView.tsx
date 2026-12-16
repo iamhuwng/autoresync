@@ -698,10 +698,16 @@ export default function WritingPracticeView({
                     taskType: t.taskType,
                     promptText: t.promptText,
                     promptImageUrl: t.promptImageUrl,
+                    ...(t.promptImageCaption ? { promptImageCaption: t.promptImageCaption } : {}),
                     wordMinimum: t.wordMinimum,
                     essayText: latestEssays[t.taskNumber as 1 | 2] || '',
                     wordCount: getWordCount(latestEssays[t.taskNumber as 1 | 2] || ''),
                     activeTimeSeconds: activeTime.getActiveTime(t.taskNumber),
+                    ...(t.modelAnswer ? { modelAnswer: t.modelAnswer } : {}),
+                    ...(typeof t.showModelAnswerToStudent === 'boolean'
+                        ? { showModelAnswerToStudent: t.showModelAnswerToStudent }
+                        : {}),
+                    ...(t.rubricNotes ? { rubricNotes: t.rubricNotes } : {}),
                 }));
 
             // Submission context

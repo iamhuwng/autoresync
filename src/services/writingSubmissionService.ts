@@ -54,7 +54,7 @@ import {
     getCanonicalCourseIndexId,
     isScopedIndexBackfillEligible,
 } from './resultVisibilityReindex.service';
-import { calculateOverallBand } from '../utils/ieltsWritingBandCalculator';
+import { calculateOverallBand, calculateTaskBand } from '../utils/ieltsWritingBandCalculator';
 import {
     evaluateWritingSubmissionReadiness,
     isMeaningfulHtml,
@@ -101,6 +101,12 @@ interface PersistWritingResultOptions {
     studentName: string;
     sessionCode?: string;
     academicContext?: WritingResultAcademicContext;
+    /**
+     * When true, updates only the teacher-writable writing-grade child fields on an
+     * existing `test_results/{resultId}` record via `update()` instead of rewriting the
+     * entire root record with `set()` (which RTDB security rules deny for non-super_admin teachers).
+     */
+    updateExistingWritingGrade?: boolean;
 }
 
 interface BuildWritingResultRecordOptions {
@@ -119,11 +125,6 @@ interface BuildWritingResultRecordOptions {
     overallBand?: number | null;
     academicContext?: WritingResultAcademicContext;
     context?: ResultContext;
-}
-
-interface UpdateGradingOptions {
-    markingStatus?: WritingSubmission['markingStatus'];
-    syncResultRecord?: boolean;
 }
 
 interface DraftWriteOptions {
@@ -491,22 +492,47 @@ function normalizeWritingGradingDraft(
     };
 }
 
+function computeNormalizedTaskBand(task: WritingTaskMarkupState): number | null {
+    if (task.isVoided) {
+        return null;
+    }
+    const responseScore = task.taskNumber === 1 ? task.criteriaScores.TA : task.criteriaScores.TR;
+    const { CC, LR, GRA } = task.criteriaScores;
+    if (
+        typeof responseScore === 'number'
+        && typeof CC === 'number'
+        && typeof LR === 'number'
+        && typeof GRA === 'number'
+    ) {
+        return calculateTaskBand({
+            ...(task.taskNumber === 1 ? { TA: responseScore } : { TR: responseScore }),
+            CC,
+            LR,
+            GRA,
+        });
+    }
+    return typeof task.taskBand === 'number' ? task.taskBand : null;
+}
+
 function buildTaskGradingResultsFromMarkup(
     perTask: Partial<Record<1 | 2, WritingTaskMarkupState>>
 ): WritingTaskGradingResult[] {
-    return getSortedTaskMarkupStates(perTask).map((task) => ({
-        taskNumber: task.taskNumber,
-        isVoided: task.isVoided,
-        voidReason: task.voidReason,
-        criteriaScores: {
-            ...(typeof task.criteriaScores.TA === 'number' ? { TA: task.criteriaScores.TA } : {}),
-            ...(typeof task.criteriaScores.TR === 'number' ? { TR: task.criteriaScores.TR } : {}),
-            CC: task.criteriaScores.CC ?? 0,
-            LR: task.criteriaScores.LR ?? 0,
-            GRA: task.criteriaScores.GRA ?? 0,
-        },
-        taskBand: task.taskBand ?? 0,
-    }));
+    return getSortedTaskMarkupStates(perTask).map((task) => {
+        const computedBand = computeNormalizedTaskBand(task);
+        return {
+            taskNumber: task.taskNumber,
+            isVoided: task.isVoided,
+            voidReason: task.voidReason,
+            criteriaScores: {
+                ...(typeof task.criteriaScores.TA === 'number' ? { TA: task.criteriaScores.TA } : {}),
+                ...(typeof task.criteriaScores.TR === 'number' ? { TR: task.criteriaScores.TR } : {}),
+                CC: task.criteriaScores.CC ?? 0,
+                LR: task.criteriaScores.LR ?? 0,
+                GRA: task.criteriaScores.GRA ?? 0,
+            },
+            taskBand: computedBand ?? 0,
+        };
+    });
 }
 
 function buildCombinedFeedback(
@@ -616,8 +642,20 @@ function calculatePublishedOverallBand(
     submission: WritingSubmission,
     perTask: Partial<Record<1 | 2, WritingTaskMarkupState>>
 ): number {
-    const taskResults = buildTaskGradingResultsFromMarkup(perTask)
-        .filter((task) => task.isVoided || task.taskBand > 0);
+    const sortedStates = getSortedTaskMarkupStates(perTask);
+    const taskResults = buildTaskGradingResultsFromMarkup(perTask).filter((task) => {
+        if (task.isVoided) return true;
+        const raw = sortedStates.find((item) => item.taskNumber === task.taskNumber);
+        if (!raw) return false;
+        const responseScore = raw.taskNumber === 1 ? raw.criteriaScores.TA : raw.criteriaScores.TR;
+        const hasAllScores = (
+            typeof responseScore === 'number'
+            && typeof raw.criteriaScores.CC === 'number'
+            && typeof raw.criteriaScores.LR === 'number'
+            && typeof raw.criteriaScores.GRA === 'number'
+        );
+        return hasAllScores || task.taskBand > 0;
+    });
 
     if (taskResults.length === 0) {
         return 0;
@@ -660,19 +698,21 @@ function buildDerivedOverallSummaryFromTasks(
 
 async function persistPublishedWritingProjection(
     submission: WritingSubmission,
-    publishedGrading: PublishedWritingGrading
+    publishedGrading: PublishedWritingGrading,
+    options: { skipFirestoreCompatibilityUpdate?: boolean } = {}
 ): Promise<void> {
     const normalizedPublishedGrading = normalizePublishedWritingGrading(publishedGrading) ?? publishedGrading;
     const compatibilityGrading = buildCompatibilityGradingFromPublished(normalizedPublishedGrading);
     const annotations = buildCompatibilityAnnotationsFromPublished(normalizedPublishedGrading);
-    const submissionRef = getSubmissionRef(submission.id);
-
-    await updateDoc(submissionRef, deepRemoveUndefined({
-        grading: compatibilityGrading,
-        annotations,
-        markingStatus: 'graded',
-        gradingDraftMeta: null,
-    }));
+    if (!options.skipFirestoreCompatibilityUpdate) {
+        const submissionRef = getSubmissionRef(submission.id);
+        await updateDoc(submissionRef, deepRemoveUndefined({
+            grading: compatibilityGrading,
+            annotations,
+            markingStatus: 'graded',
+            gradingDraftMeta: null,
+        }));
+    }
 
     const projectedSubmission: WritingSubmission = {
         ...submission,
@@ -733,6 +773,7 @@ async function persistPublishedWritingProjection(
         studentName: projectedSubmission.studentName,
         sessionCode: projectedSubmission.context.sessionCode,
         academicContext,
+        updateExistingWritingGrade: Boolean(existingResultRecord),
     });
 }
 
@@ -744,6 +785,7 @@ async function persistWritingResultRecord(
         studentName,
         sessionCode,
         academicContext,
+        updateExistingWritingGrade = false,
     }: PersistWritingResultOptions
 ): Promise<void> {
     const visibilityResolution = await resolveResultOwnership({
@@ -880,8 +922,24 @@ async function persistWritingResultRecord(
     }
 
     // Several RTDB index rules validate against the canonical root result row.
-    // Write that row first so fan-out writes can satisfy those permission checks.
-    await set(ref(database, rootResultPath), normalizedResultRecord);
+    // When updating an existing Writing result row on teacher grade publish, update ONLY
+    // the narrow teacher-writable child fields instead of overwriting the root node with set().
+    if (updateExistingWritingGrade) {
+        const writingGradePatch = deepRemoveUndefined({
+            bandScore: normalizedResultRecord.bandScore ?? 0,
+            markingStatus: normalizedResultRecord.markingStatus,
+            overallFeedback: normalizedResultRecord.overallFeedback ?? null,
+            feedbackUpdatedAt: normalizedResultRecord.feedbackUpdatedAt,
+            feedbackUpdatedBy: normalizedResultRecord.feedbackUpdatedBy,
+            feedbackUpdatedByTeacherId: normalizedResultRecord.feedbackUpdatedByTeacherId,
+            feedbackUpdatedByTeacherName: normalizedResultRecord.feedbackUpdatedByTeacherName,
+            updatedAt: normalizedResultRecord.updatedAt,
+            writingData: normalizedResultRecord.writingData,
+        });
+        await update(ref(database, rootResultPath), writingGradePatch);
+    } else {
+        await set(ref(database, rootResultPath), normalizedResultRecord);
+    }
 
     if (Object.keys(indexUpdates).length > 0) {
         await update(ref(database), deepRemoveUndefined(indexUpdates));
@@ -1246,62 +1304,68 @@ export const saveGradingDraft = withRestoreGuard<{
     options: DraftWriteOptions = {}
 ): Promise<{ success: boolean; data?: WritingGradingDraft; error?: string }> => {
     try {
-        const [submissionSnap, currentDraftSnap] = await Promise.all([
-            getDoc(getSubmissionRef(submissionId)),
-            getDoc(getGradingDraftRef(submissionId)),
-        ]);
+        const submissionRef = getSubmissionRef(submissionId);
+        const draftRef = getGradingDraftRef(submissionId);
+        const txOutcome = await runFirestoreTransaction(db, async (tx) => {
+            const [submissionSnap, currentDraftSnap] = await Promise.all([
+                tx.get(submissionRef),
+                tx.get(draftRef),
+            ]);
 
-        if (!submissionSnap.exists()) {
-            return { success: false, error: 'Submission not found' };
-        }
+            if (!submissionSnap.exists()) {
+                return { success: false as const, error: 'Submission not found' };
+            }
 
-        const submission = submissionSnap.data() as WritingSubmission;
-        const currentDraft = currentDraftSnap.exists()
-            ? (currentDraftSnap.data() as WritingGradingDraft)
-            : null;
-        const currentPublishedVersion = getCurrentPublishedVersion(submission);
+            const submission = submissionSnap.data() as WritingSubmission;
+            const currentDraft = currentDraftSnap.exists()
+                ? (currentDraftSnap.data() as WritingGradingDraft)
+                : null;
+            const currentPublishedVersion = getCurrentPublishedVersion(submission);
 
-        if (
-            typeof options.expectedPublishedVersion === 'number'
-            && currentPublishedVersion !== options.expectedPublishedVersion
-        ) {
-            return { success: false, error: 'A newer published grading already exists' };
-        }
+            if (
+                typeof options.expectedPublishedVersion === 'number'
+                && currentPublishedVersion !== options.expectedPublishedVersion
+            ) {
+                return { success: false as const, error: 'A newer published grading already exists' };
+            }
 
-        if (
-            typeof options.expectedDraftVersion === 'number'
-            && (currentDraft?.version ?? 0) !== options.expectedDraftVersion
-        ) {
-            return { success: false, error: 'A newer grading draft already exists' };
-        }
+            if (options.expectedDraftVersion !== undefined) {
+                const expectedVersion = options.expectedDraftVersion ?? 0;
+                if ((currentDraft?.version ?? 0) !== expectedVersion) {
+                    return { success: false as const, error: 'A newer grading draft already exists' };
+                }
+            }
 
-        if (currentDraft && currentDraft.ownerTeacherId !== draft.ownerTeacherId) {
-            return { success: false, error: 'Another teacher owns the current grading draft' };
-        }
+            if (currentDraft && currentDraft.ownerTeacherId !== draft.ownerTeacherId) {
+                return { success: false as const, error: 'Another teacher owns the current grading draft' };
+            }
 
-        const now = Date.now();
-        const normalizedInputDraft = normalizeWritingGradingDraft(draft) ?? draft;
-        const nextDraft: WritingGradingDraft = deepRemoveUndefined({
-            ...normalizedInputDraft,
-            submissionId,
-            version: (currentDraft?.version ?? 0) + 1,
-            basedOnPublishedVersion: currentPublishedVersion,
-            createdAt: currentDraft?.createdAt ?? normalizedInputDraft.createdAt ?? now,
-            updatedAt: now,
-        }) as WritingGradingDraft;
+            const now = Date.now();
+            const normalizedInputDraft = normalizeWritingGradingDraft(draft) ?? draft;
+            const nextDraft: WritingGradingDraft = deepRemoveUndefined({
+                ...normalizedInputDraft,
+                submissionId,
+                version: (currentDraft?.version ?? 0) + 1,
+                basedOnPublishedVersion: currentPublishedVersion,
+                createdAt: currentDraft?.createdAt ?? normalizedInputDraft.createdAt ?? now,
+                updatedAt: now,
+            }) as WritingGradingDraft;
 
-        await setDoc(getGradingDraftRef(submissionId), nextDraft);
-        await updateDoc(getSubmissionRef(submissionId), {
-            gradingDraftMeta: {
-                ownerTeacherId: nextDraft.ownerTeacherId,
-                ownerTeacherName: nextDraft.ownerTeacherName,
-                version: nextDraft.version,
-                basedOnPublishedVersion: nextDraft.basedOnPublishedVersion,
-                updatedAt: nextDraft.updatedAt,
-            },
+            tx.set(draftRef, nextDraft);
+            tx.update(submissionRef, {
+                gradingDraftMeta: {
+                    ownerTeacherId: nextDraft.ownerTeacherId,
+                    ownerTeacherName: nextDraft.ownerTeacherName,
+                    version: nextDraft.version,
+                    basedOnPublishedVersion: nextDraft.basedOnPublishedVersion,
+                    updatedAt: nextDraft.updatedAt,
+                },
+            });
+
+            return { success: true as const, data: nextDraft };
         });
 
-        return { success: true, data: nextDraft };
+        return txOutcome;
     } catch (error) {
         console.error('Failed to save grading draft:', error);
         return {
@@ -1347,6 +1411,8 @@ export const projectPublishedWritingResult = withRestoreGuard<{
 export const publishGrading = withRestoreGuard<{
     success: boolean;
     data?: PublishedWritingGrading;
+    projectionSynced?: boolean;
+    projectionError?: string;
     error?: string;
 }>(
     'WritingGradingPublish',
@@ -1355,128 +1421,213 @@ export const publishGrading = withRestoreGuard<{
     submissionId: string,
     draft: WritingGradingDraft,
     options: PublishGradingOptions = {}
-): Promise<{ success: boolean; data?: PublishedWritingGrading; error?: string }> => {
+): Promise<{
+    success: boolean;
+    data?: PublishedWritingGrading;
+    projectionSynced?: boolean;
+    projectionError?: string;
+    error?: string;
+}> => {
     try {
-        const [submissionSnap, currentDraftSnap] = await Promise.all([
-            getDoc(getSubmissionRef(submissionId)),
-            getDoc(getGradingDraftRef(submissionId)),
-        ]);
+        const submissionRef = getSubmissionRef(submissionId);
+        const draftRef = getGradingDraftRef(submissionId);
 
-        if (!submissionSnap.exists()) {
-            return { success: false, error: 'Submission not found' };
-        }
+        const commitResult = await runFirestoreTransaction(db, async (tx) => {
+            const [submissionSnap, currentDraftSnap] = await Promise.all([
+                tx.get(submissionRef),
+                tx.get(draftRef),
+            ]);
 
-        const submission = submissionSnap.data() as WritingSubmission;
-        const currentPublished = getCurrentPublishedGrading(submission);
-        const currentPublishedVersion = getCurrentPublishedVersion(submission);
-        const currentDraft = currentDraftSnap.exists()
-            ? (currentDraftSnap.data() as WritingGradingDraft)
-            : null;
-        const normalizedInputDraft = normalizeWritingGradingDraft(draft) ?? draft;
-
-        if (
-            typeof options.expectedPublishedVersion === 'number'
-            && currentPublishedVersion !== options.expectedPublishedVersion
-        ) {
-            return { success: false, error: 'A newer published grading already exists' };
-        }
-
-        if (
-            typeof options.expectedDraftVersion === 'number'
-            && (currentDraft?.version ?? 0) !== options.expectedDraftVersion
-        ) {
-            return { success: false, error: 'A newer grading draft already exists' };
-        }
-
-        if (currentDraft && currentDraft.ownerTeacherId !== normalizedInputDraft.ownerTeacherId) {
-            return { success: false, error: 'Another teacher owns the current grading draft' };
-        }
-
-        for (const task of submission.tasks) {
-            if (!normalizedInputDraft.perTask[task.taskNumber]) {
-                return { success: false, error: `Task ${task.taskNumber} is missing grading data` };
+            if (!submissionSnap.exists()) {
+                return { success: false as const, error: 'Submission not found' };
             }
-        }
 
-        const submissionReadiness = evaluateWritingSubmissionReadiness(buildDraftReadinessTasks(submission, normalizedInputDraft));
-        if (!submissionReadiness.canPublish) {
-            return {
-                success: false,
-                error: submissionReadiness.firstBlockingReason || 'Draft is not ready for publishing',
+            const submission = submissionSnap.data() as WritingSubmission;
+            const currentPublished = getCurrentPublishedGrading(submission);
+            const currentPublishedVersion = getCurrentPublishedVersion(submission);
+            const currentDraft = currentDraftSnap.exists()
+                ? (currentDraftSnap.data() as WritingGradingDraft)
+                : null;
+            const normalizedInputDraft = normalizeWritingGradingDraft(draft) ?? draft;
+
+            if (
+                typeof options.expectedPublishedVersion === 'number'
+                && currentPublishedVersion !== options.expectedPublishedVersion
+            ) {
+                return { success: false as const, error: 'A newer published grading already exists' };
+            }
+
+            if (options.expectedDraftVersion !== undefined) {
+                const expectedVersion = options.expectedDraftVersion ?? 0;
+                if ((currentDraft?.version ?? 0) !== expectedVersion) {
+                    return { success: false as const, error: 'A newer grading draft already exists' };
+                }
+            }
+
+            if (currentDraft && currentDraft.ownerTeacherId !== normalizedInputDraft.ownerTeacherId) {
+                return { success: false as const, error: 'Another teacher owns the current grading draft' };
+            }
+
+            for (const task of submission.tasks) {
+                const taskState = normalizedInputDraft.perTask[task.taskNumber];
+                if (!taskState) {
+                    return { success: false as const, error: `Task ${task.taskNumber} is missing grading data` };
+                }
+                if (taskState.isVoided && !taskState.voidReason?.trim()) {
+                    return {
+                        success: false as const,
+                        error: `Task ${task.taskNumber} requires a void reason before publishing`,
+                    };
+                }
+            }
+
+            const submissionReadiness = evaluateWritingSubmissionReadiness(
+                buildDraftReadinessTasks(submission, normalizedInputDraft)
+            );
+            if (!submissionReadiness.canPublish) {
+                return {
+                    success: false as const,
+                    error: submissionReadiness.firstBlockingReason || 'Draft is not ready for publishing',
+                };
+            }
+
+            // Recompute taskBand authoritatively from criteriaScores before persisting.
+            const normalizedPerTask = Object.entries(normalizedInputDraft.perTask).reduce<
+                Partial<Record<1 | 2, WritingTaskMarkupState>>
+            >((acc, [key, taskState]) => {
+                if (!taskState) return acc;
+                const taskNum = Number(key) as 1 | 2;
+                acc[taskNum] = {
+                    ...taskState,
+                    taskBand: computeNormalizedTaskBand(taskState),
+                };
+                return acc;
+            }, {});
+
+            const now = Date.now();
+            const auditVersion = currentPublishedVersion + 1;
+            const derivedOverallSummary = normalizedInputDraft.overallSummary?.trim()
+                || buildDerivedOverallSummaryFromTasks(submission, normalizedPerTask);
+            const publishedGrading: PublishedWritingGrading = deepRemoveUndefined({
+                teacherId: normalizedInputDraft.ownerTeacherId,
+                teacherName: normalizedInputDraft.ownerTeacherName,
+                gradedAt: now,
+                updatedAt: now,
+                overallBand: calculatePublishedOverallBand(submission, normalizedPerTask),
+                overallSummary: derivedOverallSummary,
+                auditVersion,
+                perTask: normalizedPerTask,
+            }) as PublishedWritingGrading;
+
+            const compatibilityGrading = buildCompatibilityGradingFromPublished(publishedGrading);
+            const annotations = buildCompatibilityAnnotationsFromPublished(publishedGrading);
+
+            const auditEntry: WritingGradingAudit = {
+                version: auditVersion,
+                gradedAt: now,
+                teacherId: normalizedInputDraft.ownerTeacherId,
+                teacherName: normalizedInputDraft.ownerTeacherName,
+                action: currentPublished ? 'regraded' : 'published',
+                reason: options.reason || (currentPublished ? 'Regraded submission' : 'Initial publish'),
+                previousScores: buildAuditScoreSnapshot(currentPublished),
             };
+
+            const nextAuditTrail = [...(submission.auditTrail || []), auditEntry];
+
+            tx.update(submissionRef, deepRemoveUndefined({
+                publishedGrading,
+                grading: compatibilityGrading,
+                annotations,
+                markingStatus: 'graded',
+                gradingDraftMeta: null,
+                auditTrail: nextAuditTrail,
+            }));
+
+            if (currentDraftSnap.exists()) {
+                tx.delete(draftRef);
+            }
+
+            const updatedSubmission: WritingSubmission = {
+                ...submission,
+                publishedGrading,
+                grading: compatibilityGrading,
+                annotations,
+                markingStatus: 'graded',
+                gradingDraftMeta: null,
+                auditTrail: nextAuditTrail,
+            };
+
+            return {
+                success: true as const,
+                publishedGrading,
+                updatedSubmission,
+            };
+        });
+
+        if (!commitResult.success) {
+            return { success: false, error: commitResult.error };
         }
 
-        const now = Date.now();
-        const auditVersion = currentPublishedVersion + 1;
-        const derivedOverallSummary = normalizedInputDraft.overallSummary?.trim()
-            || buildDerivedOverallSummaryFromTasks(submission, normalizedInputDraft.perTask);
-        const publishedGrading: PublishedWritingGrading = deepRemoveUndefined({
-            teacherId: normalizedInputDraft.ownerTeacherId,
-            teacherName: normalizedInputDraft.ownerTeacherName,
-            gradedAt: now,
-            updatedAt: now,
-            overallBand: calculatePublishedOverallBand(submission, normalizedInputDraft.perTask),
-            overallSummary: derivedOverallSummary,
-            auditVersion,
-            perTask: normalizedInputDraft.perTask,
-        }) as PublishedWritingGrading;
+        const { publishedGrading, updatedSubmission } = commitResult;
+        let projectionSynced = true;
+        let projectionError: string | undefined;
 
-        const auditEntry: WritingGradingAudit = {
-            version: auditVersion,
-            gradedAt: now,
-            teacherId: normalizedInputDraft.ownerTeacherId,
-            teacherName: normalizedInputDraft.ownerTeacherName,
-            action: currentPublished ? 'regraded' : 'published',
-            reason: options.reason || (currentPublished ? 'Regraded submission' : 'Initial publish'),
-            previousScores: buildAuditScoreSnapshot(currentPublished),
-        };
+        try {
+            await persistPublishedWritingProjection(updatedSubmission, publishedGrading, {
+                skipFirestoreCompatibilityUpdate: true,
+            });
+        } catch (err) {
+            projectionSynced = false;
+            projectionError = err instanceof Error ? err.message : 'Failed to sync result summary';
+            console.warn('[WritingSubmission] RTDB result projection failed after Firestore publish:', err);
+        }
 
-        await updateDoc(getSubmissionRef(submissionId), deepRemoveUndefined({
-            publishedGrading,
-            markingStatus: 'graded',
-            gradingDraftMeta: null,
-            auditTrail: [...(submission.auditTrail || []), auditEntry],
-        }));
-        await deleteDoc(getGradingDraftRef(submissionId)).catch(() => undefined);
-
-        const updatedSubmission: WritingSubmission = {
-            ...submission,
-            publishedGrading,
-            markingStatus: 'graded',
-            gradingDraftMeta: null,
-            auditTrail: [...(submission.auditTrail || []), auditEntry],
-        };
-
-        await persistPublishedWritingProjection(updatedSubmission, publishedGrading);
-
-        if (submission.context?.homeworkSubmissionId) {
-            await markHomeworkSubmissionGraded(submission.context.homeworkSubmissionId, {
+        if (updatedSubmission.context?.homeworkSubmissionId) {
+            await markHomeworkSubmissionGraded(updatedSubmission.context.homeworkSubmissionId, {
                 bandScore: publishedGrading.overallBand,
             });
         }
 
         if (
             !options.skipNotification
-            && isTrustedNotificationIdentifier(submission.studentId)
-            && isTrustedNotificationIdentifier(submission.id)
-            && typeof submission.testMeta.testTitle === 'string'
-            && submission.testMeta.testTitle.trim()
+            && isTrustedNotificationIdentifier(updatedSubmission.studentId)
+            && isTrustedNotificationIdentifier(updatedSubmission.id)
+            && typeof updatedSubmission.testMeta.testTitle === 'string'
+            && updatedSubmission.testMeta.testTitle.trim()
         ) {
-            await createTrustedNotification({
-                producerFamily: 'writing',
-                authorityRecordId: submission.id,
-                recipientId: submission.studentId,
-                operationKey: `writing-graded:${submission.id}:${publishedGrading.auditVersion}`,
-                type: 'success',
-                title: '\uD83D\uDCCA Writing Graded',
-                message: `${publishedGrading.teacherName ? `${publishedGrading.teacherName} has` : 'Your teacher has'} graded your essay "${submission.testMeta.testTitle}". Overall Band: ${publishedGrading.overallBand.toFixed(1)}`,
-                link: buildRoute('STUDENT_ACADEMIC_RECORD'),
+            // Non-blocking notification dispatch with bounded timeout so slow networks never stall publish.
+            void Promise.race<unknown>([
+                createTrustedNotification({
+                    producerFamily: 'writing',
+                    authorityRecordId: updatedSubmission.id,
+                    recipientId: updatedSubmission.studentId,
+                    operationKey: `writing-graded:${updatedSubmission.id}:${publishedGrading.auditVersion}`,
+                    type: 'success',
+                    title: 'Writing Graded',
+                    message: `${publishedGrading.teacherName ? `${publishedGrading.teacherName} has` : 'Your teacher has'} graded your essay "${updatedSubmission.testMeta.testTitle}". Overall Band: ${publishedGrading.overallBand.toFixed(1)}`,
+                    link: buildRoute('RESULT_DETAIL', { resultId: updatedSubmission.id }),
+                }),
+                new Promise<{ status: string; code: string }>((resolve) =>
+                    setTimeout(() => resolve({ status: 'unknown', code: 'notification_dispatch_timeout' }), 8_000)
+                ),
+            ]).then((outcome) => {
+                const status = outcome && typeof outcome === 'object' && 'status' in outcome
+                    ? String((outcome as { status?: unknown }).status)
+                    : null;
+                if (status === 'failed' || status === 'unknown') {
+                    console.warn('[WritingSubmission] Non-blocking writing graded notification did not confirm:', outcome);
+                }
             }).catch((error) => {
                 console.warn('[WritingSubmission] Non-blocking writing graded notification failed', error);
             });
         }
 
-        return { success: true, data: publishedGrading };
+        return {
+            success: true,
+            data: publishedGrading,
+            projectionSynced,
+            ...(projectionError ? { projectionError } : {}),
+        };
     } catch (error) {
         console.error('Failed to publish grading:', error);
         return {
@@ -1497,39 +1648,44 @@ export const discardPrivateDraft = withRestoreGuard<{
     options: DiscardDraftOptions
 ): Promise<{ success: boolean; error?: string }> => {
     try {
-        const [submissionSnap, draftSnap] = await Promise.all([
-            getDoc(getSubmissionRef(submissionId)),
-            getDoc(getGradingDraftRef(submissionId)),
-        ]);
+        const submissionRef = getSubmissionRef(submissionId);
+        const draftRef = getGradingDraftRef(submissionId);
 
-        if (!submissionSnap.exists()) {
-            return { success: false, error: 'Submission not found' };
-        }
+        return await runFirestoreTransaction(db, async (tx) => {
+            const [submissionSnap, draftSnap] = await Promise.all([
+                tx.get(submissionRef),
+                tx.get(draftRef),
+            ]);
 
-        if (!draftSnap.exists()) {
-            await updateDoc(getSubmissionRef(submissionId), { gradingDraftMeta: null });
+            if (!submissionSnap.exists()) {
+                return { success: false, error: 'Submission not found' };
+            }
+
+            if (!draftSnap.exists()) {
+                tx.update(submissionRef, { gradingDraftMeta: null });
+                return { success: true };
+            }
+
+            const submission = submissionSnap.data() as WritingSubmission;
+            const currentPublished = getCurrentPublishedGrading(submission);
+            const auditEntry: WritingGradingAudit = {
+                version: getCurrentPublishedVersion(submission),
+                gradedAt: Date.now(),
+                teacherId: options.actorTeacherId,
+                teacherName: options.actorTeacherName,
+                action: 'discarded-draft',
+                reason: options.reason,
+                previousScores: buildAuditScoreSnapshot(currentPublished),
+            };
+
+            tx.update(submissionRef, {
+                gradingDraftMeta: null,
+                auditTrail: [...(submission.auditTrail || []), auditEntry],
+            });
+            tx.delete(draftRef);
+
             return { success: true };
-        }
-
-        const submission = submissionSnap.data() as WritingSubmission;
-        const currentPublished = getCurrentPublishedGrading(submission);
-        const auditEntry: WritingGradingAudit = {
-            version: getCurrentPublishedVersion(submission),
-            gradedAt: Date.now(),
-            teacherId: options.actorTeacherId,
-            teacherName: options.actorTeacherName,
-            action: 'discarded-draft',
-            reason: options.reason,
-            previousScores: buildAuditScoreSnapshot(currentPublished),
-        };
-
-        await updateDoc(getSubmissionRef(submissionId), {
-            gradingDraftMeta: null,
-            auditTrail: [...(submission.auditTrail || []), auditEntry],
         });
-        await deleteDoc(getGradingDraftRef(submissionId));
-
-        return { success: true };
     } catch (error) {
         console.error('Failed to discard private grading draft:', error);
         return {
@@ -1540,122 +1696,50 @@ export const discardPrivateDraft = withRestoreGuard<{
 });
 
 /**
- * Update grading data on a submission.
+ * Get recently graded submissions for a teacher (for the Teacher Grading Hub "Recently Graded" view).
  */
-export const updateGrading = withRestoreGuard<{ success: boolean; error?: string }>(
-    'WritingGradingUpdate',
-    { success: false, error: 'Blocked by restore guard' }
-)(async (
-    submissionId: string,
-    gradingResult: WritingGradingResult,
-    annotations: WritingAnnotation[],
-    options: UpdateGradingOptions = {}
-): Promise<{ success: boolean; error?: string }> => {
+export async function getRecentlyGradedSubmissions(
+    teacherId: string,
+    maxCount = 25
+): Promise<{ success: boolean; data?: WritingSubmission[]; error?: string }> {
+    if (!teacherId) return { success: true, data: [] };
+
     try {
-        const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
-        const submissionSnap = await getDoc(submissionRef);
-        if (!submissionSnap.exists()) {
-            return { success: false, error: 'Submission not found' };
-        }
-
-        const submission = submissionSnap.data() as WritingSubmission;
-        const nextMarkingStatus = options.markingStatus || 'graded';
-        const shouldSyncResultRecord = options.syncResultRecord ?? nextMarkingStatus === 'graded';
-        const sanitized = deepRemoveUndefined({
-            grading: gradingResult,
-            annotations,
-            markingStatus: nextMarkingStatus,
-        });
-        await updateDoc(submissionRef, sanitized);
-
-        if (!shouldSyncResultRecord) {
-            console.log('✅ Writing grading draft saved:', submissionId);
-            return { success: true };
-        }
-
-        const sessionCode = submission.context?.sessionCode;
-        const [existingResultRecord, sessionSnapshot] = await Promise.all([
-            readExistingWritingResultRecord(submissionId),
-            sessionCode ? get(ref(database, `game_sessions/${sessionCode}`)) : Promise.resolve(null as any),
-        ]);
-
-        const sessionData = sessionSnapshot?.exists?.() ? sessionSnapshot.val() : null;
-        const academicContext =
-            extractAcademicContext(existingResultRecord)
-            || extractAcademicContext(sessionData);
-        const writingResultContext = mapSubmissionContextToResultContext(submission);
-
-        const baseResultRecord = existingResultRecord
-            ? existingResultRecord
-            : buildWritingResultRecord({
-                resultId: submissionId,
-                sessionCode,
-                testId: submission.testMeta.testId,
-                studentId: submission.studentId,
-                studentName: submission.studentName,
-                testTitle: submission.testMeta.testTitle,
-                testType: submission.context?.type === 'homework'
-                    ? 'homework'
-                    : submission.context?.type === 'solo-practice'
-                        ? 'practice'
-                        : 'test',
-                testDuration: submission.testMeta.duration,
-                submittedAt: submission.submittedAt,
-                timeElapsed: submission.totalElapsedTimeSeconds,
-                tasks: submission.tasks,
-                markingStatus: 'pending-review',
-                overallBand: null,
-                academicContext,
-                context: writingResultContext,
-            });
-
-        const graderId = gradingResult.teacherId || null;
-        const feedbackUpdatedAt = Date.now();
-        const syncedResultRecord = deepRemoveUndefined({
-            ...baseResultRecord,
-            bandScore: gradingResult.overallBand,
-            markingStatus: nextMarkingStatus,
-            updatedAt: feedbackUpdatedAt,
-            overallFeedback: gradingResult.feedback?.overall || null,
-            feedbackUpdatedAt,
-            feedbackUpdatedBy: graderId,
-            feedbackUpdatedByTeacherId: graderId,
-            feedbackUpdatedByTeacherName: gradingResult.teacherName || null,
-            context: baseResultRecord.context || writingResultContext,
-            writingData: {
-                ...(baseResultRecord.writingData || {}),
-                submissionId,
-                overallBand: gradingResult.overallBand,
-                markingStatus: nextMarkingStatus,
-                tasks: toWritingTaskIndex(submission.tasks),
-            },
-            writingSubmission: baseResultRecord.writingSubmission || buildWritingSubmissionPreview(submission.tasks),
-        });
-
-        await persistWritingResultRecord(syncedResultRecord, {
-            resultId: submissionId,
-            studentId: submission.studentId,
-            studentName: submission.studentName,
-            sessionCode,
-            academicContext,
-        });
-
-        if (nextMarkingStatus === 'graded' && submission.context?.homeworkSubmissionId) {
-            await markHomeworkSubmissionGraded(submission.context.homeworkSubmissionId, {
-                bandScore: gradingResult.overallBand,
+        const submissions = collection(db, SUBMISSIONS_COLLECTION);
+        const snapshots = await Promise.all(
+            ['context.assigningTeacherId', 'context.selectedTeacherId'].map(field =>
+                getDocs(query(submissions, where(field, '==', teacherId)))
+            )
+        );
+        const graded = new Map<string, WritingSubmission>();
+        for (const snapshot of snapshots) {
+            snapshot.forEach(docSnap => {
+                const submission = docSnap.data() as WritingSubmission;
+                if (
+                    submission.markingStatus === 'graded'
+                    && (submission.context?.assigningTeacherId === teacherId || submission.context?.selectedTeacherId === teacherId)
+                ) {
+                    const id = docSnap.id || submission.id;
+                    graded.set(id, { ...submission, id });
+                }
             });
         }
-
-        console.log('✅ Writing grading updated:', submissionId);
-        return { success: true };
+        const sorted = [...graded.values()]
+            .sort((a, b) => {
+                const aTime = a.publishedGrading?.updatedAt ?? a.publishedGrading?.gradedAt ?? a.grading?.gradedAt ?? a.submittedAt ?? 0;
+                const bTime = b.publishedGrading?.updatedAt ?? b.publishedGrading?.gradedAt ?? b.grading?.gradedAt ?? b.submittedAt ?? 0;
+                return bTime - aTime;
+            })
+            .slice(0, maxCount);
+        return { success: true, data: sorted };
     } catch (error) {
-        console.error('❌ Failed to update grading:', error);
+        console.error('❌ Failed to get recently graded submissions:', error);
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Failed to update grading',
+            error: error instanceof Error ? error.message : 'Failed to get recently graded submissions',
         };
     }
-});
+}
 
 /**
  * Get pending submissions for a teacher.
@@ -2028,10 +2112,16 @@ export const autoSubmitFromRTDB = withRestoreGuard(
                 taskType: task.taskType,
                 promptText: task.promptText,
                 promptImageUrl: task.promptImageUrl,
+                ...(task.promptImageCaption ? { promptImageCaption: task.promptImageCaption } : {}),
                 wordMinimum: task.wordMinimum,
                 essayText,
                 wordCount,
                 activeTimeSeconds: Number(rtdbTask.activeTimeSeconds) || 0,
+                ...(task.modelAnswer ? { modelAnswer: task.modelAnswer } : {}),
+                ...(typeof task.showModelAnswerToStudent === 'boolean'
+                    ? { showModelAnswerToStudent: task.showModelAnswerToStudent }
+                    : {}),
+                ...(task.rubricNotes ? { rubricNotes: task.rubricNotes } : {}),
             };
         });
 
@@ -2146,8 +2236,8 @@ const writingSubmissionService = {
     projectPublishedWritingResult,
     planWritingDataReset,
     executeWritingDataReset,
-    updateGrading,
     getPendingSubmissions,
+    getRecentlyGradedSubmissions,
     getSubmissionsForStudent,
     getSubmissionsBySession,
     autoSubmitFromRTDB,

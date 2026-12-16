@@ -8,6 +8,7 @@ import type { GradingTestCardData } from '../../components/thcs-grading/GradingT
 import type { TeacherOriginState } from '../../components/teacher-ui';
 
 export type GradingTab = 'writing' | 'thcs';
+export type WritingQueueScope = 'pending' | 'graded';
 export type WritingSourceKey = 'homework' | 'live-session' | 'solo-practice';
 export type WritingQueueStatusKey = 'pending' | 'draft' | 'conflict';
 export type WritingSignalKey = 'paste' | 'late' | 'imported';
@@ -145,10 +146,10 @@ export function getWritingFormatLabel(format?: WritingTestFormat): string {
 }
 
 export interface WritingQueueStatusMeta {
-    readonly key: WritingQueueStatusKey;
+    readonly key: WritingQueueStatusKey | 'graded';
     readonly label: string;
     /** Preserved analytics slug for `trackAction('openSubmission', { queueState })` */
-    readonly analyticsState: 'pending-review' | 'draft-in-progress' | 'lock conflict';
+    readonly analyticsState: 'pending-review' | 'draft-in-progress' | 'lock conflict' | 'graded';
     readonly cta: string;
     readonly tone: 'warning' | 'success' | 'danger';
 }
@@ -157,6 +158,34 @@ export function getWritingQueueStatus(
     submission: WritingSubmission,
     currentTeacherId?: string
 ): WritingQueueStatusMeta {
+    if (submission.markingStatus === 'graded') {
+        if (submission.gradingDraftMeta?.ownerTeacherId) {
+            if (currentTeacherId && submission.gradingDraftMeta.ownerTeacherId === currentTeacherId) {
+                return {
+                    key: 'draft',
+                    label: 'Regrade draft',
+                    analyticsState: 'draft-in-progress',
+                    cta: 'Resume draft',
+                    tone: 'success',
+                };
+            }
+            return {
+                key: 'conflict',
+                label: 'Lock conflict',
+                analyticsState: 'lock conflict',
+                cta: 'View conflict',
+                tone: 'danger',
+            };
+        }
+        return {
+            key: 'graded',
+            label: 'Published',
+            analyticsState: 'graded',
+            cta: 'View / Reopen',
+            tone: 'success',
+        };
+    }
+
     if (submission.gradingDraftMeta?.ownerTeacherId) {
         if (currentTeacherId && submission.gradingDraftMeta.ownerTeacherId === currentTeacherId) {
             return {
@@ -184,6 +213,18 @@ export function getWritingQueueStatus(
         cta: 'Grade',
         tone: 'warning',
     };
+}
+
+export function getPublishedOverallBand(submission: WritingSubmission): number | null {
+    const publishedBand = submission.publishedGrading?.overallBand;
+    if (typeof publishedBand === 'number' && Number.isFinite(publishedBand)) {
+        return publishedBand;
+    }
+    const legacyBand = submission.grading?.overallBand;
+    if (submission.markingStatus === 'graded' && typeof legacyBand === 'number' && Number.isFinite(legacyBand)) {
+        return legacyBand;
+    }
+    return null;
 }
 
 export function getTotalWordCount(submission: WritingSubmission): number {
@@ -244,7 +285,7 @@ export function filterAndSortWritingSubmissions(
 
         if (statusSet.size > 0) {
             const statusKey = getWritingQueueStatus(submission, options.currentTeacherId).key;
-            if (!statusSet.has(statusKey)) {
+            if (statusKey === 'graded' || !statusSet.has(statusKey)) {
                 return false;
             }
         }
@@ -361,12 +402,16 @@ function parseEnumList<T extends string>(raw: string | undefined, valid: Set<T>)
 export function serializeGradingOriginFilters(options: {
     readonly writingFilters: WritingFilterSelection;
     readonly writingSort: WritingSortOption;
+    readonly writingScope?: WritingQueueScope;
     readonly thcsFilter: ThcsReviewFilter;
 }): Record<string, string> {
     const record: Record<string, string> = {
         sort: options.writingSort,
         thcsFilter: options.thcsFilter,
     };
+    if (options.writingScope === 'graded') {
+        record.scope = 'graded';
+    }
     if (options.writingFilters.sources.length > 0) {
         record.sources = options.writingFilters.sources.join(',');
     }
@@ -387,6 +432,7 @@ export function restoreGradingStateFromOrigin(
     readonly search: string;
     readonly writingFilters: WritingFilterSelection;
     readonly writingSort: WritingSortOption;
+    readonly writingScope: WritingQueueScope;
     readonly thcsFilter: ThcsReviewFilter;
 } {
     const tab: GradingTab =
@@ -402,6 +448,7 @@ export function restoreGradingStateFromOrigin(
             signals: parseEnumList(filters.signals, VALID_SIGNALS),
         },
         writingSort: filters.sort === 'oldest' ? 'oldest' : 'newest',
+        writingScope: filters.scope === 'graded' ? 'graded' : 'pending',
         thcsFilter: filters.thcsFilter === 'pending' ? 'pending' : 'all',
     };
 }

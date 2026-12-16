@@ -1,19 +1,18 @@
 /**
- * CorrectionPopup Styles — Synced with Teacher View Warm-Matte Tokens
+ * CorrectionPopup Styles — Compact Warm-Matte Popover (calibrated for 12px root scale)
  *
- * Floating popover for entering inline essay corrections.
  * @module components/writing-grading/CorrectionPopup.css
  */
 
 .correction-popup {
     position: fixed;
     z-index: 120;
-    width: min(380px, calc(100vw - 24px));
+    width: min(360px, calc(100vw - 24px));
     background: var(--teacher-surface, #fffefa);
     border: 1px solid var(--teacher-border-strong, #d7d3c6);
     border-radius: 12px;
-    box-shadow: 0 14px 34px rgba(47, 56, 49, 0.16), 0 2px 8px rgba(47, 56, 49, 0.06);
-    padding: 14px;
+    box-shadow: 0 16px 36px rgba(47, 56, 49, 0.16), 0 2px 8px rgba(47, 56, 49, 0.06);
+    padding: 12px 13px;
     font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
     color: var(--teacher-ink, #2f3831);
     animation: correctionPopupIn 0.14s ease-out;
@@ -32,17 +31,15 @@
     }
 }
 
-/* ─── Header ─────────────────────────────────────────────── */
-
 .correction-popup-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
+    margin-bottom: 7px;
 }
 
 .correction-popup-label {
-    font-size: 0.72rem;
+    font-size: 11px;
     font-weight: 700;
     color: var(--teacher-muted, #63685e);
     text-transform: uppercase;
@@ -60,7 +57,6 @@
     color: var(--teacher-muted, #63685e);
     border-radius: 6px;
     cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .correction-popup-close:hover {
@@ -68,22 +64,15 @@
     color: var(--teacher-ink, #2f3831);
 }
 
-.correction-popup-close:focus-visible {
-    outline: 2px solid var(--teacher-accent, #3f6a58);
-    outline-offset: 1px;
-}
-
-/* ─── Preview ────────────────────────────────────────────── */
-
 .correction-popup-preview {
-    padding: 8px 10px;
+    padding: 7px 10px;
     background: var(--teacher-canvas, #faf8f3);
     border: 1px solid var(--teacher-border-soft, #efece3);
     border-radius: 8px;
-    margin-bottom: 10px;
-    font-size: 0.84rem;
-    line-height: 1.5;
-    min-height: 32px;
+    margin-bottom: 9px;
+    font-size: 13px;
+    line-height: 1.48;
+    min-height: 30px;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -97,15 +86,13 @@
 
 .correction-preview-arrow {
     color: var(--teacher-muted, #63685e);
-    font-size: 0.78rem;
+    font-size: 12px;
 }
 
 .correction-preview-new {
     color: var(--teacher-red-ink, #9a3d34);
     font-weight: 600;
 }
-
-/* ─── Input Row ──────────────────────────────────────────── */
 
 .correction-popup-input-row {
     display: flex;
@@ -115,16 +102,15 @@
 .correction-popup-input {
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 36px;
+    min-height: 35px;
     padding: 6px 10px;
     border: 1px solid var(--teacher-border-strong, #d7d3c6);
     border-radius: 8px;
     font-family: inherit;
-    font-size: 0.84rem;
+    font-size: 13px;
     color: var(--teacher-ink, #2f3831);
     background: #ffffff;
     outline: none;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .correction-popup-input:focus {
@@ -132,22 +118,17 @@
     box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.14);
 }
 
-.correction-popup-input::placeholder {
-    color: var(--teacher-dim, #77786d);
-}
-
 .correction-popup-apply {
-    min-height: 36px;
+    min-height: 35px;
     padding: 0 14px;
     border: 1px solid var(--teacher-accent, #3f6a58);
     background: var(--teacher-accent, #3f6a58);
     color: #fffefa;
     font-family: inherit;
-    font-size: 0.8125rem;
+    font-size: 13px;
     font-weight: 600;
     border-radius: 8px;
     cursor: pointer;
-    transition: background-color 0.12s ease, border-color 0.12s ease;
     white-space: nowrap;
 }
 
@@ -161,49 +142,129 @@
     cursor: not-allowed;
 }
 
-.correction-popup-actions {
+.correction-popup-footer-bar {
+    margin-top: 9px;
     display: flex;
-    justify-content: flex-end;
-    margin-top: 10px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.correction-popup-add-comment-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 6px;
+    margin-left: -6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--teacher-accent, #3f6a58);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.correction-popup-add-comment-toggle:hover {
+    background: var(--teacher-accent-soft, #e7f0e4);
 }
 
 .correction-popup-comment-block {
-    margin-top: 12px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--teacher-border-soft, #efece3);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
+}
+
+.correction-popup-comment-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .correction-popup-comment-label {
-    font-size: 0.75rem;
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--teacher-muted, #63685e);
 }
 
+.correction-popup-comment-hide {
+    border: none;
+    background: transparent;
+    color: var(--teacher-dim, #77786d);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.correction-popup-comment-hide:hover {
+    color: var(--teacher-ink, #2f3831);
+}
+
+.correction-popup-category-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.correction-popup-cat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 25px;
+    padding: 0 8px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    border-radius: 999px;
+    background: var(--teacher-canvas, #faf8f3);
+    color: var(--teacher-muted, #63685e);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.correction-popup-cat-pill.is-selected {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: var(--teacher-accent, #3f6a58);
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.correction-popup-cat-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
 .correction-popup-comment-note {
+    margin-top: 9px;
     border: 1px solid rgba(140, 74, 47, 0.24);
     border-radius: 8px;
     background: var(--teacher-warm, #f4e4d8);
     color: var(--teacher-warm-ink, #8c4a2f);
-    font-size: 0.78rem;
-    line-height: 1.5;
-    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 7px 9px;
 }
 
 .correction-popup-comment-input {
     width: 100%;
     resize: vertical;
-    min-height: 82px;
-    padding: 8px 10px;
+    min-height: 68px;
+    padding: 7px 9px;
     border: 1px solid var(--teacher-border-strong, #d7d3c6);
     border-radius: 8px;
-    font: inherit;
-    font-size: 0.84rem;
+    font-family: inherit;
+    font-size: 13px;
     color: var(--teacher-ink, #2f3831);
     background: #ffffff;
     outline: none;
     box-sizing: border-box;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .correction-popup-comment-input:focus {
@@ -211,25 +272,29 @@
     box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.14);
 }
 
-.correction-popup-comment-input::placeholder {
+.correction-popup-shortcut-hint {
+    font-size: 11px;
     color: var(--teacher-dim, #77786d);
 }
 
 .correction-popup-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     border: none;
     background: transparent;
     color: var(--teacher-red-ink, #9a3d34);
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    padding: 4px 2px;
+    padding: 3px 6px;
     border-radius: 6px;
+    margin-left: auto;
 }
 
 .correction-popup-delete:hover {
-    color: #7c2a22;
-    text-decoration: underline;
+    background: var(--teacher-red, #f5e2df);
 }
 
 @media (pointer: coarse) {

@@ -7,6 +7,7 @@ import { getSubmission } from '../../services/writingSubmissionService';
 import { getSessionResults, type TestResultRecord } from '../../services/testResults.service';
 import { classifyTeacherResultVisibility } from '../../services/resultVisibility.service';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
+import { createTeacherOriginState } from '../../utils/teacherOriginState';
 import WritingResultDetailModal from './WritingResultDetailModal';
 import { buildWritingResultSurfaceData } from './writingResultSurface';
 
@@ -72,7 +73,7 @@ function buildRow(
   const taskBands = surfaceData
     ? surfaceData.tasks.map((task) => ({
         label: `Task ${task.taskNumber}`,
-        value: task.isVoided ? 'Voided' : task.taskBand !== null ? task.taskBand.toFixed(1) : '—',
+        value: task.isVoided ? 'Voided' : task.taskBand !== null ? task.taskBand.toFixed(1) : '\u2014',
       }))
     : [];
 
@@ -207,11 +208,10 @@ export default function WritingTestResultsSection({
   });
 
   const gradedCount = analyticsRows.filter((row) => row.phase === 'published').length;
-  const avgBand = gradedCount > 0
-    ? analyticsRows
-      .filter((row) => row.overallBand !== null)
-      .reduce((sum, row) => sum + (row.overallBand || 0), 0) / gradedCount
-    : 0;
+  const gradedWithBand = analyticsRows.filter((row) => row.phase === 'published' && row.overallBand !== null);
+  const avgBand = gradedWithBand.length > 0
+    ? gradedWithBand.reduce((sum, row) => sum + (row.overallBand || 0), 0) / gradedWithBand.length
+    : null;
 
   const openSubmission = (row: WritingResultRow) => {
     if (!row.submission) return;
@@ -224,16 +224,36 @@ export default function WritingTestResultsSection({
   };
 
   const openGrading = (row: WritingResultRow) => {
-      trackAction('openWritingGrading', {
+    trackAction('openWritingGrading', {
       source: 'teacher_test_results_writing',
       resultId: row.resultId,
       submissionId: row.submissionId,
       status: row.phase,
     });
+    const gradingIntent = row.draftState === 'owned'
+      ? 'resume'
+      : row.draftState === 'locked'
+        ? 'inspect'
+        : 'grade';
+    const queueSubmissionIds = sortedRows
+      .filter((entry) => entry.phase === 'pending-review' && entry.viewerMode === 'teacher-actionable' && entry.draftState !== 'locked')
+      .map((entry) => entry.submissionId);
+
     navigateTo(
       'TEACHER_GRADING_DETAIL',
       { submissionId: row.submissionId },
-      { reason: 'teacher_writing_results_grade' },
+      {
+        reason: 'teacher_writing_results_grade',
+        state: {
+          ...createTeacherOriginState({
+            originRoute: 'TEACHER_TEST_RESULTS',
+            originLabel: testTitle || 'Session Results',
+            originParams: { sessionCode },
+          }),
+          gradingIntent,
+          queueSubmissionIds,
+        },
+      },
     );
   };
 
@@ -255,14 +275,13 @@ export default function WritingTestResultsSection({
               {testTitle} | Session: {sessionCode}
             </div>
           </div>
-
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
           {[
             ['Total Submissions', analyticsRows.length.toString()],
             ['Graded', `${gradedCount}/${analyticsRows.length}`],
-            ['Avg Band', avgBand > 0 ? avgBand.toFixed(1) : '-'],
+            ['Avg Band', avgBand !== null ? avgBand.toFixed(1) : '-'],
             ['Pending', `${analyticsRows.length - gradedCount}`],
           ].map(([label, value]) => (
             <div key={label} style={{ padding: '1rem', borderRadius: '12px', background: 'var(--teacher-surface, #fffefa)', border: '1px solid var(--teacher-border, #e7e3d8)', textAlign: 'center' }}>
@@ -297,7 +316,7 @@ export default function WritingTestResultsSection({
                     <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'grid', gap: '4px', justifyItems: 'center' }}>
                         <strong style={{ color: 'var(--teacher-ink, #2f3831)' }}>
-                          {row.overallBand !== null ? row.overallBand.toFixed(1) : '—'}
+                          {row.overallBand !== null ? row.overallBand.toFixed(1) : '\u2014'}
                         </strong>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
                           {row.taskBands.map((taskBand) => (
@@ -337,6 +356,7 @@ export default function WritingTestResultsSection({
                     <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                       {row.phase === 'pending-review' && row.viewerMode === 'teacher-actionable' && (
                         <button
+                          type="button"
                           onClick={(event) => {
                             event.stopPropagation();
                             openGrading(row);
@@ -369,14 +389,14 @@ export default function WritingTestResultsSection({
         const selectedRow = rows.find((row) => row.submissionId === selectedSubmission.id);
 
         return (
-        <WritingResultDetailModal
-          submission={selectedSubmission}
-          onClose={() => setSelectedSubmission(null)}
-          viewerMode={selectedRow?.viewerMode ?? 'teacher-read-only'}
-          onEditGrades={selectedRow && selectedRow.viewerMode === 'teacher-actionable'
-            ? () => openGrading(selectedRow)
-            : undefined}
-        />
+          <WritingResultDetailModal
+            submission={selectedSubmission}
+            onClose={() => setSelectedSubmission(null)}
+            viewerMode={selectedRow?.viewerMode ?? 'teacher-read-only'}
+            onEditGrades={selectedRow && selectedRow.viewerMode === 'teacher-actionable'
+              ? () => openGrading(selectedRow)
+              : undefined}
+          />
         );
       })()}
     </div>

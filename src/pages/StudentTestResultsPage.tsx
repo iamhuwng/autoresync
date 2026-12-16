@@ -39,7 +39,7 @@ import { deriveSessionReleaseState, getReleaseVisibility } from '../types/releas
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useNavigation } from '../hooks/useNavigation';
-import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useScreenSize } from '../core/platform';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentSidebar } from '../components/layout/StudentSidebar';
 import { mobileStyles, studentTokens } from '../components/layout/studentLayoutStyles';
@@ -143,7 +143,7 @@ export const StudentTestResultsPage: React.FC = () => {
   const { navigateTo } = useNavigation('student');
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const sidebar = <StudentSidebar activePage="records" />;
-  const isMobile = useMediaQuery('(max-width: 767.98px)');
+  const { isMobile } = useScreenSize();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +178,7 @@ export const StudentTestResultsPage: React.FC = () => {
     });
 
     if ((permanentResult.testSkill || '').toLowerCase() === 'writing') {
-      console.log('[Results] Writing test detected â€” fetching writing submission');
+      console.log('[Results] Writing test detected \u2014 fetching writing submission');
       try {
         const subResult = await getSubmissionsBySession(activeSessionCode);
         if (subResult.success && subResult.data) {
@@ -366,79 +366,6 @@ export const StudentTestResultsPage: React.FC = () => {
 
         if (permanentResult) {
           await applyPermanentResult(permanentResult, studentId, sessionCode!);
-          return;
-
-          console.log('[Results] Found permanent result record');
-          setPermanentResultRecord(permanentResult);
-
-          // Set testData from permanent result metadata
-          // so UI has test info even when testId is cleared from session
-          setTestData({
-            title: permanentResult.testTitle || 'Test',
-            type: permanentResult.testType || 'reading',
-            skill: permanentResult.testSkill || 'Reading',
-            questions: permanentResult.questionResults.map(qr => ({
-              number: qr.questionNumber,
-              type: qr.questionType,
-              answer: qr.correctAnswer,
-            })) as any,
-            duration: permanentResult.testDuration || 0,
-          });
-
-          // PRD-0030 Task 6.1.1: Writing skill → fetch WritingSubmission from Firestore
-          if ((permanentResult.testSkill || '').toLowerCase() === 'writing') {
-            console.log('[Results] Writing test detected — fetching writing submission');
-            try {
-              const subResult = await getSubmissionsBySession(sessionCode!);
-              if (subResult.success && subResult.data) {
-                // Find this student's submission
-                const mySubmission = subResult.data.find(
-                  s => s.studentId === studentId
-                );
-                if (mySubmission) {
-                  setWritingSubmission(mySubmission);
-                  setLoading(false);
-                  return;
-                }
-              }
-              console.warn('[Results] Writing submission not found in Firestore, falling back to standard results');
-            } catch (writingErr) {
-              console.warn('[Results] Failed to fetch writing submission:', writingErr);
-            }
-          }
-
-          // Adapt TestResultRecord to TestMarkingResult for UI
-          const adaptedResult: TestMarkingResult = {
-            totalScore: permanentResult.totalScore,
-            maxScore: permanentResult.maxScore,
-            percentage: permanentResult.percentage,
-            questionResults: permanentResult.questionResults.map(qr => ({
-              questionId: String(qr.questionNumber),
-              questionNumber: qr.questionNumber,
-              questionType: qr.questionType as any,
-              studentAnswer: qr.studentAnswer,
-              correctAnswer: qr.correctAnswer,
-              isCorrect: qr.isCorrect,
-              score: qr.score,
-              maxScore: qr.maxScore,
-              feedback: qr.feedback,
-              partialCredit: false
-            })),
-            summary: {
-              correct: permanentResult.correct,
-              incorrect: permanentResult.incorrect,
-              partialCredit: permanentResult.partialCredit,
-              totalQuestions: permanentResult.totalQuestions
-            },
-            completedAt: permanentResult.submittedAt,
-            correct: permanentResult.correct,
-            incorrect: permanentResult.incorrect,
-            partialCredit: permanentResult.partialCredit,
-            totalQuestions: permanentResult.totalQuestions
-          } as TestMarkingResult;
-
-          setResults(adaptedResult);
-          setLoading(false);
           return;
         } else {
           console.log('[Results] No permanent result found yet');
@@ -667,7 +594,7 @@ export const StudentTestResultsPage: React.FC = () => {
     : null;
 
   // PRD-0030 Task 6.1.1: Writing test — render WritingResultView
-  if (writingSubmission && testData.skill === 'Writing') {
+  if (writingSubmission && (testData.skill || '').toLowerCase() === 'writing') {
     return (
       <StudentLayout sidebar={sidebar} mobileTitle="Test Results">
         <div

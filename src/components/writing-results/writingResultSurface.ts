@@ -24,6 +24,10 @@ export interface WritingResultTaskData {
     taskType: string;
     promptText: string;
     promptImageUrl?: string;
+    promptImageCaption?: string;
+    modelAnswer?: string;
+    showModelAnswerToStudent?: boolean;
+    rubricNotes?: string;
     wordMinimum: number;
     essayText: string;
     wordCount: number;
@@ -74,6 +78,7 @@ export interface WritingBandSummaryItem {
 
 export interface WritingResultSurfaceData {
     submissionId: string;
+    testId?: string;
     phase: WritingResultPhase;
     viewerMode: WritingResultViewerMode;
     testTitle: string;
@@ -116,17 +121,26 @@ export function buildWritingResultSurfaceData(
     const legacy = !published && submission.grading ? submission.grading : null;
     const hasCanonicalPublishedData = Boolean(published || submission.markingStatus === 'graded');
     const hasVisiblePublishedData = Boolean(canRevealPublishedData && (published || (hasCanonicalPublishedData ? legacy : null)));
+    const overallSummary = hasVisiblePublishedData
+        ? (published?.overallSummary ?? legacy?.feedback?.overall ?? '')
+        : '';
     const tasks = submission.tasks
         .slice()
         .sort((left, right) => left.taskNumber - right.taskNumber)
-        .map((task) => buildTaskData(task, submission, published, legacy));
+        .map((task) => buildTaskData(
+            task,
+            submission,
+            hasVisiblePublishedData ? published : null,
+            hasVisiblePublishedData ? legacy : null,
+            hasVisiblePublishedData,
+            options.viewerMode,
+            overallSummary,
+            submission.tasks.length,
+        ));
     const activeTasks = tasks.filter((task) => !task.isVoided);
     const overallBand = hasVisiblePublishedData
         ? (published?.overallBand ?? legacy?.overallBand ?? null)
         : null;
-    const overallSummary = hasVisiblePublishedData
-        ? (published?.overallSummary ?? legacy?.feedback?.overall ?? '')
-        : '';
     const teacherName = hasVisiblePublishedData
         ? (published?.teacherName ?? legacy?.teacherName ?? null)
         : null;
@@ -147,6 +161,7 @@ export function buildWritingResultSurfaceData(
 
     return {
         submissionId: submission.id,
+        testId: submission.testMeta?.testId,
         phase: hasVisiblePublishedData ? 'published' : 'pending-review',
         viewerMode: options.viewerMode,
         testTitle: submission.testMeta.testTitle,
@@ -272,71 +287,127 @@ export function buildWritingSubmissionFallbackFromResult(
     };
 }
 
+export function formatWritingRubricNotes(
+    rubricNotes: string | Partial<Record<'TA' | 'TR' | 'CC' | 'LR' | 'GRA', string>> | null | undefined,
+    taskNumber: 1 | 2,
+): string | undefined {
+    if (!rubricNotes) {
+        return undefined;
+    }
+    if (typeof rubricNotes === 'string') {
+        const trimmed = rubricNotes.trim();
+        return trimmed || undefined;
+    }
+    if (typeof rubricNotes === 'object') {
+        const labels: Record<'TA' | 'TR' | 'CC' | 'LR' | 'GRA', string> = {
+            TA: taskNumber === 1 ? 'Task Achievement' : 'Task Response',
+            TR: 'Task Response',
+            CC: 'Coherence & Cohesion',
+            LR: 'Lexical Resource',
+            GRA: 'Grammatical Range & Accuracy',
+        };
+        const entries = (['TA', 'TR', 'CC', 'LR', 'GRA'] as const)
+            .map((key) => {
+                const value = rubricNotes[key];
+                return typeof value === 'string' && value.trim() ? `${labels[key]}: ${value.trim()}` : null;
+            })
+            .filter((line): line is string => Boolean(line));
+        return entries.length > 0 ? entries.join('\n') : undefined;
+    }
+    return undefined;
+}
+
 function buildTaskData(
     task: WritingSubmission['tasks'][number],
     submission: WritingSubmission,
     published: PublishedWritingGrading | null,
     legacy: WritingGradingResult | null,
+    hasVisiblePublishedData: boolean,
+    viewerMode: WritingResultViewerMode,
+    overallSummary: string,
+    totalTasks: number,
 ): WritingResultTaskData {
-    const publishedTask = published?.perTask?.[task.taskNumber] ?? null;
-    const legacyTask = legacy?.perTask?.find((entry) => entry.taskNumber === task.taskNumber) ?? null;
-    const markedContent = publishedTask?.markedContent ?? null;
-    const fallbackAnnotations = publishedTask
+    const publishedTask = hasVisiblePublishedData ? (published?.perTask?.[task.taskNumber] ?? null) : null;
+    const legacyTask = hasVisiblePublishedData ? (legacy?.perTask?.find((entry) => entry.taskNumber === task.taskNumber) ?? null) : null;
+    const markedContent = hasVisiblePublishedData ? (publishedTask?.markedContent ?? null) : null;
+    const fallbackAnnotations = !hasVisiblePublishedData || publishedTask
         ? []
         : (submission.annotations || []).filter((annotation) => annotation.taskNumber === task.taskNumber);
-    const fallbackComments = publishedTask
+    const fallbackComments = !hasVisiblePublishedData || publishedTask
         ? []
         : buildPublishedCommentsFromFallbackAnnotations(task.essayText, fallbackAnnotations);
-    const fallbackCorrections = publishedTask
+    const fallbackCorrections = !hasVisiblePublishedData || publishedTask
         ? []
         : buildPublishedCorrectionsFromFallbackAnnotations(task.essayText, fallbackAnnotations);
+
+    const isStudent = viewerMode === 'student';
+    const allowStudentModelAnswer = hasVisiblePublishedData && task.showModelAnswerToStudent === true;
+    const visibleModelAnswer = isStudent
+        ? (allowStudentModelAnswer ? task.modelAnswer : undefined)
+        : task.modelAnswer;
+    const rawTaskSummary = publishedTask?.taskSummary ?? '';
+    const resolvedTaskSummary = !hasVisiblePublishedData
+        ? ''
+        : (stripHtml(rawTaskSummary)
+            ? rawTaskSummary
+            : (totalTasks === 1 || !publishedTask ? overallSummary : ''));
 
     return {
         taskNumber: task.taskNumber,
         taskType: String(task.taskType || ''),
         promptText: task.promptText,
         promptImageUrl: task.promptImageUrl,
+        promptImageCaption: task.promptImageCaption,
+        modelAnswer: visibleModelAnswer,
+        showModelAnswerToStudent: task.showModelAnswerToStudent,
+        rubricNotes: isStudent ? undefined : formatWritingRubricNotes(task.rubricNotes, task.taskNumber),
         wordMinimum: task.wordMinimum,
         essayText: task.essayText,
         wordCount: task.wordCount,
         activeTimeSeconds: task.activeTimeSeconds,
-        isVoided: publishedTask?.isVoided ?? legacyTask?.isVoided ?? false,
-        voidReason: publishedTask?.voidReason ?? legacyTask?.voidReason,
-        taskBand: publishedTask?.taskBand ?? legacyTask?.taskBand ?? null,
-        criteriaScores: publishedTask?.criteriaScores ?? legacyTask?.criteriaScores ?? {},
-        taskSummary: publishedTask?.taskSummary ?? '',
-        criteriaFeedback: publishedTask
-            ? publishedTask.perCriteriaFeedback
-            : buildLegacyCriteriaFeedback(task.taskNumber, legacy),
+        isVoided: hasVisiblePublishedData ? (publishedTask?.isVoided ?? legacyTask?.isVoided ?? false) : false,
+        voidReason: hasVisiblePublishedData ? (publishedTask?.voidReason ?? legacyTask?.voidReason) : undefined,
+        taskBand: hasVisiblePublishedData
+            ? ((publishedTask?.isVoided ?? legacyTask?.isVoided) ? null : (publishedTask?.taskBand ?? legacyTask?.taskBand ?? null))
+            : null,
+        criteriaScores: hasVisiblePublishedData ? (publishedTask?.criteriaScores ?? legacyTask?.criteriaScores ?? {}) : {},
+        taskSummary: resolvedTaskSummary,
+        criteriaFeedback: hasVisiblePublishedData
+            ? (publishedTask ? publishedTask.perCriteriaFeedback : buildLegacyCriteriaFeedback(task.taskNumber, legacy))
+            : {},
         markedContent,
-        comments: publishedTask
-            ? (publishedTask.comments ?? [])
-                .filter((comment) => comment.status === 'active')
-                .slice()
-                .map((comment) => ({
-                    kind: 'comment' as const,
-                    ...comment,
+        comments: !hasVisiblePublishedData
+            ? []
+            : publishedTask
+                ? (publishedTask.comments ?? [])
+                    .filter((comment) => comment.status === 'active')
+                    .slice()
+                    .map((comment) => ({
+                        kind: 'comment' as const,
+                        ...comment,
+                    }))
+                    .sort((left, right) => left.from - right.from)
+                : fallbackComments,
+        corrections: !hasVisiblePublishedData
+            ? []
+            : publishedTask
+                ? normalizeTaskCorrections({
+                    taskNumber: task.taskNumber,
+                    markedContent,
+                    corrections: publishedTask.corrections,
+                    fallbackTimestamp: published?.updatedAt ?? published?.gradedAt ?? submission.submittedAt,
+                }).map((correction) => ({
+                    kind: 'correction' as const,
+                    id: correction.id,
+                    anchorText: correction.anchorText,
+                    correctionText: correction.correctionText,
+                    from: correction.from,
+                    to: correction.to,
+                    label: 'Correction',
                 }))
-                .sort((left, right) => left.from - right.from)
-            : fallbackComments,
-        corrections: publishedTask
-            ? normalizeTaskCorrections({
-                taskNumber: task.taskNumber,
-                markedContent,
-                corrections: publishedTask.corrections,
-                fallbackTimestamp: published?.updatedAt ?? published?.gradedAt ?? submission.submittedAt,
-            }).map((correction) => ({
-                kind: 'correction' as const,
-                id: correction.id,
-                anchorText: correction.anchorText,
-                correctionText: correction.correctionText,
-                from: correction.from,
-                to: correction.to,
-                label: 'Correction',
-            }))
-            : fallbackCorrections,
+                : fallbackCorrections,
         fallbackAnnotations,
-        usesLegacyProjection: Boolean(!publishedTask && legacyTask),
+        usesLegacyProjection: Boolean(hasVisiblePublishedData && !publishedTask && legacyTask),
     };
 }
 

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { get, push, ref } from 'firebase/database';
 import { database } from './firebase';
 import { getClass } from './classManager';
@@ -153,16 +152,34 @@ async function getHomeworkTargetStudents(
     const studentsById = new Map<string, WritingImportStudentOption>();
 
     if (homework.target.type === 'students' || homework.target.type === 'group') {
+        const missingNameIds: string[] = [];
         homework.target.studentIds.forEach((studentId, index) => {
+            const existingName = homework.target.type === 'students'
+                ? homework.target.studentNames?.[index]
+                : undefined;
             addUniqueStudent(
                 studentsById,
                 studentId,
-                homework.target.type === 'students'
-                    ? homework.target.studentNames?.[index]
-                    : undefined,
+                existingName,
                 'homework-target'
             );
+            if (!normalizeText(existingName) && normalizeText(studentId)) {
+                missingNameIds.push(normalizeText(studentId));
+            }
         });
+        if (missingNameIds.length > 0) {
+            const resolvedUsers = await Promise.all(
+                missingNameIds.map((id) => getUserById(id).catch(() => null))
+            );
+            resolvedUsers.forEach((user, idx) => {
+                const studentId = missingNameIds[idx];
+                const resolvedName = normalizeText(user?.displayName || user?.email);
+                const existing = studentsById.get(studentId);
+                if (existing && resolvedName) {
+                    studentsById.set(studentId, { ...existing, studentName: resolvedName });
+                }
+            });
+        }
     }
 
     if (homework.target.type === 'class') {
@@ -183,19 +200,19 @@ async function getHomeworkTargetStudents(
 
     if (homework.target.type === 'course') {
         const enrollments = await getEnrollmentsByCourse(homework.target.courseId);
-        for (const enrollment of enrollments) {
-            if (enrollment.status !== 'active') {
-                continue;
-            }
-
-            const user = await getUserById(enrollment.studentId);
+        const activeEnrollments = enrollments.filter((enrollment) => enrollment.status === 'active');
+        const resolvedUsers = await Promise.all(
+            activeEnrollments.map((enrollment) => getUserById(enrollment.studentId).catch(() => null))
+        );
+        activeEnrollments.forEach((enrollment, index) => {
+            const user = resolvedUsers[index];
             addUniqueStudent(
                 studentsById,
                 enrollment.studentId,
                 user?.displayName || user?.email,
                 'homework-target'
             );
-        }
+        });
     }
 
     const existingSubmissions = await getHomeworkSubmissions(homework.id);
@@ -264,10 +281,16 @@ function buildSubmissionTasks(
             taskType: task.taskType,
             promptText: task.promptText,
             ...(task.promptImageUrl ? { promptImageUrl: task.promptImageUrl } : {}),
+            ...(task.promptImageCaption ? { promptImageCaption: task.promptImageCaption } : {}),
             wordMinimum: task.wordMinimum,
             essayText,
             wordCount: countWords(essayText),
             activeTimeSeconds: Math.max(0, Math.round(response?.activeTimeSeconds ?? 0)),
+            ...(task.modelAnswer ? { modelAnswer: task.modelAnswer } : {}),
+            ...(typeof task.showModelAnswerToStudent === 'boolean'
+                ? { showModelAnswerToStudent: task.showModelAnswerToStudent }
+                : {}),
+            ...(task.rubricNotes ? { rubricNotes: task.rubricNotes } : {}),
         });
     }
 
@@ -326,12 +349,12 @@ export async function getWritingImportContext(
     try {
         const homeworkResult = await validateHomeworkForImport(homeworkId, importerTeacherId);
         if (!homeworkResult.success || !homeworkResult.data) {
-            return homeworkResult as ServiceResult<WritingImportContext>;
+            return failure(homeworkResult.code || 'unknown', homeworkResult.error || 'Failed to validate homework');
         }
 
         const materialResult = await loadWritingMaterial(homeworkResult.data.materialId);
         if (!materialResult.success || !materialResult.data) {
-            return materialResult as ServiceResult<WritingImportContext>;
+            return failure(materialResult.code || 'unknown', materialResult.error || 'Failed to load writing material');
         }
 
         return {
@@ -366,13 +389,13 @@ export const importExternalWritingSubmission = withRestoreGuard<
 
         const homeworkResult = await validateHomeworkForImport(input.homeworkId, input.importerTeacherId);
         if (!homeworkResult.success || !homeworkResult.data) {
-            return homeworkResult as ServiceResult<WritingExternalSubmissionImportResult>;
+            return failure(homeworkResult.code || 'unknown', homeworkResult.error || 'Failed to validate homework');
         }
         const homework = homeworkResult.data;
 
         const materialResult = await loadWritingMaterial(homework.materialId);
         if (!materialResult.success || !materialResult.data) {
-            return materialResult as ServiceResult<WritingExternalSubmissionImportResult>;
+            return failure(materialResult.code || 'unknown', materialResult.error || 'Failed to load writing material');
         }
         const material = materialResult.data;
 
@@ -384,7 +407,7 @@ export const importExternalWritingSubmission = withRestoreGuard<
 
         const taskResult = buildSubmissionTasks(material, input.taskResponses);
         if (!taskResult.success || !taskResult.data) {
-            return taskResult as ServiceResult<WritingExternalSubmissionImportResult>;
+            return failure(taskResult.code || 'unknown', taskResult.error || 'Invalid task responses');
         }
 
         const previousAttempts = await getStudentSubmissionsForHomework(homework.id, input.studentId);

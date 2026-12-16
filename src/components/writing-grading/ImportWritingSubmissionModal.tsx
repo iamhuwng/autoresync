@@ -48,14 +48,24 @@ function formatVietnamDueDate(timestamp: number): string {
     return `${vnDueDateFormatter.format(new Date(timestamp))} ICT`;
 }
 
+const ICT_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 function toDateTimeInputValue(timestamp: number): string {
-    const date = new Date(timestamp);
-    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-    return local.toISOString().slice(0, 16);
+    // Format wall-clock value explicitly in Asia/Ho_Chi_Minh (UTC+7, no DST)
+    const ictDate = new Date(timestamp + ICT_OFFSET_MS);
+    return ictDate.toISOString().slice(0, 16);
 }
 
 function parseDateTimeInputValue(value: string): number {
-    const parsed = Date.parse(value);
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    // Interpret datetime-local strings explicitly in Asia/Ho_Chi_Minh (UTC+7)
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(trimmed)) {
+        const normalized = trimmed.length === 16 ? `${trimmed}:00+07:00` : `${trimmed}+07:00`;
+        const parsed = Date.parse(normalized);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    const parsed = Date.parse(trimmed);
     return Number.isFinite(parsed) ? parsed : 0;
 }
 
@@ -151,9 +161,11 @@ export function ImportWritingSubmissionModal({
         let cancelled = false;
         setContextLoading(true);
         setSelectedStudentId('');
+        setTask1Text('');
+        setTask2Text('');
         setRequiresInProgressConfirm(false);
         setConfirmInProgressOverwrite(false);
-        setFieldErrors((current) => ({ ...current, homeworkId: undefined, studentId: undefined }));
+        setFieldErrors((current) => ({ ...current, homeworkId: undefined, studentId: undefined, task1: undefined, task2: undefined }));
         setError(null);
 
         void getWritingImportContext(selectedHomeworkId, teacherId)
@@ -404,7 +416,7 @@ export function ImportWritingSubmissionModal({
                     )}
 
                     <label className="iwsm-field">
-                        <span>Submitted time</span>
+                        <span>Submitted time (ICT · UTC+7)</span>
                         <input
                             type="datetime-local"
                             value={submittedAt}
@@ -474,7 +486,7 @@ export function ImportWritingSubmissionModal({
                         type="button"
                         className="iwsm-secondary"
                         onClick={() => void handleSubmit(false)}
-                        disabled={submitting}
+                        disabled={submitting || sourceLoading || contextLoading}
                     >
                         {submitting ? 'Importing...' : 'Import'}
                     </button>
@@ -482,7 +494,7 @@ export function ImportWritingSubmissionModal({
                         type="button"
                         className="iwsm-primary"
                         onClick={() => void handleSubmit(true)}
-                        disabled={submitting}
+                        disabled={submitting || sourceLoading || contextLoading}
                     >
                         {submitting ? 'Importing...' : 'Import and grade now'}
                     </button>

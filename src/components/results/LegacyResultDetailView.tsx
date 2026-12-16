@@ -41,6 +41,7 @@ import { TeacherStateBlock } from '../teacher-ui/TeacherStateBlock';
 import { ResultContextBadge } from './ResultContextBadge';
 import { SharedSavedResultCore } from './SharedSavedResultCore';
 import { useNavigation } from '../../hooks/useNavigation';
+import { createTeacherOriginState } from '../../utils/teacherOriginState';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import WritingTeacherResultSurface from '../writing-results/WritingTeacherResultSurface';
 import {
@@ -567,10 +568,38 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
                             })}
                             submission={writingSubmission}
                             onOpenGrading={allowTeacherOwnedSections
-                                ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_grade' })
+                                ? () => navigateTo(
+                                    'TEACHER_GRADING_DETAIL',
+                                    { submissionId: writingSubmission.id },
+                                    {
+                                        reason: 'teacher_result_detail_writing_grade',
+                                        state: {
+                                            ...createTeacherOriginState({
+                                                originRoute: 'RESULT_DETAIL',
+                                                originLabel: result.testTitle || 'Result Detail',
+                                                originParams: { resultId },
+                                            }),
+                                            gradingIntent: writingSubmission.gradingDraftMeta?.ownerTeacherId === user?.uid ? 'resume' : 'grade',
+                                        },
+                                    },
+                                )
                                 : undefined}
                             onReopen={allowTeacherOwnedSections
-                                ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_result_detail_writing_reopen' })
+                                ? () => navigateTo(
+                                    'TEACHER_GRADING_DETAIL',
+                                    { submissionId: writingSubmission.id },
+                                    {
+                                        reason: 'teacher_result_detail_writing_reopen',
+                                        state: {
+                                            ...createTeacherOriginState({
+                                                originRoute: 'RESULT_DETAIL',
+                                                originLabel: result.testTitle || 'Result Detail',
+                                                originParams: { resultId },
+                                            }),
+                                            gradingIntent: 'grade',
+                                        },
+                                    },
+                                )
                                 : undefined}
                         />
                     ) : (

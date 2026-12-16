@@ -1,34 +1,66 @@
 /**
- * GradingAuditTrail — PRD-0030 Task 5.8
- * Collapsible section showing grading history entries.
- * Newest first, table of previous scores per entry.
- * Synced with Teacher View Warm-Matte tokens; zero Mantine, zero emojis.
+ * GradingAuditTrail — Standalone collapsible grading history component.
+ * Renders teacherName, action badge, Asia/Ho_Chi_Minh timestamps, and score history.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconBan, IconChevronDown, IconChevronRight, IconHistory } from '@tabler/icons-react';
 import type { WritingGradingAudit } from '../../types/ielts-writing.types';
+import './GradingAuditTrail.css';
 
 interface GradingAuditTrailProps {
     entries: WritingGradingAudit[];
+    /** Incrementing nonce to programmatically expand and scroll the audit trail into view */
+    expandRequestNonce?: number;
 }
 
-export default function GradingAuditTrail({ entries }: GradingAuditTrailProps) {
+function formatActionLabel(action?: WritingGradingAudit['action']): string {
+    switch (action) {
+    case 'regraded':
+        return 'Regraded';
+    case 'discarded-draft':
+        return 'Draft Discarded';
+    case 'published':
+    default:
+        return 'Published';
+    }
+}
+
+function formatVietnamAuditTime(ts?: number): string {
+    if (!ts) return '\u2014';
+    const d = new Date(ts);
+    return d.toLocaleString('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+export default function GradingAuditTrail({
+    entries,
+    expandRequestNonce = 0,
+}: GradingAuditTrailProps) {
     const [collapsed, setCollapsed] = useState(true);
+    const rootRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (expandRequestNonce > 0) {
+            setCollapsed(false);
+            requestAnimationFrame(() => {
+                rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            });
+        }
+    }, [expandRequestNonce]);
 
     if (entries.length === 0) return null;
 
     const sorted = [...entries].sort((a, b) => (b.gradedAt || 0) - (a.gradedAt || 0));
 
-    const formatTime = (ts?: number) => {
-        if (!ts) return '—';
-        const d = new Date(ts);
-        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
-            + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    };
-
     return (
-        <div className="wgp-audit-trail">
+        <div className="wgp-audit-trail" ref={rootRef}>
             <button
                 type="button"
                 className="wgp-audit-toggle"
@@ -47,30 +79,33 @@ export default function GradingAuditTrail({ entries }: GradingAuditTrailProps) {
             {!collapsed && (
                 <div className="wgp-audit-list">
                     {sorted.map((entry, i) => (
-                        <div key={i} className="wgp-audit-entry">
+                        <div key={`${entry.version}-${entry.gradedAt}-${i}`} className="wgp-audit-entry">
                             <div className="wgp-audit-meta">
-                                <span className="wgp-audit-time">{formatTime(entry.gradedAt)}</span>
-                                <span className="wgp-audit-version">
-                                    v{entry.version} · {entry.teacherId?.slice(0, 8) || 'Teacher'}
+                                <span className="wgp-audit-time">{formatVietnamAuditTime(entry.gradedAt)}</span>
+                                <span className={`wgp-audit-action-pill is-${entry.action || 'published'}`}>
+                                    {formatActionLabel(entry.action)}
                                 </span>
+                            </div>
+                            <div className="wgp-audit-actor">
+                                v{entry.version} · {entry.teacherName || (entry.teacherId ? `Teacher (${entry.teacherId.slice(0, 6)})` : 'Teacher')}
                             </div>
                             {entry.reason && (
                                 <div className="wgp-audit-reason">
                                     &ldquo;{entry.reason}&rdquo;
                                 </div>
                             )}
-                            {entry.previousScores && (
+                            {entry.previousScores && (entry.action === 'regraded' || entry.previousScores.perTask?.length > 0) && (
                                 <table className="wgp-audit-table">
                                     <thead>
                                         <tr>
-                                            <th>Task</th>
+                                            <th>Previous Snapshot</th>
                                             <th>Band</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr>
                                             <td>Overall</td>
-                                            <td>{entry.previousScores.overallBand ?? '—'}</td>
+                                            <td>{entry.previousScores.overallBand ?? '\u2014'}</td>
                                         </tr>
                                         {entry.previousScores.perTask?.map((task) => (
                                             <tr key={task.taskNumber}>

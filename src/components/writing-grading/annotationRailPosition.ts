@@ -37,45 +37,73 @@ export function getVisibleRailLaneBounds({
     );
 }
 
-export function getAlignedRailTranslateY({
+/**
+ * Computes zero-clipping alignment for the Comments rail:
+ * - Never uses negative `translateY` (which previously clipped comments above `scrollTop = 0`).
+ * - Aligns the focused comment's header vertically with `anchorViewportTop` using native
+ *   `scrollTop` when the card sits below the target, and an optional non-negative `topSpacer`
+ *   only when the card is near the top of the list and the clicked essay mark is lower down.
+ */
+export function computeRailScrollAlignment({
     viewportElement,
-    stackElement,
     headerElement,
     fitElement,
     anchorViewportTop,
     paddingTop,
     paddingBottom,
+    currentTopSpacer = 0,
 }: {
     viewportElement: HTMLElement;
-    stackElement: HTMLElement;
     headerElement: HTMLElement;
     fitElement?: HTMLElement | null;
     anchorViewportTop: number;
     paddingTop: number;
     paddingBottom: number;
-}): number {
+    currentTopSpacer?: number;
+}): { scrollTop: number; topSpacer: number } {
     const viewportRect = viewportElement.getBoundingClientRect();
-    const stackRect = stackElement.getBoundingClientRect();
     const headerRect = headerElement.getBoundingClientRect();
     const fittingElement = fitElement ?? headerElement;
     const fitRect = fittingElement.getBoundingClientRect();
     const fitHeight = fitRect.height || fittingElement.offsetHeight || 0;
+    const headerHeight = headerRect.height || headerElement.offsetHeight || 0;
     const headerOffsetWithinFit = headerRect.top - fitRect.top;
+
     const { top: visibleTop, bottom: visibleBottom } = getVisibleViewportLane(
         viewportRect,
         paddingTop,
         paddingBottom,
     );
-    const headerHeight = headerRect.height || headerElement.offsetHeight || 0;
+
     const minHeaderTop = visibleTop + headerOffsetWithinFit;
     const maxHeaderTop = visibleBottom - Math.max(fitHeight - headerOffsetWithinFit, headerHeight);
-    const desiredHeaderTop = maxHeaderTop >= minHeaderTop
+    const desiredHeaderViewportTop = maxHeaderTop >= minHeaderTop
         ? Math.min(Math.max(anchorViewportTop, minHeaderTop), maxHeaderTop)
         : minHeaderTop;
-    const headerOffsetWithinStack = headerRect.top - stackRect.top;
-    const desiredHeaderTopWithinViewport = desiredHeaderTop - viewportRect.top - paddingTop;
 
-    return desiredHeaderTopWithinViewport - headerOffsetWithinStack;
+    // Header's natural Y inside the scrollable content (removing any current topSpacer).
+    const currentHeaderContentTop =
+        (headerRect.top - viewportRect.top) + viewportElement.scrollTop - currentTopSpacer;
+    const desiredOffsetFromViewportTop = desiredHeaderViewportTop - viewportRect.top;
+    const rawNeededScrollTop = currentHeaderContentTop - desiredOffsetFromViewportTop;
+
+    if (rawNeededScrollTop >= 0) {
+        const maxScrollTop = Math.max(0, viewportElement.scrollHeight - viewportElement.clientHeight);
+        return {
+            scrollTop: Math.min(Math.round(rawNeededScrollTop), maxScrollTop || Math.round(rawNeededScrollTop)),
+            topSpacer: 0,
+        };
+    }
+
+    // Card sits higher than the clicked essay anchor: push down cleanly with a non-negative spacer
+    // capped so the card remains completely visible inside the viewport lane.
+    const maxSafeSpacer = Math.max(0, Math.round(maxHeaderTop - minHeaderTop));
+    const desiredSpacer = Math.min(Math.round(Math.abs(rawNeededScrollTop)), maxSafeSpacer);
+
+    return {
+        scrollTop: 0,
+        topSpacer: desiredSpacer,
+    };
 }
 
 export function revealRailItemInViewport({
@@ -98,11 +126,11 @@ export function revealRailItemInViewport({
     );
 
     if (itemRect.top < visibleTop) {
-        viewportElement.scrollTop += itemRect.top - visibleTop;
+        viewportElement.scrollTop = Math.max(0, viewportElement.scrollTop + (itemRect.top - visibleTop));
         return;
     }
 
     if (itemRect.bottom > visibleBottom) {
-        viewportElement.scrollTop += itemRect.bottom - visibleBottom;
+        viewportElement.scrollTop = Math.max(0, viewportElement.scrollTop + (itemRect.bottom - visibleBottom));
     }
 }

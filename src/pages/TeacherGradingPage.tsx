@@ -50,6 +50,7 @@ import {
     type GradingTab,
     type ThcsReviewFilter,
     type WritingFilterSelection,
+    type WritingQueueScope,
     type WritingSortOption,
 } from './teacher-grading/gradingPresentation';
 import { useTeacherGradingData } from './teacher-grading/useTeacherGradingData';
@@ -87,6 +88,7 @@ export function TeacherGradingPage(): React.ReactElement {
         initialState.writingFilters
     );
     const [writingSort, setWritingSort] = useState<WritingSortOption>(initialState.writingSort);
+    const [writingScope, setWritingScope] = useState<WritingQueueScope>(initialState.writingScope);
     const [thcsFilter, setThcsFilter] = useState<ThcsReviewFilter>(initialState.thcsFilter);
     const [inspectedSubmissionId, setInspectedSubmissionId] = useState<string | null>(null);
     const [importModalOpen, setImportModalOpen] = useState(false);
@@ -106,6 +108,7 @@ export function TeacherGradingPage(): React.ReactElement {
             }
             setWritingFilters(restored.writingFilters);
             setWritingSort(restored.writingSort);
+            setWritingScope(restored.writingScope);
             setThcsFilter(restored.thcsFilter);
         } else if (legacyLocationTab === 'thcs') {
             setGradingTab('thcs');
@@ -119,11 +122,23 @@ export function TeacherGradingPage(): React.ReactElement {
         writingLoading,
         writingError,
         reloadWriting,
+        recentGradedSubmissions,
+        recentGradedLoading,
+        recentGradedError,
+        recentGradedLoaded,
+        reloadRecentGraded,
         thcsCards,
         thcsLoading,
         thcsError,
         reloadThcs,
     } = useTeacherGradingData(user?.uid);
+
+    // Lazy-load recently graded list when switching into Recently graded scope
+    useEffect(() => {
+        if (gradingTab === 'writing' && writingScope === 'graded' && !recentGradedLoaded && !recentGradedLoading) {
+            void reloadRecentGraded();
+        }
+    }, [gradingTab, recentGradedLoaded, recentGradedLoading, reloadRecentGraded, writingScope]);
 
     // Restore scroll position once data settles when returning via TeacherOriginState
     useEffect(() => {
@@ -139,15 +154,21 @@ export function TeacherGradingPage(): React.ReactElement {
         viewportRef.current.scrollTop = restoredOrigin.scrollTop;
     }, [gradingTab, restoredOrigin?.scrollTop, thcsLoading, writingLoading]);
 
+    const activeWritingPool = writingScope === 'graded' ? recentGradedSubmissions : writingSubmissions;
+    const activeWritingLoading = writingScope === 'graded' ? recentGradedLoading : writingLoading;
+    const activeWritingError = writingScope === 'graded' ? recentGradedError : writingError;
+
     const filteredWriting = useMemo(
         () =>
-            filterAndSortWritingSubmissions(writingSubmissions, {
+            filterAndSortWritingSubmissions(activeWritingPool, {
                 search: writingSearch,
-                filters: writingFilters,
+                filters: writingScope === 'graded'
+                    ? { ...writingFilters, statuses: [] }
+                    : writingFilters,
                 sort: writingSort,
                 currentTeacherId: user?.uid,
             }),
-        [writingSubmissions, writingSearch, writingFilters, writingSort, user?.uid]
+        [activeWritingPool, writingScope, writingSearch, writingFilters, writingSort, user?.uid]
     );
 
     const filteredThcs = useMemo(
@@ -180,6 +201,7 @@ export function TeacherGradingPage(): React.ReactElement {
             readonly search?: string;
             readonly writingFilters?: WritingFilterSelection;
             readonly writingSort?: WritingSortOption;
+            readonly writingScope?: WritingQueueScope;
             readonly thcsFilter?: ThcsReviewFilter;
         }) => {
             const nextTab = overrides?.tab ?? gradingTab;
@@ -191,6 +213,7 @@ export function TeacherGradingPage(): React.ReactElement {
                         : thcsSearch;
             const nextWritingFilters = overrides?.writingFilters ?? writingFilters;
             const nextWritingSort = overrides?.writingSort ?? writingSort;
+            const nextWritingScope = overrides?.writingScope ?? writingScope;
             const nextThcsFilter = overrides?.thcsFilter ?? thcsFilter;
 
             return createTeacherOriginState({
@@ -201,12 +224,13 @@ export function TeacherGradingPage(): React.ReactElement {
                 filters: serializeGradingOriginFilters({
                     writingFilters: nextWritingFilters,
                     writingSort: nextWritingSort,
+                    writingScope: nextWritingScope,
                     thcsFilter: nextThcsFilter,
                 }),
                 scrollTop: viewportRef.current?.scrollTop ?? 0,
             });
         },
-        [gradingTab, writingSearch, thcsSearch, writingFilters, writingSort, thcsFilter]
+        [gradingTab, writingSearch, thcsSearch, writingFilters, writingSort, writingScope, thcsFilter]
     );
 
     const handleLogout = useCallback(async () => {
@@ -230,13 +254,17 @@ export function TeacherGradingPage(): React.ReactElement {
     );
 
     const handleRefreshActiveQueue = useCallback(() => {
-        trackAction('refreshQueue', { tab: gradingTab });
+        trackAction('refreshQueue', { tab: gradingTab, scope: writingScope });
         if (gradingTab === 'writing') {
-            void reloadWriting();
+            if (writingScope === 'graded') {
+                void reloadRecentGraded();
+            } else {
+                void reloadWriting();
+            }
         } else {
             void reloadThcs();
         }
-    }, [gradingTab, reloadThcs, reloadWriting, trackAction]);
+    }, [gradingTab, reloadRecentGraded, reloadThcs, reloadWriting, trackAction, writingScope]);
 
     const handleWritingFilterChange = useCallback(
         (next: WritingFilterSelection) => {
@@ -292,6 +320,20 @@ export function TeacherGradingPage(): React.ReactElement {
     const handleOpenWritingSubmission = useCallback(
         (submission: WritingSubmission, source: 'button' | 'inspector') => {
             const status = getWritingQueueStatus(submission, user?.uid);
+            const gradingIntent = status.key === 'draft'
+                ? 'resume'
+                : status.key === 'pending'
+                    ? 'grade'
+                    : 'inspect';
+            const queueSubmissionIds = writingScope === 'pending'
+                ? filteredWriting
+                    .filter((item) => {
+                        const itemStatus = getWritingQueueStatus(item, user?.uid);
+                        return itemStatus.key === 'pending' || itemStatus.key === 'draft';
+                    })
+                    .map((item) => item.id)
+                : [];
+
             trackAction('openSubmission', {
                 source: `teacher_grading_queue_${source}`,
                 submissionId: submission.id,
@@ -304,11 +346,15 @@ export function TeacherGradingPage(): React.ReactElement {
                 { submissionId: submission.id },
                 {
                     reason: 'teacher_open_writing_submission',
-                    state: buildCurrentOriginState(),
+                    state: {
+                        ...buildCurrentOriginState(),
+                        gradingIntent,
+                        queueSubmissionIds,
+                    },
                 }
             );
         },
-        [buildCurrentOriginState, navigateTo, trackAction, user?.uid]
+        [buildCurrentOriginState, filteredWriting, navigateTo, trackAction, user?.uid, writingScope]
     );
 
     const handleOpenThcsGrading = useCallback(
@@ -347,8 +393,11 @@ export function TeacherGradingPage(): React.ReactElement {
 
             setImportModalOpen(false);
             setGradingTab('writing');
+            setWritingScope('pending');
             setWritingFilters(nextFilters);
             setWritingSearch('');
+
+            await reloadWriting();
 
             toast.success(
                 options.gradeNow
@@ -356,19 +405,21 @@ export function TeacherGradingPage(): React.ReactElement {
                     : 'Imported writing submission into the Homework queue.'
             );
 
-            await reloadWriting();
-
             if (options.gradeNow) {
                 navigateTo(
                     'TEACHER_GRADING_DETAIL',
                     { submissionId: result.submissionId },
                     {
                         reason: 'teacher_import_writing_submission_grade_now',
-                        state: buildCurrentOriginState({
-                            tab: 'writing',
-                            search: '',
-                            writingFilters: nextFilters,
-                        }),
+                        state: {
+                            ...buildCurrentOriginState({
+                                tab: 'writing',
+                                search: '',
+                                writingScope: 'pending',
+                                writingFilters: nextFilters,
+                            }),
+                            gradingIntent: 'import',
+                        },
                     }
                 );
             }
@@ -496,6 +547,29 @@ export function TeacherGradingPage(): React.ReactElement {
                         )}
                     </div>
 
+                    <div className="tg-segmented" role="group" aria-label="Submission status view">
+                        <button
+                            type="button"
+                            aria-pressed={writingScope === 'pending'}
+                            onClick={() => {
+                                setWritingScope('pending');
+                                setInspectedSubmissionId(null);
+                            }}
+                        >
+                            Pending
+                        </button>
+                        <button
+                            type="button"
+                            aria-pressed={writingScope === 'graded'}
+                            onClick={() => {
+                                setWritingScope('graded');
+                                setInspectedSubmissionId(null);
+                            }}
+                        >
+                            Recently graded
+                        </button>
+                    </div>
+
                     <WritingFilterMenu
                         filters={writingFilters}
                         onChange={handleWritingFilterChange}
@@ -523,7 +597,7 @@ export function TeacherGradingPage(): React.ReactElement {
                         type="button"
                         className="tg-icon-btn"
                         aria-label="Refresh queue"
-                        disabled={writingLoading}
+                        disabled={activeWritingLoading}
                         onClick={handleRefreshActiveQueue}
                     >
                         <IconRefresh size={15} stroke={1.85} aria-hidden="true" />
@@ -618,22 +692,30 @@ export function TeacherGradingPage(): React.ReactElement {
                 }
             >
                 {gradingTab === 'writing' ? (
-                    writingLoading ? (
+                    activeWritingLoading ? (
                         <div className="tg-state-pad">
                             <TeacherStateBlock
                                 variant="loading"
-                                title="Loading writing submissions..."
-                                detail="Checking pending IELTS Writing essays across Homework, Live Sessions, and Solo Practice."
+                                title={
+                                    writingScope === 'graded'
+                                        ? 'Loading recently graded submissions...'
+                                        : 'Loading writing submissions...'
+                                }
+                                detail={
+                                    writingScope === 'graded'
+                                        ? 'Checking your recently published IELTS Writing evaluations.'
+                                        : 'Checking pending IELTS Writing essays across Homework, Live Sessions, and Solo Practice.'
+                                }
                             />
                         </div>
-                    ) : writingError ? (
+                    ) : activeWritingError ? (
                         <div className="tg-state-pad">
                             <TeacherStateBlock
                                 variant="error"
                                 title="Could not load writing queue"
-                                detail={writingError}
+                                detail={activeWritingError}
                                 actionLabel="Retry"
-                                onAction={() => void reloadWriting()}
+                                onAction={() => void (writingScope === 'graded' ? reloadRecentGraded() : reloadWriting())}
                             />
                         </div>
                     ) : filteredWriting.length === 0 ? (
@@ -643,12 +725,16 @@ export function TeacherGradingPage(): React.ReactElement {
                                 title={
                                     hasActiveWritingFilters
                                         ? 'No matching submissions'
-                                        : 'No pending reviews'
+                                        : writingScope === 'graded'
+                                            ? 'No recently graded submissions'
+                                            : 'No pending reviews'
                                 }
                                 detail={
                                     hasActiveWritingFilters
-                                        ? 'No pending IELTS Writing submissions match the current search or filters.'
-                                        : 'All writing submissions have been graded. Check back later or import an offline homework essay.'
+                                        ? 'No IELTS Writing submissions match the current search or filters.'
+                                        : writingScope === 'graded'
+                                            ? 'Published writing evaluations you have graded will appear here for quick reopening.'
+                                            : 'All writing submissions have been graded. Check back later or import an offline homework essay.'
                                 }
                                 actionLabel={hasActiveWritingFilters ? 'Reset filters' : undefined}
                                 onAction={hasActiveWritingFilters ? handleClearWritingFilters : undefined}

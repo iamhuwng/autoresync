@@ -1,29 +1,65 @@
 /**
  * Essay Editor Styles
  *
- * CSS for the custom TipTap marks used in the grading essay editor.
+ * CSS for custom TipTap marks and neutral matte-paper gutter markers
+ * in the grading essay editor and published markup viewer.
  * Synced with Teacher View Warm-Matte tokens.
- *
- * @module extensions/essayEditorStyles
  */
 
-/* Comment mark */
 .comment-mark {
     cursor: pointer;
-    transition: background-color 0.15s ease, opacity 0.15s ease;
-    border-radius: 2px;
     position: relative;
+    background-color: rgba(217, 155, 45, 0.10);
+    text-decoration: underline 1.5px #A87114;
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: auto;
+    border-radius: 2px;
+    transition: background-color 0.15s ease, text-decoration-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.comment-mark:hover {
-    filter: brightness(0.96);
+.comment-mark:not(.comment-focused):hover,
+.comment-mark:not(.comment-focused).comment-hovered {
+    background-color: rgba(217, 155, 45, 0.22);
+    text-decoration-color: #8C5E10;
 }
 
 .comment-mark.comment-focused {
-    filter: brightness(0.92);
+    background-color: rgba(63, 106, 88, 0.16);
+    text-decoration: underline 2px #3F6A58;
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: auto;
+    outline: none;
+    border-radius: 2px;
 }
 
-/* Correction mark */
+/* Wrap-safe seam separating abutting distinct comment marks */
+.comment-mark.cm-abut,
+.comment-mark > .cm-abut,
+.cm-abut {
+    box-shadow: -1.5px 0 0 #FFFEFA;
+}
+
+@media (forced-colors: active) {
+    .comment-mark.comment-focused {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+    }
+
+    .comment-mark.cm-abut,
+    .comment-mark > .cm-abut,
+    .cm-abut {
+        box-shadow: -1.5px 0 0 Canvas;
+    }
+}
+
+.essay-editorial-highlight,
+.ProseMirror mark.essay-editorial-highlight {
+    background-color: rgba(236, 196, 92, 0.28);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0;
+}
+
 .correction-mark {
     cursor: default;
     position: relative;
@@ -31,7 +67,12 @@
 
 .correction-mark-original {
     text-decoration: line-through;
+    text-decoration-color: rgba(154, 61, 52, 0.65);
     color: var(--teacher-dim, #77786d);
+    cursor: pointer;
+}
+
+.wgp-editor-card-readonly .correction-mark-original {
     cursor: default;
 }
 
@@ -47,43 +88,85 @@
     cursor: pointer;
 }
 
-/* Comment gutter dots */
+.correction-mark-arrow {
+    color: rgba(154, 61, 52, 0.55);
+    font-weight: 500;
+}
+
+.wgp-editor-card-readonly .correction-mark-replacement {
+    cursor: default;
+}
+
+/* Comment gutter lane (neutral matte-paper numbered & clustered accessible markers) */
 .essay-editor-gutter {
     position: absolute;
     left: 0;
     top: 0;
     bottom: 0;
-    width: 24px;
+    width: 42px;
     pointer-events: auto;
-    z-index: 1;
+    z-index: 2;
 }
 
-.gutter-dot {
+.gutter-marker {
     position: absolute;
-    left: 6px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+    left: 4px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 999px;
+    border: 1px solid #D7D3C6;
+    background-color: #FFFEFA;
+    color: #4A5A4E;
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-    opacity: 0.85;
+    box-shadow: 0 1px 2px rgba(47, 56, 49, 0.08);
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    transform: translateY(-2px);
 }
 
-.gutter-dot:hover {
-    transform: scale(1.25);
-    opacity: 1;
-    box-shadow: 0 0 0 2px rgba(63, 106, 88, 0.32);
+.gutter-marker:hover,
+.gutter-marker.is-hovered {
+    border-color: var(--teacher-accent, #3F6A58);
+    color: var(--teacher-section-ink, #263D31);
+    box-shadow: 0 1px 4px rgba(63, 106, 88, 0.16);
 }
 
-/* Highlight overrides */
+.gutter-marker.is-focused {
+    background-color: #3F6A58;
+    border-color: #3F6A58;
+    color: #FFFEFA;
+    box-shadow: 0 0 0 2px rgba(63, 106, 88, 0.28);
+    z-index: 3;
+}
+
+.gutter-marker.is-cluster {
+    border-color: #C7C2B4;
+}
+
+.gutter-marker.is-cluster.is-focused {
+    border-color: #3F6A58;
+}
+
+.gutter-marker:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
 .ProseMirror mark {
     cursor: pointer;
     transition: background-color 0.15s ease, opacity 0.15s ease;
     border-radius: 2px;
-    padding: 1px 0;
+    padding: 0;
 }
 
-/* Marks-only mode */
 .ProseMirror.marks-only-mode {
     caret-color: transparent;
 }

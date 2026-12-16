@@ -38,6 +38,9 @@ export type AiPortResult<TOutput = string> =
       readonly retryAfter?: number;
       readonly truncatedJson?: boolean;
       readonly message?: string;
+      readonly rawText?: string;
+      readonly provider?: AiRunMetaSuccess['provider'];
+      readonly model?: ModelId;
       readonly meta: AiRunMetaError;
     };
 
@@ -225,6 +228,9 @@ export async function run<TOutput = string>(
         error: 'invalid_output',
         truncatedJson: jsonOutcome.truncatedJson,
         message: jsonOutcome.reason,
+        rawText: text.slice(0, 4000),
+        provider: meta.provider,
+        model: meta.model,
         meta: { attempts },
       };
     }
@@ -237,6 +243,9 @@ export async function run<TOutput = string>(
           error: 'invalid_output',
           truncatedJson: false,
           ...(validated.message ? { message: validated.message } : {}),
+          rawText: text.slice(0, 4000),
+          provider: meta.provider,
+          model: meta.model,
           meta: { attempts },
         };
       }

@@ -1,4 +1,4 @@
-import { get, ref, runTransaction, set, update } from 'firebase/database';
+import { get, onDisconnect, ref, runTransaction } from 'firebase/database';
 import { database } from './firebase';
 import { withRestoreGuard } from './restoreGuard';
 
@@ -21,6 +21,12 @@ interface AcquireWritingGradingLockInput {
     teacherId: string;
     teacherName?: string;
     sessionId: string;
+    /**
+     * Allows taking over an active lock ONLY when it belongs to the SAME teacher
+     * (for example, after refreshing a tab or switching devices).
+     * Never overrides another teacher's unexpired lock.
+     */
+    forceSameTeacherTakeover?: boolean;
 }
 
 function getLockRef(submissionId: string) {
@@ -31,14 +37,38 @@ function buildLock(
     input: AcquireWritingGradingLockInput,
     now: number
 ): WritingGradingLock {
-    return {
+    const lock: WritingGradingLock = {
         submissionId: input.submissionId,
         teacherId: input.teacherId,
-        teacherName: input.teacherName,
         sessionId: input.sessionId,
         heartbeatAt: now,
         expiresAt: now + WRITING_GRADING_LOCK_TTL_MS,
     };
+    const trimmedName = typeof input.teacherName === 'string' ? input.teacherName.trim() : '';
+    if (trimmedName) {
+        lock.teacherName = trimmedName;
+    }
+    return lock;
+}
+
+async function attachDisconnectRemoval(submissionId: string): Promise<void> {
+    try {
+        if (typeof onDisconnect === 'function') {
+            await onDisconnect(getLockRef(submissionId)).remove();
+        }
+    } catch {
+        // Non-fatal in mocked or offline environments.
+    }
+}
+
+async function cancelDisconnectRemoval(submissionId: string): Promise<void> {
+    try {
+        if (typeof onDisconnect === 'function') {
+            await onDisconnect(getLockRef(submissionId)).cancel();
+        }
+    } catch {
+        // Non-fatal in mocked or offline environments.
+    }
 }
 
 export async function getWritingGradingLock(
@@ -64,36 +94,39 @@ export const acquireWritingGradingLock = withRestoreGuard<{
     const result = await runTransaction(getLockRef(input.submissionId), (currentLock: WritingGradingLock | null) => {
         const isExpired = !currentLock || typeof currentLock.expiresAt !== 'number' || currentLock.expiresAt <= now;
         const ownedBySameSession = currentLock?.teacherId === input.teacherId && currentLock?.sessionId === input.sessionId;
+        const canTakeOverOwnOtherTab = Boolean(
+            input.forceSameTeacherTakeover
+            && currentLock?.teacherId === input.teacherId
+        );
 
-        if (isExpired || ownedBySameSession) {
+        if (isExpired || ownedBySameSession || canTakeOverOwnOtherTab) {
+            conflict = null;
             return nextLock;
         }
 
         conflict = currentLock;
-        return currentLock;
+        // Abort the transaction cleanly instead of rewriting another session's lock.
+        return undefined;
     });
 
     const currentLock = result.snapshot.exists()
         ? (result.snapshot.val() as WritingGradingLock)
         : null;
 
-    if (!result.committed) {
+    if (!result.committed || currentLock?.teacherId !== input.teacherId || currentLock.sessionId !== input.sessionId) {
+        const activeConflict = conflict || currentLock;
         return {
             success: false,
-            conflict: currentLock,
-            error: 'Unable to acquire grading lock',
+            conflict: activeConflict,
+            error: activeConflict?.teacherId === input.teacherId
+                ? 'This submission is already open in another tab or device'
+                : activeConflict
+                    ? 'This submission is already locked by another teacher'
+                    : 'Unable to acquire grading lock',
         };
     }
 
-    if (currentLock?.teacherId !== input.teacherId || currentLock.sessionId !== input.sessionId) {
-        return {
-            success: false,
-            conflict: conflict || currentLock,
-            error: currentLock?.teacherId === input.teacherId
-                ? 'This submission is already open in another grading session'
-                : 'This submission is already locked by another teacher',
-        };
-    }
+    await attachDisconnectRemoval(input.submissionId);
 
     return {
         success: true,
@@ -114,30 +147,40 @@ export const renewWritingGradingLock = withRestoreGuard<{
     sessionId: string
 ) => {
     const now = Date.now();
-    const lockRef = getLockRef(submissionId);
-    const snap = await get(lockRef);
+    let failureReason: string | null = null;
 
-    if (!snap.exists()) {
-        return { success: false, error: 'Lock not found' };
+    const result = await runTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
+        if (!currentLock) {
+            failureReason = 'Lock not found';
+            return undefined;
+        }
+        if (currentLock.teacherId !== teacherId || currentLock.sessionId !== sessionId) {
+            failureReason = 'Cannot renew another session lock';
+            return undefined;
+        }
+        failureReason = null;
+        return {
+            ...currentLock,
+            heartbeatAt: now,
+            expiresAt: now + WRITING_GRADING_LOCK_TTL_MS,
+        };
+    });
+
+    const renewed = result.snapshot.exists()
+        ? (result.snapshot.val() as WritingGradingLock)
+        : null;
+
+    if (!result.committed || !renewed || renewed.teacherId !== teacherId || renewed.sessionId !== sessionId) {
+        await cancelDisconnectRemoval(submissionId);
+        return {
+            success: false,
+            error: failureReason || 'Unable to renew grading lock',
+        };
     }
-
-    const currentLock = snap.val() as WritingGradingLock;
-    if (currentLock.teacherId !== teacherId || currentLock.sessionId !== sessionId) {
-        return { success: false, error: 'Cannot renew another teacher lock' };
-    }
-
-    const updates = {
-        heartbeatAt: now,
-        expiresAt: now + WRITING_GRADING_LOCK_TTL_MS,
-    };
-    await update(lockRef, updates);
 
     return {
         success: true,
-        lock: {
-            ...currentLock,
-            ...updates,
-        },
+        lock: renewed,
     };
 });
 
@@ -152,20 +195,34 @@ export const releaseWritingGradingLock = withRestoreGuard<{
     teacherId: string,
     sessionId: string
 ) => {
-    const lockRef = getLockRef(submissionId);
-    const snap = await get(lockRef);
+    await cancelDisconnectRemoval(submissionId);
 
-    if (!snap.exists()) {
-        return { success: true };
-    }
+    let foreignOwner = false;
+    let lockExisted = false;
 
-    const currentLock = snap.val() as WritingGradingLock;
-    if (currentLock.teacherId !== teacherId || currentLock.sessionId !== sessionId) {
+    const result = await runTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
+        if (!currentLock) {
+            lockExisted = false;
+            return null;
+        }
+        lockExisted = true;
+        if (currentLock.teacherId !== teacherId || currentLock.sessionId !== sessionId) {
+            foreignOwner = true;
+            return undefined;
+        }
+        foreignOwner = false;
+        return null;
+    });
+
+    if (foreignOwner) {
         return { success: false, error: 'Cannot release another teacher lock' };
     }
 
-    await set(lockRef, null);
-    return { success: true };
+    if (!lockExisted || result.committed) {
+        return { success: true };
+    }
+
+    return { success: false, error: 'Unable to release grading lock' };
 });
 
 const writingGradingLockService = {

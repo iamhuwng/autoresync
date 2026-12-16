@@ -1,7 +1,7 @@
 /**
  * Annotation Renderer — PRD-0030 Task 5.4 [GAP-16]
- * Shared utility for rendering annotated essay text.
- * Used by both AnnotatedEssayRenderer (grading) and AnnotatedEssayReadOnly (results).
+ * Shared utility for rendering legacy offset-based annotated essay text.
+ * Used by AnnotatedEssayReadOnly (legacy fallback results).
  * NO MANTINE.
  */
 
@@ -85,7 +85,12 @@ export function renderAnnotatedText(
                     style.color = a.color || '#ef4444';
                     break;
                 case 'comment':
-                    style.borderBottom = '2px dotted ' + (a.color || '#3b82f6');
+                    style.backgroundColor = style.backgroundColor || 'rgba(217, 155, 45, 0.10)';
+                    decorations.push('underline');
+                    style.textDecorationColor = '#A87114';
+                    style.textDecorationThickness = '1.5px';
+                    style.textUnderlineOffset = '3px';
+                    style.borderRadius = '2px';
                     style.cursor = 'pointer';
                     interactiveAnnotation = a;
                     break;
@@ -96,38 +101,53 @@ export function renderAnnotatedText(
             style.textDecoration = decorations.join(' ');
         }
 
+        const plainTitle = interactiveAnnotation
+            ? (interactiveAnnotation.type === 'comment'
+                ? (interactiveAnnotation.commentText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+                : interactiveAnnotation.correctionText || '')
+            : undefined;
+
         // Create the element
         const mainSpan = React.createElement(
             'span',
             {
                 key: `a-${i}`,
+                'data-annotation-id': interactiveAnnotation?.id,
                 style,
                 onClick: interactiveAnnotation && options.onAnnotationClick
                     ? (event: React.MouseEvent<HTMLSpanElement>) => {
                         options.onAnnotationClick!(interactiveAnnotation!, event.currentTarget);
                     }
                     : undefined,
-                title: interactiveAnnotation
-                    ? (interactiveAnnotation.type === 'comment'
-                        ? interactiveAnnotation.commentText || ''
-                        : interactiveAnnotation.correctionText || '')
-                    : undefined,
+                title: plainTitle || undefined,
             },
             text
         );
 
         const children: React.ReactNode[] = [mainSpan];
 
-        // Add correction replacement
+        // Add correction replacement (clickable so students/teachers can also tap the replacement text)
         if (correction?.correctionText) {
             children.push(
                 React.createElement(
                     'sup',
                     {
                         key: `corr-${i}`,
-                        style: { color: '#10b981', fontWeight: 600, fontSize: '0.8em', marginLeft: '2px' },
+                        'data-annotation-id': correction.id,
+                        style: {
+                            color: '#2f5b49',
+                            fontWeight: 600,
+                            fontSize: '0.84em',
+                            marginLeft: '3px',
+                            cursor: options.onAnnotationClick ? 'pointer' : undefined,
+                        },
+                        onClick: options.onAnnotationClick
+                            ? (event: React.MouseEvent<HTMLElement>) => {
+                                options.onAnnotationClick!(correction!, event.currentTarget);
+                            }
+                            : undefined,
                     },
-                    correction.correctionText
+                    `\u2192 ${correction.correctionText}`
                 )
             );
         }
