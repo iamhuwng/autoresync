@@ -4,6 +4,7 @@ import type { TestResultRecord } from '../../services/testResults.service';
 import type { HomeworkAssignment } from '../../types/homework.types';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import {
+    formatMinute,
     formatTimeRange,
     formatVietnamDate,
     getTargetLabel,
@@ -47,6 +48,37 @@ export interface FanScheduleCard {
     readonly isRecurring?: boolean;
     readonly primaryAction: FanScheduleCardAction;
     readonly secondaryAction?: FanScheduleCardAction;
+}
+
+export type DeskNoteDotTone = 'sage' | 'ochre' | 'lavender' | 'terra';
+
+export interface DeskNoteEntry {
+    readonly id: string;
+    readonly kind: 'event' | 'deadline';
+    readonly localDate: string;
+    readonly sortKey: number;
+    readonly timeLabel: string;
+    readonly title: string;
+    readonly detailTooltip: string;
+    readonly dotTone: DeskNoteDotTone;
+    readonly isFallback: boolean;
+    readonly isOverdue?: boolean;
+    readonly isPast?: boolean;
+    readonly primaryAction: FanScheduleCardAction;
+    readonly secondaryAction?: FanScheduleCardAction;
+}
+
+export interface DeskDayAgenda {
+    readonly selectedDay: string;
+    readonly dayNumber: number;
+    readonly ordinalDay: string;
+    readonly ordinalHeading: string;
+    readonly selectedDayCount: number;
+    readonly overdueCount: number;
+    readonly isShowingFallback: boolean;
+    readonly fallbackLabel: string | null;
+    readonly entries: readonly DeskNoteEntry[];
+    readonly overflowCount: number;
 }
 
 export type DecisionInboxItem =
@@ -290,6 +322,222 @@ export function buildFanScheduleCards(params: {
     }
 
     return result;
+}
+
+export function formatOrdinalDay(dayNumber: number): string {
+    const safeDay = Number.isFinite(dayNumber) ? Math.max(1, Math.min(31, Math.trunc(dayNumber))) : 1;
+    const mod100 = safeDay % 100;
+    if (mod100 >= 11 && mod100 <= 13) {
+        return `${safeDay}th`;
+    }
+    switch (safeDay % 10) {
+        case 1:
+            return `${safeDay}st`;
+        case 2:
+            return `${safeDay}nd`;
+        case 3:
+            return `${safeDay}rd`;
+        default:
+            return `${safeDay}th`;
+    }
+}
+
+export function buildDeskDayAgenda(params: {
+    readonly selectedDay: string;
+    readonly todayKey: string;
+    readonly nowMs: number;
+    readonly occurrences: readonly TeacherScheduleOccurrence[];
+    readonly deadlines: readonly HomeScheduleDeadline[];
+    readonly homeworkRows: readonly HomeworkAssignment[];
+    readonly classes: readonly TeacherClassWithMembers[];
+    readonly maxSelectedEntries?: number;
+    readonly maxFallbackEntries?: number;
+}): DeskDayAgenda {
+    const {
+        selectedDay,
+        todayKey,
+        nowMs,
+        occurrences,
+        deadlines,
+        homeworkRows,
+        classes,
+        maxSelectedEntries = 6,
+        maxFallbackEntries = 4,
+    } = params;
+
+    const classById = new Map(classes.map((cls) => [cls.id, cls]));
+    const homeworkById = new Map(homeworkRows.map((row) => [row.id, row]));
+
+    const parsedDay = Number.parseInt(selectedDay.slice(8, 10), 10);
+    const dayNumber = Number.isFinite(parsedDay) && parsedDay >= 1 && parsedDay <= 31 ? parsedDay : 1;
+    const ordinalDay = formatOrdinalDay(dayNumber);
+    const ordinalHeading = `NOTES FOR THE ${ordinalDay.toUpperCase()}`;
+
+    const toOccurrenceNote = (occ: TeacherScheduleOccurrence, isFallback: boolean): DeskNoteEntry => {
+        const isPast = isOccurrencePast(occ, nowMs);
+        const startLabel = formatMinute(occ.startMinute);
+        const timeRange = formatTimeRange(occ.startMinute, occ.durationMinutes);
+        const targetLabel = getTargetLabel(occ.target);
+        const classMatch = occ.target.kind === 'class' ? classById.get(occ.target.id) : undefined;
+        const shortDate = occ.localDate === todayKey
+            ? 'Today'
+            : formatVietnamDate(occ.localDate, { month: 'short', day: 'numeric' });
+        const timeLabel = isFallback ? `${shortDate} · ${startLabel}` : startLabel;
+
+        const tooltipParts = [timeRange, occ.title, targetLabel];
+        if (classMatch) {
+            const seats = classMatch.studentIds.length;
+            tooltipParts.push(`${seats} ${seats === 1 ? 'seat' : 'seats'}`);
+        }
+        if (isPast) tooltipParts.push('Completed');
+
+        const editAction: FanScheduleCardAction = {
+            kind: 'editEvent',
+            label: 'Edit',
+            occurrence: occ,
+        };
+        const primaryAction: FanScheduleCardAction = occ.target.kind === 'class'
+            ? { kind: 'openClass', label: 'Open class', classId: occ.target.id }
+            : editAction;
+        const secondaryAction: FanScheduleCardAction | undefined = occ.target.kind === 'class'
+            ? editAction
+            : undefined;
+
+        return {
+            id: `occ:${occ.occurrenceId}`,
+            kind: 'event',
+            localDate: occ.localDate,
+            sortKey: occ.startAtMs,
+            timeLabel,
+            title: occ.title,
+            detailTooltip: tooltipParts.join(' · '),
+            dotTone: occ.target.kind === 'private' ? 'lavender' : 'sage',
+            isFallback,
+            isPast,
+            primaryAction,
+            secondaryAction,
+        };
+    };
+
+    const toDeadlineNote = (deadline: HomeScheduleDeadline, isFallback: boolean): DeskNoteEntry => {
+        const hw = homeworkById.get(deadline.homeworkId);
+        const submitted = hw?.stats?.submitted ?? 0;
+        const total = hw?.stats?.totalAssigned ?? 0;
+        const hasCounts = Number.isFinite(total) && total > 0;
+        const shortDate = deadline.localDate === todayKey
+            ? 'Today'
+            : formatVietnamDate(deadline.localDate, { month: 'short', day: 'numeric' });
+
+        let timeLabel = deadline.dueTimeLabel;
+        if (isFallback) {
+            timeLabel = deadline.isOverdue
+                ? `Overdue · ${shortDate}`
+                : `${shortDate} · ${deadline.dueTimeLabel}`;
+        } else if (deadline.isOverdue) {
+            timeLabel = `Overdue · ${deadline.dueTimeLabel}`;
+        }
+
+        const tooltipParts = [
+            deadline.isOverdue ? `Overdue (${shortDate}, ${deadline.dueTimeLabel})` : `Due ${shortDate}, ${deadline.dueTimeLabel}`,
+            deadline.title,
+            deadline.targetLabel,
+        ];
+        if (hasCounts) {
+            tooltipParts.push(`${submitted}/${total} done`);
+        }
+
+        return {
+            id: `hw:${deadline.homeworkId}`,
+            kind: 'deadline',
+            localDate: deadline.localDate,
+            sortKey: deadline.dueDateMs,
+            timeLabel,
+            title: deadline.title,
+            detailTooltip: tooltipParts.join(' · '),
+            dotTone: deadline.isOverdue ? 'terra' : 'ochre',
+            isFallback,
+            isOverdue: deadline.isOverdue,
+            primaryAction: {
+                kind: 'openHomework',
+                label: 'Inspect homework',
+                homeworkId: deadline.homeworkId,
+            },
+        };
+    };
+
+    const selectedDayEntries: DeskNoteEntry[] = [
+        ...occurrences
+            .filter((occ) => occ.localDate === selectedDay)
+            .map((occ) => toOccurrenceNote(occ, false)),
+        ...deadlines
+            .filter((deadline) => deadline.localDate === selectedDay)
+            .map((deadline) => toDeadlineNote(deadline, false)),
+    ].sort((a, b) => a.sortKey - b.sortKey);
+
+    const overdueCount = deadlines.filter((deadline) => deadline.isOverdue).length;
+    const selectedDayCount = selectedDayEntries.length;
+
+    if (selectedDayCount > 0) {
+        const visible = selectedDayEntries.slice(0, maxSelectedEntries);
+        return {
+            selectedDay,
+            dayNumber,
+            ordinalDay,
+            ordinalHeading,
+            selectedDayCount,
+            overdueCount,
+            isShowingFallback: false,
+            fallbackLabel: null,
+            entries: visible,
+            overflowCount: Math.max(0, selectedDayCount - visible.length),
+        };
+    }
+
+    const overdueFallback = deadlines
+        .filter((deadline) => deadline.isOverdue)
+        .sort((a, b) => a.dueDateMs - b.dueDateMs)
+        .map((deadline) => toDeadlineNote(deadline, true));
+
+    const anchorDate = selectedDay >= todayKey ? selectedDay : todayKey;
+    const seenFallback = new Set(overdueFallback.map((entry) => entry.id));
+
+    const upcomingFallback: DeskNoteEntry[] = [
+        ...occurrences
+            .filter((occ) => !seenFallback.has(`occ:${occ.occurrenceId}`) && occ.localDate >= anchorDate && !isOccurrencePast(occ, nowMs))
+            .map((occ) => toOccurrenceNote(occ, true)),
+        ...deadlines
+            .filter((deadline) => !seenFallback.has(`hw:${deadline.homeworkId}`) && !deadline.isOverdue && deadline.localDate >= anchorDate)
+            .map((deadline) => toDeadlineNote(deadline, true)),
+    ].sort((a, b) => a.sortKey - b.sortKey);
+
+    const fallbackPool = [...overdueFallback, ...upcomingFallback];
+    const fallbackEntries = fallbackPool.slice(0, maxFallbackEntries);
+    const hasOverdueInFallback = fallbackEntries.some((entry) => entry.isOverdue);
+    const hasUpcomingInFallback = fallbackEntries.some((entry) => !entry.isOverdue);
+
+    let fallbackLabel: string | null = null;
+    if (fallbackEntries.length > 0) {
+        if (hasOverdueInFallback && hasUpcomingInFallback) {
+            fallbackLabel = 'Overdue & upcoming';
+        } else if (hasOverdueInFallback) {
+            fallbackLabel = 'Overdue deadlines';
+        } else {
+            fallbackLabel = 'Upcoming schedule';
+        }
+    }
+
+    return {
+        selectedDay,
+        dayNumber,
+        ordinalDay,
+        ordinalHeading,
+        selectedDayCount: 0,
+        overdueCount,
+        isShowingFallback: fallbackEntries.length > 0,
+        fallbackLabel,
+        entries: fallbackEntries,
+        overflowCount: Math.max(0, fallbackPool.length - fallbackEntries.length),
+    };
 }
 
 export function buildDecisionInboxItems(params: {

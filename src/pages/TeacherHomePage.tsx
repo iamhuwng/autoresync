@@ -34,16 +34,14 @@ import {
     type HomeScheduleDeadline,
     type TeacherSchedulePayloadWithTargets,
 } from '../components/teacher-schedule/scheduleUtils';
-import { TactileMonthCalendar } from '../components/teacher-home/TactileMonthCalendar';
-import { FanningScheduleDeck } from '../components/teacher-home/FanningScheduleDeck';
+import { DeskSchedulePlanner } from '../components/teacher-home/DeskSchedulePlanner';
 import { DecisionInbox, type DecisionMutationResult } from '../components/teacher-home/DecisionInbox';
 import { PocketFoldersRow } from '../components/teacher-home/PocketFoldersRow';
 import {
     TEACHER_HOME_ORIGIN,
     buildDecisionInboxItems,
-    buildFanScheduleCards,
+    buildDeskDayAgenda,
     type DecisionInboxItem,
-    type FanScheduleCard,
     type FanScheduleCardAction,
 } from '../components/teacher-home/teacherHomeModel';
 import {
@@ -85,7 +83,6 @@ function TeacherHomeContent() {
     const todayKey = getTodayVietnamKey(nowMs);
     const [monthAnchor, setMonthAnchor] = useState<string>(() => getFirstOfVietnamMonth(todayKey));
     const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>(() => todayKey);
-    const [pinnedCardId, setPinnedCardId] = useState<string | null>(null);
     const [dismissedDecisionIds, setDismissedDecisionIds] = useState<ReadonlySet<string>>(() => new Set());
     const [modalState, setModalState] = useState<ModalState>({ kind: 'closed' });
     const [homeView, setHomeView] = useState<'overview' | 'work'>('overview');
@@ -222,25 +219,22 @@ function TeacherHomeContent() {
         return map;
     }, [homeDeadlines]);
 
-    const fanCards = useMemo(
+    const deskDayAgenda = useMemo(
         () =>
-            buildFanScheduleCards({
+            buildDeskDayAgenda({
                 selectedDay: selectedScheduleDay,
                 todayKey,
                 nowMs,
                 occurrences: scheduleOccurrences,
-                eventsById: scheduleEventsById,
                 deadlines: homeDeadlines,
                 homeworkRows: attention.homework.rows,
                 classes: classes.rows,
-                limit: 3,
             }),
         [
             selectedScheduleDay,
             todayKey,
             nowMs,
             scheduleOccurrences,
-            scheduleEventsById,
             homeDeadlines,
             attention.homework.rows,
             classes.rows,
@@ -289,24 +283,13 @@ function TeacherHomeContent() {
     const handleSelectDay = (dayKey: string) => {
         trackAction('selectScheduleDay', { date: dayKey });
         setSelectedScheduleDay(dayKey);
-        setPinnedCardId(null);
         const dayMonth = getFirstOfVietnamMonth(dayKey);
         if (dayMonth !== monthAnchor) {
             setMonthAnchor(dayMonth);
         }
     };
 
-    const handleActivateFanCard = (card: FanScheduleCard) => {
-        trackAction('selectScheduleDay', { date: card.localDate, cardId: card.id, source: 'fan_deck' });
-        setPinnedCardId(card.id);
-        setSelectedScheduleDay(card.localDate);
-        const cardMonth = getFirstOfVietnamMonth(card.localDate);
-        if (cardMonth !== monthAnchor) {
-            setMonthAnchor(cardMonth);
-        }
-    };
-
-    const handleRunFanAction = (action: FanScheduleCardAction) => {
+    const handleRunScheduleAction = (action: FanScheduleCardAction) => {
         if (action.kind === 'openClass') {
             go('TEACHER_CLASS_DETAIL', { classId: action.classId }, 'openClass');
             return;
@@ -431,14 +414,18 @@ function TeacherHomeContent() {
         >
             <div className="tactile-top-grid">
                 <div className="tactile-cal-deck-zone">
-                    <TactileMonthCalendar
+                    <DeskSchedulePlanner
                         monthAnchor={monthAnchor}
                         todayKey={todayKey}
                         selectedDay={selectedScheduleDay}
+                        agenda={deskDayAgenda}
                         occurrencesByDay={occurrencesByDay}
                         deadlinesByDay={deadlinesByDay}
+                        scheduleStatus={schedule.status}
+                        hasSchedulePayload={Boolean(schedule.payload)}
                         onShiftMonth={handleShiftMonth}
                         onSelectDay={handleSelectDay}
+                        onRunAction={handleRunScheduleAction}
                         onAddEvent={() => {
                             trackAction('addScheduleEvent', {
                                 date: selectedScheduleDay,
@@ -447,22 +434,6 @@ function TeacherHomeContent() {
                             setModalState({ kind: 'create', date: selectedScheduleDay });
                         }}
                         onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
-                    />
-
-                    <FanningScheduleDeck
-                        cards={fanCards}
-                        activeCardId={pinnedCardId}
-                        scheduleStatus={schedule.status}
-                        hasSchedulePayload={Boolean(schedule.payload)}
-                        onActivateCard={handleActivateFanCard}
-                        onRunAction={handleRunFanAction}
-                        onAddEvent={() => {
-                            trackAction('addScheduleEvent', {
-                                date: selectedScheduleDay,
-                                source: 'home_empty_deck',
-                            });
-                            setModalState({ kind: 'create', date: selectedScheduleDay });
-                        }}
                         onRetrySchedule={() => {
                             trackAction('retrySchedule');
                             setScheduleRequest((n) => n + 1);

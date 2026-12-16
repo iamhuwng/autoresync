@@ -16,6 +16,13 @@
     --desk-sage: var(--teacher-accent, #3f6a58);
     --desk-sage-deep: #2c4e40;
     --desk-sage-soft: var(--teacher-accent-soft, #e6f0e4);
+    --desk-sage-pill: #6e806c;
+    --desk-sage-pill-hover: #5e705c;
+    --desk-ochre: #b5946b;
+    --desk-lavender: #9594a6;
+    --desk-rule: rgba(155, 146, 128, 0.28);
+    --desk-rule-strong: rgba(155, 146, 128, 0.44);
+    --desk-paper-shadow: 4px 5px 0 rgba(168, 160, 145, 0.24);
     --desk-terra: var(--teacher-red-ink, #9a3d34);
     --desk-terra-soft: var(--teacher-red, #f7e8e5);
     --desk-amber: #946025;
@@ -212,7 +219,7 @@
 }
 
 /* =========================================================
-   TOP GRID: Interactive Month Calendar + Fanning Deck | Decision Inbox
+   TOP GRID: Editorial Desk Calendar + Ruled Notes | Decision Inbox
    ========================================================= */
 .tactile-top-grid {
     display: grid;
@@ -225,84 +232,180 @@
 .tactile-cal-deck-zone {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    min-inline-size: 0;
+    container: desk-cal / inline-size;
+}
+
+.desk-planner {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
     min-inline-size: 0;
 }
 
-/* Left Top: Interactive Month Calendar */
-.tactile-cal-card {
+/* Top Card: Ivory Desk Calendar Pad */
+.desk-cal-card {
+    position: relative;
+    z-index: 3;
     background: var(--desk-paper);
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--desk-border);
-    border-radius: 14px;
-    padding: 14px 16px;
-    box-shadow: 0 6px 20px rgba(47, 56, 49, 0.05);
+    border: 1px solid var(--desk-rule-strong);
+    border-radius: 6px;
+    padding: 18px 20px 26px;
+    box-shadow: var(--desk-paper-shadow);
     min-inline-size: 0;
 }
 
-.tactile-cal-head {
+.desk-cal-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-block-end: 10px;
+    gap: 10px;
+    margin-block-end: 14px;
 }
 
-.tactile-cal-month-group {
+.desk-cal-month-group {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     min-inline-size: 0;
 }
 
-.tactile-cal-nav {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+.desk-cal-month {
+    margin: 0;
+    color: #3a3d35;
+    font: 400 clamp(1.3rem, 3.6cqi, 1.6rem) / 1.15 var(--desk-serif);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
 }
 
-.tactile-cal-actions {
+.desk-cal-nav {
     display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.desk-cal-nav-btn {
+    appearance: none;
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #777468;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.desk-cal-nav-btn:hover {
+    background: rgba(110, 128, 108, 0.1);
+    color: #3a3d35;
+}
+
+.desk-cal-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
 }
 
-.tactile-cal-grid {
+.desk-cal-action {
+    appearance: none;
+    border: 1px solid rgba(138, 132, 118, 0.34);
+    border-radius: 999px;
+    background: rgba(255, 254, 250, 0.72);
+    color: #5b6357;
+    min-block-size: 30px;
+    padding: 5px 11px;
+    font: 500 0.76rem / 1 var(--teacher-sans);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.desk-cal-action:hover {
+    background: var(--desk-paper);
+    border-color: rgba(110, 128, 108, 0.56);
+    color: var(--desk-sage-deep);
+}
+
+.desk-cal-action--add {
+    border-color: rgba(110, 128, 108, 0.44);
+    background: rgba(110, 128, 108, 0.1);
+    color: var(--desk-sage-deep);
+}
+
+.desk-cal-action--add:hover {
+    background: var(--desk-sage-pill);
+    border-color: var(--desk-sage-pill);
+    color: #fffefa;
+}
+
+.desk-cal-grid-wrap {
+    overflow-x: auto;
+    min-inline-size: 0;
+}
+
+.desk-cal-grid {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+}
+
+.desk-cal-weeks {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.tactile-cal-row--head,
-.tactile-cal-days {
+.desk-cal-weekdays,
+.desk-cal-week {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 3px;
+    column-gap: 4px;
     text-align: center;
 }
 
-.tactile-cal-dow {
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--desk-dim);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding-block-end: 3px;
+.desk-cal-weekdays {
+    margin-block-end: 6px;
 }
 
-.tactile-cal-day {
+.desk-cal-dow {
+    font: 400 0.78rem / 1.2 var(--teacher-sans);
+    color: #8b887c;
+    padding-block-end: 2px;
+}
+
+.desk-cal-cell {
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    min-inline-size: 0;
+}
+
+.desk-cal-empty {
+    inline-size: 100%;
+    min-block-size: 34px;
+}
+
+.desk-cal-day {
     position: relative;
     appearance: none;
+    inline-size: 100%;
     border: 1.5px solid transparent;
-    border-radius: 8px;
+    border-radius: 7px;
     background: transparent;
-    color: var(--desk-ink);
-    min-block-size: 32px;
-    padding: 4px 2px 6px;
-    font: 500 0.82rem / 1 var(--teacher-sans);
+    color: #3e4139;
+    min-block-size: 34px;
+    padding: 4px 2px;
+    font: 400 0.88rem / 1 var(--teacher-sans);
     font-variant-numeric: tabular-nums;
     display: inline-flex;
     align-items: center;
@@ -310,265 +413,277 @@
     cursor: pointer;
 }
 
-.tactile-cal-day:hover {
-    background: var(--desk-paper-soft);
+.desk-cal-day:hover {
+    background: rgba(110, 128, 108, 0.1);
 }
 
-.tactile-cal-day.is-out {
-    opacity: 0.36;
+.desk-cal-day.is-today {
+    border-color: rgba(110, 128, 108, 0.55);
+    color: #2f3a32;
+    font-weight: 600;
 }
 
-.tactile-cal-day.is-today {
-    background: var(--desk-sage);
-    color: #fff;
-    font-weight: 700;
-    border-radius: 999px;
+.desk-cal-day.is-selected {
+    background: var(--desk-sage-pill);
+    border-color: var(--desk-sage-pill);
+    color: #fffefa;
+    font-weight: 500;
 }
 
-.tactile-cal-day.is-today:hover {
-    background: var(--desk-sage-deep);
+.desk-cal-day.is-selected:hover {
+    background: var(--desk-sage-pill-hover);
+    border-color: var(--desk-sage-pill-hover);
 }
 
-.tactile-cal-day.is-selected {
-    background: var(--desk-sage-soft);
-    color: var(--desk-sage-deep);
-    font-weight: 700;
-    border-color: var(--desk-sage);
+.desk-cal-num {
+    line-height: 1;
 }
 
-.tactile-cal-day.is-today.is-selected {
-    background: var(--desk-sage);
-    color: #fff;
-    border-color: var(--desk-sage-deep);
-    box-shadow: 0 0 0 2px var(--desk-sage-soft);
-}
-
-.tactile-cal-day.has-event::after {
-    content: '';
+.desk-cal-dot {
     position: absolute;
-    left: 28%;
-    right: 28%;
-    bottom: 3px;
-    height: 2px;
-    background: var(--desk-sage);
-    border-radius: 2px;
-}
-
-.tactile-cal-day.is-today.has-event::after {
-    background: #fff;
-}
-
-.tactile-cal-day.has-deadline::before {
-    content: '';
-    position: absolute;
-    top: 4px;
-    right: 5px;
-    width: 5px;
-    height: 5px;
+    left: 50%;
+    bottom: 2px;
+    transform: translateX(-50%);
+    inline-size: 4px;
+    block-size: 4px;
     border-radius: 999px;
+    background: var(--desk-ochre);
+}
+
+.desk-cal-dot.is-overdue {
     background: var(--desk-terra);
 }
 
-.tactile-cal-day.is-today.has-deadline::before {
-    box-shadow: 0 0 0 1.5px var(--desk-sage);
+.desk-cal-day.is-selected .desk-cal-dot {
+    background: #ead7bc;
 }
 
-/* Left Bottom: Fanning Schedule Calendar Deck (@tavrixui/empty-calendar pattern) */
-.tactile-fan-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+.desk-cal-day.is-selected .desk-cal-dot.is-overdue {
+    background: #f5d8d3;
+}
+
+/* Tactile Binder Eyelets + Descending Sage Wire Rings */
+.desk-cal-rings {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    block-size: 0;
+    pointer-events: none;
+    z-index: 4;
+}
+
+.desk-cal-ring {
+    position: absolute;
+    bottom: 0;
+    transform: translateX(-50%);
+}
+
+.desk-cal-ring--left {
+    left: 24%;
+}
+
+.desk-cal-ring--right {
+    left: 76%;
+}
+
+.desk-cal-eyelet {
+    display: block;
+    inline-size: 22px;
+    block-size: 11px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #d7d1c3 0%, #e4dfd3 100%);
+    border: 1px solid rgba(138, 130, 115, 0.72);
+    box-shadow: inset 0 1px 2px rgba(74, 68, 58, 0.18);
+    transform: translateY(-6px);
+}
+
+.desk-cal-wire {
+    position: absolute;
+    left: 50%;
+    top: -2px;
+    transform: translateX(-50%);
+    inline-size: 5px;
+    block-size: 46px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #98a592 0%, #7d8b78 52%, #63705e 100%);
+    border: 1px solid rgba(82, 94, 78, 0.62);
+    box-shadow: 1px 2px 3px rgba(52, 58, 49, 0.16);
+}
+
+/* Bottom Connected Sheet: Rounded Cream Ruled Notebook */
+.desk-notes-sheet {
+    position: relative;
+    z-index: 2;
+    background: #faf7f0;
+    border: 1px solid var(--desk-rule-strong);
+    border-radius: 18px;
+    padding: 28px 24px 20px;
+    box-shadow: 0 3px 12px rgba(47, 56, 49, 0.035);
     min-inline-size: 0;
 }
 
-.tactile-fan-deck {
-    position: relative;
-    padding-block-start: 28px;
-    padding-block-end: 8px;
-    perspective: 760px;
+.desk-notes-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 8px;
 }
 
-.tactile-fan-deck[data-count='1'] {
-    padding-block-start: 0;
+.desk-notes-eyebrow {
+    margin: 0;
+    font: 600 0.78rem / 1.25 var(--teacher-sans);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #7d796c;
 }
 
-.tactile-fan-deck[data-count='2'] {
-    padding-block-start: 16px;
+.desk-notes-context {
+    font: 500 0.74rem / 1.2 var(--teacher-sans);
+    color: #8c877a;
 }
 
-.tactile-fan-card {
-    position: absolute;
-    inset-inline: 0;
-    background: var(--desk-paper);
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--desk-border-strong);
-    border-radius: 13px;
-    padding: 12px 15px;
-    box-shadow: 0 8px 22px rgba(47, 56, 49, 0.08);
-    transform-origin: center bottom;
+.desk-notes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0;
+    row-gap: 0;
+    min-inline-size: 0;
 }
 
-.tactile-fan-card[data-pos='2'] {
-    top: 0;
-    max-block-size: calc(100% - 36px);
-    overflow: hidden;
-    transform: translateY(0) scale(0.93) rotate(-1.5deg);
-    opacity: 0.84;
-    background: #f7f4ec;
-    z-index: 1;
+.desk-note-cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-inline-size: 0;
+    min-block-size: 40px;
+    padding-block: 5px;
+    border-block-end: 1px solid var(--desk-rule);
 }
 
-.tactile-fan-card[data-pos='1'] {
-    top: 14px;
-    max-block-size: calc(100% - 36px);
-    overflow: hidden;
-    transform: translateY(0) scale(0.965) rotate(1deg);
-    opacity: 0.93;
-    background: #fcfbf6;
-    z-index: 2;
+.desk-note-cell:nth-child(odd) {
+    padding-inline-end: 18px;
 }
 
-.tactile-fan-card[data-pos='0'] {
-    position: relative;
-    inset-inline: auto;
-    top: auto;
-    transform: translateY(0) scale(1) rotate(0deg);
-    border-color: rgba(63, 106, 88, 0.36);
-    box-shadow: 0 12px 28px rgba(47, 56, 49, 0.11), inset 0 1px 0 #fff;
-    z-index: 3;
+.desk-note-cell:nth-child(even) {
+    padding-inline-start: 18px;
 }
 
-.tactile-fan-deck[data-count='2'] .tactile-fan-card[data-pos='1'] {
-    top: 0;
-    max-block-size: calc(100% - 24px);
+.desk-note-cell.is-past .desk-note-trigger {
+    opacity: 0.72;
 }
 
-.tactile-fan-card[data-pos='0'][data-tone='terra'] {
-    border-color: rgba(154, 61, 52, 0.34);
-}
-
-.tactile-fan-bring-front {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
+.desk-note-trigger {
+    appearance: none;
     border: 0;
-    border-radius: inherit;
+    border-radius: 6px;
     background: transparent;
+    padding: 5px 6px;
+    margin-inline-start: -6px;
+    min-inline-size: 0;
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    text-align: start;
+    color: #3a3d35;
+    font: 400 0.87rem / 1.35 var(--teacher-sans);
     cursor: pointer;
 }
 
-.tactile-fan-top {
+.desk-note-trigger:hover {
+    background: rgba(110, 128, 108, 0.09);
+    color: #262b24;
+}
+
+.desk-note-trigger--add .desk-note-text {
+    color: #5e6a5c;
+}
+
+.desk-note-dot {
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.desk-note-dot--sage {
+    background: #748872;
+}
+
+.desk-note-dot--ochre {
+    background: var(--desk-ochre);
+}
+
+.desk-note-dot--lavender {
+    background: var(--desk-lavender);
+}
+
+.desk-note-dot--terra {
+    background: var(--desk-terra);
+}
+
+.desk-note-text {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.desk-note-time {
+    font-variant-numeric: tabular-nums;
+}
+
+.desk-note-sep {
+    color: #8b877a;
+}
+
+.desk-note-edit {
+    appearance: none;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #848073;
+    padding: 4px 7px;
+    font: 500 0.74rem / 1 var(--teacher-sans);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.desk-note-edit:hover {
+    background: rgba(110, 128, 108, 0.1);
+    color: var(--desk-sage-deep);
+}
+
+.desk-note-whisper {
+    font: italic 400 0.86rem / 1.35 var(--desk-serif);
+    color: #908b7e;
+    padding-block: 4px;
+    text-wrap: pretty;
+}
+
+.desk-notes-error,
+.desk-notes-inline-error {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.tactile-fan-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--desk-sage);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-inline-size: 48%;
-}
-
-.tactile-fan-meta--terra {
-    color: var(--desk-terra);
-}
-
-.tactile-fan-meta--slate {
-    color: var(--desk-slate);
-}
-
-.tactile-fan-title {
-    margin: 5px 0 3px;
-    font: 400 1.08rem / 1.25 var(--desk-serif);
-    color: var(--desk-heading);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.tactile-fan-sub {
-    margin: 0;
-    font-size: 0.78rem;
-    color: var(--desk-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.tactile-fan-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-block-start: 10px;
-    padding-block-start: 8px;
-    border-block-start-width: 1px;
-    border-block-start-style: dashed;
-    border-block-start-color: var(--desk-border);
-}
-
-.tactile-fan-foot-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     flex-wrap: wrap;
-}
-
-.tactile-fan-cycle-btn {
-    color: var(--desk-muted);
-    font-size: 0.76rem;
-}
-
-.tactile-fan-state {
-    background: var(--desk-paper);
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--desk-border);
-    border-radius: 13px;
-    padding: 16px;
-    display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    box-shadow: 0 6px 18px rgba(47, 56, 49, 0.05);
-}
-
-.tactile-fan-state-copy,
-.tactile-fan-empty-title {
-    margin: 0;
-    color: var(--desk-muted);
-    font-size: var(--teacher-body-size);
-}
-
-.tactile-fan-empty-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.tactile-fan-empty-title {
-    color: var(--desk-heading);
-    font: 400 1rem / 1.25 var(--desk-serif);
-}
-
-.tactile-fan-inline-error {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 9px;
-    background: var(--desk-terra-soft);
+    gap: 10px;
+    font-size: 0.84rem;
     color: var(--desk-terra);
+}
+
+.desk-notes-error {
+    padding-block: 8px;
+}
+
+.desk-notes-inline-error {
+    margin-block-start: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--desk-terra-soft);
     font-size: var(--teacher-meta-size);
 }
 
@@ -961,33 +1076,8 @@
    ========================================================= */
 @media (prefers-reduced-motion: no-preference) {
     .teacher-home button,
-    .tactile-cal-day {
+    .desk-cal-day {
         transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-    }
-
-    .tactile-fan-card {
-        transition:
-            transform 340ms var(--desk-spring),
-            box-shadow 260ms ease,
-            opacity 260ms ease,
-            border-color 220ms ease;
-    }
-
-    .tactile-fan-deck:hover .tactile-fan-card[data-pos='2'],
-    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='2'] {
-        transform: translateY(-10px) translateX(-4px) scale(0.945) rotate(-3deg);
-        opacity: 0.98;
-    }
-
-    .tactile-fan-deck:hover .tactile-fan-card[data-pos='1'],
-    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='1'] {
-        transform: translateY(-5px) translateX(5px) scale(0.975) rotate(2deg);
-        opacity: 1;
-    }
-
-    .tactile-fan-deck:hover .tactile-fan-card[data-pos='0'],
-    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='0'] {
-        transform: translateY(3px) scale(1.006);
     }
 
     .tactile-di-row {
@@ -1027,30 +1117,45 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .tactile-fan-card[data-pos='2'],
-    .tactile-fan-card[data-pos='1'],
-    .tactile-fan-card[data-pos='0'] {
-        transform: none;
-    }
-}
-
 /* =========================================================
    RESPONSIVE BREAKPOINTS (1440px -> 1024px -> 768px -> 375px -> 320px)
    ========================================================= */
-@container teacher-workspace (max-width: 920px) {
-    .tactile-top-grid {
+@container desk-cal (max-width: 480px) {
+    .desk-cal-card {
+        padding: 14px 10px 24px;
+    }
+
+    .desk-cal-weekdays,
+    .desk-cal-week {
+        column-gap: 2px;
+    }
+
+    .desk-cal-weeks {
+        gap: 2px;
+    }
+
+    .desk-notes-sheet {
+        padding: 26px 16px 16px;
+        border-radius: 14px;
+    }
+
+    .desk-notes-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .tactile-fan-deck:hover .tactile-fan-card[data-pos='2'],
-    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='2'] {
-        transform: translateY(-8px) scale(0.95);
+    .desk-note-cell:nth-child(odd),
+    .desk-note-cell:nth-child(even) {
+        padding-inline: 0;
     }
 
-    .tactile-fan-deck:hover .tactile-fan-card[data-pos='1'],
-    .tactile-fan-deck:focus-within .tactile-fan-card[data-pos='1'] {
-        transform: translateY(-4px) scale(0.98);
+    .desk-note-cell--filler {
+        display: none;
+    }
+}
+
+@container teacher-workspace (max-width: 920px) {
+    .tactile-top-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .tactile-folders-row {
@@ -1103,12 +1208,25 @@
         display: none;
     }
 
-    .tactile-cal-card {
-        padding: 12px;
+    .desk-cal-weekdays,
+    .desk-cal-week {
+        grid-template-columns: repeat(7, minmax(44px, 1fr));
     }
 
-    .tactile-cal-day {
-        min-block-size: 40px;
+    .desk-cal-day {
+        min-inline-size: 44px;
+        min-block-size: 44px;
+    }
+
+    .desk-cal-nav-btn {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+    .desk-cal-action,
+    .desk-note-trigger,
+    .desk-note-edit {
+        min-block-size: 44px;
     }
 
     .tactile-btn,
@@ -1149,13 +1267,27 @@
     }
 }
 
-:where(:root[data-input-mode='touch']) .tactile-btn,
-    :where(:root[data-input-mode='touch']) .tactile-link-btn,
-    :where(:root[data-input-mode='touch']) .tactile-sf-retry {
+:where(:root[data-input-mode='touch']) .desk-cal-weekdays,
+    :where(:root[data-input-mode='touch']) .desk-cal-week {
+        grid-template-columns: repeat(7, minmax(44px, 1fr));
+    }
+
+:where(:root[data-input-mode='touch']) .desk-cal-day {
+        min-inline-size: 44px;
         min-block-size: 44px;
     }
 
-:where(:root[data-input-mode='touch']) .tactile-icon-btn {
+:where(:root[data-input-mode='touch']) .tactile-btn,
+    :where(:root[data-input-mode='touch']) .tactile-link-btn,
+    :where(:root[data-input-mode='touch']) .tactile-sf-retry,
+    :where(:root[data-input-mode='touch']) .desk-cal-action,
+    :where(:root[data-input-mode='touch']) .desk-note-trigger,
+    :where(:root[data-input-mode='touch']) .desk-note-edit {
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .tactile-icon-btn,
+    :where(:root[data-input-mode='touch']) .desk-cal-nav-btn {
         inline-size: 44px;
         block-size: 44px;
     }
