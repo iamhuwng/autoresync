@@ -212,18 +212,23 @@
 }
 
 /* =========================================================
-   TOP GRID: Unified Warm-Matte Calendar + Decision Inbox (Row 1)
-             Full-Width Bound Stacked Ruled Note Pad (Row 2)
+   TOP GRID: 2 Balanced Columns
+             Left:  Calendar + Bound Stacked Ruled Note Pad
+             Right: Decision Inbox + TavrixUI Statistics Panel
    ========================================================= */
 .tactile-top-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr);
-    grid-template-areas:
-        'cal inbox'
-        'notes notes';
-    column-gap: var(--teacher-gap);
-    row-gap: 18px;
+    gap: var(--teacher-gap);
     align-items: stretch;
+    min-inline-size: 0;
+}
+
+.tactile-left-col,
+.tactile-right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
     min-inline-size: 0;
 }
 
@@ -234,9 +239,8 @@
     min-inline-size: 0;
 }
 
-/* Row 1 Left: Unified Warm-Matte Month Calendar */
+/* Left Top: Unified Warm-Matte Month Calendar */
 .desk-cal-card {
-    grid-area: cal;
     position: relative;
     z-index: 5;
     display: flex;
@@ -457,9 +461,8 @@
     box-shadow: 0 2px 4px rgba(44, 78, 64, 0.18);
 }
 
-/* Row 2 Full Width: Tactile Stack of Ruled Note Sheets + Internal Vertical Dot Rail */
+/* Left Bottom: Tactile Stack of Ruled Note Sheets + Internal Vertical Dot Rail */
 .desk-notes-section {
-    grid-area: notes;
     position: relative;
     z-index: 2;
     display: flex;
@@ -798,7 +801,6 @@
    RIGHT COLUMN: Self-Folding Decision Inbox (@tavrixui/decision-inbox)
    ========================================================= */
 .tactile-decision-box {
-    grid-area: inbox;
     display: flex;
     flex-direction: column;
     background: var(--desk-paper);
@@ -968,6 +970,226 @@
     margin-block-start: 4px !important;
     font-size: var(--teacher-meta-size);
     color: var(--desk-dim) !important;
+}
+
+/* =========================================================
+   RIGHT BOTTOM: TavrixUI Statistics Panel (@tavrixui/stat-card + usage-meter)
+   ========================================================= */
+.tactile-stats-box {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--desk-paper);
+    border: 1px solid var(--desk-border);
+    border-radius: 14px;
+    box-shadow: 0 10px 28px rgba(47, 56, 49, 0.06);
+    overflow: hidden;
+    min-inline-size: 0;
+    container: teacher-stats / inline-size;
+}
+
+.tactile-stats-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 16px;
+    border-block-end: 1px solid var(--desk-border);
+    background: linear-gradient(180deg, #fffefa 0%, #fbf9f3 100%);
+}
+
+/* TavrixUI recessed segmented control tray (@tavrixui/segmented-control) */
+.tactile-seg-tray {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--desk-paper-soft);
+    border: 1px solid var(--desk-border);
+}
+
+.tactile-seg-btn {
+    appearance: none;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--desk-muted);
+    padding: 4px 10px;
+    font: 600 0.72rem / 1.1 var(--teacher-sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tactile-seg-btn:hover {
+    color: var(--desk-ink);
+}
+
+.tactile-seg-btn.is-active {
+    background: var(--desk-paper);
+    color: var(--desk-sage-deep);
+    box-shadow: 0 1px 3px rgba(47, 56, 49, 0.1);
+}
+
+.tactile-stats-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-inline-size: 0;
+}
+
+.tactile-stat-cell {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 10px 15px;
+    text-align: start;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    min-inline-size: 0;
+    border-block-end: 1px solid var(--desk-border);
+    border-inline-end: 1px solid var(--desk-border);
+    color: var(--desk-ink);
+    font: inherit;
+}
+
+.tactile-stat-cell:nth-child(even) {
+    border-inline-end: 0;
+}
+
+.tactile-stat-cell:nth-last-child(-n + 2) {
+    border-block-end: 0;
+}
+
+.tactile-stat-cell--link {
+    cursor: pointer;
+}
+
+.tactile-stat-cell--link:hover {
+    background: rgba(230, 240, 228, 0.34);
+}
+
+.tactile-stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 500 0.76rem / 1.2 var(--teacher-sans);
+    color: var(--desk-muted);
+    min-inline-size: 0;
+}
+
+.tactile-stat-label > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tactile-stat-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 16px;
+    block-size: 16px;
+    flex-shrink: 0;
+}
+
+.tactile-stat-icon svg {
+    inline-size: 15px;
+    block-size: 15px;
+}
+
+.tactile-stat-icon--sage {
+    color: var(--desk-sage);
+}
+
+.tactile-stat-icon--amber {
+    color: var(--desk-amber);
+}
+
+.tactile-stat-icon--slate {
+    color: var(--desk-slate);
+}
+
+.tactile-stat-value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+    min-block-size: 26px;
+}
+
+.tactile-stat-value strong {
+    font: 600 1.32rem / 1.1 var(--teacher-sans);
+    letter-spacing: -0.025em;
+    color: var(--desk-heading);
+}
+
+.tactile-stat-denom {
+    font: 500 0.88rem / 1.1 var(--teacher-sans);
+    color: var(--desk-dim);
+}
+
+.tactile-stat-unit {
+    font: 500 0.74rem / 1.1 var(--teacher-sans);
+    color: var(--desk-muted);
+    margin-inline-start: 2px;
+}
+
+.tactile-stat-meter {
+    display: block;
+    inline-size: 100%;
+    block-size: 4px;
+    border-radius: 999px;
+    background: var(--desk-paper-soft);
+    overflow: hidden;
+}
+
+.tactile-stat-meter-fill {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+}
+
+.tactile-stat-meter-fill--sage {
+    background: var(--desk-sage);
+}
+
+.tactile-stat-meter-fill--slate {
+    background: var(--desk-slate);
+}
+
+.tactile-stat-meta {
+    font: 400 0.72rem / 1.25 var(--teacher-sans);
+    color: var(--desk-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tactile-stat-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: 4px;
+    font: 500 0.72rem / 1 var(--teacher-sans);
+    color: var(--desk-sage);
+}
+
+.tactile-stat-live-dot {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 999px;
+    background: var(--desk-sage);
+}
+
+.tactile-stat-skel {
+    display: inline-block;
+    inline-size: 64px;
+    block-size: 20px;
+    border-radius: 5px;
+    background: var(--desk-paper-soft);
 }
 
 /* =========================================================
@@ -1229,6 +1451,10 @@
         opacity: 0.9;
     }
 
+    .tactile-stat-meter-fill {
+        transition: width 420ms var(--desk-spring);
+    }
+
     .tactile-di-row {
         transition:
             max-block-size 320ms var(--desk-spring),
@@ -1318,13 +1544,24 @@
     }
 }
 
+@container teacher-stats (max-width: 340px) {
+    .tactile-stats-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tactile-stat-cell {
+        border-inline-end: 0;
+        border-block-end: 1px solid var(--desk-border);
+    }
+
+    .tactile-stat-cell:last-child {
+        border-block-end: 0;
+    }
+}
+
 @container teacher-workspace (max-width: 920px) {
     .tactile-top-grid {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            'cal'
-            'notes'
-            'inbox';
     }
 
     .tactile-folders-row {
@@ -1392,7 +1629,9 @@
         block-size: 44px;
     }
 
-    .desk-note-trigger {
+    .desk-note-trigger,
+    .tactile-seg-btn,
+    .tactile-stat-cell--link {
         min-block-size: 44px;
     }
 
@@ -1410,6 +1649,10 @@
     .tactile-icon-btn {
         inline-size: 44px;
         block-size: 44px;
+    }
+
+    .tactile-stat-meter-fill {
+        transition: width 420ms var(--desk-spring);
     }
 
     .tactile-di-row {
@@ -1452,7 +1695,9 @@
 :where(:root[data-input-mode='touch']) .tactile-btn,
     :where(:root[data-input-mode='touch']) .tactile-link-btn,
     :where(:root[data-input-mode='touch']) .tactile-sf-retry,
-    :where(:root[data-input-mode='touch']) .desk-note-trigger {
+    :where(:root[data-input-mode='touch']) .desk-note-trigger,
+    :where(:root[data-input-mode='touch']) .tactile-seg-btn,
+    :where(:root[data-input-mode='touch']) .tactile-stat-cell--link {
         min-block-size: 44px;
     }
 

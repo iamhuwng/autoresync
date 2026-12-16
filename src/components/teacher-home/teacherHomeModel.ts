@@ -7,8 +7,11 @@ import {
     formatMinute,
     formatTimeRange,
     formatVietnamDate,
+    getFirstOfVietnamMonth,
+    getMondayOfVietnamWeek,
     getTargetLabel,
     isOccurrencePast,
+    toVietnamDayKey,
     type HomeScheduleDeadline,
 } from '../teacher-schedule/scheduleUtils';
 import type { TeacherOriginState } from '../teacher-ui';
@@ -738,4 +741,179 @@ export function formatRecentResultScore(result: TestResultRecord): string {
         return `${Math.round(result.percentage)}%`;
     }
     return 'Graded';
+}
+
+export type TeacherStatsPeriod = 'week' | 'month';
+
+export interface TeacherHomeStats {
+    readonly period: TeacherStatsPeriod;
+    readonly periodLabel: string;
+    readonly writing: {
+        readonly gradedCount: number;
+        readonly totalCount: number;
+        readonly pendingCount: number;
+        readonly percent: number;
+    };
+    readonly homework: {
+        readonly assignedInPeriod: number;
+        readonly activeTotal: number;
+    };
+    readonly students: {
+        readonly activeInPeriod: number;
+        readonly onlineNow: number;
+        readonly totalUnique: number;
+        readonly percent: number;
+    };
+    readonly onlineTime: {
+        readonly todaySeconds: number;
+        readonly periodSeconds: number;
+        readonly formattedToday: string;
+        readonly formattedPeriod: string;
+    };
+}
+
+export function formatDeskDuration(totalSeconds: number): string {
+    const safe = Number.isFinite(totalSeconds) && totalSeconds > 0 ? Math.floor(totalSeconds) : 0;
+    const totalMinutes = Math.floor(safe / 60);
+    if (totalMinutes < 1) {
+        return safe > 0 ? '<1m' : '0m';
+    }
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours === 0) return `${minutes}m`;
+    if (minutes === 0) return `${hours}h`;
+    return `${hours}h ${minutes}m`;
+}
+
+export function buildTeacherHomeStats(params: {
+    readonly period: TeacherStatsPeriod;
+    readonly todayKey: string;
+    readonly writingGradedCount: number;
+    readonly writingTotalCount: number;
+    readonly writingPendingCount: number;
+    readonly writingActivity: readonly { readonly studentId: string; readonly submittedAt: number }[];
+    readonly resultActivity: readonly { readonly studentId: string; readonly timestampMs: number }[];
+    readonly homeworkRows: readonly HomeworkAssignment[];
+    readonly classes: readonly TeacherClassWithMembers[];
+    readonly todaySeconds: number;
+    readonly weekSeconds: number;
+    readonly monthSeconds: number;
+}): TeacherHomeStats {
+    const {
+        period,
+        todayKey,
+        writingGradedCount,
+        writingTotalCount,
+        writingPendingCount,
+        writingActivity,
+        resultActivity,
+        homeworkRows,
+        classes,
+        todaySeconds,
+        weekSeconds,
+        monthSeconds,
+    } = params;
+
+    const periodStartKey =
+        period === 'week' ? getMondayOfVietnamWeek(todayKey) : getFirstOfVietnamMonth(todayKey);
+    const periodLabel = period === 'week' ? 'this week' : 'this month';
+
+    // 1. Writing graded / total
+    const safeGraded = Math.max(0, Math.trunc(writingGradedCount));
+    const safeTotal = Math.max(safeGraded, Math.trunc(writingTotalCount));
+    const safePending = Math.max(0, Math.trunc(writingPendingCount));
+    const writingPercent = safeTotal > 0 ? Math.round((safeGraded / safeTotal) * 100) : 0;
+
+    // 2. Homework assigned in selected Asia/Ho_Chi_Minh period + total active
+    let assignedInPeriod = 0;
+    let activeTotal = 0;
+    for (const row of homeworkRows) {
+        if (row.archived || row.status === 'draft') continue;
+        if (row.status === 'active' || row.status === 'past_due') {
+            activeTotal += 1;
+        }
+        const assignedAtMs = row.scheduling?.availableFrom ?? row.createdAt;
+        if (typeof assignedAtMs === 'number' && Number.isFinite(assignedAtMs) && assignedAtMs > 0) {
+            const assignedDayKey = toVietnamDayKey(assignedAtMs);
+            if (assignedDayKey >= periodStartKey && assignedDayKey <= todayKey) {
+                assignedInPeriod += 1;
+            }
+        }
+    }
+
+    // 3. Unique enrolled students vs active in period (from class rosters + writing/test submissions)
+    const activeClasses = classes.filter((cls) => cls.status === 'active');
+    const enrolledIds = new Set<string>();
+    const onlineIds = new Set<string>();
+    const activeStudentIds = new Set<string>();
+
+    for (const cls of activeClasses) {
+        for (const uid of cls.studentIds) {
+            if (uid) enrolledIds.add(uid);
+        }
+        for (const member of cls.studentActivity ?? []) {
+            if (!member.uid) continue;
+            enrolledIds.add(member.uid);
+            if (member.isOnline) {
+                onlineIds.add(member.uid);
+                activeStudentIds.add(member.uid);
+            }
+            if (member.lastActiveAt > 0) {
+                const activeDay = toVietnamDayKey(member.lastActiveAt);
+                if (activeDay >= periodStartKey && activeDay <= todayKey) {
+                    activeStudentIds.add(member.uid);
+                }
+            }
+        }
+    }
+
+    for (const entry of writingActivity) {
+        if (!entry.studentId || !enrolledIds.has(entry.studentId)) continue;
+        const dayKey = toVietnamDayKey(entry.submittedAt);
+        if (dayKey >= periodStartKey && dayKey <= todayKey) {
+            activeStudentIds.add(entry.studentId);
+        }
+    }
+
+    for (const entry of resultActivity) {
+        if (!entry.studentId || !enrolledIds.has(entry.studentId)) continue;
+        const dayKey = toVietnamDayKey(entry.timestampMs);
+        if (dayKey >= periodStartKey && dayKey <= todayKey) {
+            activeStudentIds.add(entry.studentId);
+        }
+    }
+
+    const totalUnique = enrolledIds.size;
+    const activeInPeriod = activeStudentIds.size;
+    const studentsPercent = totalUnique > 0 ? Math.round((activeInPeriod / totalUnique) * 100) : 0;
+
+    // 4. Online desk time
+    const periodSeconds = period === 'week' ? weekSeconds : monthSeconds;
+
+    return {
+        period,
+        periodLabel,
+        writing: {
+            gradedCount: safeGraded,
+            totalCount: safeTotal,
+            pendingCount: safePending,
+            percent: writingPercent,
+        },
+        homework: {
+            assignedInPeriod,
+            activeTotal,
+        },
+        students: {
+            activeInPeriod,
+            onlineNow: onlineIds.size,
+            totalUnique,
+            percent: studentsPercent,
+        },
+        onlineTime: {
+            todaySeconds,
+            periodSeconds,
+            formattedToday: formatDeskDuration(todaySeconds),
+            formattedPeriod: formatDeskDuration(periodSeconds),
+        },
+    };
 }

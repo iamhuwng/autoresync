@@ -1741,6 +1741,85 @@ export async function getRecentlyGradedSubmissions(
     }
 }
 
+export interface TeacherWritingSummary {
+    readonly pending: WritingSubmission[];
+    readonly gradedCount: number;
+    readonly totalCount: number;
+    readonly activityEntries: readonly { readonly studentId: string; readonly submittedAt: number }[];
+}
+
+/**
+ * Single-pass read-only summary of all writing submissions assigned to a teacher.
+ * Reuses the exact same two single-field queries as `getPendingSubmissions` so Teacher Home
+ * obtains both the pending Decision Inbox queue and graded/total counts with zero extra reads.
+ */
+export async function getTeacherWritingSummary(
+    teacherId: string
+): Promise<{ success: boolean; data?: TeacherWritingSummary; error?: string }> {
+    if (!teacherId) {
+        return {
+            success: true,
+            data: { pending: [], gradedCount: 0, totalCount: 0, activityEntries: [] },
+        };
+    }
+
+    try {
+        const submissions = collection(db, SUBMISSIONS_COLLECTION);
+        const snapshots = await Promise.all(
+            ['context.assigningTeacherId', 'context.selectedTeacherId'].map(field =>
+                getDocs(query(submissions, where(field, '==', teacherId)))
+            )
+        );
+        const allById = new Map<string, WritingSubmission>();
+        for (const snapshot of snapshots) {
+            snapshot.forEach(docSnap => {
+                const submission = docSnap.data() as WritingSubmission;
+                if (
+                    submission.context?.assigningTeacherId === teacherId ||
+                    submission.context?.selectedTeacherId === teacherId
+                ) {
+                    const id = docSnap.id || submission.id;
+                    allById.set(id, { ...submission, id });
+                }
+            });
+        }
+
+        const pending: WritingSubmission[] = [];
+        const activityEntries: Array<{ studentId: string; submittedAt: number }> = [];
+        let gradedCount = 0;
+
+        for (const submission of allById.values()) {
+            if (submission.markingStatus === 'graded') {
+                gradedCount += 1;
+            } else if (submission.markingStatus === 'pending-review') {
+                pending.push(submission);
+            }
+            if (submission.studentId && typeof submission.submittedAt === 'number' && Number.isFinite(submission.submittedAt)) {
+                activityEntries.push({
+                    studentId: submission.studentId,
+                    submittedAt: submission.submittedAt,
+                });
+            }
+        }
+
+        return {
+            success: true,
+            data: {
+                pending,
+                gradedCount,
+                totalCount: allById.size,
+                activityEntries,
+            },
+        };
+    } catch (error) {
+        console.error('❌ Failed to get teacher writing summary:', error);
+        return {
+            success: false,
+            error: error instanceof Error ? error.message : 'Failed to get teacher writing summary',
+        };
+    }
+}
+
 /**
  * Get pending submissions for a teacher.
  * Query each assignment field separately so the queue uses single-field indexes.

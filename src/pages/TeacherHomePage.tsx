@@ -36,16 +36,20 @@ import {
 } from '../components/teacher-schedule/scheduleUtils';
 import { DeskCalendarCard, DeskNotesDeck } from '../components/teacher-home/DeskSchedulePlanner';
 import { DecisionInbox, type DecisionMutationResult } from '../components/teacher-home/DecisionInbox';
+import { TeacherStatsPanel } from '../components/teacher-home/TeacherStatsPanel';
 import { PocketFoldersRow } from '../components/teacher-home/PocketFoldersRow';
 import {
     TEACHER_HOME_ORIGIN,
     buildDecisionInboxItems,
     buildDeskDayAgenda,
+    buildTeacherHomeStats,
     type DecisionInboxItem,
     type FanScheduleCardAction,
+    type TeacherStatsPeriod,
 } from '../components/teacher-home/teacherHomeModel';
 import {
     usePendingClassJoinRequests,
+    useTeacherDeskOnlineTime,
     useTeacherRecentResults,
 } from '../components/teacher-home/useTeacherHomeData';
 import '../styles/teacher-workspace.css';
@@ -85,12 +89,14 @@ function TeacherHomeContent() {
     const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>(() => todayKey);
     const [dismissedDecisionIds, setDismissedDecisionIds] = useState<ReadonlySet<string>>(() => new Set());
     const [modalState, setModalState] = useState<ModalState>({ kind: 'closed' });
+    const [statsPeriod, setStatsPeriod] = useState<TeacherStatsPeriod>('week');
     const [homeView, setHomeView] = useState<'overview' | 'work'>('overview');
     const viewport = useRef<HTMLDivElement>(null);
 
     const attention = useTeacherHomeAttention(user?.uid ?? '', attentionRequest);
     const drafts = useTeacherDrafts({ userId: user?.uid ?? '', enabled: Boolean(user?.uid), scope: 'thcs-writing' });
     const recentResults = useTeacherRecentResults(user?.uid ?? '', resultsRequest);
+    const deskOnlineTime = useTeacherDeskOnlineTime(user?.uid ?? '', todayKey);
     const pendingJoinRequests = usePendingClassJoinRequests(
         user?.uid ?? '',
         classes.status,
@@ -261,6 +267,38 @@ function TeacherHomeContent() {
         ],
     );
 
+    const homeStats = useMemo(
+        () =>
+            buildTeacherHomeStats({
+                period: statsPeriod,
+                todayKey,
+                writingGradedCount: attention.writingOverview.gradedCount,
+                writingTotalCount: attention.writingOverview.totalCount,
+                writingPendingCount: attention.writing.rows.length,
+                writingActivity: attention.writingOverview.activityEntries,
+                resultActivity: recentResults.activityEntries,
+                homeworkRows: attention.homework.rows,
+                classes: classes.rows,
+                todaySeconds: deskOnlineTime.todaySeconds,
+                weekSeconds: deskOnlineTime.weekSeconds,
+                monthSeconds: deskOnlineTime.monthSeconds,
+            }),
+        [
+            statsPeriod,
+            todayKey,
+            attention.writingOverview.gradedCount,
+            attention.writingOverview.totalCount,
+            attention.writing.rows.length,
+            attention.writingOverview.activityEntries,
+            recentResults.activityEntries,
+            attention.homework.rows,
+            classes.rows,
+            deskOnlineTime.todaySeconds,
+            deskOnlineTime.weekSeconds,
+            deskOnlineTime.monthSeconds,
+        ],
+    );
+
     const attentionLoading =
         [attention.writing, attention.homework, classes].some((state) => state.status === 'loading') ||
         pendingJoinRequests.status === 'loading';
@@ -413,58 +451,74 @@ function TeacherHomeContent() {
             onWorkspaceAction={trackAction}
         >
             <div className="tactile-top-grid">
-                <DeskCalendarCard
-                    monthAnchor={monthAnchor}
-                    todayKey={todayKey}
-                    selectedDay={selectedScheduleDay}
-                    occurrencesByDay={occurrencesByDay}
-                    deadlinesByDay={deadlinesByDay}
-                    onShiftMonth={handleShiftMonth}
-                    onSelectDay={handleSelectDay}
-                    onAddEvent={() => {
-                        trackAction('addScheduleEvent', {
-                            date: selectedScheduleDay,
-                            source: 'home_calendar',
-                        });
-                        setModalState({ kind: 'create', date: selectedScheduleDay });
-                    }}
-                    onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
-                />
+                <div className="tactile-left-col">
+                    <DeskCalendarCard
+                        monthAnchor={monthAnchor}
+                        todayKey={todayKey}
+                        selectedDay={selectedScheduleDay}
+                        occurrencesByDay={occurrencesByDay}
+                        deadlinesByDay={deadlinesByDay}
+                        onShiftMonth={handleShiftMonth}
+                        onSelectDay={handleSelectDay}
+                        onAddEvent={() => {
+                            trackAction('addScheduleEvent', {
+                                date: selectedScheduleDay,
+                                source: 'home_calendar',
+                            });
+                            setModalState({ kind: 'create', date: selectedScheduleDay });
+                        }}
+                        onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
+                    />
 
-                <DeskNotesDeck
-                    agenda={deskDayAgenda}
-                    scheduleStatus={schedule.status}
-                    hasSchedulePayload={Boolean(schedule.payload)}
-                    onRunAction={handleRunScheduleAction}
-                    onAddEvent={() => {
-                        trackAction('addScheduleEvent', {
-                            date: selectedScheduleDay,
-                            source: 'home_notes',
-                        });
-                        setModalState({ kind: 'create', date: selectedScheduleDay });
-                    }}
-                    onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
-                    onRetrySchedule={() => {
-                        trackAction('retrySchedule');
-                        setScheduleRequest((n) => n + 1);
-                    }}
-                />
+                    <DeskNotesDeck
+                        agenda={deskDayAgenda}
+                        scheduleStatus={schedule.status}
+                        hasSchedulePayload={Boolean(schedule.payload)}
+                        onRunAction={handleRunScheduleAction}
+                        onAddEvent={() => {
+                            trackAction('addScheduleEvent', {
+                                date: selectedScheduleDay,
+                                source: 'home_notes',
+                            });
+                            setModalState({ kind: 'create', date: selectedScheduleDay });
+                        }}
+                        onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
+                        onRetrySchedule={() => {
+                            trackAction('retrySchedule');
+                            setScheduleRequest((n) => n + 1);
+                        }}
+                    />
+                </div>
 
-                <DecisionInbox
-                    items={decisionItems}
-                    dismissedIds={dismissedDecisionIds}
-                    isLoading={attentionLoading}
-                    errorSources={attentionErrors}
-                    onApproveJoinRequest={handleApproveJoinRequest}
-                    onDeclineJoinRequest={handleDeclineJoinRequest}
-                    onOpenItem={handleOpenDecisionItem}
-                    onDismissLater={handleDismissDecisionLater}
-                    onRetryAttention={() => {
-                        trackAction('retryAttention');
-                        setAttentionRequest((n) => n + 1);
-                        if (classes.status === 'error') setClassRequest((n) => n + 1);
-                    }}
-                />
+                <div className="tactile-right-col">
+                    <DecisionInbox
+                        items={decisionItems}
+                        dismissedIds={dismissedDecisionIds}
+                        isLoading={attentionLoading}
+                        errorSources={attentionErrors}
+                        onApproveJoinRequest={handleApproveJoinRequest}
+                        onDeclineJoinRequest={handleDeclineJoinRequest}
+                        onOpenItem={handleOpenDecisionItem}
+                        onDismissLater={handleDismissDecisionLater}
+                        onRetryAttention={() => {
+                            trackAction('retryAttention');
+                            setAttentionRequest((n) => n + 1);
+                            if (classes.status === 'error') setClassRequest((n) => n + 1);
+                        }}
+                    />
+
+                    <TeacherStatsPanel
+                        stats={homeStats}
+                        period={statsPeriod}
+                        onPeriodChange={setStatsPeriod}
+                        writingStatus={attention.writingOverview.status}
+                        homeworkStatus={attention.homework.status}
+                        classesStatus={classes.status}
+                        onOpenGrading={() => go('TEACHER_GRADING', undefined, 'openWorkspace')}
+                        onOpenHomework={() => go('TEACHER_HOMEWORK', undefined, 'openWorkspace')}
+                        onOpenClasses={() => go('TEACHER_CLASSES', undefined, 'openWorkspace')}
+                    />
+                </div>
             </div>
 
             <div className="tactile-bottom-zone">

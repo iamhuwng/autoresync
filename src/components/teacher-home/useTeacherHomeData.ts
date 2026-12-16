@@ -1,12 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getClass, type TeacherClassWithMembers } from '../../services/classManager';
 import { getTeacherResults, type TestResultRecord } from '../../services/testResults.service';
+import {
+    getFirstOfVietnamMonth,
+    getMondayOfVietnamWeek,
+} from '../teacher-schedule/scheduleUtils';
 import type { PendingClassJoinRequest } from './teacherHomeModel';
 
 export interface RecentResultsState {
     readonly status: 'loading' | 'ready' | 'error';
     readonly rows: readonly TestResultRecord[];
     readonly totalCount: number;
+    readonly activityEntries: readonly { readonly studentId: string; readonly timestampMs: number }[];
+}
+
+export interface DeskOnlineTimeState {
+    readonly todaySeconds: number;
+    readonly weekSeconds: number;
+    readonly monthSeconds: number;
 }
 
 export interface PendingJoinRequestsState {
@@ -109,18 +120,19 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
         status: teacherId ? 'loading' : 'ready',
         rows: [],
         totalCount: 0,
+        activityEntries: [],
     }));
 
     useEffect(() => {
         let current = true;
         if (!teacherId) {
-            setState({ status: 'ready', rows: [], totalCount: 0 });
+            setState({ status: 'ready', rows: [], totalCount: 0, activityEntries: [] });
             return () => {
                 current = false;
             };
         }
 
-        setState({ status: 'loading', rows: [], totalCount: 0 });
+        setState({ status: 'loading', rows: [], totalCount: 0, activityEntries: [] });
 
         void getTeacherResults(teacherId)
             .then((rows) => {
@@ -128,16 +140,23 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
                 const sorted = [...rows].sort(
                     (a, b) => (b.submittedAt || b.createdAt || 0) - (a.submittedAt || a.createdAt || 0),
                 );
+                const activityEntries = sorted
+                    .map((row) => ({
+                        studentId: row.studentId || '',
+                        timestampMs: row.submittedAt || row.createdAt || 0,
+                    }))
+                    .filter((entry) => Boolean(entry.studentId) && Number.isFinite(entry.timestampMs) && entry.timestampMs > 0);
                 setState({
                     status: 'ready',
                     rows: sorted.slice(0, MAX_RECENT_RESULTS),
                     totalCount: sorted.length,
+                    activityEntries,
                 });
             })
             .catch(() => {
                 if (!current) return;
                 // Fail closed: clear cached rows on permission denied or read error.
-                setState({ status: 'error', rows: [], totalCount: 0 });
+                setState({ status: 'error', rows: [], totalCount: 0, activityEntries: [] });
             });
 
         return () => {
@@ -146,4 +165,129 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
     }, [teacherId, requestSeq]);
 
     return state;
+}
+
+const DESK_TIME_STORAGE_PREFIX = 'luyentap:teacher_desk_time:v1:';
+const DESK_TIME_TICK_MS = 15_000;
+
+function readDeskTimeLog(teacherId: string): Record<string, number> {
+    if (typeof window === 'undefined' || !teacherId) return {};
+    try {
+        const raw = window.localStorage.getItem(`${DESK_TIME_STORAGE_PREFIX}${teacherId}`);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== 'object') return {};
+        const out: Record<string, number> = {};
+        for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+            if (/^\d{4}-\d{2}-\d{2}$/u.test(key) && typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+                out[key] = Math.floor(val);
+            }
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+function writeDeskTimeLog(teacherId: string, log: Record<string, number>, minRetainedDate: string): void {
+    if (typeof window === 'undefined' || !teacherId) return;
+    try {
+        const pruned: Record<string, number> = {};
+        for (const [key, val] of Object.entries(log)) {
+            if (key >= minRetainedDate && val > 0) {
+                pruned[key] = Math.floor(val);
+            }
+        }
+        window.localStorage.setItem(`${DESK_TIME_STORAGE_PREFIX}${teacherId}`, JSON.stringify(pruned));
+    } catch {
+        // Ignore storage quota or private-mode failures.
+    }
+}
+
+function summarizeDeskTimeLog(log: Record<string, number>, todayKey: string): DeskOnlineTimeState {
+    const weekStart = getMondayOfVietnamWeek(todayKey);
+    const monthStart = getFirstOfVietnamMonth(todayKey);
+    let todaySeconds = 0;
+    let weekSeconds = 0;
+    let monthSeconds = 0;
+
+    for (const [dayKey, secs] of Object.entries(log)) {
+        if (dayKey > todayKey) continue;
+        if (dayKey === todayKey) todaySeconds += secs;
+        if (dayKey >= weekStart) weekSeconds += secs;
+        if (dayKey >= monthStart) monthSeconds += secs;
+    }
+
+    return { todaySeconds, weekSeconds, monthSeconds };
+}
+
+/**
+ * Tracks active visible desk time for the signed-in teacher on this device (Asia/Ho_Chi_Minh days).
+ * Uses refs inside the interval so the timer stays stable and never resets on state updates.
+ */
+export function useTeacherDeskOnlineTime(teacherId: string, todayKey: string): DeskOnlineTimeState {
+    const todayKeyRef = useRef(todayKey);
+    todayKeyRef.current = todayKey;
+
+    const logRef = useRef<Record<string, number>>({});
+    const [totals, setTotals] = useState<DeskOnlineTimeState>(() => {
+        const initial = readDeskTimeLog(teacherId);
+        logRef.current = initial;
+        return summarizeDeskTimeLog(initial, todayKey);
+    });
+
+    useEffect(() => {
+        if (!teacherId || typeof window === 'undefined') {
+            logRef.current = {};
+            setTotals({ todaySeconds: 0, weekSeconds: 0, monthSeconds: 0 });
+            return;
+        }
+
+        const loaded = readDeskTimeLog(teacherId);
+        logRef.current = loaded;
+        setTotals(summarizeDeskTimeLog(loaded, todayKeyRef.current));
+
+        let lastTickMs = Date.now();
+
+        const flushDelta = () => {
+            const now = Date.now();
+            const elapsedSec = Math.round((now - lastTickMs) / 1000);
+            lastTickMs = now;
+            if (document.visibilityState !== 'visible' || elapsedSec <= 0) return;
+
+            const safeDelta = Math.min(elapsedSec, 60);
+            const activeDay = todayKeyRef.current;
+            const nextLog = {
+                ...logRef.current,
+                [activeDay]: (logRef.current[activeDay] ?? 0) + safeDelta,
+            };
+            logRef.current = nextLog;
+            const monthStart = getFirstOfVietnamMonth(activeDay);
+            const weekStart = getMondayOfVietnamWeek(activeDay);
+            const minDate = monthStart < weekStart ? monthStart : weekStart;
+            writeDeskTimeLog(teacherId, nextLog, minDate);
+            setTotals(summarizeDeskTimeLog(nextLog, activeDay));
+        };
+
+        const handleVisibility = () => {
+            if (document.visibilityState === 'hidden') {
+                flushDelta();
+            } else {
+                lastTickMs = Date.now();
+            }
+        };
+
+        const timerId = window.setInterval(flushDelta, DESK_TIME_TICK_MS);
+        document.addEventListener('visibilitychange', handleVisibility);
+        window.addEventListener('pagehide', flushDelta);
+
+        return () => {
+            flushDelta();
+            window.clearInterval(timerId);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            window.removeEventListener('pagehide', flushDelta);
+        };
+    }, [teacherId]);
+
+    return totals;
 }

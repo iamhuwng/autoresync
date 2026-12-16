@@ -3,6 +3,8 @@ import {
     buildDecisionInboxItems,
     buildDeskDayAgenda,
     buildFanScheduleCards,
+    buildTeacherHomeStats,
+    formatDeskDuration,
     formatOrdinalDay,
     formatRecentResultScore,
     formatRelativeAge,
@@ -312,5 +314,102 @@ describe('teacherHomeModel', () => {
         expect(pastEmpty.ordinalHeading).toBe('NOTES FOR THE 10TH');
         expect(pastEmpty.selectedDayCount).toBe(0);
         expect(pastEmpty.entries).toHaveLength(0);
+    });
+
+    it('formats foreground desk durations and computes period-scoped TeacherHomeStats', () => {
+        expect(formatDeskDuration(0)).toBe('0m');
+        expect(formatDeskDuration(40)).toBe('<1m');
+        expect(formatDeskDuration(15 * 60)).toBe('15m');
+        expect(formatDeskDuration(120 * 60)).toBe('2h');
+        expect(formatDeskDuration(95 * 60)).toBe('1h 35m');
+
+        const classes = [
+            {
+                id: 'cls-1',
+                name: 'IELTS 6.5',
+                classCode: 'ABC123',
+                status: 'active' as const,
+                studentIds: ['stu-1', 'stu-2', 'stu-3'],
+                pendingRequestCount: 0,
+                createdAt: 1,
+                studentCount: 3,
+                activeAssignments: 1,
+                completedAssignments: 0,
+                studentActivity: [
+                    { uid: 'stu-1', isOnline: true, lastActiveAt: new Date('2026-12-17T09:00:00+07:00').getTime() },
+                    { uid: 'stu-2', isOnline: false, lastActiveAt: new Date('2026-12-03T10:00:00+07:00').getTime() },
+                    { uid: 'stu-3', isOnline: false, lastActiveAt: new Date('2026-11-20T10:00:00+07:00').getTime() },
+                ],
+            },
+        ];
+
+        const homeworkRows = [
+            {
+                id: 'hw-week',
+                status: 'active',
+                archived: false,
+                createdAt: new Date('2026-12-15T10:00:00+07:00').getTime(),
+                scheduling: { availableFrom: new Date('2026-12-15T10:00:00+07:00').getTime() },
+            } as any,
+            {
+                id: 'hw-month',
+                status: 'active',
+                archived: false,
+                createdAt: new Date('2026-12-02T10:00:00+07:00').getTime(),
+                scheduling: { availableFrom: new Date('2026-12-02T10:00:00+07:00').getTime() },
+            } as any,
+            {
+                id: 'hw-archived',
+                status: 'closed',
+                archived: true,
+                createdAt: new Date('2026-12-16T10:00:00+07:00').getTime(),
+            } as any,
+        ];
+
+        const weekStats = buildTeacherHomeStats({
+            period: 'week',
+            todayKey: '2026-12-17',
+            writingGradedCount: 6,
+            writingTotalCount: 10,
+            writingPendingCount: 4,
+            writingActivity: [],
+            resultActivity: [
+                { studentId: 'stu-3', timestampMs: new Date('2026-12-16T11:00:00+07:00').getTime() },
+            ],
+            homeworkRows,
+            classes,
+            todaySeconds: 2700,
+            weekSeconds: 5400,
+            monthSeconds: 14_400,
+        });
+
+        expect(weekStats.writing).toEqual({ gradedCount: 6, totalCount: 10, pendingCount: 4, percent: 60 });
+        expect(weekStats.homework).toEqual({ assignedInPeriod: 1, activeTotal: 2 });
+        // stu-1 (online) + stu-3 (submitted result Dec 16) = 2 active of 3 enrolled this week
+        expect(weekStats.students).toEqual({ activeInPeriod: 2, onlineNow: 1, totalUnique: 3, percent: 67 });
+        expect(weekStats.onlineTime.formattedToday).toBe('45m');
+        expect(weekStats.onlineTime.formattedPeriod).toBe('1h 30m');
+
+        const monthStats = buildTeacherHomeStats({
+            period: 'month',
+            todayKey: '2026-12-17',
+            writingGradedCount: 6,
+            writingTotalCount: 10,
+            writingPendingCount: 4,
+            writingActivity: [],
+            resultActivity: [
+                { studentId: 'stu-3', timestampMs: new Date('2026-12-16T11:00:00+07:00').getTime() },
+            ],
+            homeworkRows,
+            classes,
+            todaySeconds: 2700,
+            weekSeconds: 5400,
+            monthSeconds: 14_400,
+        });
+
+        expect(monthStats.homework).toEqual({ assignedInPeriod: 2, activeTotal: 2 });
+        // All 3 students active in December (stu-2 lastActiveAt Dec 3)
+        expect(monthStats.students).toEqual({ activeInPeriod: 3, onlineNow: 1, totalUnique: 3, percent: 100 });
+        expect(monthStats.onlineTime.formattedPeriod).toBe('4h');
     });
 });
