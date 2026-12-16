@@ -37,17 +37,6 @@ test('no-direct-notifications-rtdb-write blocks direct RTDB writes to notificati
   assert.equal(lint('notifyCommittedEvent({ kind: "homework.assigned", id });', 'no-direct-notifications-rtdb-write').length, 0);
 });
 
-test('no-users-teacher-student-done blocks legacy teacherStudentDone under users/', () => {
-  assert.equal(lint("ref(db, `users/${uid}/teacherStudentDone`);", 'no-users-teacher-student-done').length, 1);
-  assert.equal(lint("ref(db, `teacher_student_done/${uid}/${sid}`);", 'no-users-teacher-student-done').length, 0);
-});
-
-test('no-raw-student-session-route blocks /student/join and raw /student-test/ strings', () => {
-  assert.equal(lint("const link = '/student/join?code=ABC';", 'no-raw-student-session-route').length, 1);
-  assert.equal(lint('navigate(`/student-test/${code}`);', 'no-raw-student-session-route').length, 1);
-  assert.equal(lint("buildRoute('STUDENT_TEST', { sessionCode: code });", 'no-raw-student-session-route').length, 0);
-});
-
 test('prefer-with-restore-guard blocks manual isRestoreInProgress usage in new files', () => {
   assert.equal(lint("import { isRestoreInProgress } from './restoreGuard';", 'prefer-with-restore-guard', 'src/services/newWriteHelper.ts').length, 1);
   assert.equal(lint('export async function f() { if (await isRestoreInProgress()) return; }', 'prefer-with-restore-guard', 'src/services/newWriteHelper.ts').length, 1);

@@ -17,7 +17,7 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 
 ## 3. Database, Restore Guard & RTDB Security Traps
 
-- **Restore Guard middleware:** Wrap every service that writes to RTDB/Firestore as a side effect of data events with `withRestoreGuard(label, fallback)` (`src/services/restoreGuard.ts`, canonical example `studentStreakService.ts`), or backup restores trigger cascading corrupt writes.
+- **Restore Guard middleware:** Wrap every service that writes to RTDB/Firestore as a side effect of data events with `withRestoreGuard(label, fallback)` (`src/services/restoreGuard.ts`, canonical example `src/services/badgeService.ts`), or backup restores trigger cascading corrupt writes.
 - **Shared ID immutability:** Once an ID (backup job, submission, session, upload) is shared with a client, DB node, or webhook, treat it as immutable—never regenerate it downstream.
 - **RTDB ancestor `.write` trap:** A child `.write: false` NEVER revokes an allowed ancestor `.write` (nor does child `.read: false` revoke ancestor `.read`). Always inspect parent rules, narrow the allowed ancestor boundary, and test malicious ancestor-shaped `update(ref(db, 'parent'), { protectedChild: ... })` payloads in the RTDB emulator.
 - **Class lifecycle vs projections:** `classes/{classId}` is authority; `student_classes/{studentId}/{classId}` and `game_sessions/{classId}` are separate best-effort projections/shadows. Never bundle optional projection cleanup into a must-succeed write with canonical class updates; student class readers must verify `classes/{classId}` exists and `status !== 'deleted'`.

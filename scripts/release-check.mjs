@@ -39,7 +39,7 @@ const rules = [
   ['firebase-rules', p => /^(database\.rules\.json|firestore\.rules|firestore\.indexes\.json|functions\/|scripts\/(?:import-live-firebase|local-firebase)\.mjs)/.test(p)],
   ['worker', p => /^(cloudflare\/|scripts\/local-book-source-worker\.mjs)/.test(p)],
   ['backup-worker', p => /^r2-backup-worker\//u.test(p) || sharedHomeworkInputs.includes(p)],
-  ['migrations', p => !/^(?:documentation|\.knowns)\//u.test(p) && /(^|\/)(migrations?\/|[^/]*(?:migrate|backfill|reconciliation)[^/]*\.(?:mjs|ts|js)$)/iu.test(p)],
+  ['migrations', p => !/^documentation\//u.test(p) && /(^|\/)(migrations?\/|[^/]*(?:migrate|backfill|reconciliation)[^/]*\.(?:mjs|ts|js)$)/iu.test(p)],
   // The local launcher generates a disposable Worker config; its filename does
   // not mean that a production B2 bucket or prefix changed.
   ['backblaze', p => p !== 'scripts/local-book-source-worker.mjs' && /(backblaze|book-source|wrangler\.book-source|B2)/i.test(p)],

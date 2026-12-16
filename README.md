@@ -24,7 +24,7 @@ Open `http://localhost:<port>/login` (never `127.0.0.1`), click the bottom-right
 | Intent | Command |
 |---|---|
 | Typecheck | `npm.cmd run typecheck` |
-| Lint & policy AST rules | `npm.cmd run lint` (6 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`) |
+| Lint & policy AST rules | `npm.cmd run lint` (4 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`) |
 | Doc hygiene & links | `npm.cmd run check:doc-hygiene` |
 | Production build + budget | `npm.cmd run build` |
 | Unit & script tests | `npm.cmd test` · `npm.cmd run test:scripts:node` · `npm.cmd run test:r2` |

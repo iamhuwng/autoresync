@@ -7,7 +7,7 @@ Single canonical instruction router for all coding agents in this repository.
 Code, TypeScript types, ESLint AST rules, and CI tests enforce security, routing, observability, restore-guard, and doc-bloat invariants mechanically:
 
 - **Typecheck:** `npm.cmd run typecheck` (`FeatureId`, `RouteName`, strict TS)
-- **Lint & policy AST rules:** `npm.cmd run lint` (6 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`)
+- **Lint & policy AST rules:** `npm.cmd run lint` (4 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`)
 - **Rule 15 — No Mantine (permanent):** `@mantine/*` is permanently banned from imports and `package.json` (enforced by `repo-policy-guardrails.test.mjs` and TypeScript/Vite).
 - **Doc hygiene & links:** `npm.cmd run check:doc-hygiene` (blocks tracked plan/archive/artifact/screenshot folders, duplicate root docs, broken links, and unlinked docs)
 - **Tests & build:** `npx.cmd vitest run <path>`, `npm.cmd run test:scripts:node`, `npm.cmd run build` (includes bundle budget)

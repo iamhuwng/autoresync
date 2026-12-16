@@ -2,9 +2,9 @@
 /**
  * Teacher Workspace Legacy-Residue Guardrail
  *
- * Prevents migrated Teacher Workspace pages and shared `teacher-ui` primitives from
- * regressing back to legacy chrome (`TeacherHeader`), glass cards, native browser
- * alert/confirm dialogs, CSS `zoom:`, or mojibake.
+ * Prevents migrated Teacher/Admin workspace pages and shared UI primitives from
+ * regressing back to legacy glass cards, native browser alert/confirm dialogs,
+ * CSS `zoom:`, or mojibake.
  *
  * Add every newly migrated Teacher page (and its CSS/sub-directory) to
  * `MIGRATED_TEACHER_TARGETS` as each overhaul slice lands.
@@ -138,12 +138,6 @@ const GRANDFATHERED_RULE_BUDGETS = {};
 const JS_COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
 export const LEGACY_RESIDUE_RULES = [
-    {
-        id: 'no-legacy-teacher-header',
-        label: 'Direct legacy TeacherHeader usage (use TeacherWorkspaceShell or a TeacherPageArchetype instead)',
-        appliesTo: (relPath) => !relPath.endsWith('.css') && relPath !== 'src/components/teacher-ui/TeacherWorkspaceShell.tsx',
-        pattern: /<TeacherHeader\b|import\s+\{[^}]*\bTeacherHeader\b[^}]*\}/,
-    },
     {
         id: 'no-legacy-glass-card',
         label: 'Legacy Card variant="glass" (use warm matte --teacher-surface tokens instead)',

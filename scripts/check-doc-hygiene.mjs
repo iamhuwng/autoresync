@@ -35,6 +35,7 @@ export const BANNED_TRACKED_PREFIXES = [
   'conductor/',
   'artifacts/',
   'output/',
+  '.knowns/',
   '.stitch/',
   '.superpowers/',
   'test-results.json/',
