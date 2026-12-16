@@ -148,13 +148,15 @@ describe('DraftAudioChooser', () => {
         expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Account A'));
     });
 
-    it('lets teachers select a file card, attach it, and auto-loads draft audio preview without crossOrigin', async () => {
+    it('lets teachers select a file row without modal preview, attach it, and auto-loads draft audio preview without crossOrigin', async () => {
         const track = vi.fn();
         const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'active', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
         const file = { objectKey: 'section1.mp3', providerVersionId: 'ver-1', contentType: 'audio/mpeg', sizeBytes: 42000 };
         const previewUrl = 'https://s3.us-east-005.backblazeb2.com/bucket-a/section1.mp3?versionId=ver-1&X-Amz-Signature=ok';
         const attached = { assetId: '33333333-3333-4333-8333-333333333333', scope: 'section' as const };
+        const calledUrls: string[] = [];
         vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            calledUrls.push(url);
             if (url.endsWith('/external-audio/connections')) {
                 return Response.json({ generation: 1, activeConnectionId: connA.id, connections: [connA] });
             }
@@ -163,9 +165,6 @@ describe('DraftAudioChooser', () => {
             }
             if (url.endsWith('/external-audio/inspect')) {
                 return Response.json(file);
-            }
-            if (url.endsWith('/external-audio/preview')) {
-                return Response.json({ file, url: previewUrl, expiresAt: Date.now() + 120_000 });
             }
             if (url.endsWith('/external-audio/attach-draft')) {
                 return Response.json(attached);
@@ -197,7 +196,8 @@ describe('DraftAudioChooser', () => {
 
         fireEvent.click(card);
         await waitFor(() => expect(attachBtn).toBeEnabled());
-        expect(await screen.findByLabelText('Audio preview')).toHaveAttribute('src', previewUrl);
+        expect(screen.queryByLabelText('Audio preview')).not.toBeInTheDocument();
+        expect(calledUrls).not.toContainEqual(expect.stringContaining('/external-audio/preview'));
 
         fireEvent.click(attachBtn);
         await waitFor(() => expect(onChange).toHaveBeenCalledWith(attached));
@@ -268,7 +268,6 @@ describe('DraftAudioChooser', () => {
         const track = vi.fn();
         const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'active', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
         const file = { objectKey: 'part2.mp3', providerVersionId: 'ver-2', contentType: 'audio/mpeg', sizeBytes: 51200 };
-        const previewUrl = 'https://s3.us-east-005.backblazeb2.com/bucket-a/part2.mp3?versionId=ver-2&X-Amz-Signature=ok';
         const existing = { assetId: '55555555-5555-4555-8555-555555555555', scope: 'section' as const };
         const attached = { assetId: '66666666-6666-4666-8666-666666666666', scope: 'section' as const };
         const calledUrls: string[] = [];
@@ -283,9 +282,6 @@ describe('DraftAudioChooser', () => {
             }
             if (url.endsWith('/external-audio/inspect')) {
                 return Response.json(file);
-            }
-            if (url.endsWith('/external-audio/preview')) {
-                return Response.json({ file, url: previewUrl, expiresAt: Date.now() + 120_000 });
             }
             if (url.endsWith('/external-audio/attach-draft')) {
                 return Response.json(attached);
@@ -350,5 +346,63 @@ describe('DraftAudioChooser', () => {
             />,
         );
         expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
+    });
+
+    it('uses level-1 heading, declarative closedby="any", and pointer outside-rect light-dismiss fallback', async () => {
+        const connA = {
+            id: '11111111-1111-4111-8111-111111111111',
+            label: 'Account A',
+            state: 'active',
+            bucketName: 'bucket-a',
+            prefix: '',
+            health: 'healthy',
+            checkedAt: 1000,
+        };
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.endsWith('/external-audio/connections')) {
+                return Response.json({ generation: 1, activeConnectionId: connA.id, connections: [connA] });
+            }
+            if (url.endsWith('/external-audio/list')) {
+                return Response.json({ files: [], nextCursor: null });
+            }
+            return Response.json({ error: 'unexpected' }, { status: 400 });
+        }));
+
+        render(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="1"
+                onChange={vi.fn()}
+                track={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Choose external audio' }));
+        const heading = await screen.findByRole('heading', { level: 1, name: 'Choose audio' });
+        const dialog = heading.closest('dialog') as HTMLDialogElement;
+        await waitFor(() => expect(dialog).toHaveAttribute('closedby', 'any'));
+
+        vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+            left: 100,
+            right: 700,
+            top: 80,
+            bottom: 600,
+            width: 600,
+            height: 520,
+            x: 100,
+            y: 80,
+            toJSON: () => ({}),
+        });
+
+        // A selection drag starting inside and ending outside must NOT dismiss
+        fireEvent.pointerDown(dialog, { clientX: 250, clientY: 200 });
+        fireEvent.pointerUp(dialog, { clientX: 20, clientY: 20 });
+        expect(dialog).toHaveAttribute('open');
+
+        // Pressing and releasing outside on the backdrop closes the dialog
+        fireEvent.pointerDown(dialog, { clientX: 20, clientY: 20 });
+        fireEvent.pointerUp(dialog, { clientX: 20, clientY: 20 });
+        await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
     });
 });
