@@ -210,10 +210,10 @@ test('public/_headers enforces detached Cache-Control overrides, recursive /asse
     '/fonts/fredoka/fredoka-latin.woff2',
     '/fonts/fredoka/fredoka-latin-ext.woff2',
     '/vite.svg',
-    '/plant-cell.png',
   ]) {
     expectPolicy(swrPath, 'public, max-age=86400, stale-while-revalidate=604800');
   }
+  assert.doesNotMatch(source, /plant-cell\.png/u, 'public/_headers must not retain stale rules for deleted plant-cell.png');
 
   // Tier 4: Release manifest, spare preview identity, and 404.html are strictly no-store.
   expectPolicy('/.well-known/luyentap-release.json', 'no-store');

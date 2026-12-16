@@ -37,7 +37,3 @@
 /vite.svg
   ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/plant-cell.png
-  ! Cache-Control
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
