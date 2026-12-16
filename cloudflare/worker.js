@@ -36,7 +36,9 @@ import { createListeningV2UpgradePartRefWorkerHandler } from './src/upload-worke
 import { createListeningV2ClonePartWorkerHandler } from './src/upload-worker/listening-v2-clone.ts';
 import {
   createListeningV2ImportWorkerHandler,
+  createListeningV2PdfOcrWorkerHandler,
   LISTENING_V2_IMPORT_RATE_LIMIT_GROUP,
+  LISTENING_V2_PDF_OCR_RATE_LIMIT_GROUP,
 } from './src/upload-worker/listening-v2-import.ts';
 import { deliverListeningV2 } from './src/upload-worker/listening-v2-delivery.ts';
 import { startListeningV2CourseAttempt } from './src/upload-worker/listening-v2-course-start.ts';
@@ -153,6 +155,7 @@ export function createUploadWorker({
   upgradeListeningV2PartRef = createListeningV2UpgradePartRefWorkerHandler(),
   cloneListeningV2Part = createListeningV2ClonePartWorkerHandler(),
   importListeningV2 = createListeningV2ImportWorkerHandler(),
+  importOcrListeningV2 = createListeningV2PdfOcrWorkerHandler(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -289,9 +292,12 @@ export function createUploadWorker({
         const auth = await authenticate(request, env, firebaseVerifier, corsHeaders);
         if (auth.response) return auth.response;
         const { uid } = auth;
-        const listeningImportGroup = url.pathname === '/api/listening-v2/import-extract'
-          ? LISTENING_V2_IMPORT_RATE_LIMIT_GROUP
-          : undefined;
+        const listeningImportGroup =
+          url.pathname === '/api/listening-v2/import-extract'
+            ? LISTENING_V2_IMPORT_RATE_LIMIT_GROUP
+            : url.pathname === '/api/listening-v2/import-ocr'
+              ? LISTENING_V2_PDF_OCR_RATE_LIMIT_GROUP
+              : undefined;
         const playbackGroup = ['/listening-delivery/solo', '/listening-delivery/result-review', '/listening-delivery/course-open'].includes(url.pathname)
           && externalAudioDraftsEnabled(env, request)
           ? 'external-audio:playback' : undefined;
@@ -432,6 +438,10 @@ export function createUploadWorker({
         }
         if (request.method === 'POST' && url.pathname === '/api/listening-v2/import-extract') {
           const { payload, status } = await importListeningV2({ request, env, uid });
+          return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/listening-v2/import-ocr') {
+          const { payload, status } = await importOcrListeningV2({ request, env, uid });
           return json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
         }
         if (request.method === 'POST' && url.pathname === '/api/listening-v2/course-start') {

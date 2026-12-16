@@ -40,6 +40,21 @@ export type WorkerExtractResult =
       readonly message: string;
     };
 
+export type WorkerPdfOcrResult =
+  | {
+      readonly ok: true;
+      readonly pageNumber: number;
+      readonly text: string;
+      readonly model: string;
+      readonly usage?: ListeningV2ImportUsage;
+    }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly code: ListeningV2ImportWorkerErrorCode;
+      readonly message: string;
+    };
+
 /** 120 s per-call client timeout (§4.2 v3.1). Never automatically retried. */
 export const DEFAULT_LISTENING_V2_EXTRACT_TIMEOUT_MS = 120_000;
 export const MAX_PREVIOUS_OUTPUT_CHARS = 24_000;
@@ -181,6 +196,107 @@ export async function requestListeningV2ImportExtract(
       status: 0,
       code: 'network_error',
       message: error instanceof Error ? error.message : 'Network error during AI extraction.',
+    };
+  } finally {
+    clearTimeout(timer);
+    deps?.signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
+export async function requestListeningV2PdfPageOcr(
+  input: {
+    readonly pageNumber: number;
+    readonly totalPages?: number;
+    readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+    readonly imageBase64: string;
+  },
+  deps?: ListeningV2ImportExtractDeps,
+): Promise<WorkerPdfOcrResult> {
+  const base = resolveWorkerBaseUrl(deps?.workerBaseUrl);
+  const token = await resolveAuthToken(deps?.getAuthToken);
+  if (!base || !token) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'worker_unconfigured',
+      message: 'In-app AI PDF OCR requires an authenticated teacher session and configured Worker URL.',
+    };
+  }
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = deps?.timeoutMs ?? DEFAULT_LISTENING_V2_EXTRACT_TIMEOUT_MS;
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (deps?.signal?.aborted) {
+    return { ok: false, status: 0, code: 'aborted', message: 'PDF OCR cancelled.' };
+  }
+  deps?.signal?.addEventListener('abort', onParentAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const response = await fetchImpl(`${base}/api/listening-v2/import-ocr`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pageNumber: input.pageNumber,
+        ...(input.totalPages !== undefined ? { totalPages: input.totalPages } : {}),
+        mimeType: input.mimeType,
+        imageBase64: input.imageBase64,
+      }),
+      signal: controller.signal,
+    });
+    const responseText = await response.text();
+    let data: Record<string, unknown> = {};
+    if (responseText.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(responseText);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          data = parsed as Record<string, unknown>;
+        }
+      } catch {
+        data = {};
+      }
+    }
+    if (!response.ok || data.ok !== true || typeof data.text !== 'string') {
+      const code = (
+        typeof data.error === 'string' && data.error.trim()
+          ? data.error.trim()
+          : classifyHttpFallbackCode(response.status)
+      ) as ListeningV2ImportWorkerErrorCode;
+      const message =
+        typeof data.message === 'string' && data.message.trim()
+          ? data.message
+          : `AI PDF OCR failed (${code}).`;
+      return { ok: false, status: response.status, code, message };
+    }
+    const usage = parseUsage(data.usage);
+    return {
+      ok: true,
+      pageNumber: typeof data.pageNumber === 'number' ? data.pageNumber : input.pageNumber,
+      text: data.text,
+      model: typeof data.model === 'string' ? data.model : 'gateway',
+      ...(usage ? { usage } : {}),
+    };
+  } catch (error) {
+    if (timedOut) {
+      return {
+        ok: false,
+        status: 504,
+        code: 'ai_timeout',
+        message: `AI PDF OCR timed out on page ${input.pageNumber}. Retry or use External AI instead.`,
+      };
+    }
+    if (deps?.signal?.aborted) {
+      return { ok: false, status: 0, code: 'aborted', message: 'PDF OCR cancelled.' };
+    }
+    return {
+      ok: false,
+      status: 0,
+      code: 'network_error',
+      message: error instanceof Error ? error.message : 'Network error during AI PDF OCR.',
     };
   } finally {
     clearTimeout(timer);

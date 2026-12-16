@@ -26,6 +26,7 @@ const diagnostics = {
     rate_limited: 'Too many requests. Wait a moment and retry.',
     provider_rate_limited: 'Backblaze is limiting requests. Wait a moment and retry.',
     provider_unavailable: 'Backblaze is temporarily unavailable. Try again.',
+    request_timeout: 'The audio storage request timed out. Try again.',
     store_unavailable: 'External audio storage is unavailable. Try again.',
     restore_in_progress: 'Connection changes are paused during restore. Try again later.',
     playback_denied: 'The recording is unavailable for this activity.',
@@ -290,7 +291,14 @@ export interface ThcsAudioScope {
     resultId?: string;
 }
 
-export function createExternalAudioClient(origin: string, getIdToken: () => Promise<string>, fetchImpl = fetch) {
+export const EXTERNAL_AUDIO_REQUEST_TIMEOUT_MS = 30_000;
+
+export function createExternalAudioClient(
+    origin: string,
+    getIdToken: () => Promise<string>,
+    fetchImpl = fetch,
+    requestTimeoutMs = EXTERNAL_AUDIO_REQUEST_TIMEOUT_MS,
+) {
     const endpoint = localOrigin(origin) ?? productionWorkerOrigin(origin) ?? spareWorkerOrigin(origin);
     const fixtureOrigin = import.meta.env.VITE_EXTERNAL_AUDIO_BROWSER_MEDIA === 'enabled'
         && endpoint === resolveAudioCourseOrigin() ? endpoint ?? undefined : undefined;
@@ -298,26 +306,64 @@ export function createExternalAudioClient(origin: string, getIdToken: () => Prom
         action: string, input: object, schema: z.ZodType<Result>, signal?: AbortSignal,
     ): Promise<Result> {
         if (!endpoint) throw new ExternalAudioRequestError('store_unavailable');
+        if (signal?.aborted) throw new ExternalAudioRequestError('store_unavailable');
+        const controller = new AbortController();
+        let timedOut = false;
+        const onCallerAbort = () => controller.abort();
+        if (signal) {
+            signal.addEventListener('abort', onCallerAbort, { once: true });
+        }
+        const timeoutId = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, requestTimeoutMs);
+        let onCombinedAbort: (() => void) | null = null;
         try {
-            const idToken = await getIdToken();
-            if (!idToken) throw new ExternalAudioRequestError('teacher_required');
-            if (signal?.aborted) throw new ExternalAudioRequestError('store_unavailable');
-            const response = await fetchImpl(`${endpoint}/external-audio/${action}`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-                body: JSON.stringify(input), signal, cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+            const abortPromise = new Promise<never>((_, reject) => {
+                onCombinedAbort = () => {
+                    reject(new ExternalAudioRequestError(timedOut ? 'request_timeout' : 'store_unavailable'));
+                };
+                if (controller.signal.aborted) {
+                    onCombinedAbort();
+                    return;
+                }
+                controller.signal.addEventListener('abort', onCombinedAbort, { once: true });
             });
-            if (response.status === 401 || response.status === 403) throw new ExternalAudioRequestError('teacher_required');
-            const body: unknown = await response.json();
-            if (!response.ok) {
-                const code = z.object({ error: z.unknown() }).safeParse(body);
-                throw new ExternalAudioRequestError(code.success && isDiagnostic(code.data.error) ? code.data.error : 'store_unavailable');
-            }
-            const parsed = schema.safeParse(body);
-            if (!parsed.success) throw new ExternalAudioRequestError('store_unavailable');
-            return parsed.data;
+            const work = (async (): Promise<Result> => {
+                const idToken = await getIdToken();
+                if (!idToken) throw new ExternalAudioRequestError('teacher_required');
+                if (controller.signal.aborted) {
+                    throw new ExternalAudioRequestError(timedOut ? 'request_timeout' : 'store_unavailable');
+                }
+                const response = await fetchImpl(`${endpoint}/external-audio/${action}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+                    body: JSON.stringify(input), signal: controller.signal, cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+                });
+                if (response.status === 401 || response.status === 403) throw new ExternalAudioRequestError('teacher_required');
+                const body: unknown = await response.json();
+                if (!response.ok) {
+                    const code = z.object({ error: z.unknown() }).safeParse(body);
+                    throw new ExternalAudioRequestError(code.success && isDiagnostic(code.data.error) ? code.data.error : 'store_unavailable');
+                }
+                const parsed = schema.safeParse(body);
+                if (!parsed.success) throw new ExternalAudioRequestError('store_unavailable');
+                return parsed.data;
+            })();
+            // Prevent unhandled rejection if abortPromise wins the race before fetch rejects.
+            work.catch(() => undefined);
+            return await Promise.race([work, abortPromise]);
         } catch (error) {
             if (error instanceof ExternalAudioRequestError) throw error;
+            if (timedOut) throw new ExternalAudioRequestError('request_timeout');
             throw new ExternalAudioRequestError('store_unavailable');
+        } finally {
+            clearTimeout(timeoutId);
+            if (signal) {
+                signal.removeEventListener('abort', onCallerAbort);
+            }
+            if (onCombinedAbort) {
+                controller.signal.removeEventListener('abort', onCombinedAbort);
+            }
         }
     }
     return {

@@ -239,7 +239,7 @@
 .tg-filter-popover {
     position: fixed;
     z-index: 65;
-    inline-size: min(312px, calc(100vw - 24px));
+    inline-size: min(312px, calc(100dvw - 24px));
     display: flex;
     flex-direction: column;
     border: 1px solid var(--teacher-border-strong, #d7d3c6);
@@ -674,6 +674,33 @@
     color: var(--teacher-dim, #77786d);
 }
 
+.tg-student-name--link {
+    display: inline-block;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    font-family: inherit;
+    line-height: 1.35;
+    text-align: start;
+    cursor: pointer;
+    text-decoration: none;
+    transition: color 0.14s ease, text-decoration-color 0.14s ease;
+}
+
+.tg-student-name--link:hover {
+    color: var(--teacher-accent, #3f6a58);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1.5px;
+}
+
+.tg-student-name--link:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+    color: var(--teacher-accent, #3f6a58);
+}
+
 .tg-prompt-title {
     margin-block-start: 2px;
     font-size: var(--teacher-meta-size, 0.8125rem);
@@ -999,6 +1026,33 @@
     color: var(--teacher-muted, #63685e);
 }
 
+.tg-inspector-student-link {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 4px;
+    min-block-size: 28px;
+    padding: 4px 8px;
+    margin-inline-start: -8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--teacher-accent, #3f6a58);
+    font: 600 var(--teacher-meta-size, 0.8125rem)/1.2 var(--teacher-sans, system-ui, sans-serif);
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tg-inspector-student-link:hover {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: #2f5445;
+}
+
+.tg-inspector-student-link:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
 .tg-inspector-badges {
     display: flex;
     flex-wrap: wrap;
@@ -1132,7 +1186,7 @@
 }
 
 /* Compact desktop split view when inspector is docked beside the sheet (1120px–1279px) */
-@container teacher-workspace (max-width: 1279px) {
+@container teacher-workspace (min-width: 1120px) and (max-width: 1279px) {
     .teacher-archetype-ledger-stage[data-inspector-open="true"] .tg-ledger-head {
         display: none;
     }
@@ -1199,6 +1253,16 @@
         block-size: 44px;
     }
 
+    .tg-student-name--link {
+        min-inline-size: 44px;
+        min-block-size: 44px;
+        padding-block: 11px;
+    }
+
+    .tg-inspector-student-link {
+        min-block-size: 44px;
+    }
+
     .tg-thcs-row {
         flex-direction: column;
         align-items: stretch;
@@ -1244,14 +1308,23 @@
 @media (pointer: coarse) {
     .tg-cta-btn,
     .tg-icon-btn,
-    .tg-filter-trigger {
+    .tg-filter-trigger,
+    .tg-inspector-student-link {
         min-block-size: 44px;
+    }
+
+    .tg-student-name--link {
+        min-inline-size: 44px;
+        min-block-size: 44px;
+        padding-block: 11px;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .tg-filter-group__chevron,
     .tg-inspector-cta__arrow,
+    .tg-inspector-student-link,
+    .tg-student-name--link,
     .tg-row::before,
     .tg-cta-btn,
     .teacher-floating-action.tg-import-action {

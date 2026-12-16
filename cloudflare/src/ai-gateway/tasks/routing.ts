@@ -1,10 +1,11 @@
 export const TOKENS_PER_BYTE = 0.5;
 export const INBOUND_MAX_BYTES = 180_000;
+export const INBOUND_MULTIMODAL_MAX_BYTES = 300_000;
 export const RELAY_MAX_BYTES = 320_000;
 
 export type ProviderName = 'groq' | 'workers-ai' | 'gemini';
 export type DailyResetWindow = 'pacific-midnight' | 'utc-midnight';
-export type RouteName = 'light' | 'heavy' | 'heavyThenLight' | 'listeningImport';
+export type RouteName = 'light' | 'heavy' | 'heavyThenLight' | 'listeningImport' | 'listeningPdfOcr';
 export type ModelId =
   | 'groq/qwen3.8-27b'
   | 'cf/gemma-4-26b-a4b-it'
@@ -87,6 +88,10 @@ export const routes: Readonly<Record<RouteName, readonly ModelId[]>> = Object.fr
     'groq/qwen3.8-27b',
   ] as const),
   listeningImport: Object.freeze(['cf/gemma-4-26b-a4b-it'] as const),
+  listeningPdfOcr: Object.freeze([
+    'gemini/gemini-3.5-flash-lite',
+    'cf/gemma-4-26b-a4b-it',
+  ] as const),
 });
 
 export const MODEL_IDS: readonly ModelId[] = Object.freeze(

@@ -217,8 +217,15 @@ export async function routeAiTask<TInput = unknown>(
     routesRegistry = defaultRoutes,
   } = options;
 
-  const renderedBytes = utf8ByteLength(prompt.system) + utf8ByteLength(prompt.user);
-  const estimatedInputTokens = Math.ceil(renderedBytes * TOKENS_PER_BYTE);
+  const TOKENS_PER_IMAGE = 1_024;
+  const textBytes = utf8ByteLength(prompt.system) + utf8ByteLength(prompt.user);
+  const imageBytes = (prompt.images ?? []).reduce(
+    (sum, img) => sum + utf8ByteLength(img.mimeType) + utf8ByteLength(img.data),
+    0,
+  );
+  const renderedBytes = textBytes + imageBytes;
+  const estimatedInputTokens =
+    Math.ceil(textBytes * TOKENS_PER_BYTE) + (prompt.images?.length ?? 0) * TOKENS_PER_IMAGE;
 
   const fullRouteIds = routesRegistry[task.route] ?? [];
   const fullRouteProfiles: ModelProfile[] = [];

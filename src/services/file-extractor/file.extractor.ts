@@ -130,6 +130,175 @@ async function extractDocx(file: File, options?: ExtractTextOptions): Promise<Re
   }
 }
 
+const SCANNED_PDF_MIN_TEXT_CHARS_WITH_IMAGE = 60;
+
+export interface PdfPageTextLayerInspection {
+  readonly pageNumber: number;
+  readonly text: string;
+  readonly nonWhitespaceCharCount: number;
+  readonly hasImageContent: boolean;
+  readonly needsOcr: boolean;
+}
+
+export interface PdfTextLayerInspection {
+  readonly pageCount: number;
+  readonly pages: readonly PdfPageTextLayerInspection[];
+}
+
+function buildStructuredPdfPageText(items: any[]): string {
+  if (items.length === 0) return '';
+
+  // Build structured text using Y-coordinate analysis
+  const lines: string[] = [];
+  let currentLine = '';
+  let lastY: number | null = null;
+  let lastItemEndX = 0;
+  let lastFontSize = 0;
+
+  for (const item of items) {
+    if (!item.str && !item.hasEOL) continue;
+
+    // Extract position from transform matrix [scaleX, skewX, skewY, scaleY, x, y]
+    const y = item.transform ? item.transform[5] : null;
+    const x = item.transform ? item.transform[4] : 0;
+    const fontSize = item.transform ? Math.abs(item.transform[3]) : 12;
+    const itemWidth = item.width || 0;
+
+    if (lastY === null) {
+      // First item
+      currentLine = item.str || '';
+      lastY = y;
+      lastItemEndX = x + itemWidth;
+      lastFontSize = fontSize;
+      continue;
+    }
+
+    if (y === null) {
+      // No position data, just append
+      currentLine += item.str || '';
+      continue;
+    }
+
+    // Calculate Y distance (PDF Y increases upward, so same-line items have ~same Y)
+    const yDiff = Math.abs(y - lastY);
+    // Use font size as reference for line height detection
+    const lineHeight = Math.max(fontSize, lastFontSize, 10);
+
+    if (yDiff < lineHeight * 0.3) {
+      // Same line - check if we need a space between items
+      const gap = x - lastItemEndX;
+      if (gap > fontSize * 0.3 && currentLine.length > 0 && !currentLine.endsWith(' ')) {
+        currentLine += ' ';
+      }
+      currentLine += item.str || '';
+    } else if (yDiff < lineHeight * 1.8) {
+      // New line (small gap) - within same paragraph
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+      }
+      currentLine = item.str || '';
+    } else {
+      // New paragraph (large gap) - add empty line separator
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+      }
+      lines.push(''); // Empty line = paragraph break
+      currentLine = item.str || '';
+    }
+
+    lastY = y;
+    lastItemEndX = x + itemWidth;
+    lastFontSize = fontSize;
+  }
+
+  // Don't forget the last line
+  if (currentLine.trim()) {
+    lines.push(currentLine.trim());
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Inspects every page of a PDF file for selectable text layers and embedded images,
+ * flagging image-only / scanned pages that require AI OCR.
+ */
+export async function inspectPdfTextLayers(file: File): Promise<Result<PdfTextLayerInspection>> {
+  if (!file) {
+    return { success: false, error: 'No file provided' };
+  }
+  const maxSize = getMaxFileSize();
+  if (file.size > maxSize) {
+    return {
+      success: false,
+      error: `File size (${(file.size / 1024 / 1024).toFixed(2)}MB) exceeds maximum allowed size (10MB)`,
+    };
+  }
+  try {
+    const [pdfjsLib, workerModule] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerModule.default;
+
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const ops = (pdfjsLib as { OPS?: Record<string, number> }).OPS;
+    const imageOpCodes = new Set<number>(
+      [ops?.paintImageXObject, ops?.paintInlineImageXObject, ops?.paintImageMaskXObject].filter(
+        (code): code is number => typeof code === 'number',
+      ),
+    );
+
+    try {
+      const pages: PdfPageTextLayerInspection[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const textContent = await page.getTextContent();
+        const text = buildStructuredPdfPageText(textContent.items as any[]);
+        const nonWhitespaceCharCount = text.replace(/\s+/g, '').length;
+
+        let hasImageContent = false;
+        if (typeof page.getOperatorList === 'function' && imageOpCodes.size > 0) {
+          try {
+            const operatorList = await page.getOperatorList();
+            if (Array.isArray(operatorList?.fnArray)) {
+              hasImageContent = operatorList.fnArray.some((op: number) => imageOpCodes.has(op));
+            }
+          } catch {
+            hasImageContent = false;
+          }
+        }
+
+        const needsOcr =
+          nonWhitespaceCharCount === 0
+          || (nonWhitespaceCharCount < SCANNED_PDF_MIN_TEXT_CHARS_WITH_IMAGE && hasImageContent);
+        pages.push({ pageNumber, text, nonWhitespaceCharCount, hasImageContent, needsOcr });
+      }
+      if (pages.length === 0) {
+        return { success: false, error: 'No pages found in PDF file' };
+      }
+      return { success: true, data: { pageCount: pages.length, pages } };
+    } finally {
+      const destroyable = pdf as { destroy?: () => Promise<void> };
+      if (typeof destroyable.destroy === 'function') {
+        await destroyable.destroy().catch(() => undefined);
+      }
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Cannot find module')) {
+      return {
+        success: false,
+        error: 'PDF support requires the "pdfjs-dist" package. Please install it: npm install pdfjs-dist',
+      };
+    }
+    return {
+      success: false,
+      error: `Failed to extract PDF: ${error instanceof Error ? error.message : 'Unknown error'}`,
+    };
+  }
+}
+
 /**
  * Extract text from a PDF file using pdf.js
  * 
@@ -168,79 +337,7 @@ async function extractPdf(file: File): Promise<Result<string>> {
       textPromises.push(
         pdf.getPage(pageNum).then(async (page) => {
           const textContent = await page.getTextContent();
-          const items = textContent.items as any[];
-
-          if (items.length === 0) return '';
-
-          // Build structured text using Y-coordinate analysis
-          const lines: string[] = [];
-          let currentLine = '';
-          let lastY: number | null = null;
-          let lastItemEndX = 0;
-          let lastFontSize = 0;
-
-          for (const item of items) {
-            if (!item.str && !item.hasEOL) continue;
-
-            // Extract position from transform matrix [scaleX, skewX, skewY, scaleY, x, y]
-            const y = item.transform ? item.transform[5] : null;
-            const x = item.transform ? item.transform[4] : 0;
-            const fontSize = item.transform ? Math.abs(item.transform[3]) : 12;
-            const itemWidth = item.width || 0;
-
-            if (lastY === null) {
-              // First item
-              currentLine = item.str || '';
-              lastY = y;
-              lastItemEndX = x + itemWidth;
-              lastFontSize = fontSize;
-              continue;
-            }
-
-            if (y === null) {
-              // No position data, just append
-              currentLine += item.str || '';
-              continue;
-            }
-
-            // Calculate Y distance (PDF Y increases upward, so same-line items have ~same Y)
-            const yDiff = Math.abs(y - lastY);
-            // Use font size as reference for line height detection
-            const lineHeight = Math.max(fontSize, lastFontSize, 10);
-
-            if (yDiff < lineHeight * 0.3) {
-              // Same line - check if we need a space between items
-              const gap = x - lastItemEndX;
-              if (gap > fontSize * 0.3 && currentLine.length > 0 && !currentLine.endsWith(' ')) {
-                currentLine += ' ';
-              }
-              currentLine += item.str || '';
-            } else if (yDiff < lineHeight * 1.8) {
-              // New line (small gap) - within same paragraph
-              if (currentLine.trim()) {
-                lines.push(currentLine.trim());
-              }
-              currentLine = item.str || '';
-            } else {
-              // New paragraph (large gap) - add empty line separator
-              if (currentLine.trim()) {
-                lines.push(currentLine.trim());
-              }
-              lines.push(''); // Empty line = paragraph break
-              currentLine = item.str || '';
-            }
-
-            lastY = y;
-            lastItemEndX = x + itemWidth;
-            lastFontSize = fontSize;
-          }
-
-          // Don't forget the last line
-          if (currentLine.trim()) {
-            lines.push(currentLine.trim());
-          }
-
-          return lines.join('\n');
+          return buildStructuredPdfPageText(textContent.items as any[]);
         })
       );
     }

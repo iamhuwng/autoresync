@@ -431,6 +431,7 @@
 .hw-sel-dot:focus-visible,
 .hw-class-card:focus-visible,
 .hw-dir-row:focus-visible,
+.hw-roster-student-trigger:focus-visible,
 .hw-stu-card__title-btn:focus-visible {
     outline: 2px solid var(--hw-sage, #3f6a58);
     outline-offset: 2px;
@@ -964,77 +965,54 @@
 .hw-agenda-list {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 0;
+    border-top: 1px solid rgba(28, 36, 33, 0.065);
 }
 
-/* Warm-Matte Teacher Editorial Row Cards with Semantic Left Accent Stripe */
+/* Warm-Matte Operational Hairline Ledger Rows */
 .hw-agenda-item {
     position: relative;
-    padding: 13px 15px 12px 16px;
-    border-width: 1px 1px 1px 3px;
-    border-style: solid;
-    border-color: var(--teacher-border, #e7e3d8);
-    border-left-color: var(--hw-sage);
-    border-radius: 10px;
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(28, 36, 33, 0.03);
+    padding: 13px 6px;
+    border: 0;
+    border-bottom: 1px solid rgba(28, 36, 33, 0.065);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     display: block;
-    transition: background-color 140ms var(--hw-ease), border-color 140ms var(--hw-ease), box-shadow 140ms var(--hw-ease);
+    transition: background-color 140ms var(--hw-ease);
 }
 
-.hw-agenda-item--due {
-    background: #ffffff;
-    border-color: #dfe5dc;
-    border-left-color: var(--hw-sage);
+.hw-agenda-item:last-child {
+    border-bottom: 0;
 }
 
 .hw-agenda-item--due:hover {
-    background: #f8fbf7;
-    border-color: rgba(63, 106, 88, 0.34);
-    border-left-color: var(--hw-sage);
-    box-shadow: 0 3px 10px rgba(38, 61, 49, 0.06);
+    background: var(--hw-wash-subtle);
 }
 
 .hw-agenda-item--soon {
-    background: #fffdf9;
-    border-color: #ecdecb;
-    border-left-color: var(--hw-ochre);
+    background: rgba(198, 131, 71, 0.018);
 }
 
 .hw-agenda-item--soon:hover {
-    background: #fdf7ee;
-    border-color: rgba(198, 131, 71, 0.42);
-    border-left-color: var(--hw-ochre);
-    box-shadow: 0 3px 10px rgba(140, 74, 47, 0.07);
+    background: rgba(198, 131, 71, 0.045);
 }
 
 .hw-agenda-item--overdue {
-    background: #fdf9f8;
-    border-color: #ecd9d5;
-    border-left-color: #b55347;
+    background: rgba(154, 61, 52, 0.018);
 }
 
 .hw-agenda-item--overdue:hover {
-    background: #fbf2f0;
-    border-color: rgba(154, 61, 52, 0.34);
-    border-left-color: var(--hw-red-ink);
-    box-shadow: 0 3px 10px rgba(154, 61, 52, 0.07);
-}
-
-.hw-agenda-item--done {
-    background: #f8fbf7;
-    border-color: #d7e4d4;
-    border-left-color: var(--hw-sage);
+    background: rgba(154, 61, 52, 0.042);
 }
 
 .hw-agenda-item--done:hover {
-    background: #f2f7f0;
-    border-color: rgba(63, 106, 88, 0.36);
+    background: rgba(63, 106, 88, 0.035);
 }
 
 .hw-agenda-item__content {
     display: grid;
-    gap: 9px;
+    gap: 6px;
     min-width: 0;
 }
 
@@ -1051,137 +1029,41 @@
 }
 
 .hw-agenda-item__title-wrap .hw-title-trigger {
-    font-weight: 620;
+    font-weight: 600;
     font-size: 0.94rem;
     line-height: 1.38;
     color: var(--hw-ink);
 }
 
-.hw-agenda-due-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 0.74rem;
-    font-weight: 620;
-    line-height: 1.25;
-    white-space: nowrap;
+.hw-agenda-due-status {
     flex: none;
-    font-variant-numeric: tabular-nums;
-}
-
-.hw-agenda-due-badge--red {
-    background: #f6e4e1;
-    border: 1px solid rgba(154, 61, 52, 0.18);
-    color: #8f332a;
-}
-
-.hw-agenda-due-badge--warm {
-    background: #f6eadb;
-    border: 1px solid rgba(198, 131, 71, 0.26);
-    color: #824426;
-}
-
-.hw-agenda-due-badge--sage {
-    background: var(--teacher-accent-soft, #e7f0e4);
-    border: 1px solid rgba(63, 106, 88, 0.2);
-    color: var(--teacher-section-ink, #263d31);
-}
-
-.hw-agenda-due-badge--neutral {
-    background: var(--teacher-subtle, #f3f1ea);
-    border: 1px solid var(--teacher-border, #e7e3d8);
-    color: var(--teacher-muted, #63685e);
+    padding-top: 2px;
+    font-size: 0.76rem;
 }
 
 .hw-agenda-item__context {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 7px 8px;
+    gap: 4px 7px;
     min-width: 0;
-}
-
-.hw-recipient-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 9px;
-    border-radius: 6px;
-    font-size: 0.77rem;
-    font-weight: 600;
-    line-height: 1.35;
-    max-width: 240px;
-    min-width: 0;
-}
-
-.hw-recipient-chip.is-class {
-    background: #eaf1e8;
-    border: 1px solid rgba(63, 106, 88, 0.2);
-    color: #254132;
-}
-
-.hw-recipient-chip.is-student {
-    background: #f3ece1;
-    border: 1px solid rgba(140, 74, 47, 0.18);
-    color: #5c422c;
-}
-
-.hw-recipient-chip__icon {
-    flex: none;
-}
-
-.hw-recipient-chip__text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.hw-material-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: #f2efe7;
-    border: 1px solid #e4dfd3;
-    color: #4d554f;
-    font-size: 0.73rem;
-    font-weight: 560;
-    line-height: 1.35;
-    white-space: nowrap;
-}
-
-.hw-score-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: #f5f3ec;
-    border: 1px solid #e6e2d7;
-    font-size: 0.75rem;
-    color: var(--hw-ink-sec);
-    font-variant-numeric: tabular-nums;
-}
-
-.hw-score-chip strong {
-    color: var(--hw-ink);
-    font-weight: 650;
-}
-
-.hw-score-chip__range {
+    font-size: 0.8rem;
     color: var(--hw-ink-muted);
+}
+
+.hw-agenda-material {
+    color: var(--hw-ink-muted);
+    font-size: 0.79rem;
+    white-space: nowrap;
 }
 
 .hw-agenda-item__footer {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px 14px;
+    gap: 8px 14px;
     flex-wrap: wrap;
-    padding-top: 9px;
-    border-top: 1px solid rgba(28, 36, 33, 0.065);
+    padding-top: 3px;
 }
 
 .hw-agenda-progress-cluster {
@@ -1215,10 +1097,19 @@
 .hw-score-whisper {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-size: 0.79rem;
     color: var(--hw-ink-sec);
     font-variant-numeric: tabular-nums;
+}
+
+.hw-score-whisper strong {
+    color: var(--hw-ink);
+    font-weight: 620;
+}
+
+.hw-score-whisper__range {
+    color: var(--hw-ink-muted);
 }
 
 .hw-progress-inline {
@@ -1246,10 +1137,9 @@
 }
 
 .hw-bar-track--agenda {
-    width: 72px;
-    height: 6px;
-    background: #e6e1d5;
-    box-shadow: inset 0 0 0 1px rgba(28, 36, 33, 0.08);
+    width: 64px;
+    height: 4px;
+    background: var(--hw-track);
 }
 
 .hw-bar-track--ledger {
@@ -1282,40 +1172,34 @@
 .hw-agenda-actions {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex-wrap: wrap;
     margin-inline-start: auto;
 }
 
 .hw-agenda-action-btn {
-    min-height: 30px;
-    padding: 0 10px;
-    border-radius: 8px;
-    border: 1px solid #d9d3c5;
-    background: #ffffff;
-    color: var(--hw-ink);
+    min-height: 28px;
+    padding: 0 9px;
+    border-radius: 7px;
     font-size: 0.76rem;
-    font-weight: 580;
-    box-shadow: 0 1px 2px rgba(28, 36, 33, 0.035);
+    font-weight: 560;
+    color: var(--hw-ink-sec);
 }
 
 .hw-agenda-action-btn:hover:not(:disabled) {
-    background: var(--teacher-subtle, #f3f1ea);
-    border-color: #c2bba9;
-    color: var(--hw-ink);
+    border-color: rgba(28, 36, 33, 0.09);
 }
 
 .hw-agenda-open-btn {
-    background: var(--teacher-accent-soft, #e7f0e4);
-    border-color: rgba(63, 106, 88, 0.28);
-    color: var(--teacher-section-ink, #263d31);
-    font-weight: 620;
+    padding: 0 10px;
+    color: var(--hw-sage);
+    font-weight: 600;
 }
 
 .hw-agenda-open-btn:hover:not(:disabled) {
-    background: var(--hw-sage);
-    border-color: var(--hw-sage);
-    color: #fffefa;
+    background: var(--hw-sage-wash-hi);
+    border-color: transparent;
+    color: #264438;
 }
 
 /* Floating Frosted-Glass Calendar Rail (LisV2 Sidebar Craft) */
@@ -2170,11 +2054,13 @@
     color: var(--teacher-dim, #77786d);
 }
 
-/* Selected Class Workspace */
+/* Selected Class Workspace — 2-Column Assignments + Roster Split */
 
 .hw-class-workspace {
     display: grid;
-    gap: 14px;
+    gap: 16px;
+    min-width: 0;
+    container: hw-class-workspace / inline-size;
 }
 
 .hw-class-workspace__head {
@@ -2223,19 +2109,87 @@
     color: var(--teacher-heading, #384a3b);
 }
 
-.hw-class-workspace__controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+.hw-class-split-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.48fr) minmax(300px, 0.92fr);
+    gap: 20px;
+    align-items: start;
+    min-width: 0;
 }
 
-.hw-class-workspace__search {
+.hw-class-assignments-panel {
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+    container: hw-assignments-panel / inline-size;
+}
+
+.hw-class-roster-panel {
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(28, 36, 33, 0.075);
+    background: var(--teacher-canvas, #faf8f3);
+    container: hw-roster-panel / inline-size;
+}
+
+.hw-class-panel-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 32px;
+}
+
+.hw-class-panel-head__title {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.hw-class-roster-panel__search {
+    display: grid;
+    gap: 6px;
+}
+
+.hw-class-roster-panel__search .hw-search-field {
+    min-width: 0;
+}
+
+.hw-class-roster-panel__search .hw-search-field__input {
+    background: rgba(255, 255, 255, 0.8);
+    border-color: rgba(28, 36, 33, 0.075);
+    min-height: 34px;
+    font-size: 0.82rem;
+}
+
+.hw-class-roster-panel__note {
+    font-size: 0.74rem;
+    line-height: 1.35;
+}
+
+.hw-empty-state--compact {
+    padding: 24px 14px;
+    margin-top: 4px;
+}
+
+.hw-class-assignments-table thead th,
+.hw-class-assignments-table td {
+    padding-inline: 8px;
+}
+
+.hw-class-assignments-table .hw-class-col-due,
+.hw-class-assignments-table .hw-class-col-status,
+.hw-class-assignments-table .hw-class-col-progress {
+    white-space: nowrap;
 }
 
 .hw-roster-row {
@@ -2255,9 +2209,25 @@
     min-width: 0;
 }
 
-.hw-student-cell__name {
-    color: var(--teacher-ink, #2f3831);
+.hw-roster-student-trigger {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    text-align: left;
+    font: 600 0.875rem/1.32 var(--teacher-sans, system-ui, sans-serif);
+    color: var(--hw-ink);
+    cursor: pointer;
     overflow-wrap: anywhere;
+    border-radius: 4px;
+    transition: color 120ms ease;
+}
+
+.hw-roster-row:hover .hw-roster-student-trigger,
+.hw-roster-student-trigger:hover,
+.hw-roster-student-trigger:focus-visible,
+.hw-roster-row.is-selected .hw-roster-student-trigger {
+    color: var(--hw-sage);
 }
 
 .hw-dir-row__title-wrap {
@@ -2472,10 +2442,158 @@
 
 /* ── Responsive Breakpoints ──────────────────────────────────────────────── */
 
+@container hw-class-workspace (max-width: 880px) {
+    .hw-class-split-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+    }
+}
+
+@container hw-assignments-panel (max-width: 560px) {
+    .hw-class-assignments-panel .hw-table-wrap {
+        overflow-x: visible;
+    }
+
+    .hw-class-assignments-table,
+    .hw-class-assignments-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .hw-class-assignments-table thead {
+        display: none;
+    }
+
+    .hw-class-assignments-table .hw-ledger-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            'primary act'
+            'meta1 meta2'
+            'meta3 meta3';
+        align-items: center;
+        gap: 6px 10px;
+        padding: 12px 4px;
+        border-bottom: 1px solid rgba(28, 36, 33, 0.065);
+        background: transparent;
+    }
+
+    .hw-class-assignments-table .hw-ledger-row:last-child {
+        border-bottom: 0;
+    }
+
+    .hw-class-assignments-table .hw-ledger-row td {
+        display: block;
+        padding: 0;
+        border-bottom: 0;
+        background: transparent !important;
+        min-width: 0;
+        white-space: normal;
+    }
+
+    .hw-class-assignments-table .hw-class-col-title { grid-area: primary; }
+    .hw-class-assignments-table .hw-ledger-table__act-col { grid-area: act; width: auto; text-align: right; }
+    .hw-class-assignments-table .hw-class-col-due { grid-area: meta1; font-size: 0.8rem; color: var(--hw-ink-sec); }
+    .hw-class-assignments-table .hw-class-col-status { grid-area: meta2; justify-self: end; }
+    .hw-class-assignments-table .hw-class-col-progress { grid-area: meta3; font-size: 0.8rem; color: var(--hw-ink-sec); }
+}
+
+@container hw-roster-panel (max-width: 560px) {
+    .hw-roster-table-wrap {
+        overflow-x: visible;
+    }
+
+    .hw-roster-table,
+    .hw-roster-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .hw-roster-table thead {
+        display: none;
+    }
+
+    .hw-roster-table .hw-roster-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            'student score'
+            'completed overdue';
+        align-items: center;
+        gap: 6px 10px;
+        padding: 10px 8px;
+        margin-bottom: 0;
+        border: 0;
+        border-bottom: 1px solid rgba(28, 36, 33, 0.065);
+        border-radius: 8px;
+        background: transparent;
+        transition: background-color 120ms var(--hw-ease);
+    }
+
+    .hw-roster-table .hw-roster-row:last-child {
+        border-bottom: 0;
+    }
+
+    .hw-roster-table .hw-roster-row:hover {
+        background: rgba(28, 36, 33, 0.032);
+    }
+
+    .hw-roster-table .hw-roster-row.is-selected {
+        background: var(--hw-sage-wash);
+    }
+
+    .hw-roster-table .hw-roster-row td {
+        display: block;
+        padding: 0;
+        border-bottom: 0;
+        background: transparent !important;
+        min-width: 0;
+        white-space: normal;
+    }
+
+    .hw-roster-table .hw-roster-col-student {
+        grid-area: student;
+    }
+
+    .hw-roster-table .hw-roster-col-score {
+        grid-area: score;
+        justify-self: end;
+        align-self: start;
+        padding-top: 2px;
+    }
+
+    .hw-roster-table .hw-roster-col-completed {
+        grid-area: completed;
+        padding-inline-start: 42px;
+    }
+
+    .hw-roster-table .hw-roster-col-overdue {
+        grid-area: overdue;
+        justify-self: end;
+    }
+
+    .hw-roster-table .hw-roster-col-overdue > .hw-dim::before {
+        content: 'Overdue: ';
+    }
+}
+
+@container hw-roster-panel (max-width: 340px) {
+    .hw-roster-table .hw-roster-col-completed {
+        padding-inline-start: 0;
+    }
+}
+
 @container teacher-workspace (max-width: 1080px) {
     .hw-today-layout {
         grid-template-columns: minmax(0, 1.35fr) minmax(248px, 276px);
         gap: 20px;
+    }
+}
+
+@container teacher-workspace (max-width: 1020px) {
+    .hw-class-split-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
     }
 }
 
@@ -2598,8 +2716,7 @@
         opacity: 0.72;
     }
 
-    /* Roster & Class Assignments stacked editorial cards */
-    .hw-roster-table .hw-ledger-row,
+    /* Class Assignments stacked editorial rows */
     .hw-class-assignments-table .hw-ledger-row {
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
@@ -2609,25 +2726,66 @@
         align-items: center;
     }
 
-    .hw-roster-table .hw-roster-col-student,
     .hw-class-assignments-table .hw-class-col-title {
         grid-area: primary;
     }
 
-    .hw-roster-table .hw-roster-col-completed,
     .hw-class-assignments-table .hw-class-col-due {
         grid-area: meta1;
     }
 
-    .hw-roster-table .hw-roster-col-overdue,
     .hw-class-assignments-table .hw-class-col-status {
         grid-area: meta2;
         justify-self: end;
     }
 
-    .hw-roster-table .hw-roster-col-score,
     .hw-class-assignments-table .hw-class-col-progress {
         grid-area: meta3;
+    }
+
+    /* Keep Roster rows as quiet hairline rows inside the bordered side module */
+    .hw-roster-table .hw-ledger-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            'student score'
+            'completed overdue';
+        align-items: center;
+        gap: 6px 10px;
+        padding: 10px 8px;
+        margin-bottom: 0;
+        border: 0;
+        border-bottom: 1px solid rgba(28, 36, 33, 0.065);
+        border-radius: 8px;
+        background: transparent;
+    }
+
+    .hw-roster-table .hw-ledger-row:last-child {
+        border-bottom: 0;
+    }
+
+    .hw-roster-table .hw-ledger-row.is-selected {
+        background: var(--hw-sage-wash);
+        border-color: transparent;
+    }
+
+    .hw-roster-table .hw-roster-col-student {
+        grid-area: student;
+    }
+
+    .hw-roster-table .hw-roster-col-score {
+        grid-area: score;
+        justify-self: end;
+        align-self: start;
+        padding-top: 2px;
+    }
+
+    .hw-roster-table .hw-roster-col-completed {
+        grid-area: completed;
+    }
+
+    .hw-roster-table .hw-roster-col-overdue {
+        grid-area: overdue;
+        justify-self: end;
     }
 
     .hw-row-recovery-actions {
@@ -2705,13 +2863,19 @@
     }
 
     .hw-agenda-item {
-        padding: 12px 12px 12px 13px;
+        padding: 13px 2px;
     }
 
     .hw-ws-btn,
     .hw-icon-btn,
     .hw-ws-segmented__btn {
         min-height: 44px;
+    }
+
+    .hw-roster-student-trigger {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
     }
 
     .hw-icon-btn {
@@ -2738,6 +2902,13 @@
     .hw-agenda-action-btn {
         flex: 1 1 auto;
         min-height: 44px;
+        border-color: rgba(28, 36, 33, 0.1);
+        background: rgba(255, 255, 255, 0.78);
+    }
+
+    .hw-agenda-open-btn {
+        border-color: transparent;
+        background: var(--hw-sage-wash);
     }
 
     .hw-dir-row {
@@ -2783,6 +2954,12 @@
     .hw-agenda-disclosure__btn {
         min-height: 44px;
     }
+
+    .hw-roster-student-trigger {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2796,7 +2973,9 @@
     .hw-layer-plate,
     .hw-layer-tab,
     .hw-layer-tab__diamond,
-    .hw-agenda-item {
+    .hw-agenda-item,
+    .hw-roster-table .hw-roster-row,
+    .hw-roster-student-trigger {
         transition: none;
     }
 }

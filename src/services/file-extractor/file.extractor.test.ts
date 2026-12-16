@@ -4,6 +4,7 @@ import {
   getFileInputAccept,
   getMaxFileSize,
   getSupportedExtensions,
+  inspectPdfTextLayers,
   isFileTypeSupported,
 } from './file.extractor';
 
@@ -15,6 +16,11 @@ vi.mock('mammoth', () => ({
 vi.mock('pdfjs-dist', () => ({
   getDocument: vi.fn(),
   GlobalWorkerOptions: { workerSrc: '' },
+  OPS: {
+    paintImageXObject: 85,
+    paintInlineImageXObject: 86,
+    paintImageMaskXObject: 83,
+  },
   version: '5.4.296',
 }));
 
@@ -295,6 +301,65 @@ describe('File Extractor Service', () => {
       if (!result.success) {
         expect(result.error).toContain('Failed to extract PDF');
       }
+    });
+
+    it('inspects PDF text layers to flag image-only and sparse-text-with-image pages for AI OCR while keeping rich text pages local', async () => {
+      const pdfjsLib = await import('pdfjs-dist');
+      const richTextPage = {
+        getTextContent: vi.fn().mockResolvedValue({
+          items: [
+            createPdfTextItem('PART 1 Questions 1-10 Complete the notes below. Write ONE WORD AND/OR A NUMBER for each answer.', 0, 500),
+          ],
+        }),
+        getOperatorList: vi.fn().mockResolvedValue({ fnArray: [10, 12] }),
+      };
+      const blankScannedPage = {
+        getTextContent: vi.fn().mockResolvedValue({ items: [] }),
+        getOperatorList: vi.fn().mockResolvedValue({ fnArray: [85] }),
+      };
+      const watermarkScannedPage = {
+        getTextContent: vi.fn().mockResolvedValue({
+          items: [createPdfTextItem('Page 3', 0, 50)],
+        }),
+        getOperatorList: vi.fn().mockResolvedValue({ fnArray: [85] }),
+      };
+      const brokenOpListTextPage = {
+        getTextContent: vi.fn().mockResolvedValue({
+          items: [createPdfTextItem('Short header only', 0, 500)],
+        }),
+        getOperatorList: vi.fn().mockRejectedValue(new Error('op list unsupported')),
+      };
+      const destroy = vi.fn().mockResolvedValue(undefined);
+      const mockPDF = {
+        numPages: 4,
+        destroy,
+        getPage: vi
+          .fn()
+          .mockResolvedValueOnce(richTextPage)
+          .mockResolvedValueOnce(blankScannedPage)
+          .mockResolvedValueOnce(watermarkScannedPage)
+          .mockResolvedValueOnce(brokenOpListTextPage),
+      };
+      vi.mocked(pdfjsLib.getDocument).mockReturnValue({
+        promise: Promise.resolve(mockPDF),
+      } as any);
+
+      const file = createTextFile('mock mixed pdf', 'mixed.pdf', 'application/pdf');
+      const inspection = await inspectPdfTextLayers(file);
+      expect(inspection.success).toBe(true);
+      if (!inspection.success) return;
+      expect(inspection.data.pageCount).toBe(4);
+      expect(inspection.data.pages.map((p) => ({
+        pageNumber: p.pageNumber,
+        hasImageContent: p.hasImageContent,
+        needsOcr: p.needsOcr,
+      }))).toEqual([
+        { pageNumber: 1, hasImageContent: false, needsOcr: false },
+        { pageNumber: 2, hasImageContent: true, needsOcr: true },
+        { pageNumber: 3, hasImageContent: true, needsOcr: true },
+        { pageNumber: 4, hasImageContent: false, needsOcr: false },
+      ]);
+      expect(destroy).toHaveBeenCalledOnce();
     });
   });
 

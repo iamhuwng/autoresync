@@ -15,6 +15,7 @@
     container: teacher-workspace / size;
     block-size: 100dvh;
     overflow: auto;
+    scrollbar-gutter: stable;
     color: var(--teacher-ink);
     background: radial-gradient(ellipse 64% 48% at 92% 4%, rgba(222,235,217,.48), transparent 65%),
         radial-gradient(ellipse 56% 44% at 8% 12%, rgba(244,234,216,.38), transparent 66%), var(--teacher-canvas);

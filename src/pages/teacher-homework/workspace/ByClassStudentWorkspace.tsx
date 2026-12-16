@@ -89,7 +89,6 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
     onCreateHomework,
 }) => {
     const [search, setSearch] = useState('');
-    const [classSubView, setClassSubView] = useState<'roster' | 'ledger'>('roster');
     const [now] = useState(() => Date.now());
 
     const activeAssignments = useMemo(
@@ -306,7 +305,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
         );
     }, [normalizedSearch, rosterHealth.rows]);
 
-    // ── Level B: Full-Width Selected Class Workspace ───────────────────────
+    // ── Level B: 2-Column Selected Class Workspace ─────────────────────────
     if (selectedClass) {
         const classTitle = activeClassSummary?.className ?? selectedClass.className;
         const totalStudents = rosterHealth.rows.length || activeClassSummary?.studentCount || 0;
@@ -345,40 +344,125 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                             </div>
                         </div>
                     </div>
-
-                    <div className="hw-class-workspace__controls">
-                        <div className="hw-ws-segmented" role="group" aria-label="Class view mode">
-                            <button
-                                type="button"
-                                className="hw-ws-segmented__btn"
-                                aria-pressed={classSubView === 'roster'}
-                                onClick={() => setClassSubView('roster')}
-                            >
-                                Student Roster ({totalStudents})
-                            </button>
-                            <button
-                                type="button"
-                                className="hw-ws-segmented__btn"
-                                aria-pressed={classSubView === 'ledger'}
-                                onClick={() => setClassSubView('ledger')}
-                            >
-                                Class Assignments ({activeClassHomework.length})
-                            </button>
-                        </div>
-                        <button
-                            type="button"
-                            className="hw-icon-btn"
-                            aria-label="Refresh class roster"
-                            onClick={() => void rosterHealth.refetch()}
-                        >
-                            <IconRefresh size={15} stroke={1.8} aria-hidden="true" />
-                        </button>
-                    </div>
                 </div>
 
-                {classSubView === 'roster' ? (
-                    <>
-                        <div className="hw-class-workspace__search">
+                <div className="hw-class-split-layout">
+                    {/* Left Column (Main) — Class Assignments */}
+                    <section
+                        className="hw-class-assignments-panel"
+                        data-testid="hw-class-assignments-panel"
+                        aria-label="Class assignments"
+                    >
+                        <div className="hw-class-panel-head">
+                            <h3 className="hw-class-panel-head__title">
+                                <span>Class Assignments</span>
+                                <span className="hw-count-pill">{activeClassHomework.length}</span>
+                            </h3>
+                        </div>
+
+                        {activeClassHomework.length === 0 ? (
+                            <div className="hw-empty-state">
+                                <h4 className="hw-empty-state__title">No assignments in this class yet</h4>
+                                <p className="hw-empty-state__detail">
+                                    Assign homework to {classTitle} to track submissions here.
+                                </p>
+                                <button
+                                    type="button"
+                                    className="hw-ws-btn hw-ws-btn--primary"
+                                    onClick={onCreateHomework}
+                                >
+                                    Assign homework
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="hw-table-wrap" role="region" aria-label="Class assignments table">
+                                <table
+                                    className="hw-ledger-table hw-class-assignments-table"
+                                    data-testid="hw-class-assignments-table"
+                                >
+                                    <thead>
+                                        <tr>
+                                            <th>Assignment</th>
+                                            <th>Due Date</th>
+                                            <th>Status</th>
+                                            <th>Progress</th>
+                                            <th className="hw-ledger-table__act-col" aria-label="Open" />
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {activeClassHomework.map((hw) => {
+                                            const isBook = isBookHomeworkCompatibilityProjection(hw);
+                                            const metrics = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
+                                            const status = getHumanHomeworkStatus(hw, now, metrics);
+                                            return (
+                                                <tr key={hw.id} className="hw-ledger-row">
+                                                    <td className="hw-class-col-title">
+                                                        <div className="hw-ledger-title-block">
+                                                            <HomeworkHoverCard
+                                                                homework={hw}
+                                                                metrics={metrics}
+                                                                onOpenDetail={onOpenDetail}
+                                                            />
+                                                            <span className="hw-dim">{formatMaterialLabel(hw)}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="hw-tnum hw-class-col-due">
+                                                        {formatVietnamShortDateTime(hw.scheduling.dueDate)}
+                                                    </td>
+                                                    <td className="hw-class-col-status">
+                                                        <span className={`hw-status-ink hw-status-ink--${status.tone}`}>
+                                                            <span className={`hw-dot hw-dot--${status.tone}`} aria-hidden="true" />
+                                                            <span>{status.label}</span>
+                                                        </span>
+                                                    </td>
+                                                    <td className="hw-tnum hw-class-col-progress">
+                                                        {isBook ? (
+                                                            <span className="hw-dim">Book projection</span>
+                                                        ) : (
+                                                            `${metrics.uniqueSubmitted} / ${metrics.totalAssigned}`
+                                                        )}
+                                                    </td>
+                                                    <td className="hw-ledger-table__act-col">
+                                                        <button
+                                                            type="button"
+                                                            className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-ws-btn--accent-text"
+                                                            onClick={() => onOpenDetail(hw)}
+                                                        >
+                                                            <span>Open Detail</span>
+                                                            <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
+
+                    {/* Right Column (Extra Module) — Student Roster */}
+                    <aside
+                        className="hw-class-roster-panel"
+                        data-testid="hw-class-roster-panel"
+                        aria-label="Student roster"
+                    >
+                        <div className="hw-class-panel-head hw-class-roster-panel__head">
+                            <h3 className="hw-class-panel-head__title">
+                                <span>Student Roster</span>
+                                <span className="hw-count-pill">{totalStudents}</span>
+                            </h3>
+                            <button
+                                type="button"
+                                className="hw-icon-btn"
+                                aria-label="Refresh class roster"
+                                onClick={() => void rosterHealth.refetch()}
+                            >
+                                <IconRefresh size={15} stroke={1.8} aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div className="hw-class-roster-panel__search">
                             <div className="hw-search-field">
                                 <IconSearch size={15} stroke={1.8} className="hw-search-field__icon" aria-hidden="true" />
                                 <input
@@ -401,7 +485,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                 ) : null}
                             </div>
                             {rosterHealth.totalAssignmentCount > rosterHealth.hydratedAssignmentCount ? (
-                                <span className="hw-dim">
+                                <span className="hw-dim hw-class-roster-panel__note">
                                     Health reflects the {rosterHealth.hydratedAssignmentCount} most recent assignments.
                                 </span>
                             ) : null}
@@ -423,8 +507,8 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                 compact
                             />
                         ) : filteredRosterRows.length === 0 ? (
-                            <div className="hw-empty-state">
-                                <h3 className="hw-empty-state__title">No students found</h3>
+                            <div className="hw-empty-state hw-empty-state--compact">
+                                <h4 className="hw-empty-state__title">No students found</h4>
                                 <p className="hw-empty-state__detail">
                                     {search
                                         ? 'No student names match your search in this class.'
@@ -432,7 +516,7 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                 </p>
                             </div>
                         ) : (
-                            <div className="hw-table-wrap">
+                            <div className="hw-table-wrap hw-roster-table-wrap" role="region" aria-label="Student roster table">
                                 <table className="hw-ledger-table hw-roster-table" data-testid="hw-class-roster-table">
                                     <thead>
                                         <tr>
@@ -440,7 +524,6 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                             <th>Completed</th>
                                             <th>Overdue</th>
                                             <th>Avg Score</th>
-                                            <th className="hw-ledger-table__act-col" aria-label="Inspect" />
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -456,20 +539,20 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                                     : row.assignedCount - row.completedCount > 0
                                                         ? `${row.assignedCount - row.completedCount} remaining`
                                                         : 'No active homework';
+                                            const handleInspectStudent = () =>
+                                                onSelectStudent({
+                                                    studentId: row.studentId,
+                                                    studentName: row.studentName,
+                                                    classId: selectedClass.classId,
+                                                    className: classTitle,
+                                                });
 
                                             return (
                                                 <tr
                                                     key={row.studentId}
                                                     className={`hw-ledger-row hw-roster-row${isInspected ? ' is-selected' : ''}`}
                                                     data-testid={`hw-roster-student-${row.studentId}`}
-                                                    onClick={() =>
-                                                        onSelectStudent({
-                                                            studentId: row.studentId,
-                                                            studentName: row.studentName,
-                                                            classId: selectedClass.classId,
-                                                            className: classTitle,
-                                                        })
-                                                    }
+                                                    onClick={handleInspectStudent}
                                                 >
                                                     <td className="hw-roster-col-student">
                                                         <div className="hw-student-cell">
@@ -480,7 +563,17 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                                                 {getInitials(row.studentName)}
                                                             </span>
                                                             <div className="hw-student-cell__copy">
-                                                                <strong className="hw-student-cell__name">{row.studentName}</strong>
+                                                                <button
+                                                                    type="button"
+                                                                    className="hw-roster-student-trigger"
+                                                                    aria-pressed={isInspected}
+                                                                    onClick={(event) => {
+                                                                        event.stopPropagation();
+                                                                        handleInspectStudent();
+                                                                    }}
+                                                                >
+                                                                    {row.studentName}
+                                                                </button>
                                                                 <span className="hw-dim">{subNote}</span>
                                                             </div>
                                                         </div>
@@ -522,23 +615,6 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                                             <span className="hw-dim">—</span>
                                                         )}
                                                     </td>
-                                                    <td className="hw-ledger-table__act-col">
-                                                        <button
-                                                            type="button"
-                                                            className={`hw-ws-btn hw-ws-btn--sm${isInspected ? ' hw-ws-btn--sage-soft' : ' hw-ws-btn--ghost hw-ws-btn--accent-text'}`}
-                                                            onClick={(event) => {
-                                                                event.stopPropagation();
-                                                                onSelectStudent({
-                                                                    studentId: row.studentId,
-                                                                    studentName: row.studentName,
-                                                                    classId: selectedClass.classId,
-                                                                    className: classTitle,
-                                                                });
-                                                            }}
-                                                        >
-                                                            <span>{isInspected ? 'Inspecting' : 'Inspect'}</span>
-                                                        </button>
-                                                    </td>
                                                 </tr>
                                             );
                                         })}
@@ -546,69 +622,8 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                 </table>
                             </div>
                         )}
-                    </>
-                ) : (
-                    <div className="hw-table-wrap">
-                        <table className="hw-ledger-table hw-class-assignments-table" data-testid="hw-class-assignments-table">
-                            <thead>
-                                <tr>
-                                    <th>Assignment</th>
-                                    <th>Due Date</th>
-                                    <th>Status</th>
-                                    <th>Progress</th>
-                                    <th className="hw-ledger-table__act-col" aria-label="Open" />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {activeClassHomework.map((hw) => {
-                                    const isBook = isBookHomeworkCompatibilityProjection(hw);
-                                    const metrics = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
-                                    const status = getHumanHomeworkStatus(hw, now, metrics);
-                                    return (
-                                        <tr key={hw.id} className="hw-ledger-row">
-                                            <td className="hw-class-col-title">
-                                                <div className="hw-ledger-title-block">
-                                                    <HomeworkHoverCard
-                                                        homework={hw}
-                                                        metrics={metrics}
-                                                        onOpenDetail={onOpenDetail}
-                                                    />
-                                                    <span className="hw-dim">{formatMaterialLabel(hw)}</span>
-                                                </div>
-                                            </td>
-                                            <td className="hw-tnum hw-class-col-due">
-                                                {formatVietnamShortDateTime(hw.scheduling.dueDate)}
-                                            </td>
-                                            <td className="hw-class-col-status">
-                                                <span className={`hw-status-ink hw-status-ink--${status.tone}`}>
-                                                    <span className={`hw-dot hw-dot--${status.tone}`} aria-hidden="true" />
-                                                    <span>{status.label}</span>
-                                                </span>
-                                            </td>
-                                            <td className="hw-tnum hw-class-col-progress">
-                                                {isBook ? (
-                                                    <span className="hw-dim">Book projection</span>
-                                                ) : (
-                                                    `${metrics.uniqueSubmitted} / ${metrics.totalAssigned}`
-                                                )}
-                                            </td>
-                                            <td className="hw-ledger-table__act-col">
-                                                <button
-                                                    type="button"
-                                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-ws-btn--accent-text"
-                                                    onClick={() => onOpenDetail(hw)}
-                                                >
-                                                    <span>Open Detail</span>
-                                                    <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                    </aside>
+                </div>
             </div>
         );
     }
@@ -717,7 +732,6 @@ export const ByClassStudentWorkspace: React.FC<ByClassStudentWorkspaceProps> = (
                                         data-testid={`hw-class-card-${cls.classId}`}
                                         onClick={() => {
                                             setSearch('');
-                                            setClassSubView('roster');
                                             onSelectClass({ classId: cls.classId, className: cls.className });
                                         }}
                                     >

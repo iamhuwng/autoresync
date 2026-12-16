@@ -112,6 +112,7 @@ interface ResolvedSourceInput {
 }
 
 const SOURCE_UNKNOWN_LABEL = 'Source';
+const DEFAULT_SOURCE_TITLE = 'Untitled Reading V2 source';
 
 const sanitizeIdPart = (value: string): string =>
   value
@@ -172,7 +173,7 @@ const resolveSourceInput = (input: ReadingV2PassageExtractionInput): ResolvedSou
       input.sourceTitleSnapshot?.trim() ||
       input.publishPackage?.title?.trim() ||
       document.title.trim() ||
-      'Untitled Reading V2 source',
+      DEFAULT_SOURCE_TITLE,
   };
 };
 
@@ -370,11 +371,35 @@ const deriveQuestionRange = (
 
 const normalizeTitleForComparison = (value: string): string =>
   value
+    .normalize('NFKC')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+const hasMasterTitlePrefix = (ownTitle: string, masterTitle: string): boolean => {
+  const normalizedOwn = normalizeTitleForComparison(ownTitle);
+  const normalizedMaster = normalizeTitleForComparison(masterTitle);
+
+  if (!normalizedOwn || !normalizedMaster) {
+    return false;
+  }
+
+  return (
+    normalizedOwn === normalizedMaster ||
+    normalizedOwn.startsWith(`${normalizedMaster} `)
+  );
+};
+
+const hasExplicitMasterTitle = (sourceTitle: string): boolean => {
+  const normalizedSource = normalizeTitleForComparison(sourceTitle);
+
+  return (
+    normalizedSource.length > 0 &&
+    normalizedSource !== normalizeTitleForComparison(DEFAULT_SOURCE_TITLE)
+  );
+};
 
 const isGenericPassageTitle = (
   title: string | undefined,
@@ -398,7 +423,7 @@ const isGenericPassageTitle = (
 };
 
 const fallbackPassageTitle = (sourceTitle: string, passageIndex: number): string => {
-  const baseTitle = (sourceTitle.trim() || 'Untitled Reading V2 source').replace(/:\s*$/, '');
+  const baseTitle = (sourceTitle.trim() || DEFAULT_SOURCE_TITLE).replace(/:\s*$/, '');
 
   return `${baseTitle}: Passage ${passageIndex + 1}`;
 };
@@ -411,9 +436,17 @@ const buildPassageTitle = (
 ): string => {
   const ownTitle = stimulus.title?.trim();
 
-  return !isGenericPassageTitle(ownTitle, sourceOrder)
-    ? ownTitle!
-    : fallbackPassageTitle(sourceTitle, passageIndex);
+  if (!ownTitle || isGenericPassageTitle(ownTitle, sourceOrder)) {
+    return fallbackPassageTitle(sourceTitle, passageIndex);
+  }
+
+  const masterTitle = sourceTitle.trim();
+
+  if (!hasExplicitMasterTitle(masterTitle) || hasMasterTitlePrefix(ownTitle, masterTitle)) {
+    return ownTitle;
+  }
+
+  return `${masterTitle} ${ownTitle}`;
 };
 
 const buildSinglePassageDocument = (

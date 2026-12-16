@@ -1361,7 +1361,7 @@
     .lisv2-soft-btn, .lisv2-soft-seg-btn, .lisv2-soft-select, .lisv2-studio-btn,
     .lisv2-studio-overflow-item, .lisv2-studio-input, .lisv2-studio-select, .lisv2-studio-textarea,
     .lisv2-studio-issue-dismiss-btn, .lisv2-studio-issue-jump-btn, .lisv2-studio-group-summary-btn,
-    .lisv2-amb-doc-title, .lisv2-part-subtitle-input, .lisv2-amb-sub-retry
+    .lisv2-amb-doc-title, .lisv2-part-subtitle-input, .lisv2-amb-sub-retry, .lisv2-file-silver-btn
   ),
   .lisv2-studio-root :is(.lisv2-amb-grid, .lisv2-studio-backdrop) label:has(> input:is([type='checkbox'], [type='radio'])),
   .lisv2-studio-root .lisv2-studio-backdrop summary {
@@ -1468,5 +1468,111 @@
   .lisv2-macos-spinner-spoke {
     animation: none;
     opacity: 0.45;
+  }
+}
+
+/* =====================================================================
+   IN-APP IMPORT: ACCESSIBLE BRUSHED-SILVER FILE BUTTON
+   ===================================================================== */
+.lisv2-file-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lisv2-sr-only {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: -1px;
+  padding: 0;
+  border-width: 0;
+  white-space: nowrap;
+}
+
+.lisv2-file-silver-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 32px;
+  padding: 0.35rem 0.78rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #c5cbd3;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #f8f9fa 0%, #e5e8ec 100%);
+  color: #222a27;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(28, 36, 33, 0.08);
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+
+.lisv2-file-silver-btn:hover:not([data-disabled='true']) {
+  background: linear-gradient(180deg, #edf0f4 0%, #dce1e7 100%);
+  border-color: #aeb6c0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 3px rgba(28, 36, 33, 0.12);
+}
+
+.lisv2-file-silver-btn:active:not([data-disabled='true']) {
+  background: linear-gradient(180deg, #e1e5ea 0%, #d4dae2 100%);
+  border-color: #9fa8b4;
+  box-shadow: inset 0 1px 2px rgba(28, 36, 33, 0.12);
+}
+
+.lisv2-file-silver-btn[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.lisv2-file-picker:has(input:focus-visible) .lisv2-file-silver-btn,
+.lisv2-file-picker input:focus-visible + .lisv2-file-silver-btn {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-file-silver-btn {
+  border-color: #555e66;
+  background: linear-gradient(180deg, #3c4248 0%, #2c3136 100%);
+  color: #ecefe9;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-file-silver-btn:hover:not([data-disabled='true']) {
+  background: linear-gradient(180deg, #474e55 0%, #363c42 100%);
+  border-color: #6b757f;
+}
+
+.lisv2-studio-root[data-studio-theme='dark'] .lisv2-file-silver-btn:active:not([data-disabled='true']) {
+  background: linear-gradient(180deg, #343a40 0%, #262b30 100%);
+}
+
+@media (pointer: coarse) {
+  .lisv2-file-silver-btn {
+    min-block-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lisv2-file-silver-btn {
+    transition: none;
   }
 }

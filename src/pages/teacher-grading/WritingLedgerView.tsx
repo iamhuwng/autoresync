@@ -24,6 +24,7 @@ export interface WritingLedgerViewProps {
     readonly inspectedId: string | null;
     readonly onPreview: (submission: WritingSubmission) => void;
     readonly onOpenGrading: (submission: WritingSubmission, source: 'button' | 'inspector') => void;
+    readonly onOpenStudent?: (studentId: string, studentName: string) => void;
 }
 
 export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
@@ -32,6 +33,7 @@ export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
     inspectedId,
     onPreview,
     onOpenGrading,
+    onOpenStudent,
 }) => {
     return (
         <div className="tg-ledger-wrap">
@@ -56,6 +58,9 @@ export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
                     const isImported = Boolean(submission.context?.externalImport);
                     const isSelected = inspectedId === submission.id;
                     const publishedBand = getPublishedOverallBand(submission);
+                    const trimmedStudentId = submission.studentId?.trim() ?? '';
+                    const canOpenStudent =
+                        !student.isDeleted && Boolean(trimmedStudentId) && Boolean(onOpenStudent);
 
                     const avatarToneClass = student.isDeleted
                         ? ' is-muted'
@@ -92,12 +97,31 @@ export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
                                 </span>
                                 <div className="tg-row-text">
                                     <div className="tg-student-line">
-                                        <span
-                                            className={`tg-student-name${student.isDeleted ? ' is-deleted' : ''}`}
-                                            title={student.name}
-                                        >
-                                            {student.name}
-                                        </span>
+                                        {canOpenStudent ? (
+                                            <button
+                                                type="button"
+                                                className="tg-student-name tg-student-name--link"
+                                                title={`Open ${student.name}'s page`}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    onOpenStudent?.(trimmedStudentId, student.name);
+                                                }}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.stopPropagation();
+                                                    }
+                                                }}
+                                            >
+                                                {student.name}
+                                            </button>
+                                        ) : (
+                                            <span
+                                                className={`tg-student-name${student.isDeleted ? ' is-deleted' : ''}`}
+                                                title={student.name}
+                                            >
+                                                {student.name}
+                                            </span>
+                                        )}
                                         <span className="tg-badge" data-tone={status.tone}>
                                             <span className="tg-badge__dot" aria-hidden="true" />
                                             <span>{status.label}</span>

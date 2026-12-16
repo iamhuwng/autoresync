@@ -423,4 +423,43 @@ describe('Pure AI Gateway router (§5.3)', () => {
       },
     });
   });
+
+  it('includes image base64 bytes in renderedBytes for transport caps while estimating 1,024 tokens per image', async () => {
+    const base64Image = 'A'.repeat(200_000);
+    const okResult = await routeAiTask({
+      task: makeTask({ route: 'listeningPdfOcr', minOutputTokens: 64, requestedOutputTokens: 4_096 }),
+      prompt: {
+        system: 'Transcribe',
+        user: 'Page 1',
+        images: [{ mimeType: 'image/jpeg', data: base64Image }],
+      },
+      ledger: makeSimpleLedger(() => ({ keyId: 'k1' })).ledger,
+      resolveKey: async () => 'secret',
+      invokeProvider: async () => ({ ok: true, finish: 'stop', text: 'Page text' }),
+      transportMaxBytes: 320_000,
+    });
+
+    expect(okResult.status).toBe(200);
+    expect(okResult.renderedBytes).toBeGreaterThan(200_000);
+    expect(okResult.estimatedInputTokens).toBeLessThan(1_100);
+    expect(okResult.estimatedInputTokens).toBeGreaterThanOrEqual(1_024);
+
+    // Exceeding transportMaxBytes because of attached image must return 413 too_large without invoking provider
+    const invokeSpy = vi.fn();
+    const tooLargeResult = await routeAiTask({
+      task: makeTask({ route: 'listeningPdfOcr', minOutputTokens: 64, requestedOutputTokens: 4_096 }),
+      prompt: {
+        system: 'Transcribe',
+        user: 'Page 1',
+        images: [{ mimeType: 'image/jpeg', data: base64Image }],
+      },
+      ledger: makeSimpleLedger(() => ({ keyId: 'k1' })).ledger,
+      resolveKey: async () => 'secret',
+      invokeProvider: invokeSpy,
+      transportMaxBytes: 150_000,
+    });
+    expect(tooLargeResult.status).toBe(413);
+    expect(tooLargeResult.body).toEqual({ error: 'too_large', meta: { attempts: [] } });
+    expect(invokeSpy).not.toHaveBeenCalled();
+  });
 });

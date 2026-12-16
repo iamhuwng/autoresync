@@ -2,7 +2,7 @@ import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import type { ListeningV2CanonicalTaskType } from '../../../types/listeningV2Taxonomy';
 import type { ListeningV2ImportRoutingHint } from './listeningV2Import.types';
 
-export type ListeningV2SourceChannel = 'paste' | 'txt' | 'md' | 'docx' | 'pdf';
+export type ListeningV2SourceChannel = 'paste' | 'txt' | 'md' | 'docx' | 'pdf' | 'pdf-ocr';
 
 /** Task types disqualified from in-app extraction after §9 structural-fidelity qualification. */
 export const LISTENING_V2_IN_APP_UNSUPPORTED_TASK_TYPES: readonly ListeningV2CanonicalTaskType[] = [];
@@ -269,6 +269,7 @@ export function analyzeListeningV2Source(
     readonly defaultPartNumber?: ListeningV2PartNumber;
     readonly sourceChannel?: ListeningV2SourceChannel;
     readonly externalAnswerKeyText?: string;
+    readonly scopeSinglePartToPriorRange?: boolean;
   },
 ): ListeningV2SourceZoneAnalysis {
   const defaultPartNumber = options?.defaultPartNumber ?? 1;
@@ -312,8 +313,17 @@ export function analyzeListeningV2Source(
 
   const parts: ListeningV2AnalyzedPart[] = rawParts.map((part) => {
     const expectedRange = extractQuestionRangeLedger(part.text);
-    const filterRange = expectedRange ?? (rawParts.length > 1 ? getIeltsPartPriorRange(part.partNumber) : null);
-    const filteredAnswerKey = filterAnswerKeyRowsForRange(combinedKey, filterRange);
+    let filteredAnswerKey: string | undefined;
+    if (expectedRange) {
+      filteredAnswerKey = filterAnswerKeyRowsForRange(combinedKey, expectedRange);
+    } else if (rawParts.length > 1) {
+      filteredAnswerKey = filterAnswerKeyRowsForRange(combinedKey, getIeltsPartPriorRange(part.partNumber));
+    } else if (options?.scopeSinglePartToPriorRange) {
+      const priorScoped = filterAnswerKeyRowsForRange(combinedKey, getIeltsPartPriorRange(part.partNumber));
+      filteredAnswerKey = priorScoped ?? combinedKey?.trim() ?? undefined;
+    } else {
+      filteredAnswerKey = filterAnswerKeyRowsForRange(combinedKey, null);
+    }
     return {
       partNumber: part.partNumber,
       text: part.text,

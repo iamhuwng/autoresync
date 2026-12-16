@@ -3,9 +3,15 @@ import type { ModelId, ProviderName, RouteName } from './routing.ts';
 export type AiUserRole = 'student' | 'teacher' | 'super_admin';
 export type ResponseFormat = 'text' | 'json';
 
+export interface PromptImage {
+  readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  readonly data: string;
+}
+
 export interface RenderedPrompt {
   readonly system: string;
   readonly user: string;
+  readonly images?: readonly PromptImage[];
 }
 
 export type TaskInputValidationResult<TInput> =

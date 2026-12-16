@@ -1,5 +1,5 @@
 import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
-import { extractTextFromFile } from '../../file-extractor/file.extractor';
+import { extractTextFromFile, inspectPdfTextLayers } from '../../file-extractor/file.extractor';
 import { compileListeningV2ImportAnswers, type ListeningV2ImportAnswerOwner } from './listeningV2ImportAnswerCompiler';
 import { checkListeningV2PartEvidence } from './listeningV2ImportEvidence';
 import { formatSourceTermImportErrors } from './listeningV2ImportFixPrompt';
@@ -11,6 +11,11 @@ import {
   type ListeningV2SourceChannel,
 } from './listeningV2ImportSourceZones';
 import { applyListeningV2ImportTextHygiene } from './listeningV2ImportTextHygiene';
+import {
+  ocrScannedPdfPages,
+  type ListeningV2PdfOcrDeps,
+  type ListeningV2PdfOcrProgress,
+} from './listeningV2PdfOcr';
 import { requestListeningV2ImportExtract, type ListeningV2ImportExtractDeps } from './listeningV2ImportWorkerClient';
 import {
   LISTENING_V2_IMPORT_SCHEMA,
@@ -81,12 +86,63 @@ function collectIrPartQuestions(ir: ListeningV2ImportIRv1): number[] {
   return owners.flatMap((o) => [...o.questionNumbers]);
 }
 
-/** Extracts text from `.txt`, `.md`, `.docx` (with pipe tables preserved), or text-layer `.pdf`. */
-export async function extractListeningSourceFromFile(file: File): Promise<
-  | { readonly ok: true; readonly text: string; readonly channel: ListeningV2SourceChannel }
-  | { readonly ok: false; readonly error: string }
+export interface ExtractListeningSourceOptions {
+  readonly signal?: AbortSignal;
+  readonly onOcrProgress?: (progress: ListeningV2PdfOcrProgress) => void;
+  readonly ocrDeps?: ListeningV2PdfOcrDeps;
+}
+
+/**
+ * Extracts text from `.txt`, `.md`, `.docx` (with pipe tables preserved), or `.pdf`
+ * (using fast local text-layer extraction when present, or client-driven page-by-page AI OCR for scanned PDFs).
+ */
+export async function extractListeningSourceFromFile(
+  file: File,
+  options?: ExtractListeningSourceOptions,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly text: string;
+      readonly channel: ListeningV2SourceChannel;
+      readonly ocrPageCount?: number;
+    }
+  | { readonly ok: false; readonly error: string; readonly code?: string }
 > {
   const channel = detectSourceChannel(file.name);
+  if (channel === 'pdf') {
+    const inspected = await inspectPdfTextLayers(file);
+    if (options?.signal?.aborted) {
+      return { ok: false, error: 'PDF OCR cancelled.', code: 'aborted' };
+    }
+    if (!inspected.success) {
+      return { ok: false, error: inspected.error };
+    }
+    const needsOcr = inspected.data.pages.some((page) => page.needsOcr);
+    if (!needsOcr) {
+      const localText = inspected.data.pages
+        .map((page) => page.text.trim())
+        .filter(Boolean)
+        .join('\n\n')
+        .trim();
+      if (localText) {
+        return { ok: true, text: localText, channel: 'pdf' };
+      }
+    }
+    const ocrResult = await ocrScannedPdfPages(file, inspected.data, {
+      signal: options?.signal,
+      onProgress: options?.onOcrProgress,
+      deps: options?.ocrDeps,
+    });
+    if (!ocrResult.ok) {
+      return { ok: false, error: ocrResult.error, code: ocrResult.code };
+    }
+    return {
+      ok: true,
+      text: ocrResult.text,
+      channel: 'pdf-ocr',
+      ocrPageCount: ocrResult.ocrPageCount,
+    };
+  }
   const result = await extractTextFromFile(file, {
     preserveTables: true,
     ...(channel === 'docx' ? { preserveInlineFormatting: true } : {}),

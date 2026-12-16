@@ -357,6 +357,28 @@ export function TeacherGradingPage(): React.ReactElement {
         [buildCurrentOriginState, filteredWriting, navigateTo, trackAction, user?.uid, writingScope]
     );
 
+    const handleOpenStudentHistory = useCallback(
+        (studentId: string) => {
+            const normalizedStudentId = studentId.trim();
+            if (!normalizedStudentId) return;
+
+            trackAction('openStudentHistory', {
+                studentId: normalizedStudentId,
+                source: 'teacher_grading_queue',
+            });
+
+            navigateTo(
+                'TEACHER_STUDENT_HISTORY',
+                { studentId: normalizedStudentId },
+                {
+                    reason: 'teacher_grading_student_history',
+                    state: buildCurrentOriginState(),
+                }
+            );
+        },
+        [buildCurrentOriginState, navigateTo, trackAction]
+    );
+
     const handleOpenThcsGrading = useCallback(
         (sessionCode: string) => {
             trackAction('openThcsGrading', { sessionCode });
@@ -511,7 +533,7 @@ export function TeacherGradingPage(): React.ReactElement {
                 <TeacherFloatingAction
                     label="Import submission"
                     icon={<IconPlus size={15} stroke={2} aria-hidden="true" />}
-                    hidden={gradingTab !== 'writing' || inspectorOpen || importModalOpen || !user?.uid}
+                    hidden={gradingTab !== 'writing' || importModalOpen || !user?.uid}
                     className="tg-import-action"
                     onClick={handleOpenImportModal}
                 />
@@ -688,6 +710,7 @@ export function TeacherGradingPage(): React.ReactElement {
                         currentTeacherId={user?.uid}
                         onClose={() => setInspectedSubmissionId(null)}
                         onOpenGrading={handleOpenWritingSubmission}
+                        onOpenStudent={handleOpenStudentHistory}
                     />
                 }
             >
@@ -747,6 +770,7 @@ export function TeacherGradingPage(): React.ReactElement {
                             inspectedId={inspectedSubmission?.id ?? null}
                             onPreview={handlePreviewSubmission}
                             onOpenGrading={handleOpenWritingSubmission}
+                            onOpenStudent={handleOpenStudentHistory}
                         />
                     )
                 ) : thcsLoading ? (

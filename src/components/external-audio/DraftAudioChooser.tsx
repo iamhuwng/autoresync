@@ -100,9 +100,8 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     const [preview, setPreview] = useState<{ url: string; expiresAt: number } | null>(null);
     const [previewLoading, setPreviewLoading] = useState(false);
     const [previewError, setPreviewError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    const busyRef = useRef(busy);
-    busyRef.current = busy;
+    const [busyAction, setBusyAction] = useState<'idle' | 'loading' | 'switching' | 'attaching' | 'previewing'>('idle');
+    const busy = busyAction !== 'idle';
     const [chooserOpen, setChooserOpen] = useState(false);
     useDialogToastTarget(toastTarget, chooserOpen);
     const [recording, setRecording] = useState<(DraftRecording & { assetId: string }) | null>(null);
@@ -155,17 +154,16 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         return () => clearTimeout(timer);
     }, [expiresAt]);
 
-    // Guard Esc during busy mutations, route native close requests through top-layer
-    // exit transition fallback where needed, and add Safari light-dismiss fallback.
+    // Route native close requests through top-layer exit transition fallback
+    // where needed, aborting any in-flight operation so users are never trapped.
     useEffect(() => {
         const el = dialog.current;
         if (!el) return;
 
         const handleCancel = (event: Event) => {
-            if (busyRef.current) {
-                event.preventDefault();
-                return;
-            }
+            operation.current?.abort();
+            operation.current = null;
+            setBusyAction('idle');
             if (!supportsTopLayerExit() && typeof el.getAnimations === 'function') {
                 event.preventDefault();
                 closeDialogWithTransition(el);
@@ -181,7 +179,10 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
             pressedOutside = isPointerOutsideDialog(event, el);
         };
         const handlePointerUp = (event: PointerEvent) => {
-            if (pressedOutside && !busyRef.current && isPointerOutsideDialog(event, el)) {
+            if (pressedOutside && isPointerOutsideDialog(event, el)) {
+                operation.current?.abort();
+                operation.current = null;
+                setBusyAction('idle');
                 closeDialogWithTransition(el);
             }
             pressedOutside = false;
@@ -202,7 +203,9 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     }, []);
 
     function requestClose() {
-        if (busyRef.current) return;
+        operation.current?.abort();
+        operation.current = null;
+        setBusyAction('idle');
         closeDialogWithTransition(dialog.current);
     }
 
@@ -213,7 +216,8 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         }
         track('externalAudioClosePicker');
         operation.current?.abort();
-        setBusy(false);
+        operation.current = null;
+        setBusyAction('idle');
         setError(null);
         setSummary(null);
         setSelection(null);
@@ -225,12 +229,15 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         });
     }
 
-    async function run(task: (signal: AbortSignal) => Promise<void>) {
+    async function run(
+        action: 'loading' | 'switching' | 'attaching' | 'previewing',
+        task: (signal: AbortSignal) => Promise<void>,
+    ) {
         operation.current?.abort();
         const controller = new AbortController();
         operation.current = controller;
         const { signal } = controller;
-        setBusy(true);
+        setBusyAction(action);
         setError(null);
         try {
             await task(signal);
@@ -241,7 +248,10 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                 toast.error(message);
             }
         } finally {
-            if (!signal.aborted) setBusy(false);
+            if (operation.current === controller) {
+                operation.current = null;
+                setBusyAction('idle');
+            }
         }
     }
 
@@ -260,7 +270,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
             }
         }
         setChooserOpen(true);
-        void run(loadConnections);
+        void run('loading', loadConnections);
     }
 
     const openRef = useRef(open);
@@ -292,7 +302,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         if (!summary || targetAccount.id === summary.activeConnectionId) return;
         track('externalAudioSelectAccount');
         setSelection(null);
-        void run(async (signal) => {
+        void run('switching', async (signal) => {
             const updated = await client.select({
                 connectionId: targetAccount.id,
                 generation: summary.generation,
@@ -304,9 +314,9 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     }
 
     function applySelection() {
-        if (!selection) return;
+        if (!selection || busyAction === 'attaching') return;
         track('externalAudioAttachDraft');
-        void run(async (signal) => {
+        void run('attaching', async (signal) => {
             const resolvedDraftId = onEnsureDraft ? await onEnsureDraft() : target.draftId;
             if (signal.aborted) return;
             if (!resolvedDraftId) {
@@ -332,7 +342,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         setPreview(null);
         setPreviewError(null);
         setPreviewLoading(true);
-        void run(async (signal) => {
+        void run('previewing', async (signal) => {
             try {
                 const result = await client.previewDraft(target, value.assetId, signal);
                 if (!signal.aborted) setPreview(result);
@@ -355,7 +365,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         : 'Choose audio';
 
     const closedByAttrs = {
-        closedby: busy ? 'none' : 'any',
+        closedby: 'any',
     } as Record<string, unknown>;
 
     return <div className={layout === 'inline' ? 'external-audio-inline' : 'external-audio-stack'}>
@@ -512,7 +522,6 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                         type="button"
                         className="ea-close-btn"
                         aria-label="Close"
-                        disabled={busy}
                         onClick={requestClose}
                     >
                         <IconX size={18} stroke={1.8} aria-hidden="true" />
@@ -523,7 +532,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
             <div className="ea-dialog-toast-host" ref={toastTarget} />
 
             <div className={`external-audio-chooser-body${isHealthyBrowser ? ' ea-chooser-body--flush' : ''}`}>
-                {busy && !summary && (
+                {busyAction === 'loading' && !summary && (
                     <div className="ea-initial-state">
                         <progress className="ea-progress" aria-label="Loading audio storage" />
                         <p className="external-audio-hint">Loading audio storage…</p>
@@ -541,7 +550,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                                     className="ea-btn ea-btn--sm"
                                     onClick={() => {
                                         track('externalAudioRefresh');
-                                        void run(loadConnections);
+                                        void run('loading', loadConnections);
                                     }}
                                 >
                                     Retry
@@ -631,7 +640,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
             {isNoActiveAccount ? (
                 <footer className="external-audio-chooser-footer">
                     <div className="ea-footer-actions">
-                        <button type="button" className="ea-btn" disabled={busy} onClick={requestClose}>
+                        <button type="button" className="ea-btn" onClick={requestClose}>
                             Cancel
                         </button>
                         <button type="button" className="ea-btn ea-btn--primary" disabled={busy} onClick={openProfileStorage}>
@@ -652,7 +661,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                         )}
                     </div>
                     <div className="ea-footer-actions">
-                        <button type="button" className="ea-btn" disabled={busy} onClick={requestClose}>
+                        <button type="button" className="ea-btn" onClick={requestClose}>
                             Cancel
                         </button>
                         <button
@@ -661,7 +670,13 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
                             disabled={!selection || busy}
                             onClick={applySelection}
                         >
-                            {busy ? 'Attaching…' : value || hasUpload ? 'Replace audio' : 'Attach audio'}
+                            {busyAction === 'attaching'
+                                ? 'Attaching…'
+                                : busyAction === 'switching'
+                                    ? 'Switching…'
+                                    : value || hasUpload
+                                        ? 'Replace audio'
+                                        : 'Attach audio'}
                         </button>
                     </div>
                 </footer>
