@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     DEFAULT_R2_UPLOAD_WORKER_URL,
 } from './r2UploadClient';
 import {
+    DEFAULT_R2_PUBLIC_URL,
+    LEGACY_R2_PUBLIC_ORIGINS,
     R2_PUBLIC_URL,
     R2StorageService,
+    resolveLegacyR2PublicOrigins,
+    resolveR2PublicUrl,
     type MoveResult,
     type R2UploadClientContract,
     type UploadOperationKind,
@@ -36,6 +40,11 @@ const makeListeningUploadSessionApi = () => ({
     issueAsset: vi.fn(),
     probeAsset: vi.fn(),
 }) satisfies ListeningUploadSessionApi;
+
+afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+});
 
 describe('R2StorageService compatibility facade', () => {
     it('resolves Listening upload session authority from Worker env only', () => {
@@ -311,12 +320,82 @@ describe('R2StorageService compatibility facade', () => {
         expect(client.move).toHaveBeenCalledWith('temp/audio/user-123/server-audio.mp3');
     });
 
-    it('preserves public URL key extraction and temp detection', () => {
-        const service = new R2StorageService(makeClient());
-        const url = 'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/temp/images/user-123/image.png?v=123#preview';
+    it('defaults production R2 public origin to media.hocthem.net and isolates spare mode', async () => {
+        expect(DEFAULT_R2_PUBLIC_URL).toBe('https://media.hocthem.net');
+        expect(R2_PUBLIC_URL).toBe('https://media.hocthem.net');
+        expect(LEGACY_R2_PUBLIC_ORIGINS).toEqual([
+            'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev',
+        ]);
 
-        expect(service.getKeyFromUrl(url)).toBe('temp/images/user-123/image.png');
-        expect(service.isTempFile(url)).toBe(true);
+        expect(resolveR2PublicUrl({ MODE: 'production' })).toBe('https://media.hocthem.net');
+        expect(resolveR2PublicUrl({
+            MODE: 'production',
+            VITE_R2_PUBLIC_ORIGIN: 'https://media.hocthem.net///',
+        })).toBe('https://media.hocthem.net');
+        expect(resolveLegacyR2PublicOrigins({ MODE: 'production' })).toEqual([
+            'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev',
+        ]);
+
+        const spareOrigin = 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev';
+        expect(resolveR2PublicUrl({
+            MODE: 'spare',
+            VITE_R2_PUBLIC_ORIGIN: `${spareOrigin}/`,
+        })).toBe(spareOrigin);
+        expect(resolveR2PublicUrl({ MODE: 'spare' })).toBe('');
+        expect(resolveLegacyR2PublicOrigins({ MODE: 'spare' })).toEqual([]);
+
+        vi.stubEnv('MODE', 'spare');
+        vi.stubEnv('VITE_R2_PUBLIC_ORIGIN', spareOrigin);
+        vi.resetModules();
+        const spareModule = await import('./r2Storage');
+        expect(spareModule.R2_PUBLIC_URL).toBe(spareOrigin);
+        expect(spareModule.LEGACY_R2_PUBLIC_ORIGINS).toEqual([]);
+
+        vi.stubEnv('MODE', 'spare');
+        vi.stubEnv('VITE_R2_PUBLIC_ORIGIN', '');
+        vi.resetModules();
+        const unsetSpareModule = await import('./r2Storage');
+        expect(unsetSpareModule.R2_PUBLIC_URL).toBe('');
+        expect(unsetSpareModule.LEGACY_R2_PUBLIC_ORIGINS).toEqual([]);
+    });
+
+    it('extracts keys and detects temp files for both media.hocthem.net and legacy r2.dev URLs', () => {
+        const service = new R2StorageService(makeClient());
+        const customTempUrl = 'https://media.hocthem.net/temp/images/user-123/image.png?v=123#preview';
+        const customDurableUrl = 'https://media.hocthem.net/book-covers/book-123/cover.png?v=1';
+        const legacyTempUrl = 'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/temp/images/user-123/image.png?v=123#preview';
+        const legacyDurableUrl = 'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/book-covers/book-123/cover.png';
+
+        expect(service.getKeyFromUrl(customTempUrl)).toBe('temp/images/user-123/image.png');
+        expect(service.isTempFile(customTempUrl)).toBe(true);
+        expect(service.getKeyFromUrl(customDurableUrl)).toBe('book-covers/book-123/cover.png');
+        expect(service.isTempFile(customDurableUrl)).toBe(false);
+
+        expect(service.getKeyFromUrl(legacyTempUrl)).toBe('temp/images/user-123/image.png');
+        expect(service.isTempFile(legacyTempUrl)).toBe(true);
+        expect(service.getKeyFromUrl(legacyDurableUrl)).toBe('book-covers/book-123/cover.png');
+        expect(service.isTempFile(legacyDurableUrl)).toBe(false);
+
         expect(service.isTempFile('images/user-123/image.png')).toBe(false);
+        expect(service.getKeyFromUrl('https://media.hocthem.net/')).toBeNull();
+        expect(service.getKeyFromUrl('https://media.hocthem.net/?v=1')).toBeNull();
+        expect(service.getKeyFromUrl('https://media.hocthem.net.evil.example/temp/images/user-123/image.png')).toBeNull();
+        expect(service.isTempFile('https://media.hocthem.net.evil.example/temp/images/user-123/image.png')).toBe(false);
+    });
+
+    it('keeps spare URL parsing isolated from production custom and legacy origins', () => {
+        const spareOrigin = 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev';
+        const spareService = new R2StorageService(makeClient(), undefined, spareOrigin, []);
+
+        expect(spareService.getKeyFromUrl(`${spareOrigin}/temp/images/user-123/image.png?v=1`)).toBe('temp/images/user-123/image.png');
+        expect(spareService.isTempFile(`${spareOrigin}/temp/images/user-123/image.png`)).toBe(true);
+        expect(spareService.getKeyFromUrl('https://media.hocthem.net/temp/images/user-123/image.png')).toBeNull();
+        expect(spareService.isTempFile('https://media.hocthem.net/temp/images/user-123/image.png')).toBe(false);
+        expect(spareService.getKeyFromUrl('https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/temp/images/user-123/image.png')).toBeNull();
+        expect(spareService.isTempFile('https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev/temp/images/user-123/image.png')).toBe(false);
+
+        const misconfiguredSpareService = new R2StorageService(makeClient(), undefined, '', []);
+        expect(misconfiguredSpareService.getKeyFromUrl('/temp/images/user-123/image.png')).toBeNull();
+        expect(misconfiguredSpareService.getKeyFromUrl('https://media.hocthem.net/temp/images/user-123/image.png')).toBeNull();
     });
 });

@@ -38,7 +38,7 @@
     }
   ],
   "vars": {
-    "PUBLIC_URL": "https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev",
+    "PUBLIC_URL": "https://media.hocthem.net",
     "FIREBASE_PROJECT_ID": "temp-a1437"
   }
 }

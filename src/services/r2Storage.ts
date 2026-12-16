@@ -14,9 +14,49 @@ import {
     type ListeningUploadSessionResponse,
 } from '../features/assessment/listening/storage/listeningUploadSessionApi';
 
+export const DEFAULT_R2_PUBLIC_URL = 'https://media.hocthem.net';
+const PRODUCTION_LEGACY_R2_PUBLIC_ORIGINS = [
+    'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev',
+] as const;
+
+const normalizeOrigin = (value: string | undefined): string => (
+    typeof value === 'string' ? value.trim().replace(/\/+$/, '') : ''
+);
+
+export interface R2PublicOriginEnv {
+    readonly MODE?: string;
+    readonly VITE_R2_PUBLIC_ORIGIN?: string;
+}
+
+export const resolveR2PublicUrl = (
+    env: R2PublicOriginEnv = {
+        MODE: import.meta.env.MODE,
+        VITE_R2_PUBLIC_ORIGIN: import.meta.env.VITE_R2_PUBLIC_ORIGIN,
+    },
+): string => {
+    const configured = normalizeOrigin(env.VITE_R2_PUBLIC_ORIGIN);
+    if (env.MODE === 'spare') {
+        return configured;
+    }
+    return configured || DEFAULT_R2_PUBLIC_URL;
+};
+
+export const resolveLegacyR2PublicOrigins = (
+    env: R2PublicOriginEnv = {
+        MODE: import.meta.env.MODE,
+        VITE_R2_PUBLIC_ORIGIN: import.meta.env.VITE_R2_PUBLIC_ORIGIN,
+    },
+): readonly string[] => (
+    env.MODE === 'spare' ? [] : PRODUCTION_LEGACY_R2_PUBLIC_ORIGINS
+);
+
 export const R2_PUBLIC_URL = import.meta.env.MODE === 'spare'
-    ? import.meta.env.VITE_R2_PUBLIC_ORIGIN
-    : 'https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev';
+    ? normalizeOrigin(import.meta.env.VITE_R2_PUBLIC_ORIGIN)
+    : (normalizeOrigin(import.meta.env.VITE_R2_PUBLIC_ORIGIN) || DEFAULT_R2_PUBLIC_URL);
+
+export const LEGACY_R2_PUBLIC_ORIGINS: readonly string[] = import.meta.env.MODE === 'spare'
+    ? []
+    : [...PRODUCTION_LEGACY_R2_PUBLIC_ORIGINS];
 
 export interface ListeningAuthoringUploadInput {
     sessionIdempotencyKey: string;
@@ -68,6 +108,8 @@ class R2StorageService {
     constructor(
         private readonly client: R2UploadClientContract = new R2UploadClient(),
         private readonly listeningUploadSessionApi: ListeningUploadSessionApi = new WorkerListeningUploadSessionApi(),
+        private readonly publicUrl: string = R2_PUBLIC_URL,
+        private readonly legacyPublicOrigins: readonly string[] = LEGACY_R2_PUBLIC_ORIGINS,
     ) {}
 
     createListeningUploadSession(input: {
@@ -116,7 +158,7 @@ class R2StorageService {
         const authorization: AssetGrantUploadAuthorization = {
             assetGrant: asset.assetGrant,
             key: asset.tempKey,
-            publicUrl: `${R2_PUBLIC_URL}/${asset.tempKey}`,
+            publicUrl: `${this.publicUrl}/${asset.tempKey}`,
             contentType,
         };
         const uploaded = await this.client.uploadWithAssetGrant(file, authorization, onProgress);
@@ -145,7 +187,7 @@ class R2StorageService {
         if (!this.isTempFile(tempKey)) {
             return {
                 success: true,
-                newUrl: `${R2_PUBLIC_URL}/${tempKey}`,
+                newUrl: `${this.publicUrl}/${tempKey}`,
                 newKey: tempKey,
             };
         }
@@ -163,9 +205,16 @@ class R2StorageService {
     }
 
     getKeyFromUrl(url: string): string | null {
-        const publicPrefix = `${R2_PUBLIC_URL}/`;
-        if (!url.startsWith(publicPrefix)) return null;
-        return url.slice(publicPrefix.length).split(/[?#]/, 1)[0] || null;
+        if (!url) return null;
+        for (const origin of [this.publicUrl, ...this.legacyPublicOrigins]) {
+            const normalizedOrigin = normalizeOrigin(origin);
+            if (!normalizedOrigin) continue;
+            const publicPrefix = `${normalizedOrigin}/`;
+            if (url.startsWith(publicPrefix)) {
+                return url.slice(publicPrefix.length).split(/[?#]/, 1)[0] || null;
+            }
+        }
+        return null;
     }
 
     isTempFile(urlOrKey: string): boolean {

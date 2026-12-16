@@ -39,7 +39,7 @@
     "WORKER_SERVICE_NAME": "luyentap-book-pdf-prod",
     "FIREBASE_PROJECT_ID": "temp-a1437",
     "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
-    "PUBLIC_URL": "https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev",
+    "PUBLIC_URL": "https://media.hocthem.net",
     "BOOK_ACTIVITY_AUTHORING_ROUTES_ENABLED": "enabled",
     "BOOK_ASSEMBLY_ROUTES_ENABLED": "enabled",
     "BOOK_ASSEMBLY_MUTATIONS_ENABLED": "true",

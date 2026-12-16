@@ -23,6 +23,15 @@ const parseJsonBody = async (request) =>
     : {};
 
 const LOCAL_UPLOAD_TRANSPORT_ORIGIN = 'http://localhost:8787';
+export const TEMP_OBJECT_CACHE_CONTROL = 'public, max-age=300';
+export const MUTABLE_OBJECT_CACHE_CONTROL = 'public, max-age=300, must-revalidate';
+export const IMMUTABLE_DURABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+const resolveUploadCacheControl = ({ key, allowsOverwrite }) => {
+  if (key.startsWith('temp/')) return TEMP_OBJECT_CACHE_CONTROL;
+  if (allowsOverwrite) return MUTABLE_OBJECT_CACHE_CONTROL;
+  return IMMUTABLE_DURABLE_CACHE_CONTROL;
+};
 const resolveUploadTransportOrigin = ({ body, request, url, env }) => {
   if (body.uploadTransportOrigin === undefined) return url.origin;
   if (
@@ -176,7 +185,10 @@ export const handleGrantUpload = async ({ request, env, url, uid, now }) => {
   }
 
   await env.R2_BUCKET.put(canonical.key, request.body, {
-    httpMetadata: { contentType: grantPayload.contentType },
+    httpMetadata: {
+      contentType: grantPayload.contentType,
+      cacheControl: resolveUploadCacheControl(canonical),
+    },
   });
 
   return {
@@ -217,7 +229,10 @@ export const handleGrantMove = async ({ request, env, uid, now }) => {
   if (!sourceObject) return { body: { error: 'Source file not found' }, init: { status: 404 } };
 
   await env.R2_BUCKET.put(move.destKey, sourceObject.body, {
-    httpMetadata: sourceObject.httpMetadata,
+    httpMetadata: {
+      ...sourceObject.httpMetadata,
+      cacheControl: IMMUTABLE_DURABLE_CACHE_CONTROL,
+    },
     customMetadata: sourceObject.customMetadata,
   });
   await env.R2_BUCKET.delete(move.sourceKey);
@@ -247,7 +262,10 @@ export const handlePromoteDraftImage = async ({ request, env, uid }) => {
     if (source) {
       await bucket.put(move.destKey, source.body, {
         onlyIf: new Headers({ 'If-None-Match': '*' }),
-        httpMetadata: source.httpMetadata,
+        httpMetadata: {
+          ...source.httpMetadata,
+          cacheControl: IMMUTABLE_DURABLE_CACHE_CONTROL,
+        },
         customMetadata: source.customMetadata,
       });
     } else if (!await bucket.head(move.destKey)) {
