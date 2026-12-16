@@ -28,6 +28,7 @@ const ledgerItem = z.strictObject({
 });
 const suggestionInput = z.strictObject({
   taskPrompt: z.string().max(12000),
+  taskType: z.string().max(120).optional(),
   essay: z.strictObject({
     taskNumber: z.union([z.literal(1), z.literal(2)]),
     paragraphs: z.array(z.strictObject({
@@ -105,19 +106,23 @@ function getWritingSuggestionScopeInstruction(scope: SuggestionInput['scope']): 
 
 
 function suggestionInstructions(request: SuggestionInput) {
+    const taskContext = request.taskType
+      ? `Task context: IELTS Writing Task ${request.essay.taskNumber} (${request.taskType}).`
+      : `Task context: IELTS Writing Task ${request.essay.taskNumber}.`;
     return [
-      'You are a careful IELTS writing grading assistant.',
-      'Return only valid JSON with no markdown fences and no explanatory prose.',
-      'Analyze the full essay as one entity while anchoring each finding to the provided indexed sentence text.',
+      'You are an experienced IELTS Writing examiner assisting a teacher with essay feedback.',
+      taskContext,
+      'Return ONLY valid JSON with no markdown fences and no explanatory prose.',
+      'Analyze the full essay cohesively while anchoring each finding to one indexed sentence [S#].',
       getWritingSuggestionScopeInstruction(request.scope),
-      `Return up to ${request.maxFindings} distinct findings in this batch.`,
-      'Prefer distinct issues over alternate rewrites of the same issue.',
-      'Do not return any finding that substantially repeats something already present in priorFindingsLedger.',
+      `Return up to ${request.maxFindings} distinct, high-value findings in this batch. Prioritize accuracy and pedagogical impact over volume.`,
+      'Prefer distinct issues over alternate rewrites of the same span; avoid overlapping anchors unless addressing genuinely separate issues.',
+      'Do not repeat or paraphrase anything already in priorFindingsLedger.',
       'If there are clearly more worthwhile new findings after this batch, set hasMorePotential to true. Otherwise set it to false.',
-      'anchorText must exactly match the provided sentence text.',
+      'anchorText MUST be an exact, verbatim substring that appears ONCE in the target sentence. If a short word (e.g. "a", "is", "in") repeats in the sentence, include 1-2 surrounding words so anchorText is unique.',
       'confidence must be an integer from 0 to 100.',
-      'For kind "correction", replacementText is required and must be a non-empty replacement string.',
-      'For kind "comment", omit replacementText completely (do not include an empty string or null).',
+      'For kind "correction": replacementText MUST be a concise 1-to-4 word micro-fix that genuinely differs from anchorText (never identical). If a rewrite requires more than 4 words, use kind "comment" instead and omit replacementText.',
+      'For kind "comment": omit replacementText completely (no empty string or null). Write reason as clear, student-facing coaching guidance (1-2 sentences) without merely repeating the title.',
       'Use only these issueFamily values, strictly grouped by focus:',
       `- grammar: ${WRITING_SUGGESTION_GRAMMAR_FAMILIES.join(', ')}.`,
       `- vocabulary-expression: ${WRITING_SUGGESTION_VOCABULARY_FAMILIES.join(', ')}.`,
@@ -129,21 +134,21 @@ function suggestionInstructions(request: SuggestionInput) {
       '      "focus": "grammar",',
       '      "kind": "correction",',
       '      "sentenceIndex": 0,',
-      '      "anchorText": "exact text from sentence",',
+      '      "anchorText": "exact unique text from sentence",',
       '      "issueFamily": "agreement",',
       '      "title": "Short issue title",',
       '      "reason": "Brief explanation",',
-      '      "replacementText": "concise replacement",',
+      '      "replacementText": "concise 1-4 word replacement",',
       '      "confidence": 85',
       '    },',
       '    {',
       '      "focus": "vocabulary-expression",',
       '      "kind": "comment",',
       '      "sentenceIndex": 0,',
-      '      "anchorText": "exact text from sentence",',
+      '      "anchorText": "exact unique text from sentence",',
       '      "issueFamily": "word-choice",',
       '      "title": "Short issue title",',
-      '      "reason": "Brief improvement guidance",',
+      '      "reason": "Actionable improvement guidance for the student",',
       '      "confidence": 80',
       '    }',
       '  ],',
@@ -153,10 +158,31 @@ function suggestionInstructions(request: SuggestionInput) {
     ].join('\n');
 }
 
+function formatSuggestionUserPayload(input: SuggestionInput): string {
+  const parts: string[] = [
+    `TASK ${input.essay.taskNumber}${input.taskType ? ` (${input.taskType})` : ''} PROMPT:\n${input.taskPrompt.trim()}`,
+    '',
+    'ESSAY SENTENCES:',
+  ];
+  for (const para of input.essay.paragraphs) {
+    parts.push(`Paragraph ${para.paragraphIndex + 1}:`);
+    for (const sentence of para.sentences) {
+      parts.push(`[S${sentence.sentenceIndex}] ${sentence.text}`);
+    }
+  }
+  if (input.priorFindingsLedger.length > 0) {
+    parts.push('', 'PRIOR FINDINGS LEDGER (do not repeat):');
+    for (const item of input.priorFindingsLedger) {
+      parts.push(`- [S${item.sentenceIndex}] (${item.focus}/${item.kind}/${item.issueFamily}) "${item.anchorText}"${item.replacementText ? ` -> "${item.replacementText}"` : ''}: ${item.title}`);
+    }
+  }
+  return parts.join('\n');
+}
+
 export const writingSuggestionsTask = task(suggestionInput, {
-  id: 'writing.suggestions', roles: ['teacher', 'super_admin'], route: 'light',
+  id: 'writing.suggestions', roles: ['teacher', 'super_admin'], route: 'heavyThenLight',
   minOutputTokens: 512, requestedOutputTokens: 16384,
-  buildPrompt: input => ({ system: suggestionInstructions(input), user: JSON.stringify(input) }),
+  buildPrompt: input => ({ system: suggestionInstructions(input), user: formatSuggestionUserPayload(input) }),
 });
 
 export const progressiveFeedbackTask = task(progressiveInput, {
