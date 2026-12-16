@@ -67,7 +67,8 @@ export interface WritingFilterMenuProps {
 }
 
 interface PopoverCoords {
-    readonly top: number;
+    readonly top?: number;
+    readonly bottom?: number;
     readonly left: number;
     readonly maxHeight: number;
 }
@@ -106,14 +107,21 @@ export const WritingFilterMenu: React.FC<WritingFilterMenuProps> = ({
             180,
             Math.min(440, placeAbove ? spaceAbove - 6 : spaceBelow - 6)
         );
-        const top = placeAbove
-            ? Math.max(gutter, rect.top - maxHeight - 6)
-            : Math.min(viewportHeight - gutter - 120, rect.bottom + 6);
         const left = Math.max(
             gutter,
             Math.min(rect.left, viewportWidth - panelWidth - gutter)
         );
 
+        if (placeAbove) {
+            setCoords({
+                bottom: Math.max(gutter, viewportHeight - rect.top + 6),
+                left,
+                maxHeight,
+            });
+            return;
+        }
+
+        const top = Math.min(viewportHeight - gutter - 120, rect.bottom + 6);
         setCoords({ top, left, maxHeight });
     }, [viewportHeight, viewportWidth]);
 
@@ -128,7 +136,7 @@ export const WritingFilterMenu: React.FC<WritingFilterMenuProps> = ({
     useEffect(() => {
         if (!open) return;
 
-        const handlePointerDown = (event: MouseEvent) => {
+        const handlePointerDown = (event: PointerEvent) => {
             const target = event.target as Node | null;
             if (!target) return;
             if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) {
@@ -147,13 +155,13 @@ export const WritingFilterMenu: React.FC<WritingFilterMenuProps> = ({
 
         const handleScrollOrResize = () => updatePosition();
 
-        document.addEventListener('mousedown', handlePointerDown);
+        document.addEventListener('pointerdown', handlePointerDown);
         document.addEventListener('keydown', handleKeyDown);
         window.addEventListener('resize', handleScrollOrResize);
         window.addEventListener('scroll', handleScrollOrResize, true);
 
         return () => {
-            document.removeEventListener('mousedown', handlePointerDown);
+            document.removeEventListener('pointerdown', handlePointerDown);
             document.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('resize', handleScrollOrResize);
             window.removeEventListener('scroll', handleScrollOrResize, true);
@@ -209,7 +217,8 @@ export const WritingFilterMenu: React.FC<WritingFilterMenuProps> = ({
                     style={
                         coords
                             ? {
-                                top: `${coords.top}px`,
+                                ...(coords.top !== undefined ? { top: `${coords.top}px` } : {}),
+                                ...(coords.bottom !== undefined ? { bottom: `${coords.bottom}px` } : {}),
                                 left: `${coords.left}px`,
                                 maxHeight: `${coords.maxHeight}px`,
                             }

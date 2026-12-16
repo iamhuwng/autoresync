@@ -1,0 +1,153 @@
+/* Standalone GradingAuditTrail Styles — works on WritingGradingPage AND Teacher Result views */
+
+.wgp-audit-trail {
+    border-radius: 12px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    overflow: hidden;
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
+}
+
+.wgp-audit-toggle {
+    inline-size: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 42px;
+    padding: 8px 14px;
+    background: var(--teacher-canvas, #faf8f3);
+    border: 0;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--teacher-heading, #384a3b);
+    transition: background-color 0.14s ease;
+}
+
+.wgp-audit-toggle:hover {
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
+.wgp-audit-toggle:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: -2px;
+}
+
+.wgp-audit-toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.wgp-audit-list {
+    padding: 8px 14px 12px;
+    border-block-start: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.wgp-audit-entry {
+    padding: 10px 0;
+    border-block-end: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.wgp-audit-entry:last-child {
+    border-block-end: 0;
+    padding-block-end: 2px;
+}
+
+.wgp-audit-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-block-end: 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.wgp-audit-time {
+    color: var(--teacher-muted, #63685e);
+    font-weight: 500;
+}
+
+.wgp-audit-action-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.wgp-audit-action-pill.is-regraded {
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.wgp-audit-action-pill.is-discarded-draft {
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.wgp-audit-actor {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--teacher-ink, #2f3831);
+    margin-block-end: 6px;
+}
+
+.wgp-audit-reason {
+    font-size: 12.5px;
+    color: var(--teacher-muted, #63685e);
+    background: var(--teacher-canvas, #faf8f3);
+    border-inline-start: 2px solid var(--teacher-border-strong, #d7d3c6);
+    padding: 6px 10px;
+    border-radius: 0 6px 6px 0;
+    margin-block-end: 8px;
+    font-style: italic;
+}
+
+.wgp-audit-table {
+    inline-size: 100%;
+    font-size: 12.5px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.wgp-audit-table th {
+    text-align: left;
+    padding: 4px 6px;
+    color: var(--teacher-dim, #77786d);
+    font-weight: 600;
+    border-block-end: 1px solid var(--teacher-border-soft, #efece3);
+}
+
+.wgp-audit-table th:last-child,
+.wgp-audit-table td:last-child {
+    text-align: right;
+}
+
+.wgp-audit-table td {
+    padding: 4px 6px;
+    color: var(--teacher-ink, #2f3831);
+}
+
+.wgp-audit-table td:last-child {
+    color: var(--teacher-heading, #384a3b);
+    font-weight: 600;
+}
+
+.wgp-audit-void-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: 6px;
+    color: var(--teacher-red-ink, #9a3d34);
+    font-size: 11px;
+    font-weight: 600;
+}

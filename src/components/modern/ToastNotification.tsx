@@ -237,6 +237,7 @@ function ToastCard({
               type="button"
               className="toast-card__action"
               onClick={toastRecord.action.onClick}
+              disabled={Boolean(toastRecord.leaving)}
             >
               {toastRecord.action.label}
             </button>

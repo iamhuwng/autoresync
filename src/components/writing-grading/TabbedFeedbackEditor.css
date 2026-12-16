@@ -1,15 +1,7 @@
 /**
  * TabbedFeedbackEditor Styles — Synced with Teacher View Warm-Matte Tokens
- *
- * Underline-style tabs with Forest Sage accent, matte `#FFFEFA` sheet,
- * and clean editorial prose.
- *
- * @module components/writing-grading/TabbedFeedbackEditor.css
+ * Calibrated for 12px root scale (`html:has(.teacher-workspace-viewport) { font-size: 75% }`).
  */
-
-/* ═══════════════════════════════════════════════════════════════
-   CONTAINER
-   ═══════════════════════════════════════════════════════════════ */
 
 .tabbed-feedback-editor {
     border: 1px solid var(--teacher-border, #e7e3d8);
@@ -19,10 +11,6 @@
     box-shadow: 0 2px 10px rgba(56, 74, 59, 0.045);
     font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
 }
-
-/* ═══════════════════════════════════════════════════════════════
-   UNDERLINE TABS
-   ═══════════════════════════════════════════════════════════════ */
 
 .feedback-tabs {
     display: flex;
@@ -39,22 +27,44 @@
 }
 
 .feedback-tab {
+    position: relative;
     flex: 0 0 auto;
-    min-height: 36px;
-    padding: 0 12px;
+    min-height: 38px;
+    padding: 0 13px;
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 0;
     background: transparent;
     color: var(--teacher-muted, #63685e);
-    font-size: 0.72rem;
+    font-size: 12px;
     font-weight: 700;
     font-family: inherit;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     white-space: nowrap;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.feedback-tab.has-content::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--teacher-accent, #3f6a58);
+    flex-shrink: 0;
+}
+
+.feedback-tab.is-required-empty::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--teacher-warm-ink, #b45309);
+    flex-shrink: 0;
 }
 
 .feedback-tab:hover {
@@ -62,7 +72,7 @@
 }
 
 .feedback-tab.active {
-    background: rgba(231, 240, 228, 0.42);
+    background: rgba(231, 240, 228, 0.45);
     border-bottom-color: var(--teacher-accent, #3f6a58);
     color: var(--teacher-section-ink, #263d31);
 }
@@ -92,7 +102,6 @@
     background: transparent;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 0.8125rem;
     color: var(--teacher-muted, #63685e);
     transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
@@ -125,20 +134,16 @@
     margin: 0 3px;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   EDITOR CONTENT
-   ═══════════════════════════════════════════════════════════════ */
-
 .feedback-editor-content {
-    min-height: 180px;
+    min-height: 168px;
     padding: 12px 14px;
     background: var(--teacher-surface, #fffefa);
 }
 
 .feedback-editor-content .tiptap {
-    min-height: 160px;
+    min-height: 148px;
     outline: none;
-    font-size: 0.9rem;
+    font-size: 14.5px;
     line-height: 1.7;
     color: var(--teacher-ink, #2f3831);
     font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
@@ -171,7 +176,6 @@
     margin: 0;
 }
 
-/* Placeholder */
 .feedback-editor-content .tiptap p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     color: var(--teacher-dim, #77786d);
@@ -181,8 +185,7 @@
     font-style: italic;
 }
 
-/* Override placeholder from data attribute on editor element */
-.feedback-editor-content .tiptap[data-placeholder-text]>p.is-editor-empty:first-child::before {
+.feedback-editor-content .tiptap[data-placeholder-text] > p.is-editor-empty:first-child::before {
     content: attr(data-placeholder-text) !important;
 }
 

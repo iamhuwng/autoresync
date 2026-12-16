@@ -3,13 +3,12 @@
  *
  * Renders a correction indicator where the original text is struck through
  * and the replacement text is rendered as a separate inline node:
- *   ~~original~~ -> correction
+ *   ~~original~~ → correction
  *
  * The correction text remains stored in `data-correction` for persistence,
- * but the visible replacement is rendered outside the editable content hole so
+ * while the visible replacement is rendered outside the editable content hole so
  * it does not inherit strikethrough from the original text.
  *
- * @see specs/grading-editor-redesign FR-9, FR-10
  * @module extensions/correctionMark
  */
 
@@ -21,6 +20,12 @@ export interface CorrectionMarkOptions {
      * @default {}
      */
     HTMLAttributes: Record<string, string>;
+    /**
+     * When true (published student/teacher result viewers or review mode),
+     * suppresses editable affordances such as `title="Edit correction"`.
+     * @default false
+     */
+    readOnly?: boolean;
 }
 
 declare module '@tiptap/core' {
@@ -51,6 +56,7 @@ export const CorrectionMark = Mark.create<CorrectionMarkOptions>({
     addOptions() {
         return {
             HTMLAttributes: {},
+            readOnly: false,
         };
     },
 
@@ -92,6 +98,7 @@ export const CorrectionMark = Mark.create<CorrectionMarkOptions>({
     renderHTML({ HTMLAttributes }) {
         const correctionText = HTMLAttributes['data-correction'] || '';
         const correctionId = HTMLAttributes['data-correction-id'] || '';
+        const isReadOnly = Boolean(this.options.readOnly);
 
         return [
             'span',
@@ -106,11 +113,16 @@ export const CorrectionMark = Mark.create<CorrectionMarkOptions>({
                 {
                     class: 'correction-mark-replacement',
                     contenteditable: 'false',
-                    'data-correction-edit-target': 'true',
+                    ...(isReadOnly
+                        ? {}
+                        : {
+                            'data-correction-edit-target': 'true',
+                            title: 'Click to edit correction',
+                        }),
                     style: 'white-space: pre-wrap;',
-                    title: 'Edit correction',
                 },
-                ` -> ${correctionText}`,
+                ['span', { class: 'correction-mark-arrow' }, ' \u2192 '],
+                correctionText,
             ],
         ];
     },

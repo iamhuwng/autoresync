@@ -1,6 +1,8 @@
 /**
  * CommentSidebar + CommentCard Styles
- * Synced with Teacher View Warm-Matte design tokens.
+ * Synced with Teacher View Warm-Matte design tokens, calibrated for 12px root scale.
+ * Compact ~79px collapsed card recipe, conditional scroll fades, Forest Sage focus ring
+ * preserving left 3px category border, and amber hover echo.
  *
  * @module components/writing-grading/CommentSidebar.css
  */
@@ -12,42 +14,50 @@
 .comment-sidebar {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    min-height: 420px;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
     overflow: hidden;
     position: relative;
     background: transparent;
     font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
 }
 
-/* ─── Filter Pills ─────────────────────────────────────────── */
+/* ─── Filter Bar & Stepper ─────────────────────────────────── */
+
+.comment-sidebar-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 12px 6px;
+    border-bottom: 1px solid var(--teacher-border-soft, #efece3);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
 
 .comment-sidebar-filters {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 4px;
-    align-self: center;
-    justify-content: center;
-    margin: 0 12px;
-    padding: 4px;
-    flex-shrink: 0;
+    gap: 3px;
+    padding: 3px;
     background: var(--teacher-subtle, #f3f1ea);
     border: 1px solid var(--teacher-border-soft, #efece3);
-    border-radius: 10px;
-    max-width: calc(100% - 24px);
+    border-radius: 9px;
 }
 
 .filter-pill {
-    min-height: 30px;
-    padding: 0 10px;
+    min-height: 28px;
+    padding: 0 9px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--teacher-muted, #63685e);
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    border-radius: 7px;
+    border-radius: 6px;
     cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
@@ -69,246 +79,361 @@
     outline-offset: 1px;
 }
 
-/* ─── Rail Viewport ────────────────────────────────────────── */
+.comment-sidebar-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    background: var(--teacher-canvas, #faf8f3);
+    margin-left: auto;
+}
+
+.comment-stepper-btn {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.comment-stepper-btn:hover {
+    background: var(--teacher-subtle, #f3f1ea);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.comment-stepper-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 1px;
+}
+
+.comment-stepper-count {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+    padding: 0 4px;
+    min-width: 34px;
+    text-align: center;
+}
+
+/* ─── Rail Viewport & Conditional Scroll Fade Masks ────────── */
 
 .comment-sidebar-cards {
-    flex: 1;
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.comment-sidebar-cards::before,
+.comment-sidebar-cards::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 22px;
+    pointer-events: none;
+    z-index: 4;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+}
+
+.comment-sidebar-cards::before {
+    top: 0;
+    background: linear-gradient(to bottom, var(--teacher-surface, #fffefa), rgba(255, 254, 250, 0));
+}
+
+.comment-sidebar-cards::after {
+    bottom: 0;
+    background: linear-gradient(to top, var(--teacher-surface, #fffefa), rgba(255, 254, 250, 0));
+}
+
+.comment-sidebar-cards[data-can-scroll-up='true']::before {
+    opacity: 1;
+}
+
+.comment-sidebar-cards[data-can-scroll-down='true']::after {
+    opacity: 1;
 }
 
 .comment-sidebar-rail-viewport {
-    height: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 14px 16px 22px;
+    padding: 10px 12px 28px;
+    scroll-padding-block: 20px 28px;
+    overscroll-behavior: contain;
 }
 
 .comment-sidebar-rail {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+}
+
+.comment-sidebar-top-spacer {
+    flex-shrink: 0;
+    transition: height 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .comment-sidebar-card-list {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
 }
 
 /* ─── Empty State ─────────────────────────────────────────── */
 
 .comment-sidebar-empty {
-    padding: 44px 18px;
+    padding: 36px 16px;
     text-align: center;
     color: var(--teacher-dim, #77786d);
-    font-size: 0.875rem;
-    font-style: italic;
+}
+
+.comment-sidebar-empty-title {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--teacher-muted, #63685e);
+}
+
+.comment-sidebar-empty-hint {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--teacher-dim, #77786d);
+}
+
+.comment-sidebar-empty-hint kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-canvas, #faf8f3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--teacher-ink, #2f3831);
+}
+
+/* ─── Pending Comment Wrapper ─────────────────────────────── */
+
+.comment-sidebar-pending {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.comment-sidebar-pending-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--teacher-accent, #3f6a58);
+    padding-left: 2px;
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   COMMENT CARD
+   COMPACT COMMENT CARD (~79px collapsed)
    ═══════════════════════════════════════════════════════════════ */
 
 .comment-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     background: var(--teacher-surface, #fffefa);
     border: 1px solid var(--teacher-border, #e7e3d8);
-    border-radius: 10px;
-    padding: 12px 14px;
+    border-left-width: 3px;
+    border-left-style: solid;
+    border-left-color: var(--comment-accent, #d7d3c6);
+    border-radius: 9px;
+    padding: 9px 12px;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
     width: 100%;
     box-sizing: border-box;
-    box-shadow: 0 1px 3px rgba(56, 74, 59, 0.04);
+}
+
+.comment-card:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
 }
 
 .comment-card:hover {
     border-color: var(--teacher-border-strong, #d7d3c6);
+    border-left-color: var(--comment-accent, #d7d3c6);
     background: var(--teacher-canvas, #faf8f3);
 }
-
-/* ─── Collapsed State ─────────────────────────────────────── */
 
 .comment-card-collapsed {
     box-shadow: none;
 }
 
-.comment-card-collapsed .comment-card-close-btn {
-    opacity: 0;
-    transition: opacity 0.12s ease;
+/* ─── Hovered State (synced from essay mark hover — neutral border + warm amber echo) ── */
+
+.comment-card-hovered:not(.comment-card-focused) {
+    border-color: var(--teacher-border-strong, #d7d3c6);
+    border-left-color: var(--comment-accent, #d7d3c6);
+    box-shadow: inset 0 0 0 1px rgba(168, 113, 20, 0.32);
+    background: var(--teacher-surface, #fffefa);
 }
 
-.comment-card-collapsed:hover .comment-card-close-btn,
-.comment-card-collapsed:focus-within .comment-card-close-btn {
-    opacity: 1;
-}
-
-/* ─── Focused State ───────────────────────────────────────── */
+/* ─── Focused State (Forest Sage outer ring ONLY; preserve category left 3px border) ── */
 
 .comment-card-focused {
-    border-color: var(--teacher-accent, #3f6a58);
+    border-color: rgba(63, 106, 88, 0.56);
+    border-left-color: var(--comment-accent, #3f6a58);
     box-shadow:
-        0 6px 18px rgba(63, 106, 88, 0.11),
-        0 0 0 1px rgba(63, 106, 88, 0.16);
+        0 6px 18px rgba(63, 106, 88, 0.10),
+        0 0 0 2px rgba(63, 106, 88, 0.22);
     background: var(--teacher-surface, #fffefa);
-    animation: comment-card-glow 1.1s ease-out;
+    gap: 6px;
 }
 
-/* ─── Hovered State ───────────────────────────────────────── */
-
-.comment-card-hovered {
-    border-color: rgba(63, 106, 88, 0.45);
-    background: var(--teacher-canvas, #faf8f3);
+.comment-card-focused.comment-card-glow {
+    animation: comment-card-glow 0.85s ease-out;
 }
 
 .comment-card-editing {
-    padding-bottom: 12px;
+    padding-bottom: 11px;
 }
 
 @keyframes comment-card-glow {
     0% {
         box-shadow:
-            0 0 0 1px rgba(63, 106, 88, 0.45),
-            0 0 0 6px rgba(63, 106, 88, 0.14);
+            0 0 0 2px rgba(63, 106, 88, 0.44),
+            0 0 0 5px rgba(63, 106, 88, 0.14);
     }
     100% {
         box-shadow:
-            0 6px 18px rgba(63, 106, 88, 0.11),
-            0 0 0 1px rgba(63, 106, 88, 0.16);
+            0 6px 18px rgba(63, 106, 88, 0.10),
+            0 0 0 2px rgba(63, 106, 88, 0.22);
     }
 }
 
-/* ─── Resolving (fade out) ────────────────────────────────── */
-
 .comment-card-resolving {
     opacity: 0;
-    transform: translateX(16px);
-    transition: opacity 0.25s ease, transform 0.25s ease;
+    transform: translateX(14px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-/* ─── Resolved / Deleted State ────────────────────────────── */
-
 .comment-card-resolved {
-    opacity: 0.72;
+    opacity: 0.84;
     border-style: dashed;
+    border-left-style: solid;
 }
 
 .comment-card-resolved:hover {
-    opacity: 0.9;
+    opacity: 1;
 }
 
 .comment-card-deleted {
-    opacity: 0.48;
+    opacity: 0.72;
     border-style: dotted;
+    border-left-style: solid;
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.comment-card-deleted:hover {
+    opacity: 0.96;
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   CARD HEADER
+   CARD HEADER — Row 1 (#N · CAT chip + 1-line Georgia excerpt when collapsed)
    ═══════════════════════════════════════════════════════════════ */
 
 .comment-card-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-}
-
-.comment-card-category {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
+    line-height: 1.3;
 }
 
-.category-dot-inline {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.category-label {
-    font-size: 0.72rem;
-    font-weight: 700;
-    color: var(--teacher-heading, #384a3b);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-
-.comment-card-header-right {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-}
-
-.comment-card-time {
-    font-size: 0.72rem;
-    color: var(--teacher-dim, #77786d);
-    font-variant-numeric: tabular-nums;
-}
-
-.comment-card-close-btn {
-    width: 24px;
-    height: 24px;
+.comment-card-chip {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    border: none;
-    background: transparent;
-    color: var(--teacher-dim, #77786d);
-    border-radius: 6px;
-    cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    gap: 3px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--teacher-subtle, #f3f1ea);
+    border: 1px solid var(--teacher-border, #e7e3d8);
+    color: var(--teacher-heading, #384a3b);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
-.comment-card-close-btn:hover {
-    background: var(--teacher-red, #f5e2df);
-    color: var(--teacher-red-ink, #9a3d34);
+.comment-card-chip-btn {
+    height: 23px;
+    padding: 0 7px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.comment-card-chip-btn:hover {
+    background: var(--teacher-canvas, #faf8f3);
+    border-color: var(--teacher-accent, #3f6a58);
+    color: var(--teacher-section-ink, #263d31);
+}
+
+.comment-card-chip-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 1px;
+}
+
+.comment-card-anchor-inline {
+    min-width: 0;
+    flex: 1 1 auto;
+    font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+    font-size: 13px;
+    font-style: normal;
+    line-height: 1.4;
+    color: var(--teacher-muted, #63685e);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   CARD CONTENT
+   CARD CONTENT — Row 2 (2-line 13px/1.4 preview when collapsed)
    ═══════════════════════════════════════════════════════════════ */
 
 .comment-card-anchor {
-    font-size: 0.8rem;
+    font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+    font-size: 13px;
+    font-style: normal;
     color: var(--teacher-muted, #63685e);
-    font-style: italic;
-    margin-bottom: 7px;
-    padding-inline-start: 8px;
-    border-inline-start: 2px solid var(--teacher-border-strong, #d7d3c6);
-    white-space: normal;
     line-height: 1.45;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 .comment-card-text {
-    font-size: 0.875rem;
+    font-size: 13px;
     color: var(--teacher-ink, #2f3831);
-    line-height: 1.58;
+    line-height: 1.4;
 }
 
-.comment-card-correction .comment-card-text {
-    color: var(--teacher-ink, #2f3831);
-}
-
-.comment-card-correction-detail {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-.comment-card-correction-label {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--teacher-accent, #3f6a58);
-}
-
-.comment-card-correction-value {
-    color: var(--teacher-heading, #384a3b);
-    font-weight: 600;
-    word-break: break-word;
+.comment-card-focused .comment-card-text {
+    font-size: 13.5px;
+    line-height: 1.54;
 }
 
 .comment-card-rich-text p:first-child {
@@ -319,73 +444,74 @@
     margin-bottom: 0;
 }
 
-.comment-card-rich-text ul,
+.comment-card-rich-text ul {
+    list-style: disc outside;
+    margin: 6px 0 2px 18px;
+    padding: 0;
+}
+
 .comment-card-rich-text ol {
-    margin: 0.4rem 0 0.1rem 1.1rem;
+    list-style: decimal outside;
+    margin: 6px 0 2px 18px;
     padding: 0;
 }
 
 .text-truncated {
     display: -webkit-box;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-/* ─── Edit Mode ───────────────────────────────────────────── */
-
-.comment-card-edit {
+.comment-card-edit-shell {
     margin-top: 4px;
 }
 
-.comment-card-edit-shell {
-    margin-top: 6px;
-    padding: 4px;
-    border-radius: 10px;
-    background: var(--teacher-canvas, #faf8f3);
-}
-
-.comment-card-edit-input {
-    width: 100%;
-    padding: 6px 8px;
-    border: 1px solid var(--teacher-accent, #3f6a58);
-    border-radius: 6px;
-    font-size: 0.8125rem;
-    color: var(--teacher-ink, #2f3831);
-    resize: none;
-    outline: none;
-    font-family: inherit;
-    line-height: 1.5;
-    box-shadow: 0 0 0 2px rgba(63, 106, 88, 0.16);
-}
-
 /* ═══════════════════════════════════════════════════════════════
-   CARD ACTIONS (focused only)
+   CARD FOOTER ACTIONS (Focused Active Card ONLY: [Edit] [Resolve] … [⋮])
    ═══════════════════════════════════════════════════════════════ */
 
 .comment-card-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin-top: 10px;
+    gap: 6px;
+    margin-top: 4px;
     padding-top: 8px;
     border-top: 1px solid var(--teacher-border-soft, #efece3);
 }
 
+.comment-edit-btn,
+.comment-resolve-btn,
+.comment-restore-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 29px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.comment-edit-btn {
+    border: 1px solid var(--teacher-border-strong, #d7d3c6);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.comment-edit-btn:hover {
+    background: var(--teacher-subtle, #f3f1ea);
+}
+
 .comment-resolve-btn {
-    min-height: 30px;
-    padding: 0 11px;
     border: 1px solid rgba(63, 106, 88, 0.36);
     background: var(--teacher-surface, #fffefa);
     color: var(--teacher-section-ink, #263d31);
-    font-family: inherit;
-    font-size: 0.78rem;
-    font-weight: 600;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .comment-resolve-btn:hover {
@@ -394,51 +520,56 @@
     color: #fffefa;
 }
 
-.comment-delete-btn {
-    min-height: 30px;
-    padding: 0 11px;
-    border: 1px solid rgba(154, 61, 52, 0.34);
+.comment-restore-btn {
+    border: 1px solid rgba(63, 106, 88, 0.34);
     background: var(--teacher-surface, #fffefa);
-    color: var(--teacher-red-ink, #9a3d34);
-    font-family: inherit;
-    font-size: 0.78rem;
-    font-weight: 600;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.comment-delete-btn:hover {
-    background: var(--teacher-red-ink, #9a3d34);
-    color: #fffefa;
-}
-
-.comment-category-select {
-    min-height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--teacher-border-strong, #d7d3c6);
-    border-radius: 8px;
-    font-family: inherit;
-    font-size: 0.78rem;
-    color: var(--teacher-ink, #2f3831);
-    background: var(--teacher-surface, #fffefa);
-    cursor: pointer;
-    outline: none;
-}
-
-.comment-category-select:focus {
-    border-color: var(--teacher-accent, #3f6a58);
-    box-shadow: 0 0 0 2px rgba(63, 106, 88, 0.14);
-}
-
-/* ─── Resolved Badge ──────────────────────────────────────── */
-
-.comment-card-resolved-badge {
-    margin-top: 8px;
-    padding: 2px 8px;
-    background: var(--teacher-accent-soft, #e7f0e4);
     color: var(--teacher-section-ink, #263d31);
-    font-size: 0.72rem;
+}
+
+.comment-restore-btn:hover {
+    background: var(--teacher-accent-soft, #e7f0e4);
+}
+
+.comment-card-menu-btn {
+    margin-inline-start: auto;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.comment-card-menu-btn:hover {
+    background: var(--teacher-subtle, #f3f1ea);
+    border-color: var(--teacher-border, #e7e3d8);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.comment-card-menu-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 1px;
+}
+
+.comment-card-status-row {
+    margin-top: 6px;
+    padding-top: 7px;
+    border-top: 1px solid var(--teacher-border-soft, #efece3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.comment-card-resolved-badge,
+.comment-card-deleted-badge {
+    padding: 2px 9px;
+    font-size: 11.5px;
     font-weight: 600;
     border-radius: 999px;
     display: inline-flex;
@@ -446,143 +577,29 @@
     gap: 4px;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   CARD MENU (dropdown)
-   ═══════════════════════════════════════════════════════════════ */
-
-.comment-card-menu-wrapper {
-    position: relative;
+.comment-card-resolved-badge {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-section-ink, #263d31);
 }
 
-.comment-card-menu-btn {
-    width: 26px;
-    height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    background: transparent;
-    color: var(--teacher-muted, #63685e);
-    border-radius: 6px;
-    cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.comment-card-menu-btn:hover {
-    background: var(--teacher-subtle, #f3f1ea);
-    color: var(--teacher-ink, #2f3831);
-}
-
-.comment-card-menu {
-    position: absolute;
-    right: 0;
-    top: 100%;
-    margin-top: 4px;
-    background: var(--teacher-surface, #fffefa);
-    border: 1px solid var(--teacher-border-strong, #d7d3c6);
-    border-radius: 10px;
-    box-shadow: 0 8px 22px rgba(47, 56, 49, 0.12);
-    padding: 4px;
-    min-width: 124px;
-    z-index: 55;
-}
-
-.menu-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 30px;
-    padding: 4px 10px;
-    border: none;
-    background: transparent;
-    color: var(--teacher-ink, #2f3831);
-    font-family: inherit;
-    font-size: 0.78rem;
-    font-weight: 500;
-    border-radius: 6px;
-    cursor: pointer;
-    text-align: left;
-    transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.menu-item:hover {
-    background: var(--teacher-subtle, #f3f1ea);
-}
-
-.menu-item-danger:hover {
+.comment-card-deleted-badge {
     background: var(--teacher-red, #f5e2df);
     color: var(--teacher-red-ink, #9a3d34);
 }
 
-.comment-sidebar-pending {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-}
-
-.comment-sidebar-pending-label {
-    margin: 0 0 8px 2px;
-    padding-left: 0;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--teacher-accent, #3f6a58);
-}
-
-.comment-sidebar-card-row {
-    width: 100%;
-}
-
-.comment-sidebar-card-row-pending {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.comment-sidebar-card-row-pending .comment-composer {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-    max-height: 100%;
-}
-
-.comment-sidebar-card-row-pending .comment-composer-header,
-.comment-sidebar-card-row-pending .comment-composer-toolbar,
-.comment-sidebar-card-row-pending .comment-composer-actions {
-    flex-shrink: 0;
-}
-
-.comment-sidebar-card-row-pending .comment-composer-editor {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-
-.comment-sidebar-card-row-pending .comment-composer-editor .ProseMirror {
-    min-height: 112px;
-    height: 100%;
-    overflow-y: auto;
-}
-
-@media (max-width: 699px), (pointer: coarse) {
+@media (pointer: coarse) {
     .filter-pill,
+    .comment-stepper-btn,
+    .comment-edit-btn,
     .comment-resolve-btn,
-    .comment-delete-btn,
-    .comment-category-select,
-    .menu-item {
+    .comment-restore-btn,
+    .comment-card-chip-btn,
+    .comment-card-menu-btn {
         min-height: 44px;
     }
 
-    .comment-card-menu-btn,
-    .comment-card-close-btn {
-        width: 36px;
-        height: 36px;
+    .comment-stepper-btn,
+    .comment-card-menu-btn {
+        min-width: 44px;
     }
 }

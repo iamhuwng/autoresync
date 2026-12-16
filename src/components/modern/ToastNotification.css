@@ -65,6 +65,7 @@
 
 .toast-card--leaving {
   animation: toastFadeOut 0.65s ease forwards;
+  pointer-events: none;
 }
 
 .toast-card__content {
@@ -112,6 +113,11 @@
   outline-offset: 2px;
 }
 
+.toast-card__action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .toast-card__close {
   border: none;
   border-radius: 5px;
@@ -156,6 +162,14 @@
   to {
     opacity: 0;
     transform: translateY(10px);
+  }
+}
+
+@media (pointer: coarse) {
+  .toast-card__action,
+  .toast-card__close {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 

@@ -346,4 +346,82 @@ describe('writingResultSurface', () => {
             },
         ]);
     });
+
+    it('hides void status, band scores, markup, rubricNotes, and modelAnswer when canRevealPublishedData is false', () => {
+        const submission = {
+            id: 'submission-locked',
+            studentId: 'student-1',
+            studentName: 'Student One',
+            context: { type: 'live-session', sessionCode: 'S1' },
+            testMeta: { testId: 'test-1', testTitle: 'IELTS Writing', format: 'task1-only', duration: 20 },
+            tasks: [{
+                taskNumber: 1,
+                taskType: 'bar-chart',
+                promptText: 'Summarize.',
+                modelAnswer: 'Band 9 sample response.',
+                showModelAnswerToStudent: true,
+                rubricNotes: 'Teacher-only notes.',
+                wordMinimum: 150,
+                essayText: 'Essay text',
+                wordCount: 160,
+                activeTimeSeconds: 600,
+            }],
+            submittedAt: 100,
+            totalElapsedTimeSeconds: 600,
+            pasteAttemptCount: 0,
+            markingStatus: 'graded',
+            publishedGrading: {
+                teacherId: 'teacher-1',
+                teacherName: 'Teacher One',
+                gradedAt: 200,
+                updatedAt: 210,
+                overallBand: 0,
+                overallSummary: '<p>Overall</p>',
+                auditVersion: 1,
+                perTask: {
+                    1: {
+                        taskNumber: 1,
+                        markedContent: { type: 'doc', content: [] },
+                        comments: [{ id: 'c1', text: '<p>Hi</p>', color: '#facc15', anchorText: 'Essay', from: 0, to: 5, status: 'active', categoryLabel: 'LR' }],
+                        corrections: [],
+                        isVoided: true,
+                        voidReason: 'Off-topic',
+                        criteriaScores: { TA: 0, CC: 0, LR: 0, GRA: 0 },
+                        taskBand: 0,
+                        taskSummary: '<p>Voided summary</p>',
+                        perCriteriaFeedback: { TA: '<p>Secret</p>', CC: '', LR: '', GRA: '' },
+                    },
+                },
+            },
+            gradingDraftMeta: null,
+            grading: null,
+            annotations: [],
+            auditTrail: [],
+        } as any;
+
+        const lockedStudent = buildWritingResultSurfaceData(submission, {
+            viewerMode: 'student',
+            canRevealPublishedData: false,
+        });
+        expect(lockedStudent.phase).toBe('pending-review');
+        expect(lockedStudent.overallBand).toBeNull();
+        expect(lockedStudent.tasks[0].isVoided).toBe(false);
+        expect(lockedStudent.tasks[0].voidReason).toBeUndefined();
+        expect(lockedStudent.tasks[0].taskBand).toBeNull();
+        expect(lockedStudent.tasks[0].criteriaScores).toEqual({});
+        expect(lockedStudent.tasks[0].comments).toEqual([]);
+        expect(lockedStudent.tasks[0].markedContent).toBeNull();
+        expect(lockedStudent.tasks[0].modelAnswer).toBeUndefined();
+        expect(lockedStudent.tasks[0].rubricNotes).toBeUndefined();
+
+        const releasedStudent = buildWritingResultSurfaceData(submission, {
+            viewerMode: 'student',
+            canRevealPublishedData: true,
+        });
+        expect(releasedStudent.phase).toBe('published');
+        expect(releasedStudent.tasks[0].isVoided).toBe(true);
+        expect(releasedStudent.tasks[0].voidReason).toBe('Off-topic');
+        expect(releasedStudent.tasks[0].modelAnswer).toBe('Band 9 sample response.');
+        expect(releasedStudent.tasks[0].rubricNotes).toBeUndefined();
+    });
 });

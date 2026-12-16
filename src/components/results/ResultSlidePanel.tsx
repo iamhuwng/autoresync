@@ -694,12 +694,6 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
           return;
         }
 
-        if (fallbackSubmission && fallbackSubmission.markingStatus !== 'graded') {
-          setWritingSubmission(fallbackSubmission);
-          setWritingSubmissionLoading(false);
-          return;
-        }
-
         setWritingSubmission(fallbackSubmission);
         setWritingSubmissionLoading(!fallbackSubmission);
         const { getSubmission } = await import('../../services/writingSubmissionService');
@@ -727,18 +721,6 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
 
   // ── Tab → section visibility mapping (PRD-0040 Task 2.4) ────────────────
   const tabSections: SharedSavedResultCoreSections = useMemo(() => {
-    if (isWritingResult) {
-      return {
-        scoreSummary: false,
-        answerMap: false,
-        sectionBreakdown: false,
-        questionReview: false,
-        feedbackDisplay: false,
-        teacherFeedback: false,
-        writingPlaceholder: true,
-      };
-    }
-
     switch (activeTab) {
       case 'overview':
         return { scoreSummary: true, answerMap: true, sectionBreakdown: releaseVisibility.showQuestionScoring, questionReview: false, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
@@ -749,7 +731,7 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
       default:
         return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: false, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
     }
-  }, [activeTab, isWritingResult, releaseVisibility.showAIFeedback, releaseVisibility.showCorrectAnswers, releaseVisibility.showQuestionScoring]);
+  }, [activeTab, releaseVisibility.showAIFeedback, releaseVisibility.showCorrectAnswers, releaseVisibility.showQuestionScoring]);
 
   // ── Question navigation: pill click → switch to review tab + highlight ──
   const handleCoreNavigateToQuestion = useCallback((questionNumber: number) => {
@@ -950,11 +932,25 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     }
 
     const effective = visibleResult || result;
-    const isPending =
-      effective.markingStatus === 'pending-review'
-      || (isWritingResult && !(typeof effective.bandScore === 'number' && Number.isFinite(effective.bandScore) && effective.bandScore > 0));
+    const isWritingGraded = effective.markingStatus === 'graded' || effective.markingStatus === 'reviewed';
+    const writingPublishedBand = writingSubmission?.publishedGrading?.overallBand;
+    const resolvedWritingBand = typeof writingPublishedBand === 'number' && Number.isFinite(writingPublishedBand)
+      ? writingPublishedBand
+      : (typeof effective.bandScore === 'number' && Number.isFinite(effective.bandScore) ? effective.bandScore : null);
+    const isPending = isWritingResult
+      ? (
+        effectiveSavedResultReleaseState !== 'feedback-released'
+        || effective.markingStatus === 'pending-review'
+        || (!isWritingGraded && !(resolvedWritingBand !== null && resolvedWritingBand > 0))
+        || resolvedWritingBand === null
+      )
+      : effective.markingStatus === 'pending-review';
     if (isPending) {
       return { value: 'Pending review', isPending: true };
+    }
+
+    if (isWritingResult && resolvedWritingBand !== null) {
+      return { value: `Band ${resolvedWritingBand.toFixed(1)}`, isPending: false };
     }
 
     const thcsScaled = effective.thcsData?.scaledScore;
@@ -973,12 +969,14 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     return null;
   }, [
     accessLost.isAccessLost,
+    effectiveSavedResultReleaseState,
     isHomeworkResultBlocked,
     isWritingResult,
     loading,
     presentation,
     result,
     visibleResult,
+    writingSubmission?.publishedGrading?.overallBand,
   ]);
 
   // ── Backdrop click handler (desktop only, Task 5.6) ──────────────────────

@@ -1,0 +1,215 @@
+/* ============================================================================
+   writingResultSurface.css — Shared Warm Editorial Tokens & Rich Prose
+   Maps seamlessly to Student Warm-Sage (--student-*) and Teacher Warm-Matte
+   (--teacher-*) shells while retiring legacy electric indigo (#4f46e5).
+   ============================================================================ */
+
+.wr-surface {
+    --wr-surface: var(--teacher-surface, var(--student-surface, #fffefa));
+    --wr-canvas: var(--teacher-canvas, var(--student-canvas, #faf8f3));
+    --wr-subtle: var(--teacher-subtle, #f3f1ea);
+    --wr-border: var(--teacher-border, #e3dfd4);
+    --wr-border-soft: var(--teacher-border-soft, #efece3);
+    --wr-border-strong: var(--teacher-border-strong, #d4cfc2);
+    --wr-ink: var(--teacher-ink, #2f3831);
+    --wr-heading: var(--teacher-heading, #384a3b);
+    --wr-muted: var(--teacher-muted, #63685e);
+    --wr-dim: var(--teacher-dim, #77786d);
+    --wr-accent: var(--teacher-accent, #4c6547);
+    --wr-accent-soft: var(--teacher-accent-soft, #edf3e8);
+    --wr-accent-border: rgba(76, 101, 71, 0.34);
+    --wr-warm: var(--teacher-warm, #f4e4d8);
+    --wr-warm-ink: var(--teacher-warm-ink, #8c4a2f);
+    --wr-red-ink: var(--teacher-red-ink, #9a3d34);
+    color: var(--wr-ink);
+}
+
+/* Restore rich-text prose lists/paragraphs inside Tailwind preflight */
+.wr-rich-prose p {
+    margin: 0 0 0.55em;
+}
+
+.wr-rich-prose p:last-child {
+    margin-bottom: 0;
+}
+
+.wr-rich-prose ul {
+    list-style: disc outside;
+    padding-left: 1.35em;
+    margin: 0.45em 0;
+}
+
+.wr-rich-prose ol {
+    list-style: decimal outside;
+    padding-left: 1.35em;
+    margin: 0.45em 0;
+}
+
+.wr-rich-prose li {
+    margin-bottom: 0.25em;
+}
+
+.wr-rich-prose strong {
+    font-weight: 700;
+    color: var(--wr-heading);
+}
+
+/* Persistent multi-span selection & located-anchor highlight inside published markup viewers */
+.wr-markup-viewer [data-selected-feedback="true"],
+.wr-markup-viewer [data-located-anchor="true"],
+.wr-surface [data-located-anchor="true"] {
+    background-color: rgba(63, 106, 88, 0.16);
+    text-decoration: underline 2px #3F6A58;
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: auto;
+    border-radius: 2px;
+    outline: none;
+}
+
+@media (forced-colors: active) {
+    .wr-markup-viewer [data-selected-feedback="true"],
+    .wr-markup-viewer [data-located-anchor="true"],
+    .wr-surface [data-located-anchor="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+    }
+}
+
+/* Published viewer shell */
+.wr-markup-viewer {
+    border: 1px solid var(--wr-border, #e3dfd4);
+    border-radius: 16px;
+    background: var(--wr-surface, #fffefa);
+    overflow: hidden;
+}
+
+.wr-markup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 0.9rem 1.15rem 0.8rem;
+    border-bottom: 1px solid var(--wr-border-soft, #efece3);
+    background: var(--wr-canvas, #faf8f3);
+}
+
+.wr-markup-header--compact {
+    padding: 0.8rem 1rem 0.7rem;
+}
+
+.wr-markup-title {
+    display: block;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--wr-heading, #384a3b);
+}
+
+.wr-markup-subtitle {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--wr-muted, #63685e);
+    margin-top: 2px;
+}
+
+.wr-markup-toggle {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--wr-subtle, #f3f1ea);
+    border: 1px solid var(--wr-border-soft, #efece3);
+    gap: 3px;
+}
+
+.wr-markup-toggle-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 0.36rem 0.82rem;
+    min-height: 30px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: transparent;
+    color: var(--wr-muted, #63685e);
+    transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wr-markup-toggle-btn.is-active {
+    background: var(--wr-surface, #fffefa);
+    color: var(--wr-heading, #384a3b);
+    box-shadow: 0 1px 3px rgba(47, 56, 49, 0.1);
+}
+
+.wr-markup-body {
+    padding: 1.05rem 1.2rem 1.2rem;
+}
+
+.wr-markup-body--compact {
+    padding: 0.85rem 0.95rem 1rem;
+}
+
+.wr-markup-plain {
+    white-space: pre-wrap;
+    line-height: 1.82;
+    color: var(--wr-ink, #2f3831);
+    font-family: Georgia, 'Iowan Old Style', serif;
+    font-size: 1rem;
+}
+
+/* Collapsible Model Answer / Rubric disclosure */
+.wr-model-answer {
+    border: 1px solid var(--wr-border, #e3dfd4);
+    border-radius: 14px;
+    background: var(--wr-canvas, #faf8f3);
+    overflow: hidden;
+}
+
+.wr-model-answer summary {
+    padding: 0.8rem 1rem;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--wr-heading, #384a3b);
+    cursor: pointer;
+    user-select: none;
+    list-style-position: inside;
+}
+
+.wr-model-answer summary:hover {
+    background: var(--wr-subtle, #f3f1ea);
+}
+
+.wr-model-answer-body {
+    padding: 0.95rem 1.05rem 1.1rem;
+    border-top: 1px solid var(--wr-border-soft, #efece3);
+    background: var(--wr-surface, #fffefa);
+    font-family: Georgia, 'Iowan Old Style', serif;
+    font-size: 0.95rem;
+    line-height: 1.75;
+    color: var(--wr-ink, #2f3831);
+    white-space: pre-wrap;
+}
+
+/* Category color dot on PublishedFeedbackPanel cards */
+.wr-feedback-category {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--wr-accent, #4c6547);
+}
+
+.wr-feedback-category-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+    .wr-markup-toggle-btn {
+        min-height: 44px;
+    }
+}

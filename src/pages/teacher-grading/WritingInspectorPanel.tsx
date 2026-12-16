@@ -11,6 +11,7 @@ import type { WritingSubmission } from '../../types/ielts-writing.types';
 import {
     extractPlainTextExcerpt,
     formatVietnamSubmittedTime,
+    getPublishedOverallBand,
     getStudentDisplayInfo,
     getWritingFormatLabel,
     getWritingQueueStatus,
@@ -39,8 +40,17 @@ export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
     const sourceSub = submission ? getWritingSourceSubtitle(submission) : '';
     const formatLabel = submission ? getWritingFormatLabel(submission.testMeta?.format) : '';
 
-    const primaryTask = submission?.tasks?.[0];
-    const excerpt = extractPlainTextExcerpt(primaryTask?.essayText);
+    const sortedTasks = (submission?.tasks || [])
+        .slice()
+        .sort((left, right) => left.taskNumber - right.taskNumber);
+    const taskExcerpts = sortedTasks
+        .map((task) => ({
+            taskNumber: task.taskNumber,
+            wordCount: task.wordCount || 0,
+            excerpt: extractPlainTextExcerpt(task.essayText, sortedTasks.length > 1 ? 180 : 260),
+        }))
+        .filter((entry) => Boolean(entry.excerpt));
+    const publishedBand = submission ? getPublishedOverallBand(submission) : null;
     const pasteAttempts = submission?.pasteAttemptCount || 0;
     const isLate = Boolean(submission?.context?.isLate);
     const importNote = submission?.context?.externalImport?.sourceNote?.trim();
@@ -95,6 +105,11 @@ export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
                                 <span className="tg-badge__dot" aria-hidden="true" />
                                 <span>{status.label}</span>
                             </span>
+                            {publishedBand !== null && (
+                                <span className="tg-badge" data-tone="neutral">
+                                    Overall Band {publishedBand.toFixed(1)}
+                                </span>
+                            )}
                             {pasteAttempts > 0 && (
                                 <span className="tg-badge" data-tone="danger">
                                     {pasteAttempts} paste {pasteAttempts === 1 ? 'alert' : 'alerts'}
@@ -154,13 +169,15 @@ export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
                         </div>
                     )}
 
-                    {excerpt ? (
-                        <div className="tg-inspector-section">
-                            <span className="tg-inspector-label">
-                                Task {primaryTask?.taskNumber ?? 1} excerpt
-                            </span>
-                            <blockquote className="tg-inspector-excerpt">{excerpt}</blockquote>
-                        </div>
+                    {taskExcerpts.length > 0 ? (
+                        taskExcerpts.map((item) => (
+                            <div key={`excerpt-task-${item.taskNumber}`} className="tg-inspector-section">
+                                <span className="tg-inspector-label">
+                                    Task {item.taskNumber} excerpt
+                                </span>
+                                <blockquote className="tg-inspector-excerpt">{item.excerpt}</blockquote>
+                            </div>
+                        ))
                     ) : (
                         <p className="tg-inspector-note">No essay text excerpt available.</p>
                     )}

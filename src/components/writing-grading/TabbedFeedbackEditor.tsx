@@ -1,28 +1,28 @@
 /**
- * TabbedFeedbackEditor — Single TipTap editor with tabbed criterion feedback
+ * TabbedFeedbackEditor — Tabbed criterion feedback editor with isolated per-tab Undo/Redo
  *
- * Replaces the old FeedbackPanel which had 5 separate TipTap editors.
- * Now uses a single editor instance with tab pills to switch between
- * criterion-specific feedback content. Content is preserved on tab switch
- * via an internal state object.
- *
- * @see specs/grading-editor-redesign FR-60 through FR-65
- * @module components/writing-grading/TabbedFeedbackEditor
+ * Keying the inner TipTap editor instance by `${taskNumber}-${activeTab}` ensures each
+ * tab owns a completely isolated ProseMirror history stack so Ctrl+Z never bleeds HTML
+ * from one criterion tab into another.
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { IconArrowBackUp, IconArrowForwardUp } from '@tabler/icons-react';
+import {
+    IconArrowBackUp,
+    IconArrowForwardUp,
+    IconBold,
+    IconItalic,
+    IconList,
+    IconListNumbers,
+    IconUnderline,
+} from '@tabler/icons-react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
+import { isMeaningfulHtml } from '../../utils/writingGradingReadiness';
 import './TabbedFeedbackEditor.css';
 
-// ═══════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════
-
-type FeedbackTab = 'taskSummary' | 'ta' | 'cc' | 'lr' | 'gra';
+export type FeedbackTab = 'taskSummary' | 'ta' | 'cc' | 'lr' | 'gra';
 type FeedbackEditorAction = 'bold' | 'italic' | 'underline' | 'bulletList' | 'orderedList' | 'undo' | 'redo';
 
 export interface FeedbackContent {
@@ -35,17 +35,13 @@ export interface FeedbackContent {
 
 export interface TabbedFeedbackEditorProps {
     taskNumber: 1 | 2;
-    /** Initial feedback content (HTML per tab) */
     feedback: FeedbackContent;
-    /** Called on every content change with updated feedback */
     onChange: (feedback: FeedbackContent) => void;
     onTabChange?: (tab: FeedbackTab) => void;
     onEditorAction?: (action: FeedbackEditorAction, tab: FeedbackTab) => void;
+    /** Optional programmatic focus trigger (e.g. clicking "Summary Required" in Readiness bar) */
+    focusTabRequest?: { tab: FeedbackTab; nonce: number } | null;
 }
-
-// ═══════════════════════════════════════════════════════════════
-// TAB CONFIG
-// ═══════════════════════════════════════════════════════════════
 
 interface TabConfig {
     id: FeedbackTab;
@@ -71,26 +67,33 @@ function getPlaceholder(tab: TabConfig) {
     return `Type detailed feedback for the ${tab.placeholderLabel} here...`;
 }
 
-// ═══════════════════════════════════════════════════════════════
-// COMPONENT
-// ═══════════════════════════════════════════════════════════════
+interface SingleTabEditorProps {
+    tabConfig: TabConfig;
+    value: string;
+    autoFocusNonce: number;
+    onUpdateValue: (html: string) => void;
+    onEditorAction?: (action: FeedbackEditorAction, tab: FeedbackTab) => void;
+}
 
-const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
-    taskNumber,
-    feedback,
-    onChange,
-    onTabChange,
+const SingleTabEditor: React.FC<SingleTabEditorProps> = ({
+    tabConfig,
+    value,
+    autoFocusNonce,
+    onUpdateValue,
     onEditorAction,
 }) => {
-    const [activeTab, setActiveTab] = useState<FeedbackTab>('taskSummary');
-    const contentRef = useRef<FeedbackContent>({ ...feedback });
-    const previousTaskNumberRef = useRef(taskNumber);
-    const tabs = getTabs(taskNumber);
-    const activeConfig = tabs.find(t => t.id === activeTab)!;
+    const lastEmittedRef = useRef<string | null>(null);
+    const onUpdateRef = useRef(onUpdateValue);
+    const lastFocusNonceRef = useRef(0);
+
+    useEffect(() => {
+        onUpdateRef.current = onUpdateValue;
+    }, [onUpdateValue]);
+
     const preventToolbarBlur = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
         event.preventDefault();
     }, []);
-    // TipTap Editor
+
     const editor = useEditor({
         extensions: [
             StarterKit.configure({
@@ -100,23 +103,43 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                 blockquote: false,
                 horizontalRule: false,
             }),
-            Underline,
             Placeholder.configure({
-                placeholder: getPlaceholder(activeConfig),
+                placeholder: getPlaceholder(tabConfig),
             }),
         ],
-        content: normalizeFeedbackHtml(feedback[activeTab]),
+        content: normalizeFeedbackHtml(value),
         onUpdate: ({ editor: ed }) => {
             const html = ed.getHTML();
-            contentRef.current = { ...contentRef.current, [activeTab]: html };
-            onChange(contentRef.current);
+            lastEmittedRef.current = html;
+            onUpdateRef.current(html);
         },
     });
 
-    const runToolbarCommand = useCallback((action: FeedbackEditorAction) => {
-        if (!editor) {
+    useEffect(() => {
+        if (!editor) return;
+        const nextContent = normalizeFeedbackHtml(value);
+        if (nextContent === lastEmittedRef.current || editor.getHTML() === nextContent) {
             return;
         }
+        editor.commands.setContent(nextContent, { emitUpdate: false });
+    }, [editor, value]);
+
+    useEffect(() => {
+        if (!editor) return;
+        const editorEl = editor.view.dom as HTMLElement;
+        editorEl.setAttribute('data-placeholder-text', getPlaceholder(tabConfig));
+    }, [editor, tabConfig]);
+
+    useEffect(() => {
+        if (!editor || autoFocusNonce === 0 || autoFocusNonce === lastFocusNonceRef.current) {
+            return;
+        }
+        lastFocusNonceRef.current = autoFocusNonce;
+        editor.commands.focus('end');
+    }, [autoFocusNonce, editor]);
+
+    const runToolbarCommand = useCallback((action: FeedbackEditorAction) => {
+        if (!editor) return;
 
         switch (action) {
         case 'bold':
@@ -144,82 +167,24 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
             return;
         }
 
-        onEditorAction?.(action, activeTab);
-    }, [activeTab, editor, onEditorAction]);
-
-    useEffect(() => {
-        const taskChanged = previousTaskNumberRef.current !== taskNumber;
-        previousTaskNumberRef.current = taskNumber;
-        contentRef.current = { ...feedback };
-
-        if (taskChanged) {
-            setActiveTab('taskSummary');
-            onTabChange?.('taskSummary');
-        }
-
-        if (!editor) {
-            return;
-        }
-
-        const nextTab = taskChanged ? 'taskSummary' : activeTab;
-        const nextContent = normalizeFeedbackHtml(feedback[nextTab]);
-        const currentContent = editor.getHTML();
-        if (currentContent === nextContent) {
-            return;
-        }
-
-        editor.commands.setContent(nextContent, { emitUpdate: false });
-    }, [activeTab, editor, feedback, onTabChange, taskNumber]);
-
-    // Switch tab: save current → load new
-    const handleTabSwitch = useCallback((tabId: FeedbackTab) => {
-        if (!editor || tabId === activeTab) return;
-
-        // Save current tab content
-        contentRef.current = { ...contentRef.current, [activeTab]: editor.getHTML() };
-
-        // Switch tab
-        setActiveTab(tabId);
-        onTabChange?.(tabId);
-
-        // Load new tab content
-        const newContent = normalizeFeedbackHtml(contentRef.current[tabId]);
-        editor.commands.setContent(newContent, { emitUpdate: false });
-    }, [editor, activeTab, onTabChange]);
-
-    // Update placeholder when tab changes
-    useEffect(() => {
-        if (!editor) return;
-        const editorEl = editor.view.dom as HTMLElement;
-        editorEl.setAttribute('data-placeholder-text', getPlaceholder(activeConfig));
-    }, [activeConfig, editor]);
+        onEditorAction?.(action, tabConfig.id);
+    }, [editor, onEditorAction, tabConfig.id]);
 
     if (!editor) return null;
 
     return (
-        <div className="tabbed-feedback-editor" id="tabbed-feedback-editor">
-            <div className="feedback-tabs" id="feedback-tabs">
-                {tabs.map(tab => (
-                    <button
-                        key={tab.id}
-                        type="button"
-                        className={`feedback-tab ${activeTab === tab.id ? 'active' : ''}`}
-                        onClick={() => handleTabSwitch(tab.id)}
-                        id={`feedback-tab-${tab.id}`}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
-            </div>
-            <div className="feedback-toolbar" id="feedback-toolbar">
+        <>
+            <div className="feedback-toolbar" id="feedback-toolbar" role="toolbar" aria-label="Feedback formatting">
                 <button
                     className={`feedback-toolbar-btn ${editor.isActive('bold') ? 'active' : ''}`}
                     onMouseDown={preventToolbarBlur}
                     onClick={() => runToolbarCommand('bold')}
                     type="button"
                     title="Bold (Ctrl+B)"
+                    aria-label="Bold"
+                    aria-pressed={editor.isActive('bold')}
                 >
-                    <strong>B</strong>
+                    <IconBold size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`feedback-toolbar-btn ${editor.isActive('italic') ? 'active' : ''}`}
@@ -227,8 +192,10 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     onClick={() => runToolbarCommand('italic')}
                     type="button"
                     title="Italic (Ctrl+I)"
+                    aria-label="Italic"
+                    aria-pressed={editor.isActive('italic')}
                 >
-                    <em>I</em>
+                    <IconItalic size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`feedback-toolbar-btn ${editor.isActive('underline') ? 'active' : ''}`}
@@ -236,11 +203,13 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     onClick={() => runToolbarCommand('underline')}
                     type="button"
                     title="Underline (Ctrl+U)"
+                    aria-label="Underline"
+                    aria-pressed={editor.isActive('underline')}
                 >
-                    <u>U</u>
+                    <IconUnderline size={15} stroke={2} aria-hidden="true" />
                 </button>
 
-                <span className="feedback-toolbar-sep" />
+                <span className="feedback-toolbar-sep" aria-hidden="true" />
 
                 <button
                     className={`feedback-toolbar-btn ${editor.isActive('bulletList') ? 'active' : ''}`}
@@ -248,8 +217,10 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     onClick={() => runToolbarCommand('bulletList')}
                     type="button"
                     title="Bullet List"
+                    aria-label="Bullet List"
+                    aria-pressed={editor.isActive('bulletList')}
                 >
-                    •
+                    <IconList size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`feedback-toolbar-btn ${editor.isActive('orderedList') ? 'active' : ''}`}
@@ -257,11 +228,13 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
                     onClick={() => runToolbarCommand('orderedList')}
                     type="button"
                     title="Numbered List"
+                    aria-label="Numbered List"
+                    aria-pressed={editor.isActive('orderedList')}
                 >
-                    1.
+                    <IconListNumbers size={15} stroke={2} aria-hidden="true" />
                 </button>
 
-                <span className="feedback-toolbar-sep" />
+                <span className="feedback-toolbar-sep" aria-hidden="true" />
 
                 <button
                     className="feedback-toolbar-btn"
@@ -289,6 +262,95 @@ const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
             <div className="feedback-editor-content">
                 <EditorContent editor={editor} />
             </div>
+        </>
+    );
+};
+
+const TabbedFeedbackEditor: React.FC<TabbedFeedbackEditorProps> = ({
+    taskNumber,
+    feedback,
+    onChange,
+    onTabChange,
+    onEditorAction,
+    focusTabRequest = null,
+}) => {
+    const [activeTab, setActiveTab] = useState<FeedbackTab>('taskSummary');
+    const [focusNonce, setFocusNonce] = useState(0);
+    const contentRef = useRef<FeedbackContent>({ ...feedback });
+    const previousTaskNumberRef = useRef(taskNumber);
+    const tabs = getTabs(taskNumber);
+    const activeConfig = tabs.find((t) => t.id === activeTab)!;
+
+    useEffect(() => {
+        contentRef.current = { ...feedback };
+        if (previousTaskNumberRef.current !== taskNumber) {
+            previousTaskNumberRef.current = taskNumber;
+            setActiveTab('taskSummary');
+            onTabChange?.('taskSummary');
+        }
+    }, [feedback, onTabChange, taskNumber]);
+
+    useEffect(() => {
+        if (!focusTabRequest) return;
+        setActiveTab(focusTabRequest.tab);
+        setFocusNonce(focusTabRequest.nonce);
+        onTabChange?.(focusTabRequest.tab);
+    }, [focusTabRequest, onTabChange]);
+
+    const handleTabSwitch = useCallback((tabId: FeedbackTab) => {
+        if (tabId === activeTab) return;
+        setActiveTab(tabId);
+        onTabChange?.(tabId);
+    }, [activeTab, onTabChange]);
+
+    const handleActiveTabUpdate = useCallback((html: string) => {
+        const next = { ...contentRef.current, [activeTab]: html };
+        contentRef.current = next;
+        onChange(next);
+    }, [activeTab, onChange]);
+
+    return (
+        <div className="tabbed-feedback-editor" id="tabbed-feedback-editor">
+            <div className="feedback-tabs" id="feedback-tabs" role="tablist" aria-label="Feedback criteria tabs">
+                {tabs.map((tab) => {
+                    const hasContent = isMeaningfulHtml(feedback[tab.id]);
+                    const isRequiredEmpty = tab.id === 'taskSummary' && !hasContent;
+                    return (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === tab.id}
+                            className={[
+                                'feedback-tab',
+                                activeTab === tab.id ? 'active' : '',
+                                hasContent ? 'has-content' : '',
+                                isRequiredEmpty ? 'is-required-empty' : '',
+                            ].filter(Boolean).join(' ')}
+                            onClick={() => handleTabSwitch(tab.id)}
+                            id={`feedback-tab-${tab.id}`}
+                            title={
+                                isRequiredEmpty
+                                    ? 'Task Summary is required before publishing'
+                                    : hasContent
+                                        ? `${tab.label} (filled)`
+                                        : tab.label
+                            }
+                        >
+                            {tab.label}
+                        </button>
+                    );
+                })}
+            </div>
+
+            <SingleTabEditor
+                key={`${taskNumber}-${activeTab}`}
+                tabConfig={activeConfig}
+                value={feedback[activeTab]}
+                autoFocusNonce={focusNonce}
+                onUpdateValue={handleActiveTabUpdate}
+                onEditorAction={onEditorAction}
+            />
         </div>
     );
 };

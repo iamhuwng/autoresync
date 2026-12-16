@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { get, ref } from 'firebase/database';
 import { database, firestore } from '../../services/firebase';
-import { getPendingSubmissions } from '../../services/writingSubmissionService';
+import { getPendingSubmissions, getRecentlyGradedSubmissions } from '../../services/writingSubmissionService';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import type { GradingTestCardData } from '../../components/thcs-grading/GradingTestCard';
 
@@ -141,6 +141,11 @@ export interface UseTeacherGradingDataResult {
     readonly writingLoading: boolean;
     readonly writingError: string | null;
     readonly reloadWriting: () => Promise<void>;
+    readonly recentGradedSubmissions: WritingSubmission[];
+    readonly recentGradedLoading: boolean;
+    readonly recentGradedError: string | null;
+    readonly recentGradedLoaded: boolean;
+    readonly reloadRecentGraded: () => Promise<void>;
     readonly thcsCards: GradingTestCardData[];
     readonly thcsLoading: boolean;
     readonly thcsError: string | null;
@@ -152,12 +157,18 @@ export function useTeacherGradingData(teacherId?: string): UseTeacherGradingData
     const [writingLoading, setWritingLoading] = useState<boolean>(Boolean(teacherId));
     const [writingError, setWritingError] = useState<string | null>(null);
 
+    const [recentGradedSubmissions, setRecentGradedSubmissions] = useState<WritingSubmission[]>([]);
+    const [recentGradedLoading, setRecentGradedLoading] = useState<boolean>(false);
+    const [recentGradedError, setRecentGradedError] = useState<string | null>(null);
+    const [recentGradedLoaded, setRecentGradedLoaded] = useState<boolean>(false);
+
     const [thcsCards, setThcsCards] = useState<GradingTestCardData[]>([]);
     const [thcsLoading, setThcsLoading] = useState<boolean>(Boolean(teacherId));
     const [thcsError, setThcsError] = useState<string | null>(null);
 
     const mountedRef = useRef(true);
     const writingReqIdRef = useRef(0);
+    const recentGradedReqIdRef = useRef(0);
     const thcsReqIdRef = useRef(0);
 
     useEffect(() => {
@@ -207,6 +218,52 @@ export function useTeacherGradingData(teacherId?: string): UseTeacherGradingData
         } finally {
             if (mountedRef.current && requestId === writingReqIdRef.current) {
                 setWritingLoading(false);
+            }
+        }
+    }, [teacherId]);
+
+    const reloadRecentGraded = useCallback(async () => {
+        const requestId = ++recentGradedReqIdRef.current;
+
+        if (!teacherId) {
+            setRecentGradedSubmissions([]);
+            setRecentGradedError(null);
+            setRecentGradedLoading(false);
+            setRecentGradedLoaded(false);
+            return;
+        }
+
+        setRecentGradedLoading(true);
+        setRecentGradedError(null);
+
+        try {
+            const result = await getRecentlyGradedSubmissions(teacherId, 30);
+            if (!mountedRef.current || requestId !== recentGradedReqIdRef.current) {
+                return;
+            }
+            if (result.success && result.data) {
+                setRecentGradedSubmissions(result.data);
+                setRecentGradedError(null);
+                setRecentGradedLoaded(true);
+            } else {
+                const errMsg = result.error || 'Failed to load recently graded submissions.';
+                if (isPermissionDeniedError(result, errMsg)) {
+                    setRecentGradedSubmissions([]);
+                }
+                setRecentGradedError(errMsg);
+            }
+        } catch (err) {
+            if (!mountedRef.current || requestId !== recentGradedReqIdRef.current) {
+                return;
+            }
+            const errMsg = err instanceof Error ? err.message : 'Failed to load recently graded submissions.';
+            if (isPermissionDeniedError(err, errMsg)) {
+                setRecentGradedSubmissions([]);
+            }
+            setRecentGradedError(errMsg);
+        } finally {
+            if (mountedRef.current && requestId === recentGradedReqIdRef.current) {
+                setRecentGradedLoading(false);
             }
         }
     }, [teacherId]);
@@ -284,6 +341,9 @@ export function useTeacherGradingData(teacherId?: string): UseTeacherGradingData
     }, [teacherId]);
 
     useEffect(() => {
+        setRecentGradedSubmissions([]);
+        setRecentGradedLoaded(false);
+        setRecentGradedError(null);
         void reloadWriting();
         void reloadThcs();
     }, [reloadWriting, reloadThcs]);
@@ -293,6 +353,11 @@ export function useTeacherGradingData(teacherId?: string): UseTeacherGradingData
         writingLoading,
         writingError,
         reloadWriting,
+        recentGradedSubmissions,
+        recentGradedLoading,
+        recentGradedError,
+        recentGradedLoaded,
+        reloadRecentGraded,
         thcsCards,
         thcsLoading,
         thcsError,

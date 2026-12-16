@@ -1,8 +1,14 @@
-import { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
+import {
+    IconBold,
+    IconItalic,
+    IconList,
+    IconListNumbers,
+    IconUnderline,
+} from '@tabler/icons-react';
 import type { CommentCategoryId } from '../../types/ielts-writing.types';
 import { COMMENT_CATEGORIES } from '../../types/ielts-writing.types';
 import './CommentComposer.css';
@@ -20,7 +26,11 @@ interface CommentComposerProps {
     onCategoryChange?: (categoryId: CommentCategoryId) => void;
     onCancel?: () => void;
     onSave: (html: string) => void;
+    /** Registers this composer's Escape handler with Contract 2's capture-phase arbiter (Priority 3). */
+    registerEscapeHandler?: (handler: (() => boolean) | null) => void;
 }
+
+const DOUBLE_ESC_WINDOW_MS = 2500;
 
 export function isCommentHtmlMeaningful(html: string) {
     return html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim().length > 0;
@@ -57,6 +67,14 @@ function normalizeToHtml(content: string) {
     return `<p>${escapeHtml(content)}</p>`;
 }
 
+function normalizeComparableText(html: string): string {
+    return html
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 export default function CommentComposer({
     value,
     anchorText,
@@ -70,8 +88,40 @@ export default function CommentComposer({
     onCategoryChange,
     onCancel,
     onSave,
+    registerEscapeHandler,
 }: CommentComposerProps) {
+    const composerDomId = useId();
     const categories = useMemo(() => getAvailableCategories(taskNumber), [taskNumber]);
+    const [hasMeaningfulContent, setHasMeaningfulContent] = useState(() => isCommentHtmlMeaningful(normalizeToHtml(value)));
+    const [escapeConfirmArmed, setEscapeConfirmArmed] = useState(false);
+
+    const onSaveRef = useRef(onSave);
+    const onCancelRef = useRef(onCancel);
+    const onChangeRef = useRef(onChange);
+    const initialComparableTextRef = useRef(normalizeComparableText(normalizeToHtml(value)));
+    const initialCategoryIdRef = useRef(categoryId);
+    const categoryIdRef = useRef(categoryId);
+    const escapeConfirmArmedRef = useRef(false);
+    const escapeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearEscapeArm = useCallback(() => {
+        if (escapeTimerRef.current !== null) {
+            clearTimeout(escapeTimerRef.current);
+            escapeTimerRef.current = null;
+        }
+        escapeConfirmArmedRef.current = false;
+        setEscapeConfirmArmed(false);
+    }, []);
+
+    useEffect(() => {
+        onSaveRef.current = onSave;
+        onCancelRef.current = onCancel;
+        onChangeRef.current = onChange;
+        categoryIdRef.current = categoryId;
+    }, [categoryId, onCancel, onChange, onSave]);
+
+    useEffect(() => clearEscapeArm, [clearEscapeArm]);
+
     const editor = useEditor({
         extensions: [
             StarterKit.configure({
@@ -81,14 +131,16 @@ export default function CommentComposer({
                 blockquote: false,
                 horizontalRule: false,
             }),
-            Underline,
             Placeholder.configure({
-                placeholder: 'Write the comment that should appear in the essay tooltip and comments panel...',
+                placeholder: 'Write a comment...',
             }),
         ],
         content: normalizeToHtml(value),
         onUpdate: ({ editor: currentEditor }) => {
-            onChange?.(currentEditor.getHTML());
+            const html = currentEditor.getHTML();
+            setHasMeaningfulContent(isCommentHtmlMeaningful(html));
+            clearEscapeArm();
+            onChangeRef.current?.(html);
         },
     });
 
@@ -99,6 +151,7 @@ export default function CommentComposer({
 
         const nextContent = normalizeToHtml(value);
         const currentContent = editor.getHTML();
+        setHasMeaningfulContent(isCommentHtmlMeaningful(nextContent || currentContent));
         if (nextContent === currentContent || (!nextContent && !isCommentHtmlMeaningful(currentContent))) {
             return;
         }
@@ -114,7 +167,50 @@ export default function CommentComposer({
         editor.commands.focus('end', { scrollIntoView: false });
     }, [autoFocus, editor]);
 
-    const handleSave = () => {
+    const isDirty = useCallback(() => {
+        const currentHtml = editor ? editor.getHTML() : normalizeToHtml(value);
+        if (mode === 'new') {
+            return isCommentHtmlMeaningful(currentHtml);
+        }
+        const currentText = normalizeComparableText(currentHtml);
+        return currentText !== initialComparableTextRef.current || categoryIdRef.current !== initialCategoryIdRef.current;
+    }, [editor, mode, value]);
+
+    /**
+     * Returns `true` when the composer discarded/cancelled immediately, or `false` when
+     * it armed the 2.5s double-Esc confirmation banner.
+     */
+    const handleEscape = useCallback((): boolean => {
+        if (!isDirty() || escapeConfirmArmedRef.current) {
+            clearEscapeArm();
+            onCancelRef.current?.();
+            return true;
+        }
+
+        escapeConfirmArmedRef.current = true;
+        setEscapeConfirmArmed(true);
+        if (escapeTimerRef.current !== null) {
+            clearTimeout(escapeTimerRef.current);
+        }
+        escapeTimerRef.current = setTimeout(() => {
+            escapeTimerRef.current = null;
+            escapeConfirmArmedRef.current = false;
+            setEscapeConfirmArmed(false);
+        }, DOUBLE_ESC_WINDOW_MS);
+        return false;
+    }, [clearEscapeArm, isDirty]);
+
+    useEffect(() => {
+        if (!registerEscapeHandler) {
+            return undefined;
+        }
+        registerEscapeHandler(handleEscape);
+        return () => {
+            registerEscapeHandler(null);
+        };
+    }, [handleEscape, registerEscapeHandler]);
+
+    const handleSave = useCallback(() => {
         if (!editor) {
             return;
         }
@@ -124,78 +220,132 @@ export default function CommentComposer({
             return;
         }
 
-        onSave(html);
-    };
+        clearEscapeArm();
+        onSaveRef.current(html);
+    }, [clearEscapeArm, editor]);
+
+    const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            handleSave();
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            handleEscape();
+        }
+    }, [handleEscape, handleSave]);
+
+    const preventToolbarBlur = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+        event.preventDefault();
+    }, []);
 
     if (!editor) {
         return null;
     }
 
+    const canSave = hasMeaningfulContent || isCommentHtmlMeaningful(editor.getHTML());
+
     return (
-        <div className={`comment-composer comment-composer-${mode}`} id="comment-composer">
+        <div
+            className={`comment-composer comment-composer-${mode}`}
+            data-comment-composer={mode}
+            data-composer-id={composerDomId}
+            onKeyDown={handleKeyDown}
+        >
             <div className={`comment-composer-header ${mode === 'edit' ? 'comment-composer-header-edit' : ''}`}>
                 <div className="comment-composer-context">
-                    <div className="comment-composer-label">{mode === 'edit' ? 'Source Context' : 'Selected Text'}</div>
+                    <div className="comment-composer-label">{mode === 'edit' ? 'Anchored Phrase' : 'Selected Text'}</div>
                     <div className={`comment-composer-anchor-wrap ${mode === 'edit' ? 'comment-composer-anchor-wrap-edit' : ''}`}>
-                        <div className="comment-composer-anchor">"{anchorText}"</div>
+                        <div className="comment-composer-anchor">&ldquo;{anchorText}&rdquo;</div>
                     </div>
                 </div>
-                <label className="comment-composer-category">
-                    <span>{mode === 'edit' ? 'Type' : 'Category'}</span>
-                    <select
-                        value={categoryId}
-                        onChange={(event) => onCategoryChange?.(event.target.value as CommentCategoryId)}
-                    >
-                        {categories.map((category) => (
-                            <option key={category.id} value={category.id}>
-                                {category.label}
-                            </option>
-                        ))}
-                    </select>
-                </label>
             </div>
 
-            <div className="comment-composer-toolbar">
+            <div className="comment-composer-category-strip" role="group" aria-label="Comment category">
+                {categories.map((category) => {
+                    const isSelected = category.id === categoryId;
+                    return (
+                        <button
+                            key={category.id}
+                            type="button"
+                            className={`comment-category-pill ${isSelected ? 'is-selected' : ''}`}
+                            aria-pressed={isSelected}
+                            onMouseDown={preventToolbarBlur}
+                            onClick={() => {
+                                clearEscapeArm();
+                                onCategoryChange?.(category.id);
+                            }}
+                        >
+                            <span
+                                className="comment-category-pill-dot"
+                                style={{ backgroundColor: category.color }}
+                                aria-hidden="true"
+                            />
+                            <span>{category.label}</span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div className="comment-composer-toolbar" role="toolbar" aria-label="Comment formatting">
                 <button
                     className={`comment-composer-tool ${editor.isActive('bold') ? 'active' : ''}`}
+                    onMouseDown={preventToolbarBlur}
                     onClick={() => editor.chain().focus().toggleBold().run()}
                     type="button"
-                    title="Bold"
+                    title="Bold (Ctrl+B)"
+                    aria-label="Bold"
+                    aria-pressed={editor.isActive('bold')}
                 >
-                    <strong>B</strong>
+                    <IconBold size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`comment-composer-tool ${editor.isActive('italic') ? 'active' : ''}`}
+                    onMouseDown={preventToolbarBlur}
                     onClick={() => editor.chain().focus().toggleItalic().run()}
                     type="button"
-                    title="Italic"
+                    title="Italic (Ctrl+I)"
+                    aria-label="Italic"
+                    aria-pressed={editor.isActive('italic')}
                 >
-                    <em>I</em>
+                    <IconItalic size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`comment-composer-tool ${editor.isActive('underline') ? 'active' : ''}`}
+                    onMouseDown={preventToolbarBlur}
                     onClick={() => editor.chain().focus().toggleUnderline().run()}
                     type="button"
-                    title="Underline"
+                    title="Underline (Ctrl+U)"
+                    aria-label="Underline"
+                    aria-pressed={editor.isActive('underline')}
                 >
-                    <u>U</u>
+                    <IconUnderline size={15} stroke={2} aria-hidden="true" />
                 </button>
-                <span className="comment-composer-separator" />
+                <span className="comment-composer-separator" aria-hidden="true" />
                 <button
                     className={`comment-composer-tool ${editor.isActive('bulletList') ? 'active' : ''}`}
+                    onMouseDown={preventToolbarBlur}
                     onClick={() => editor.chain().focus().toggleBulletList().run()}
                     type="button"
                     title="Bullet list"
+                    aria-label="Bullet list"
+                    aria-pressed={editor.isActive('bulletList')}
                 >
-                    •
+                    <IconList size={15} stroke={2} aria-hidden="true" />
                 </button>
                 <button
                     className={`comment-composer-tool ${editor.isActive('orderedList') ? 'active' : ''}`}
+                    onMouseDown={preventToolbarBlur}
                     onClick={() => editor.chain().focus().toggleOrderedList().run()}
                     type="button"
                     title="Numbered list"
+                    aria-label="Numbered list"
+                    aria-pressed={editor.isActive('orderedList')}
                 >
-                    1.
+                    <IconListNumbers size={15} stroke={2} aria-hidden="true" />
                 </button>
             </div>
 
@@ -204,23 +354,37 @@ export default function CommentComposer({
             </div>
 
             <div className="comment-composer-actions">
-                {showCancel && (
+                <span
+                    className={`comment-composer-shortcut-hint ${escapeConfirmArmed ? 'is-escape-armed' : ''}`}
+                    role={escapeConfirmArmed ? 'status' : undefined}
+                    aria-live={escapeConfirmArmed ? 'polite' : undefined}
+                >
+                    {escapeConfirmArmed
+                        ? 'Press Esc again to discard · Ctrl+Enter to save'
+                        : 'Ctrl+Enter to save · Esc to cancel'}
+                </span>
+                <div className="comment-composer-action-buttons">
+                    {showCancel && (
+                        <button
+                            className="comment-composer-cancel"
+                            onClick={() => {
+                                clearEscapeArm();
+                                onCancelRef.current?.();
+                            }}
+                            type="button"
+                        >
+                            Cancel
+                        </button>
+                    )}
                     <button
-                        className="comment-composer-cancel"
-                        onClick={onCancel}
+                        className="comment-composer-save"
+                        onClick={handleSave}
+                        disabled={!canSave}
                         type="button"
                     >
-                        Cancel
+                        {saveLabel}
                     </button>
-                )}
-                <button
-                    className="comment-composer-save"
-                    onClick={handleSave}
-                    disabled={!isCommentHtmlMeaningful(editor.getHTML())}
-                    type="button"
-                >
-                    {saveLabel}
-                </button>
+                </div>
             </div>
         </div>
     );

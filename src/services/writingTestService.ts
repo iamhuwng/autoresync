@@ -531,6 +531,67 @@ export const ensureWritingEditableDraft = withRestoreGuard<{ success: boolean; d
     }
 });
 
+export interface WritingTestTaskReference {
+    taskNumber: 1 | 2;
+    modelAnswer?: string;
+    showModelAnswerToStudent?: boolean;
+    promptImageCaption?: string;
+    rubricNotes?: string;
+}
+
+/**
+ * Best-effort read-time fallback for older writing submissions created before
+ * task-level reference metadata (modelAnswer, promptImageCaption, rubricNotes)
+ * was snapshotted directly onto `WritingSubmissionTask`.
+ * Fails silently (returns empty map) when offline or denied by RTDB rules.
+ */
+export async function getWritingTestTaskReferences(
+    testId: string,
+): Promise<Partial<Record<1 | 2, WritingTestTaskReference>>> {
+    if (!testId) return {};
+    try {
+        const snapshot = await get(ref(database, `tests/${testId}/tasks`));
+        if (!snapshot.exists()) return {};
+        const rawTasks = snapshot.val();
+        const tasks: Array<Record<string, unknown>> = Array.isArray(rawTasks)
+            ? rawTasks.filter(Boolean)
+            : (rawTasks && typeof rawTasks === 'object' ? Object.values(rawTasks) : []);
+        const result: Partial<Record<1 | 2, WritingTestTaskReference>> = {};
+        for (const task of tasks) {
+            const num = Number(task.taskNumber);
+            if (num !== 1 && num !== 2) continue;
+            const rawRubric = task.rubricNotes;
+            let formattedRubric: string | undefined;
+            if (typeof rawRubric === 'string' && rawRubric.trim()) {
+                formattedRubric = rawRubric.trim();
+            } else if (rawRubric && typeof rawRubric === 'object') {
+                const rec = rawRubric as Record<string, unknown>;
+                const labels: Record<string, string> = {
+                    TA: num === 1 ? 'Task Achievement' : 'Task Response',
+                    TR: 'Task Response',
+                    CC: 'Coherence & Cohesion',
+                    LR: 'Lexical Resource',
+                    GRA: 'Grammatical Range & Accuracy',
+                };
+                const lines = ['TA', 'TR', 'CC', 'LR', 'GRA']
+                    .map((k) => (typeof rec[k] === 'string' && (rec[k] as string).trim() ? `${labels[k]}: ${(rec[k] as string).trim()}` : null))
+                    .filter((line): line is string => Boolean(line));
+                if (lines.length > 0) formattedRubric = lines.join('\n');
+            }
+            result[num] = {
+                taskNumber: num,
+                modelAnswer: typeof task.modelAnswer === 'string' && task.modelAnswer.trim() ? task.modelAnswer : undefined,
+                showModelAnswerToStudent: typeof task.showModelAnswerToStudent === 'boolean' ? task.showModelAnswerToStudent : undefined,
+                promptImageCaption: typeof task.promptImageCaption === 'string' && task.promptImageCaption.trim() ? task.promptImageCaption : undefined,
+                rubricNotes: formattedRubric,
+            };
+        }
+        return result;
+    } catch {
+        return {};
+    }
+}
+
 // Default export for convenience
 const writingTestService = {
     saveWritingDraft,
@@ -540,6 +601,7 @@ const writingTestService = {
     getUserWritingDrafts,
     publishWritingTest,
     ensureWritingEditableDraft,
+    getWritingTestTaskReferences,
 };
 
 export default writingTestService;

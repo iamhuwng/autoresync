@@ -3,6 +3,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { reportingService } from './reportingService';
 import { firestore } from './firebase';
+import { withRestoreGuard } from './restoreGuard';
 import { notificationWorkerOrigin } from './notificationCommandClient';
 import type { NotificationDeliveryResult } from './notificationProducerClient';
 
@@ -10,8 +11,21 @@ type WritingEvent = { readonly eventKind: 'writing-submitted'; readonly submissi
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const endpoint = () => import.meta.env.VITE_WRITING_NOTIFICATION_URL?.trim();
+const activeDeliveries = new Map<string, Promise<NotificationDeliveryResult>>();
 
-export async function notifyWritingCommitted(event: WritingEvent): Promise<NotificationDeliveryResult> {
+const RESTORE_SKIPPED_RESULT: NotificationDeliveryResult = {
+    status: 'skipped',
+    delivered: 0,
+    failed: 0,
+    unknown: 0,
+    unattempted: 1,
+    code: 'restore_in_progress',
+};
+
+export const notifyWritingCommitted = withRestoreGuard(
+    'WritingNotification',
+    RESTORE_SKIPPED_RESULT,
+)(async function _notifyWritingCommitted(event: WritingEvent): Promise<NotificationDeliveryResult> {
     const actor = getAuth().currentUser;
     const origin = endpoint();
     const intended = 1;
@@ -29,7 +43,8 @@ export async function notifyWritingCommitted(event: WritingEvent): Promise<Notif
                 eventId, feature: FEATURE_IDS.results, action: 'notification_delivery_failed', route: 'firestore-do',
                 ...outcome, status: outcome.status as 'failed' | 'unknown',
                 code: outcome.code || outcome.status, recipientCount: 1,
-                occurredAt: 0, attemptedAt: Date.now(),
+                occurredAt: Number.isSafeInteger(event.occurredAt) && event.occurredAt > 0 ? event.occurredAt : Date.now(),
+                attemptedAt: Date.now(),
             }); } catch { /* Reporting cannot reverse the product commit. */ }
         }
         return outcome;
@@ -37,8 +52,13 @@ export async function notifyWritingCommitted(event: WritingEvent): Promise<Notif
 
     if (!origin) return result('skipped', 'writing_notification_not_qualified');
     if (!actor || !ID.test(event.submissionId) || !ID.test(actor.uid)
-        || !Number.isSafeInteger(event.occurredAt)) {
+        || !Number.isSafeInteger(event.occurredAt) || event.occurredAt <= 0) {
         return report(result('failed', 'writing_notification_event_invalid', intended, 0));
+    }
+
+    const existing = activeDeliveries.get(eventId);
+    if (existing) {
+        return existing;
     }
 
     let started = false;
@@ -76,7 +96,7 @@ export async function notifyWritingCommitted(event: WritingEvent): Promise<Notif
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ kind, eventId }),
         });
-        const body = await response.json() as { status?: string };
+        const body = (await response.json().catch(() => ({}))) as { status?: string };
         if (response.ok && ['created', 'replayed'].includes(body.status ?? '')) return result('written');
         return result(started && ![400, 401, 403, 404, 409].includes(response.status) ? 'unknown' : 'failed',
             body.status || 'writing_notification_delivery_failed');
@@ -90,5 +110,12 @@ export async function notifyWritingCommitted(event: WritingEvent): Promise<Notif
             resolve(result(started ? 'unknown' : 'failed', 'writing_notification_timeout', started ? 0 : intended, 0));
         }, 15_000);
     });
-    return Promise.race([operationResult, timeoutResult]).then(report).finally(() => clearTimeout(timer));
-}
+    const inFlight = Promise.race([operationResult, timeoutResult])
+        .then(report)
+        .finally(() => {
+            clearTimeout(timer);
+            activeDeliveries.delete(eventId);
+        });
+    activeDeliveries.set(eventId, inFlight);
+    return inFlight;
+});

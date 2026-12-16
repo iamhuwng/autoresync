@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RichContent } from '../../core/components/RichContent';
 import type { PublishedCommentData, PublishedCorrectionData } from './writingResultSurface';
-import { getAlignedRailTranslateY, revealRailItemInViewport } from '../writing-grading/annotationRailPosition';
+import { computeRailScrollAlignment, revealRailItemInViewport } from '../writing-grading/annotationRailPosition';
+import './writingResultSurface.css';
 
 interface PublishedFeedbackPanelProps {
     comments: PublishedCommentData[];
@@ -30,7 +31,9 @@ export default function PublishedFeedbackPanel({
     const stackRef = useRef<HTMLDivElement | null>(null);
     const feedbackRefs = useRef<Record<string, HTMLElement | null>>({});
     const feedbackHeaderRefs = useRef<Record<string, HTMLDivElement | null>>({});
-    const [feedbackStackTranslateY, setFeedbackStackTranslateY] = useState(0);
+    const [topSpacer, setTopSpacer] = useState(0);
+    const topSpacerRef = useRef(0);
+
     const sortedComments = useMemo(
         () => comments.slice().sort((left, right) => left.from - right.from),
         [comments],
@@ -43,43 +46,53 @@ export default function PublishedFeedbackPanel({
 
     useLayoutEffect(() => {
         if (!selectedFeedbackId) {
-            setFeedbackStackTranslateY(0);
+            if (topSpacerRef.current !== 0) {
+                topSpacerRef.current = 0;
+                setTopSpacer(0);
+            }
             return;
         }
 
         const viewportElement = viewportRef.current;
-        const stackElement = stackRef.current;
         const selectedFeedbackElement = feedbackRefs.current[selectedFeedbackId];
         const selectedFeedbackHeaderElement = feedbackHeaderRefs.current[selectedFeedbackId] ?? null;
 
-        if (!selectedFeedbackElement || !stackElement || !selectedFeedbackHeaderElement) {
-            setFeedbackStackTranslateY(0);
+        if (!selectedFeedbackElement || !viewportElement) {
             return;
         }
 
-        if (alignToEssay && viewportElement && selectedFeedbackAnchorViewportTop !== null) {
-            const railPadding = 12;
-            setFeedbackStackTranslateY(getAlignedRailTranslateY({
+        if (alignToEssay && selectedFeedbackHeaderElement && selectedFeedbackAnchorViewportTop !== null) {
+            const alignment = computeRailScrollAlignment({
                 viewportElement,
-                stackElement,
                 headerElement: selectedFeedbackHeaderElement,
                 fitElement: selectedFeedbackElement,
                 anchorViewportTop: selectedFeedbackAnchorViewportTop,
-                paddingTop: railPadding,
-                paddingBottom: railPadding,
-            }));
+                paddingTop: 12,
+                paddingBottom: 12,
+                currentTopSpacer: topSpacerRef.current,
+            });
+            if (alignment.topSpacer !== topSpacerRef.current) {
+                topSpacerRef.current = alignment.topSpacer;
+                setTopSpacer(alignment.topSpacer);
+            }
+            if (typeof viewportElement.scrollTo === 'function') {
+                viewportElement.scrollTo({ top: alignment.scrollTop, behavior: 'smooth' });
+            } else {
+                viewportElement.scrollTop = alignment.scrollTop;
+            }
             return;
         }
 
-        setFeedbackStackTranslateY(0);
-        if (viewportElement) {
-            revealRailItemInViewport({
-                viewportElement,
-                itemElement: selectedFeedbackElement,
-                paddingTop: 12,
-                paddingBottom: 12,
-            });
+        if (topSpacerRef.current !== 0) {
+            topSpacerRef.current = 0;
+            setTopSpacer(0);
         }
+        revealRailItemInViewport({
+            viewportElement,
+            itemElement: selectedFeedbackElement,
+            paddingTop: 12,
+            paddingBottom: 12,
+        });
     }, [alignToEssay, selectedFeedbackAnchorViewportTop, selectedFeedbackId, selectionRequestKey]);
 
     if (!hasFeedback) {
@@ -96,15 +109,17 @@ export default function PublishedFeedbackPanel({
                 paddingRight: alignToEssay ? '0.25rem' : undefined,
             }}
         >
+            {alignToEssay && topSpacer > 0 && (
+                <div aria-hidden="true" style={{ height: `${topSpacer}px`, flexShrink: 0 }} />
+            )}
             <div
                 ref={stackRef}
                 data-feedback-shifted={alignToEssay && selectedFeedbackId && selectedFeedbackAnchorViewportTop !== null ? 'true' : 'false'}
                 data-feedback-stack="true"
+                data-top-spacer={String(topSpacer)}
                 style={{
                     display: 'grid',
                     gap: '1rem',
-                    transform: alignToEssay ? `translateY(${feedbackStackTranslateY}px)` : 'none',
-                    transition: 'transform 0.22s ease',
                 }}
             >
                 {sortedComments.length > 0 && (
@@ -115,9 +130,14 @@ export default function PublishedFeedbackPanel({
                                 id={comment.id}
                                 selected={selectedFeedbackId === comment.id}
                                 headerLabel={comment.categoryLabel}
+                                categoryColor={comment.color}
                                 anchorText={comment.anchorText}
                             >
-                                <RichContent content={comment.text} style={{ color: '#374151', lineHeight: 1.55, fontSize: '0.86rem' }} />
+                                <RichContent
+                                    content={comment.text}
+                                    className="wr-rich-prose"
+                                    style={{ color: 'var(--wr-ink, #2f3831)', lineHeight: 1.58, fontSize: '0.88rem' }}
+                                />
                             </PublishedFeedbackCard>
                         ))}
                     </FeedbackSection>
@@ -131,14 +151,15 @@ export default function PublishedFeedbackPanel({
                                 id={correction.id}
                                 selected={selectedFeedbackId === correction.id}
                                 headerLabel={correction.label}
+                                categoryColor="#2f5b49"
                                 anchorText={correction.anchorText}
                             >
-                                <div style={{ display: 'grid', gap: '0.35rem', color: '#374151', fontSize: '0.86rem', lineHeight: 1.55 }}>
+                                <div style={{ display: 'grid', gap: '0.35rem', color: 'var(--wr-ink, #2f3831)', fontSize: '0.88rem', lineHeight: 1.55 }}>
                                     <div>
-                                        <span style={{ fontSize: '0.74rem', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', color: '#6b7280', marginRight: '0.45rem' }}>
+                                        <span style={{ fontSize: '0.74rem', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', color: 'var(--wr-muted, #63685e)', marginRight: '0.45rem' }}>
                                             Replace with
                                         </span>
-                                        <span>{correction.correctionText || 'No replacement text'}</span>
+                                        <strong style={{ color: '#2f5b49' }}>{correction.correctionText || 'No replacement text'}</strong>
                                     </div>
                                 </div>
                             </PublishedFeedbackCard>
@@ -153,12 +174,14 @@ export default function PublishedFeedbackPanel({
         id,
         selected,
         headerLabel,
+        categoryColor,
         anchorText,
         children,
     }: {
         id: string;
         selected: boolean;
         headerLabel: string;
+        categoryColor?: string;
         anchorText: string;
         children: React.ReactNode;
     }) {
@@ -187,12 +210,15 @@ export default function PublishedFeedbackPanel({
                 onClick={isInteractive ? handleActivate : undefined}
                 onKeyDown={isInteractive ? handleKeyDown : undefined}
                 style={{
-                    ...mutedPanelStyle(),
-                    border: selected ? '1px solid #818cf8' : '1px solid #e5e7eb',
-                    background: selected ? '#eef2ff' : '#f9fafb',
-                    boxShadow: selected ? '0 0 0 3px rgba(99, 102, 241, 0.18), 0 16px 32px rgba(79, 70, 229, 0.12)' : 'none',
+                    padding: '0.92rem 1rem',
+                    borderRadius: '14px',
+                    borderWidth: '1px',
+                    borderStyle: 'solid',
+                    borderColor: selected ? '#4c6547' : 'var(--wr-border, #e3dfd4)',
+                    background: selected ? '#edf3e8' : 'var(--wr-canvas, #faf8f3)',
+                    boxShadow: selected ? '0 0 0 2px rgba(76, 101, 71, 0.16), 0 8px 20px rgba(56, 74, 59, 0.08)' : 'none',
                     cursor: isInteractive ? 'pointer' : undefined,
-                    transition: 'border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease',
+                    transition: 'border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease',
                 }}
             >
                 <div
@@ -200,19 +226,28 @@ export default function PublishedFeedbackPanel({
                         feedbackHeaderRefs.current[id] = node;
                     }}
                     data-feedback-header-id={id}
-                    style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'baseline', marginBottom: '0.35rem', flexWrap: 'wrap' }}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'baseline', marginBottom: '0.4rem', flexWrap: 'wrap' }}
                 >
-                    <span style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#4f46e5' }}>
-                        {headerLabel}
+                    <span className="wr-feedback-category">
+                        {categoryColor && (
+                            <span
+                                className="wr-feedback-category-dot"
+                                aria-hidden="true"
+                                style={{ backgroundColor: categoryColor }}
+                            />
+                        )}
+                        <span>{headerLabel}</span>
                     </span>
                     {anchorText ? (
-                        <span style={{ fontSize: '0.76rem', color: '#6b7280' }}>{anchorText}</span>
+                        <span style={{ fontSize: '0.78rem', color: 'var(--wr-muted, #63685e)', fontStyle: 'italic' }}>
+                            &ldquo;{anchorText}&rdquo;
+                        </span>
                     ) : null}
                 </div>
                 {children}
                 {isInteractive && !alignToEssay && (
-                    <div style={{ marginTop: '0.55rem', fontSize: '0.75rem', fontWeight: 600, color: '#4c6547' }}>
-                        Locate in essay ↑
+                    <div style={{ marginTop: '0.55rem', fontSize: '0.76rem', fontWeight: 600, color: '#4c6547' }}>
+                        Locate in essay &uarr;
                     </div>
                 )}
             </article>
@@ -228,11 +263,11 @@ function FeedbackSection({
     children: React.ReactNode;
 }) {
     return (
-        <section style={{ display: 'grid', gap: '0.8rem' }}>
-            <div style={{ fontSize: '0.74rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#64748b' }}>
+        <section style={{ display: 'grid', gap: '0.75rem' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--wr-dim, #77786d)' }}>
                 {title}
             </div>
-            <div style={{ display: 'grid', gap: '0.8rem' }}>{children}</div>
+            <div style={{ display: 'grid', gap: '0.75rem' }}>{children}</div>
         </section>
     );
 }
@@ -243,17 +278,8 @@ function EmptyPanelMessage({
     message: string;
 }) {
     return (
-        <div style={{ padding: '0.95rem', borderRadius: '16px', border: '1px dashed #cbd5e1', background: '#f8fafc', color: '#94a3b8', fontSize: '0.88rem' }}>
+        <div style={{ padding: '0.95rem', borderRadius: '14px', border: '1px dashed var(--wr-border-strong, #d4cfc2)', background: 'var(--wr-canvas, #faf8f3)', color: 'var(--wr-muted, #63685e)', fontSize: '0.88rem' }}>
             {message}
         </div>
     );
-}
-
-function mutedPanelStyle(): React.CSSProperties {
-    return {
-        padding: '0.95rem',
-        borderRadius: '16px',
-        background: '#f9fafb',
-        border: '1px solid #e5e7eb',
-    };
 }

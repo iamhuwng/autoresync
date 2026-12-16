@@ -1,11 +1,16 @@
-// @ts-nocheck
-import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 // @ts-ignore - JS service file
 import { firestore as db } from './firebase';
 import { deepRemoveUndefined } from './draftCloudService';
 import { withRestoreGuard } from './restoreGuard';
 import { runWritingSuggestions } from './ai-port';
 import { getAIAvailability } from './ai-status.service';
+import { segmentEssayIntoSentences, type SentenceSegment } from '../utils/writingEssaySentences';
+import {
+    isWritingSuggestionRunLeaseActive,
+    WRITING_SUGGESTION_STALE_LEASE_MS,
+} from '../utils/writingSuggestionLease';
+export { isWritingSuggestionRunLeaseActive, segmentEssayIntoSentences, type SentenceSegment };
 import type { Result } from '../types/result.types';
 import type {
     CommentCategoryId,
@@ -23,6 +28,8 @@ import type {
     WritingSuggestionItem,
     WritingSuggestionItemSet,
     WritingSuggestionKind,
+    WritingSuggestionReviewLink,
+    WritingSuggestionReviewLinksByTask,
     WritingSuggestionReviewStateByTask,
     WritingSuggestionReviewStatus,
     WritingSuggestionRunArtifact,
@@ -42,10 +49,9 @@ import type {
 
 const WRITING_SUGGESTION_CACHE_COLLECTION = 'writing_grading_ai_cache';
 const WRITING_SUGGESTION_ARTIFACTS_SUBCOLLECTION = 'generation_runs';
-const WRITING_SUGGESTION_PROMPT_VERSION = 'gateway-v2';
-const WRITING_SUGGESTION_RUN_CAP = 64;
-const WRITING_SUGGESTION_SPLIT_SCOPE_CAP = 16;
-const WRITING_SUGGESTION_STALE_LEASE_MS = 2 * 60 * 1000;
+const WRITING_SUGGESTION_PROMPT_VERSION = 'gateway-v3';
+const WRITING_SUGGESTION_RUN_CAP = 24;
+const WRITING_SUGGESTION_SPLIT_SCOPE_CAP = 12;
 const WRITING_SUGGESTION_ARTIFACT_TTL_MS = 24 * 60 * 60 * 1000;
 const WRITING_SUGGESTION_COMBINED_TOKEN_BUDGET = 16_384;
 const WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET = 8_192;
@@ -71,14 +77,6 @@ const VALID_VOCABULARY_FAMILIES = new Set<WritingSuggestionIssueFamily>([
     'awkward-phrase',
     'task1-reporting',
 ]);
-
-interface SentenceSegment {
-    index: number;
-    text: string;
-    start: number;
-    end: number;
-    paragraphIndex: number;
-}
 
 interface NormalizedSuggestionTaskResult {
     taskResult: WritingSuggestionTaskResult;
@@ -152,6 +150,38 @@ function createEmptyBucketDiagnostic(): WritingSuggestionBucketDiagnostic {
     };
 }
 
+function mergeBucketDiagnostics(
+    base: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>>,
+    incoming: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>>,
+): Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>> {
+    const bucketIds: WritingSuggestionBucketId[] = [
+        'grammar-comments',
+        'grammar-corrections',
+        'vocabulary-comments',
+        'vocabulary-corrections',
+    ];
+    const merged: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>> = {};
+    for (const id of bucketIds) {
+        const a = base[id];
+        const b = incoming[id];
+        if (!a && !b) continue;
+        const droppedByReason: Partial<Record<WritingSuggestionDropReason, number>> = {
+            ...(a?.droppedByReason || {}),
+        };
+        for (const [reason, count] of Object.entries(b?.droppedByReason || {})) {
+            const key = reason as WritingSuggestionDropReason;
+            droppedByReason[key] = (droppedByReason[key] || 0) + (count || 0);
+        }
+        merged[id] = {
+            rawItemCount: (a?.rawItemCount || 0) + (b?.rawItemCount || 0),
+            acceptedItemCount: (a?.acceptedItemCount || 0) + (b?.acceptedItemCount || 0),
+            droppedItemCount: (a?.droppedItemCount || 0) + (b?.droppedItemCount || 0),
+            droppedByReason,
+        };
+    }
+    return merged;
+}
+
 function incrementDroppedReason(
     diagnostics: WritingSuggestionBucketDiagnostic,
     droppedByReason: Partial<Record<WritingSuggestionDropReason, number>>,
@@ -162,83 +192,35 @@ function incrementDroppedReason(
     droppedByReason[reason] = (droppedByReason[reason] || 0) + 1;
 }
 
-function createEssayHash(essayText: string): string {
-    let hash = 5381;
-    for (let index = 0; index < essayText.length; index += 1) {
-        hash = ((hash << 5) + hash) + essayText.charCodeAt(index);
+function djb2Hash(value: string, seed = 5381): number {
+    let hash = seed;
+    for (let index = 0; index < value.length; index += 1) {
+        hash = ((hash << 5) + hash) + value.charCodeAt(index);
         hash &= hash;
     }
-
-    return `essay_${(hash >>> 0).toString(36)}`;
+    return hash >>> 0;
 }
 
-export function segmentEssayIntoSentences(essayText: string): SentenceSegment[] {
-    const paragraphs = essayText.split(/\n{2,}/);
-    const segments: SentenceSegment[] = [];
-    let cursor = 0;
+function fnv1aHash(value: string): number {
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < value.length; index += 1) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
+}
 
-    paragraphs.forEach((paragraph, paragraphIndex) => {
-        const paragraphStart = essayText.indexOf(paragraph, cursor);
-        cursor = paragraphStart + paragraph.length;
+export function createWritingSuggestionEssayHash(essayText: string): string {
+    const normalized = `${WRITING_SUGGESTION_PROMPT_VERSION}::${essayText.replace(/\r\n/g, '\n')}`;
+    return `essay_${djb2Hash(normalized).toString(36)}_${fnv1aHash(normalized).toString(36)}`;
+}
 
-        const punctuation = new Set(['.', '!', '?']);
-        const closers = new Set(['"', '\'', ')', ']', '}', '\u201d']);
-        let sentenceStart = paragraphStart;
-        const paragraphEnd = paragraphStart + paragraph.length;
-
-        while (sentenceStart < paragraphEnd && /\s/.test(essayText[sentenceStart] || '')) {
-            sentenceStart += 1;
-        }
-
-        for (let index = sentenceStart; index < paragraphEnd; index += 1) {
-            const current = essayText[index] || '';
-            if (!punctuation.has(current)) {
-                continue;
-            }
-
-            let sentenceEnd = index + 1;
-            while (sentenceEnd < paragraphEnd && closers.has(essayText[sentenceEnd] || '')) {
-                sentenceEnd += 1;
-            }
-
-            const nextChar = essayText[sentenceEnd];
-            if (sentenceEnd < paragraphEnd && nextChar && !/\s/.test(nextChar)) {
-                continue;
-            }
-
-            const text = essayText.slice(sentenceStart, sentenceEnd);
-            if (text.trim()) {
-                segments.push({
-                    index: segments.length,
-                    text,
-                    start: sentenceStart,
-                    end: sentenceEnd,
-                    paragraphIndex,
-                });
-            }
-
-            sentenceStart = sentenceEnd;
-            while (sentenceStart < paragraphEnd && /\s/.test(essayText[sentenceStart] || '')) {
-                sentenceStart += 1;
-            }
-            index = sentenceStart - 1;
-        }
-
-        if (sentenceStart < paragraphEnd) {
-            const text = essayText.slice(sentenceStart, paragraphEnd);
-            if (text.trim()) {
-                segments.push({
-                    index: segments.length,
-                    text,
-                    start: sentenceStart,
-                    end: paragraphEnd,
-                    paragraphIndex,
-                });
-            }
-        }
-    });
-
-    return segments;
+function createArtifactExpiresAt(now: number): number | Timestamp {
+    const millis = now + WRITING_SUGGESTION_ARTIFACT_TTL_MS;
+    if (Timestamp && typeof Timestamp.fromMillis === 'function') {
+        return Timestamp.fromMillis(millis);
+    }
+    return millis;
 }
 
 function buildEssayParagraphs(sentences: SentenceSegment[]): WritingSuggestionParagraphInput[] {
@@ -274,6 +256,42 @@ export function inferTask1SuggestionType(task: WritingSubmissionTask): 'Academic
         : 'Academic';
 }
 
+function isWordChar(char: string | undefined): boolean {
+    return Boolean(char && /[A-Za-z0-9]/.test(char));
+}
+
+function findAnchorMatchOffsets(sentenceText: string, anchorText: string): number[] {
+    if (!anchorText) return [];
+
+    const allMatches: number[] = [];
+    let searchIndex = sentenceText.indexOf(anchorText);
+    while (searchIndex !== -1) {
+        allMatches.push(searchIndex);
+        searchIndex = sentenceText.indexOf(anchorText, searchIndex + Math.max(1, anchorText.length));
+    }
+
+    if (allMatches.length <= 1) {
+        return allMatches;
+    }
+
+    // Prefer exact word-boundary matches so short grammar anchors ("is", "a", "in", "to")
+    // do not collide with substrings inside words like "th[is]" or "ch[a]rt".
+    const startsWithWord = isWordChar(anchorText[0]);
+    const endsWithWord = isWordChar(anchorText[anchorText.length - 1]);
+    if (startsWithWord || endsWithWord) {
+        const boundaryMatches = allMatches.filter((offset) => {
+            const beforeOk = !startsWithWord || !isWordChar(sentenceText[offset - 1]);
+            const afterOk = !endsWithWord || !isWordChar(sentenceText[offset + anchorText.length]);
+            return beforeOk && afterOk;
+        });
+        if (boundaryMatches.length > 0) {
+            return boundaryMatches;
+        }
+    }
+
+    return allMatches;
+}
+
 export function resolveSuggestionAnchor(
     sentences: SentenceSegment[],
     sentenceIndex: number,
@@ -284,13 +302,7 @@ export function resolveSuggestionAnchor(
         return null;
     }
 
-    const matches: number[] = [];
-    let searchIndex = sentence.text.indexOf(anchorText);
-    while (searchIndex !== -1) {
-        matches.push(searchIndex);
-        searchIndex = sentence.text.indexOf(anchorText, searchIndex + anchorText.length);
-    }
-
+    const matches = findAnchorMatchOffsets(sentence.text, anchorText);
     if (matches.length !== 1) {
         return null;
     }
@@ -316,18 +328,12 @@ function resolveAnchorStatus(
         return 'not-found';
     }
 
-    let matches = 0;
-    let searchIndex = sentence.text.indexOf(anchorText);
-    while (searchIndex !== -1) {
-        matches += 1;
-        searchIndex = sentence.text.indexOf(anchorText, searchIndex + anchorText.length);
-    }
-
-    if (matches === 1) {
+    const matches = findAnchorMatchOffsets(sentence.text, anchorText);
+    if (matches.length === 1) {
         return 'resolved';
     }
 
-    return matches === 0 ? 'not-found' : 'ambiguous';
+    return matches.length === 0 ? 'not-found' : 'ambiguous';
 }
 
 function getSuggestionBucketId(focus: WritingSuggestionFocus, kind: WritingSuggestionKind): WritingSuggestionBucketId {
@@ -391,20 +397,25 @@ function buildSuggestedCommentText(
     return finding.reason.trim() || `Review this ${finding.focus === 'grammar' ? 'grammar' : 'wording'} issue.`;
 }
 
+/**
+ * Compact, Firestore-safe deterministic key (<= 24 chars, alphanumeric + underscore,
+ * zero dots or slashes so dotted map paths and Firestore 1,500-byte field key limits never break).
+ */
 function createReviewKey(item: Pick<
     WritingSuggestionItem,
     'taskNumber' | 'focus' | 'kind' | 'sentenceIndex' | 'anchorText' | 'issueFamily' | 'title'
 > & { proposal?: string }) {
-    return [
+    const raw = [
         item.taskNumber,
         item.focus,
         item.kind,
         item.sentenceIndex,
-        item.anchorText,
+        item.anchorText.trim(),
         item.issueFamily,
-        item.title,
-        item.proposal || '',
+        item.title.trim(),
+        (item.proposal || '').trim(),
     ].join('::');
+    return `sk_${item.taskNumber}_${djb2Hash(raw).toString(36)}_${fnv1aHash(raw).toString(36)}`;
 }
 
 function createSuggestionItem(
@@ -556,11 +567,11 @@ function createGeneratingLease(runId: string, sessionId: string, phase: string, 
 }
 
 function isRunStateStale(runState?: WritingSuggestionTaskRunState | null) {
-    if (!runState?.lease || runState.status !== 'generating') {
+    if (runState?.status !== 'generating') {
         return false;
     }
 
-    return Date.now() - runState.lease.heartbeatAt > WRITING_SUGGESTION_STALE_LEASE_MS;
+    return !isWritingSuggestionRunLeaseActive(runState);
 }
 
 function deriveCacheStatus(runState?: WritingSuggestionTaskRunState): WritingSuggestionCacheDoc['status'] {
@@ -603,6 +614,35 @@ function normalizeRawReviewStateByTask(
     return next;
 }
 
+function normalizeRawReviewLinksByTask(value: unknown): WritingSuggestionReviewLinksByTask {
+    if (!value || typeof value !== 'object') {
+        return {};
+    }
+
+    const next: WritingSuggestionReviewLinksByTask = {};
+    for (const [taskKey, rawLinks] of Object.entries(value as Record<string, unknown>)) {
+        const taskNumber = Number(taskKey);
+        if ((taskNumber !== 1 && taskNumber !== 2) || !rawLinks || typeof rawLinks !== 'object') {
+            continue;
+        }
+        const taskLinks: Record<string, WritingSuggestionReviewLink> = {};
+        for (const [reviewKey, entry] of Object.entries(rawLinks as Record<string, unknown>)) {
+            if (!entry || typeof entry !== 'object') continue;
+            const obj = entry as Record<string, unknown>;
+            const commentId = typeof obj.commentId === 'string' && obj.commentId ? obj.commentId : undefined;
+            const correctionId = typeof obj.correctionId === 'string' && obj.correctionId ? obj.correctionId : undefined;
+            if (commentId || correctionId) {
+                taskLinks[reviewKey] = {
+                    ...(commentId ? { commentId } : {}),
+                    ...(correctionId ? { correctionId } : {}),
+                };
+            }
+        }
+        next[taskNumber as 1 | 2] = taskLinks;
+    }
+    return next;
+}
+
 function normalizeDiagnosticsByTask(value: unknown): WritingSuggestionDiagnosticsByTask {
     if (!value || typeof value !== 'object') {
         return {};
@@ -629,6 +669,7 @@ function mapCacheDoc(submissionId: string, value: Record<string, unknown>): Writ
         perTask: (value.perTask as WritingSuggestionCacheDoc['perTask']) || {},
         generatedFromEssayHashByTask: (value.generatedFromEssayHashByTask as WritingSuggestionCacheDoc['generatedFromEssayHashByTask']) || {},
         reviewStateByTask: normalizeRawReviewStateByTask(value.reviewStateByTask),
+        reviewLinksByTask: normalizeRawReviewLinksByTask(value.reviewLinksByTask),
         diagnosticsByTask: normalizeDiagnosticsByTask(value.diagnosticsByTask),
         runStateByTask: normalizeRunStateByTask(value.runStateByTask),
     };
@@ -636,13 +677,20 @@ function mapCacheDoc(submissionId: string, value: Record<string, unknown>): Writ
 
 async function persistSuggestionArtifact(
     submissionId: string,
-    artifact: WritingSuggestionRunArtifact,
+    artifact: Omit<WritingSuggestionRunArtifact, 'expiresAt'> & { expiresAt: number | Timestamp },
 ): Promise<void> {
     await setDoc(getSuggestionArtifactRef(submissionId, artifact.runId, artifact.attemptId), deepRemoveUndefined(artifact));
 }
 
-async function persistCacheDoc(cache: WritingSuggestionCacheDoc): Promise<void> {
-    await setDoc(getSuggestionCacheRef(cache.submissionId), deepRemoveUndefined(cache));
+/**
+ * Task-scoped merge write so concurrent Task 1 / Task 2 runs or review clicks
+ * never clobber sibling task maps in `writing_grading_ai_cache/{submissionId}`.
+ */
+async function persistTaskCachePatch(
+    submissionId: string,
+    patch: Record<string, unknown>,
+): Promise<void> {
+    await setDoc(getSuggestionCacheRef(submissionId), deepRemoveUndefined(patch), { merge: true });
 }
 
 function createSuggestionLedger(taskResult?: WritingSuggestionTaskResult): WritingSuggestionLedgerItem[] {
@@ -657,6 +705,15 @@ function createSuggestionLedger(taskResult?: WritingSuggestionTaskResult): Writi
     }));
 }
 
+function resolveTaskTypeLabel(task: WritingSubmissionTask): string {
+    if (task.taskNumber === 1) {
+        return inferTask1SuggestionType(task) === 'GeneralTraining'
+            ? 'General Training Task 1 Letter'
+            : `Academic Task 1 (${task.taskType || 'Report'})`;
+    }
+    return `Task 2 (${task.taskType || 'Essay'})`;
+}
+
 function buildSuggestionRequest(
     task: WritingSubmissionTask,
     scope: WritingSuggestionScope,
@@ -666,6 +723,7 @@ function buildSuggestionRequest(
 ): WritingSuggestionBatchRequest {
     return {
         taskPrompt: task.promptText,
+        taskType: resolveTaskTypeLabel(task),
         essay: {
             taskNumber: task.taskNumber,
             paragraphs: buildEssayParagraphs(sentences),
@@ -702,6 +760,9 @@ function normalizeFindingsForTask(
 ): NormalizationResult {
     const existingSuggestions = collectTaskSuggestions(context.currentTaskResult);
     const suggestionMap = new Map(existingSuggestions.map((item) => [item.reviewKey, item]));
+    const occupiedSpanKeys = new Set(
+        existingSuggestions.map((item) => `${item.sentenceIndex}:${item.from}:${item.to}:${item.kind}`),
+    );
     const droppedByReason: Partial<Record<WritingSuggestionDropReason, number>> = {};
     const diagnosticsByBucket: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>> = {
         'grammar-comments': createEmptyBucketDiagnostic(),
@@ -752,6 +813,16 @@ function normalizeFindingsForTask(
             continue;
         }
 
+        const normalizedReplacement = typeof candidate.replacementText === 'string' && candidate.replacementText.trim()
+            ? candidate.replacementText.trim()
+            : undefined;
+
+        // Drop no-op corrections where replacement equals the original anchor text
+        if (kind === 'correction' && normalizedReplacement && normalizedReplacement === candidate.anchorText.trim()) {
+            incrementDroppedReason(bucketDiagnostics, droppedByReason, 'invalid-kind');
+            continue;
+        }
+
         const anchorStatus = resolveAnchorStatus(context.sentences, candidate.sentenceIndex, candidate.anchorText);
         if (anchorStatus === 'not-found') {
             incrementDroppedReason(bucketDiagnostics, droppedByReason, 'anchor-not-found');
@@ -768,9 +839,6 @@ function normalizeFindingsForTask(
             continue;
         }
 
-        const normalizedReplacement = typeof candidate.replacementText === 'string' && candidate.replacementText.trim()
-            ? candidate.replacementText.trim()
-            : undefined;
         const suggestion = createSuggestionItem(context.task.taskNumber, {
             focus,
             kind,
@@ -783,13 +851,15 @@ function normalizeFindingsForTask(
             confidence: typeof candidate.confidence === 'number' ? candidate.confidence : 50,
         }, range);
 
-        if (suggestionMap.has(suggestion.reviewKey)) {
+        const spanKey = `${suggestion.sentenceIndex}:${suggestion.from}:${suggestion.to}:${suggestion.kind}`;
+        if (suggestionMap.has(suggestion.reviewKey) || occupiedSpanKeys.has(spanKey)) {
             incrementDroppedReason(bucketDiagnostics, droppedByReason, 'duplicate');
             continue;
         }
 
         suggestion.reviewStatus = context.currentReviewState?.[suggestion.reviewKey] || 'pending';
         suggestionMap.set(suggestion.reviewKey, suggestion);
+        occupiedSpanKeys.add(spanKey);
         bucketDiagnostics.acceptedItemCount += 1;
         acceptedCount += 1;
     }
@@ -868,29 +938,36 @@ async function recoverStaleRunIfNeeded(
         return cache;
     }
 
-    const nextRunStateByTask: WritingSuggestionRunStateByTask = {
-        ...(cache.runStateByTask || {}),
-        [taskNumber]: createRunState('interrupted', Date.now(), {
-            runId: runState?.runId,
-            phase: runState?.phase,
-            acceptedCount: runState?.acceptedCount || 0,
-            lastRunAcceptedCount: runState?.lastRunAcceptedCount,
-            lastRunHasMorePotential: runState?.lastRunHasMorePotential ?? null,
-            lastRunSource: runState?.lastRunSource,
-            error: 'Suggestion generation was interrupted before completion.',
-            lease: null,
-        }),
-    };
+    const now = Date.now();
+    const nextTaskRunState = createRunState('interrupted', now, {
+        runId: runState?.runId,
+        phase: runState?.phase,
+        acceptedCount: runState?.acceptedCount || 0,
+        lastRunAcceptedCount: runState?.lastRunAcceptedCount,
+        lastRunHasMorePotential: runState?.lastRunHasMorePotential ?? null,
+        lastRunSource: runState?.lastRunSource,
+        error: 'Suggestion generation was interrupted before completion.',
+        lease: null,
+    });
 
     const next: WritingSuggestionCacheDoc = {
         ...cache,
         status: 'interrupted',
-        updatedAt: Date.now(),
-        runStateByTask: nextRunStateByTask,
+        updatedAt: now,
+        runStateByTask: {
+            ...(cache.runStateByTask || {}),
+            [taskNumber]: nextTaskRunState,
+        },
         error: 'Suggestion generation was interrupted before completion.',
     };
 
-    await persistCacheDoc(next);
+    await persistTaskCachePatch(cache.submissionId, {
+        submissionId: cache.submissionId,
+        status: 'interrupted',
+        updatedAt: now,
+        error: next.error,
+        runStateByTask: { [taskNumber]: nextTaskRunState },
+    });
     return next;
 }
 
@@ -901,27 +978,40 @@ async function writeGeneratingState(
     source: WritingSuggestionGenerationSource,
     sessionId: string,
     phase: string,
+    essayHash: string,
 ): Promise<WritingSuggestionCacheDoc> {
     const now = Date.now();
+    const nextTaskRunState = createRunState('generating', now, {
+        runId,
+        phase,
+        acceptedCount: 0,
+        lastRunSource: source,
+        lastRunHasMorePotential: null,
+        lease: createGeneratingLease(runId, sessionId, phase, now),
+    });
+
     const next: WritingSuggestionCacheDoc = {
         ...cache,
         status: 'generating',
         updatedAt: now,
         error: undefined,
+        generatedFromEssayHashByTask: {
+            ...cache.generatedFromEssayHashByTask,
+            [taskNumber]: essayHash,
+        },
         runStateByTask: {
             ...(cache.runStateByTask || {}),
-            [taskNumber]: createRunState('generating', now, {
-                runId,
-                phase,
-                acceptedCount: 0,
-                lastRunSource: source,
-                lastRunHasMorePotential: null,
-                lease: createGeneratingLease(runId, sessionId, phase, now),
-            }),
+            [taskNumber]: nextTaskRunState,
         },
     };
 
-    await persistCacheDoc(next);
+    await persistTaskCachePatch(cache.submissionId, {
+        submissionId: cache.submissionId,
+        status: 'generating',
+        updatedAt: now,
+        generatedFromEssayHashByTask: { [taskNumber]: essayHash },
+        runStateByTask: { [taskNumber]: nextTaskRunState },
+    });
     return next;
 }
 
@@ -937,63 +1027,105 @@ async function updateRunHeartbeat(
     }
 
     const now = Date.now();
+    const nextTaskRunState: WritingSuggestionTaskRunState = {
+        ...runState,
+        updatedAt: now,
+        phase,
+        acceptedCount,
+        lease: {
+            ...runState.lease,
+            heartbeatAt: now,
+            phase,
+        },
+    };
+
     const next: WritingSuggestionCacheDoc = {
         ...cache,
         updatedAt: now,
         runStateByTask: {
             ...(cache.runStateByTask || {}),
-            [taskNumber]: {
-                ...runState,
-                updatedAt: now,
-                phase,
-                acceptedCount,
-                lease: {
-                    ...runState.lease,
-                    heartbeatAt: now,
-                    phase,
-                },
-            },
+            [taskNumber]: nextTaskRunState,
         },
     };
 
-    await persistCacheDoc(next);
+    await persistTaskCachePatch(cache.submissionId, {
+        submissionId: cache.submissionId,
+        updatedAt: now,
+        runStateByTask: { [taskNumber]: nextTaskRunState },
+    });
     return next;
 }
 
-async function finalizeRunState(
+async function finalizeTaskCache(
     cache: WritingSuggestionCacheDoc,
     taskNumber: 1 | 2,
-    status: WritingSuggestionTaskRunState['status'],
-    acceptedCount: number,
-    hasMorePotential: boolean | null,
-    error?: string,
+    params: {
+        status: WritingSuggestionTaskRunState['status'];
+        acceptedCount: number;
+        hasMorePotential: boolean | null;
+        taskResult: WritingSuggestionTaskResult;
+        reviewState: Record<string, WritingSuggestionReviewStatus>;
+        reviewLinks?: Record<string, WritingSuggestionReviewLink>;
+        diagnostics: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>>;
+        error?: string;
+    },
 ): Promise<WritingSuggestionCacheDoc> {
     const now = Date.now();
     const previous = cache.runStateByTask?.[taskNumber];
-    const nextRunState = createRunState(status, now, {
+    const nextRunState = createRunState(params.status, now, {
         runId: previous?.runId,
         phase: previous?.phase,
-        acceptedCount,
-        lastRunAcceptedCount: acceptedCount,
-        lastRunHasMorePotential: hasMorePotential,
+        acceptedCount: params.acceptedCount,
+        lastRunAcceptedCount: params.acceptedCount,
+        lastRunHasMorePotential: params.hasMorePotential,
         lastRunSource: previous?.lastRunSource,
-        error,
+        error: params.error,
         lease: null,
     });
 
+    const nextStatus = deriveCacheStatus(nextRunState);
+    const nextGeneratedAt = params.status === 'complete' || params.status === 'incomplete' ? now : cache.generatedAt;
     const next: WritingSuggestionCacheDoc = {
         ...cache,
-        status: deriveCacheStatus(nextRunState),
+        status: nextStatus,
         updatedAt: now,
-        error,
-        generatedAt: status === 'complete' || status === 'incomplete' ? now : cache.generatedAt,
+        generatedAt: nextGeneratedAt,
+        error: params.error,
+        perTask: {
+            ...cache.perTask,
+            [taskNumber]: params.taskResult,
+        },
+        reviewStateByTask: {
+            ...cache.reviewStateByTask,
+            [taskNumber]: params.reviewState,
+        },
+        reviewLinksByTask: {
+            ...(cache.reviewLinksByTask || {}),
+            ...(params.reviewLinks !== undefined ? { [taskNumber]: params.reviewLinks } : {}),
+        },
+        diagnosticsByTask: {
+            ...(cache.diagnosticsByTask || {}),
+            [taskNumber]: params.diagnostics,
+        },
         runStateByTask: {
             ...(cache.runStateByTask || {}),
             [taskNumber]: nextRunState,
         },
     };
 
-    await persistCacheDoc(next);
+    await persistTaskCachePatch(cache.submissionId, {
+        submissionId: cache.submissionId,
+        status: nextStatus,
+        updatedAt: now,
+        ...(nextGeneratedAt !== undefined ? { generatedAt: nextGeneratedAt } : {}),
+        ...(params.error !== undefined ? { error: params.error } : { error: null }),
+        perTask: { [taskNumber]: params.taskResult },
+        reviewStateByTask: { [taskNumber]: params.reviewState },
+        ...(params.reviewLinks !== undefined ? { reviewLinksByTask: { [taskNumber]: params.reviewLinks } } : {}),
+        diagnosticsByTask: { [taskNumber]: params.diagnostics },
+        runStateByTask: { [taskNumber]: nextRunState },
+    });
+
     return next;
 }
 
@@ -1028,6 +1160,7 @@ function createBaseCacheDoc(submission: WritingSubmission, existing?: WritingSug
         perTask: existing?.perTask || {},
         generatedFromEssayHashByTask: existing?.generatedFromEssayHashByTask || {},
         reviewStateByTask: existing?.reviewStateByTask || {},
+        reviewLinksByTask: existing?.reviewLinksByTask || {},
         diagnosticsByTask: existing?.diagnosticsByTask || {},
         runStateByTask: existing?.runStateByTask || {},
     };
@@ -1041,7 +1174,7 @@ function buildCombinedAttemptPlan(): WritingSuggestionAttemptPlan {
     };
 }
 
-async function buildSplitAttemptPlans(): Promise<WritingSuggestionAttemptPlan[]> {
+function buildSplitAttemptPlans(): WritingSuggestionAttemptPlan[] {
     const scopes: WritingSuggestionScope[] = [
         'grammar-correction',
         'grammar-improvement',
@@ -1114,34 +1247,35 @@ async function runSuggestionAttempt(
     const result = await runWritingSuggestions(request);
 
     if (!result.ok || !result.data) {
+        const now = Date.now();
         await persistSuggestionArtifact(submissionId, {
             taskNumber: task.taskNumber,
             runId,
             attemptId,
             source,
             scope: plan.scope,
-            provider: undefined,
-            model: undefined,
+            provider: !result.ok ? result.provider : undefined,
+            model: !result.ok ? result.model : undefined,
             promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
             tokenBudget: plan.tokenBudget,
             rawPrompt: JSON.stringify(request),
-            rawResponse: result.error || '',
+            rawResponse: !result.ok ? (result.rawText || result.error || '') : '',
             acceptedFindingsCount: 0,
-            createdAt: Date.now(),
-            expiresAt: Date.now() + WRITING_SUGGESTION_ARTIFACT_TTL_MS,
+            createdAt: now,
+            expiresAt: createArtifactExpiresAt(now),
             hasMorePotential: null,
         });
-        return { success: false, error: result.message || 'Suggestion attempt failed.' };
+        return { success: false, error: !result.ok ? (result.message || result.error || 'Suggestion attempt failed.') : 'Suggestion attempt failed.' };
     }
 
     const portData = result.data;
-    const resultData = {
+    const resultData: WritingSuggestionBatchResponse = {
         ...portData,
         provider: result.meta.provider,
         model: result.meta.model,
         rawPrompt: JSON.stringify(request),
         rawResponse: result.text,
-        usageMetadata: result.meta.usage,
+        usageMetadata: (result.meta.usage as unknown as Record<string, unknown>) ?? null,
     };
 
     const findings = (resultData.findings || []).map((finding) => alignFindingToScope(finding, plan.scope));
@@ -1170,43 +1304,60 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
         return { success: false, error: `Task ${options.taskNumber} not found.` };
     }
 
+    const essayHash = createWritingSuggestionEssayHash(task.essayText);
+    const sentences = segmentEssayIntoSentences(task.essayText);
+
+    // Short-circuit empty/whitespace-only essays without burning an AI call
+    if (sentences.length === 0) {
+        const emptyCache = createBaseCacheDoc(submission, existingCache);
+        emptyCache.generatedFromEssayHashByTask = {
+            ...emptyCache.generatedFromEssayHashByTask,
+            [task.taskNumber]: essayHash,
+        };
+        const finalized = await finalizeTaskCache(emptyCache, task.taskNumber, {
+            status: 'complete',
+            acceptedCount: 0,
+            hasMorePotential: false,
+            taskResult: createEmptyTaskResult(task.taskNumber),
+            reviewState: {},
+            reviewLinks: {},
+            diagnostics: {},
+        });
+        return { success: true, data: finalized };
+    }
+
     const availability = await getAIAvailability();
     if (!availability.available && !availability.inconclusive) {
-        const failed = createBaseCacheDoc(submission, existingCache);
-        failed.status = 'failed';
-        failed.updatedAt = Date.now();
-        failed.error = availability.reason || 'AI suggestions are unavailable.';
-        failed.runStateByTask = {
-            ...(failed.runStateByTask || {}),
-            [task.taskNumber]: createRunState('failed', Date.now(), {
-                acceptedCount: 0,
-                lastRunAcceptedCount: 0,
-                lastRunHasMorePotential: null,
-                lastRunSource: options.source,
-                error: failed.error,
-            }),
-        };
-        await persistCacheDoc(failed);
-        return { success: true, data: failed };
+        const failedBase = createBaseCacheDoc(submission, existingCache);
+        const failMsg = availability.reason || 'AI suggestions are unavailable.';
+        const finalized = await finalizeTaskCache(failedBase, task.taskNumber, {
+            status: 'failed',
+            acceptedCount: 0,
+            hasMorePotential: null,
+            taskResult: failedBase.perTask[task.taskNumber] || createEmptyTaskResult(task.taskNumber),
+            reviewState: failedBase.reviewStateByTask[task.taskNumber] || {},
+            diagnostics: failedBase.diagnosticsByTask?.[task.taskNumber] || {},
+            error: failMsg,
+        });
+        return { success: true, data: finalized };
     }
 
     const runId = createRunId();
+    const isFreshForceReset = options.force && options.source === 'force';
     let cache = createBaseCacheDoc(submission, existingCache);
-    cache.generatedFromEssayHashByTask = {
-        ...cache.generatedFromEssayHashByTask,
-        [task.taskNumber]: createEssayHash(task.essayText),
-    };
-    cache = await writeGeneratingState(cache, task.taskNumber, runId, options.source, options.sessionId, 'combined-scan');
+    cache = await writeGeneratingState(cache, task.taskNumber, runId, options.source, options.sessionId, 'combined-scan', essayHash);
 
-    const sentences = segmentEssayIntoSentences(task.essayText);
-    const currentTaskResult = cache.perTask[task.taskNumber];
-    const currentReviewState = cache.reviewStateByTask[task.taskNumber];
+    // Explicit Force Regenerate clears stale findings for this task instead of appending onto them;
+    // 'continue' ("Generate More") keeps prior findings and passes them in priorFindingsLedger.
+    const currentTaskResult = isFreshForceReset ? undefined : cache.perTask[task.taskNumber];
+    const currentReviewState = isFreshForceReset ? {} : (cache.reviewStateByTask[task.taskNumber] || {});
+    let latestTaskResult = currentTaskResult;
+    let latestReviewState = currentReviewState;
+    let diagnosticsByBucket: Partial<Record<WritingSuggestionBucketId, WritingSuggestionBucketDiagnostic>> = isFreshForceReset
+        ? {}
+        : (cache.diagnosticsByTask?.[task.taskNumber] || {});
     const priorFindingsLedger = createSuggestionLedger(currentTaskResult);
     let acceptedCount = 0;
-    let hasMorePotential: boolean | null = null;
-    let diagnosticsByBucket = cache.diagnosticsByTask?.[task.taskNumber] || {};
-    let latestTaskResult = currentTaskResult;
-    let latestReviewState = currentReviewState || {};
 
     const combinedAttempt = await runSuggestionAttempt(
         submission.id,
@@ -1226,11 +1377,14 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             currentReviewState,
         });
         acceptedCount = normalized.acceptedCount;
-        diagnosticsByBucket = normalized.diagnosticsByBucket;
+        diagnosticsByBucket = isFreshForceReset
+            ? normalized.diagnosticsByBucket
+            : mergeBucketDiagnostics(diagnosticsByBucket, normalized.diagnosticsByBucket);
         const appended = appendTaskResult(task, currentTaskResult, normalized, currentReviewState);
         latestTaskResult = appended.taskResult;
         latestReviewState = appended.reviewState;
-        hasMorePotential = combinedAttempt.data.hasMorePotential;
+        const hasMorePotential = combinedAttempt.data.hasMorePotential;
+        const now = Date.now();
 
         await persistSuggestionArtifact(submission.id, {
             taskNumber: task.taskNumber,
@@ -1250,72 +1404,59 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             finishReason: combinedAttempt.data.finishReason,
             usageMetadata: combinedAttempt.data.usageMetadata,
             hasMorePotential,
-            createdAt: Date.now(),
-            expiresAt: Date.now() + WRITING_SUGGESTION_ARTIFACT_TTL_MS,
+            createdAt: now,
+            expiresAt: createArtifactExpiresAt(now),
         });
 
-        cache.perTask = {
-            ...cache.perTask,
-            [task.taskNumber]: latestTaskResult,
-        };
-        cache.reviewStateByTask = {
-            ...cache.reviewStateByTask,
-            [task.taskNumber]: latestReviewState,
-        };
-        cache.diagnosticsByTask = {
-            ...(cache.diagnosticsByTask || {}),
-            [task.taskNumber]: diagnosticsByBucket,
-        };
-        cache = await updateRunHeartbeat(cache, task.taskNumber, 'combined-complete', acceptedCount);
-        cache = await finalizeRunState(cache, task.taskNumber, 'complete', acceptedCount, hasMorePotential);
-        cache.perTask = {
-            ...cache.perTask,
-            [task.taskNumber]: latestTaskResult,
-        };
-        cache.reviewStateByTask = {
-            ...cache.reviewStateByTask,
-            [task.taskNumber]: latestReviewState,
-        };
-        cache.diagnosticsByTask = {
-            ...(cache.diagnosticsByTask || {}),
-            [task.taskNumber]: diagnosticsByBucket,
-        };
-        await persistCacheDoc(cache);
+        cache = await finalizeTaskCache(cache, task.taskNumber, {
+            status: 'complete',
+            acceptedCount,
+            hasMorePotential,
+            taskResult: latestTaskResult,
+            reviewState: latestReviewState,
+            ...(isFreshForceReset ? { reviewLinks: {} } : {}),
+            diagnostics: diagnosticsByBucket,
+        });
         return { success: true, data: cache };
     }
 
+    // Combined attempt failed -> fall back sequentially across the 4 focused quadrants,
+    // updating ledger, diagnostics sums, and lease heartbeats after EACH quadrant.
     cache = await updateRunHeartbeat(cache, task.taskNumber, 'split-retry', acceptedCount);
-    const splitPlans = await buildSplitAttemptPlans();
-    const splitResults = await (async () => {
-        const settled: PromiseSettledResult<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>>[] = [];
-        for (const plan of splitPlans) {
-            try {
-                const result = await runSuggestionAttempt(
-            submission.id,
-            task,
-            options.source,
-            runId,
-            createSuggestionLedger(latestTaskResult),
-            sentences,
-            plan,
-                );
-                settled.push({ status: 'fulfilled', value: result });
-            } catch (error) { settled.push({ status: 'rejected', reason: error }); }
-        }
-        return settled;
-    })();
-
-    let incomplete = false;
+    const splitPlans = buildSplitAttemptPlans();
+    let failedQuadrants = 0;
+    let successfulQuadrants = 0;
     let hasTrustworthyContinuationSignal = false;
     let aggregatedHasMorePotential = false;
+    let lastError = (!combinedAttempt.success ? combinedAttempt.error : null) || 'Suggestion generation failed.';
 
-    for (const settled of splitResults) {
-        if (settled.status !== 'fulfilled' || !settled.value.success || !settled.value.data) {
-            incomplete = true;
+    for (const plan of splitPlans) {
+        let attemptResult: Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>;
+        try {
+            attemptResult = await runSuggestionAttempt(
+                submission.id,
+                task,
+                options.source,
+                runId,
+                createSuggestionLedger(latestTaskResult),
+                sentences,
+                plan,
+            );
+        } catch (err) {
+            failedQuadrants += 1;
+            lastError = err instanceof Error ? err.message : lastError;
             continue;
         }
 
-        const attempt = settled.value.data;
+        if (!attemptResult.success || !attemptResult.data) {
+            failedQuadrants += 1;
+            lastError = (!attemptResult.success ? attemptResult.error : null) || lastError;
+            cache = await updateRunHeartbeat(cache, task.taskNumber, `split-${plan.scope}`, acceptedCount);
+            continue;
+        }
+
+        successfulQuadrants += 1;
+        const attempt = attemptResult.data;
         const normalized = normalizeFindingsForTask(attempt.findings as unknown[], {
             task,
             sentences,
@@ -1323,18 +1464,17 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             currentReviewState: latestReviewState,
         });
         acceptedCount += normalized.acceptedCount;
-        diagnosticsByBucket = {
-            ...diagnosticsByBucket,
-            ...normalized.diagnosticsByBucket,
-        };
+        diagnosticsByBucket = mergeBucketDiagnostics(diagnosticsByBucket, normalized.diagnosticsByBucket);
         const appended = appendTaskResult(task, latestTaskResult, normalized, latestReviewState);
         latestTaskResult = appended.taskResult;
         latestReviewState = appended.reviewState;
+
         if (typeof attempt.hasMorePotential === 'boolean') {
             hasTrustworthyContinuationSignal = true;
             aggregatedHasMorePotential = aggregatedHasMorePotential || attempt.hasMorePotential;
         }
 
+        const now = Date.now();
         await persistSuggestionArtifact(submission.id, {
             taskNumber: task.taskNumber,
             runId,
@@ -1353,47 +1493,35 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             finishReason: attempt.finishReason,
             usageMetadata: attempt.usageMetadata,
             hasMorePotential: attempt.hasMorePotential,
-            createdAt: Date.now(),
-            expiresAt: Date.now() + WRITING_SUGGESTION_ARTIFACT_TTL_MS,
+            createdAt: now,
+            expiresAt: createArtifactExpiresAt(now),
         });
+
+        cache = await updateRunHeartbeat(cache, task.taskNumber, `split-${plan.scope}`, acceptedCount);
     }
 
-    hasMorePotential = hasTrustworthyContinuationSignal ? aggregatedHasMorePotential : null;
-    cache.perTask = {
-        ...cache.perTask,
-        [task.taskNumber]: latestTaskResult || createEmptyTaskResult(task.taskNumber),
-    };
-    cache.reviewStateByTask = {
-        ...cache.reviewStateByTask,
-        [task.taskNumber]: latestReviewState,
-    };
-    cache.diagnosticsByTask = {
-        ...(cache.diagnosticsByTask || {}),
-        [task.taskNumber]: diagnosticsByBucket,
-    };
+    const allQuadrantsFailed = successfulQuadrants === 0;
+    const finalStatus: WritingSuggestionTaskRunState['status'] = allQuadrantsFailed
+        ? 'failed'
+        : (failedQuadrants > 0 ? 'incomplete' : 'complete');
+    const finalError = allQuadrantsFailed
+        ? lastError
+        : (failedQuadrants > 0 ? 'Some suggestion categories could not be completed. Available findings were saved.' : undefined);
+    const hasMorePotential = allQuadrantsFailed
+        ? null
+        : (hasTrustworthyContinuationSignal ? aggregatedHasMorePotential : null);
 
-    cache = await finalizeRunState(
-        cache,
-        task.taskNumber,
-        incomplete ? 'incomplete' : 'complete',
+    cache = await finalizeTaskCache(cache, task.taskNumber, {
+        status: finalStatus,
         acceptedCount,
         hasMorePotential,
-        incomplete ? 'Suggestion generation completed with partial quadrant failures.' : undefined,
-    );
-    cache.perTask = {
-        ...cache.perTask,
-        [task.taskNumber]: latestTaskResult || createEmptyTaskResult(task.taskNumber),
-    };
-    cache.reviewStateByTask = {
-        ...cache.reviewStateByTask,
-        [task.taskNumber]: latestReviewState,
-    };
-    cache.diagnosticsByTask = {
-        ...(cache.diagnosticsByTask || {}),
-        [task.taskNumber]: diagnosticsByBucket,
-    };
-    cache.error = incomplete ? 'Suggestion generation completed with partial quadrant failures.' : undefined;
-    await persistCacheDoc(cache);
+        taskResult: latestTaskResult || createEmptyTaskResult(task.taskNumber),
+        reviewState: latestReviewState,
+        ...(isFreshForceReset ? { reviewLinks: {} } : {}),
+        diagnostics: diagnosticsByBucket,
+        error: finalError,
+    });
+
     return { success: true, data: cache };
 });
 
@@ -1409,13 +1537,23 @@ export async function getOrCreateWritingSuggestionCache(
     }
 
     const task = submission.tasks.find((entry) => entry.taskNumber === options.taskNumber);
-    const currentEssayHash = createEssayHash(task?.essayText || '');
+    const currentEssayHash = createWritingSuggestionEssayHash(task?.essayText || '');
+
+    // Respect live non-stale generating leases from another tab/session so we never duplicate paid LLM runs
+    const activeRunState = existing?.runStateByTask?.[options.taskNumber];
+    if (
+        existing
+        && activeRunState?.status === 'generating'
+        && !isRunStateStale(activeRunState)
+        && activeRunState.lease?.ownerSessionId !== sessionId
+    ) {
+        return { success: true, data: existing };
+    }
 
     if (!options.force && existing) {
         const cachedEssayHash = existing.generatedFromEssayHashByTask?.[options.taskNumber];
         const hasTaskData = Boolean(existing.perTask?.[options.taskNumber]);
-        const runState = existing.runStateByTask?.[options.taskNumber];
-        if (cachedEssayHash === currentEssayHash && hasTaskData && runState?.status !== 'generating') {
+        if (cachedEssayHash === currentEssayHash && hasTaskData && activeRunState?.status !== 'generating') {
             return { success: true, data: existing };
         }
     }
@@ -1433,29 +1571,44 @@ export async function updateWritingSuggestionReviewStatus(
     taskNumber: 1 | 2,
     reviewKey: string,
     status: WritingSuggestionReviewStatus,
+    reviewLink?: WritingSuggestionReviewLink | null,
 ): Promise<Result<WritingSuggestionCacheDoc>> {
     const existing = await getWritingSuggestionCache(submissionId);
     if (!existing) {
         return { success: false, error: 'Suggestion cache not found.' };
     }
 
-    const nextReviewStateByTask: WritingSuggestionReviewStateByTask = {
-        ...existing.reviewStateByTask,
-        [taskNumber]: {
-            ...(existing.reviewStateByTask?.[taskNumber] || {}),
-            [reviewKey]: status,
-        },
+    const now = Date.now();
+    const nextTaskReviewState: Record<string, WritingSuggestionReviewStatus> = {
+        ...(existing.reviewStateByTask?.[taskNumber] || {}),
+        [reviewKey]: status,
     };
+
+    const nextTaskReviewLinks: Record<string, WritingSuggestionReviewLink> = {
+        ...(existing.reviewLinksByTask?.[taskNumber] || {}),
+    };
+    if (reviewLink === null) {
+        delete nextTaskReviewLinks[reviewKey];
+    } else if (reviewLink) {
+        nextTaskReviewLinks[reviewKey] = reviewLink;
+    }
 
     const taskResult = existing.perTask[taskNumber];
     const nextTaskResult = taskResult
-        ? applyReviewStateToTaskResult(taskResult, nextReviewStateByTask[taskNumber])
+        ? applyReviewStateToTaskResult(taskResult, nextTaskReviewState)
         : taskResult;
 
     const next: WritingSuggestionCacheDoc = {
         ...existing,
-        updatedAt: Date.now(),
-        reviewStateByTask: nextReviewStateByTask,
+        updatedAt: now,
+        reviewStateByTask: {
+            ...existing.reviewStateByTask,
+            [taskNumber]: nextTaskReviewState,
+        },
+        reviewLinksByTask: {
+            ...(existing.reviewLinksByTask || {}),
+            [taskNumber]: nextTaskReviewLinks,
+        },
         perTask: nextTaskResult
             ? {
                 ...existing.perTask,
@@ -1464,6 +1617,13 @@ export async function updateWritingSuggestionReviewStatus(
             : existing.perTask,
     };
 
-    await persistCacheDoc(next);
+    await persistTaskCachePatch(submissionId, {
+        submissionId,
+        updatedAt: now,
+        reviewStateByTask: { [taskNumber]: nextTaskReviewState },
+        reviewLinksByTask: { [taskNumber]: nextTaskReviewLinks },
+        ...(nextTaskResult ? { perTask: { [taskNumber]: nextTaskResult } } : {}),
+    });
+
     return { success: true, data: next };
 }

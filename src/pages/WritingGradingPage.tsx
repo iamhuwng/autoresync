@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -7,12 +6,15 @@ import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
     IconArrowLeft,
+    IconArrowRight,
     IconChecklist,
     IconCircleCheckFilled,
     IconCircleXFilled,
-    IconLock,
+    IconCloudCheck,
+    IconCloudUpload,
+    IconZoomIn,
 } from '@tabler/icons-react';
-import { storage } from '../core/platform';
+import { storage, sessionStore, useScreenSize } from '../core/platform';
 import { RichContent } from '../core/components/RichContent';
 import { NativeDialog } from '../components/assignment/NativeDialog';
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
@@ -42,19 +44,42 @@ import {
     addTeacherQuickCommentPreset,
     deleteTeacherQuickCommentPreset,
     getTeacherQuickCommentPresets,
+    updateTeacherQuickCommentPreset,
 } from '../services/writingQuickCommentPresetService';
+import {
+    getWritingTestTaskReferences,
+    type WritingTestTaskReference,
+} from '../services/writingTestService';
+import {
+    getOrCreateWritingSuggestionCache,
+    getWritingSuggestionCache,
+    updateWritingSuggestionReviewStatus,
+} from '../services/writingSuggestionService';
 import AIMaintenanceBanner from '../components/ai/AIMaintenanceBanner';
-import EssayEditor, { type CorrectionMarkSelection, type EssaySelectionState, type EssayEditorHandle } from '../components/writing-grading/EssayEditor';
+import EssayEditor, {
+    type CorrectionMarkSelection,
+    type EssayMarksReconcilePayload,
+    type EssaySelectionState,
+    type EssayEditorHandle,
+    type QuickCommentSelectionSnapshot,
+} from '../components/writing-grading/EssayEditor';
 import CommentSidebar, { type PendingCommentDraft } from '../components/writing-grading/CommentSidebar';
+import CommentConnectorBridge from '../components/writing-grading/CommentConnectorBridge';
+import type { ActiveGradingOverlay } from '../components/writing-grading/gradingOverlayTypes';
 import QuickCommentsDialog from '../components/writing-grading/QuickCommentsDialog';
 import CorrectionPopup from '../components/writing-grading/CorrectionPopup';
 import CriteriaScoringPanel from '../components/writing-grading/CriteriaScoringPanel';
 import WritingSuggestionsPanel from '../components/writing-grading/WritingSuggestionsPanel';
-import WritingSuggestionsReviewModal from '../components/writing-grading/WritingSuggestionsReviewModal';
-import TabbedFeedbackEditor, { type FeedbackContent } from '../components/writing-grading/TabbedFeedbackEditor';
+import WritingSuggestionsReviewModal, {
+    type SuggestionApprovalOverride,
+} from '../components/writing-grading/WritingSuggestionsReviewModal';
+import TabbedFeedbackEditor, {
+    type FeedbackContent,
+    type FeedbackTab,
+} from '../components/writing-grading/TabbedFeedbackEditor';
 import VoidTaskButton from '../components/writing-grading/VoidTaskButton';
 import GradingAuditTrail from '../components/writing-grading/GradingAuditTrail';
-import { getOrCreateWritingSuggestionCache, updateWritingSuggestionReviewStatus } from '../services/writingSuggestionService';
+import { formatWritingRubricNotes } from '../components/writing-results/writingResultSurface';
 import type {
     CommentCategoryId,
     GradingComment,
@@ -62,17 +87,15 @@ import type {
     PublishedWritingGrading,
     QuickCommentPreset,
     WritingGradingDraft,
-    WritingPendingCommentDraft,
     WritingSubmission,
     WritingSubmissionForGrading,
     WritingSuggestionCacheDoc,
     WritingSuggestionItem,
-    WritingSubmissionTask,
-    WritingTaskMarkupState,
+    WritingSuggestionReviewLink,
 } from '../types/ielts-writing.types';
 import { COMMENT_CATEGORIES, COMMENT_HIGHLIGHT_COLOR } from '../types/ielts-writing.types';
-import { calculateTaskBand } from '../utils/ieltsWritingBandCalculator';
 import {
+    extractCorrectionsFromMarkedContent,
     normalizeCorrectionSelection,
     normalizeTaskCorrections,
     removeCorrectionRecord,
@@ -81,52 +104,37 @@ import {
 import {
     evaluateWritingSubmissionReadiness,
     isMeaningfulHtml,
-    type WritingReadinessTaskInput,
 } from '../utils/writingGradingReadiness';
+import { mapPlainTextRangeToDocRange } from '../utils/writingTipTapJson';
+import {
+    buildDraftFromPageState,
+    buildTaskStates,
+    calculateLiveOverallBand,
+    calculateLiveTaskBand,
+    computeCommentOrderById,
+    convertPlainTextToCommentHtml,
+    createReadinessTaskInput,
+    createSessionId,
+    formatVietnamDateTime,
+    formatVietnamTimeHHmm,
+    getDraftStorageKey,
+    getInitialActiveWritingTask,
+    getTabSessionStorageKey,
+    humanizeMarkingStatus,
+    humanizeSubmissionContext,
+    isVersionConflictError,
+    serializePendingCommentDrafts,
+    type CommentAnchorPosition,
+    type LocalDraftBackup,
+    type TaskEditorState,
+    type TaskScores,
+    type WritingGradingLocationState,
+} from './writing-grading/writingGradingState';
 import '../styles/teacher-workspace.css';
 import './WritingGradingPage.css';
 
 type PanelTab = 'prompt' | 'comments' | 'suggestions' | 'scoring';
 type PageMode = 'review' | 'editing';
-
-interface TaskScores {
-    ta: number | null;
-    cc: number | null;
-    lr: number | null;
-    gra: number | null;
-}
-
-interface TaskEditorState {
-    taskNumber: 1 | 2;
-    taskType: WritingSubmissionTask['taskType'];
-    promptText: string;
-    promptImageUrl?: string;
-    essayText: string;
-    wordCount: number;
-    activeTimeSeconds: number;
-    markedContent: Record<string, any> | null;
-    comments: GradingComment[];
-    corrections: GradingCorrection[];
-    scores: TaskScores;
-    feedback: FeedbackContent;
-    isVoided: boolean;
-    voidReason: string;
-    taskBand: number | null;
-}
-
-interface LocalDraftBackup {
-    submissionId: string;
-    draft: WritingGradingDraft;
-    savedAt: number;
-}
-
-interface CommentAnchorPosition {
-    commentId: string;
-    anchorTop: number;
-    anchorRight: number;
-    anchorCenterY: number;
-    anchorViewportTop: number;
-}
 
 interface PendingQuickCommentCommand {
     taskNumber: 1 | 2;
@@ -134,6 +142,8 @@ interface PendingQuickCommentCommand {
     from: number;
     to: number;
     selectedText: string;
+    docRevision: number;
+    anchorViewportTop?: number | null;
     nonce: number;
 }
 
@@ -169,230 +179,58 @@ type PendingLeaveIntent =
     | { type: 'route'; route: string; reason: string }
     | { type: 'logout' };
 
-function createSessionId() {
-    return `grading-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 function renderReadinessIcon(isReady: boolean) {
     return isReady
-        ? <IconCircleCheckFilled size={16} stroke={1.8} aria-hidden="true" />
-        : <IconCircleXFilled size={16} stroke={1.8} aria-hidden="true" />;
-}
-
-function getDraftStorageKey(submissionId: string) {
-    return `kahoot_grading_draft_${submissionId}`;
-}
-
-function createTaskScores(taskNumber: 1 | 2, task?: WritingTaskMarkupState): TaskScores {
-    return {
-        ta: taskNumber === 1 ? task?.criteriaScores.TA ?? null : task?.criteriaScores.TR ?? null,
-        cc: task?.criteriaScores.CC ?? null,
-        lr: task?.criteriaScores.LR ?? null,
-        gra: task?.criteriaScores.GRA ?? null,
-    };
-}
-
-function createTaskFeedback(taskNumber: 1 | 2, task?: WritingTaskMarkupState): FeedbackContent {
-    return {
-        taskSummary: task?.taskSummary || '',
-        ta: taskNumber === 1 ? task?.perCriteriaFeedback.TA || '' : task?.perCriteriaFeedback.TR || '',
-        cc: task?.perCriteriaFeedback.CC || '',
-        lr: task?.perCriteriaFeedback.LR || '',
-        gra: task?.perCriteriaFeedback.GRA || '',
-    };
-}
-
-function buildTaskEditorState(task: WritingSubmissionTask, markup?: WritingTaskMarkupState): TaskEditorState {
-    return {
-        taskNumber: task.taskNumber,
-        taskType: task.taskType,
-        promptText: task.promptText,
-        promptImageUrl: task.promptImageUrl,
-        essayText: task.essayText,
-        wordCount: task.wordCount,
-        activeTimeSeconds: task.activeTimeSeconds,
-        markedContent: markup?.markedContent || null,
-        comments: markup?.comments ? [...markup.comments] : [],
-        corrections: normalizeTaskCorrections({
-            taskNumber: task.taskNumber,
-            markedContent: markup?.markedContent || null,
-            corrections: markup?.corrections,
-            fallbackTimestamp: Date.now(),
-        }),
-        scores: createTaskScores(task.taskNumber, markup),
-        feedback: createTaskFeedback(task.taskNumber, markup),
-        isVoided: markup?.isVoided || false,
-        voidReason: markup?.voidReason || '',
-        taskBand: markup?.taskBand ?? null,
-    };
-}
-
-function buildTaskStates(
-    submission: WritingSubmission,
-    source?: Partial<Record<1 | 2, WritingTaskMarkupState>>
-) {
-    return submission.tasks.reduce((acc, task) => {
-        acc[task.taskNumber] = buildTaskEditorState(task, source?.[task.taskNumber]);
-        return acc;
-    }, {} as Record<1 | 2, TaskEditorState>);
-}
-
-function buildTaskMarkupState(task: TaskEditorState): WritingTaskMarkupState {
-    return {
-        taskNumber: task.taskNumber,
-        markedContent: task.markedContent,
-        comments: task.comments,
-        corrections: task.corrections,
-        isVoided: task.isVoided,
-        voidReason: task.voidReason || undefined,
-        criteriaScores: {
-            ...(task.taskNumber === 1 && task.scores.ta !== null ? { TA: task.scores.ta } : {}),
-            ...(task.taskNumber === 2 && task.scores.ta !== null ? { TR: task.scores.ta } : {}),
-            ...(task.scores.cc !== null ? { CC: task.scores.cc } : {}),
-            ...(task.scores.lr !== null ? { LR: task.scores.lr } : {}),
-            ...(task.scores.gra !== null ? { GRA: task.scores.gra } : {}),
-        },
-        taskBand: task.taskBand,
-        taskSummary: task.feedback.taskSummary,
-        perCriteriaFeedback: {
-            ...(task.taskNumber === 1 ? { TA: task.feedback.ta } : { TR: task.feedback.ta }),
-            CC: task.feedback.cc,
-            LR: task.feedback.lr,
-            GRA: task.feedback.gra,
-        },
-    };
-}
-
-function buildDerivedOverallSummary(taskStates: Record<1 | 2, TaskEditorState>) {
-    return Object.values(taskStates)
-        .filter((task) => !task.isVoided && isMeaningfulHtml(task.feedback.taskSummary))
-        .sort((left, right) => left.taskNumber - right.taskNumber)
-        .map((task) => `<p><strong>Task ${task.taskNumber} Summary</strong></p>${task.feedback.taskSummary}`)
-        .join('');
-}
-
-function buildDraftFromPageState(
-    submissionId: string,
-    teacherId: string,
-    teacherName: string,
-    taskStates: Record<1 | 2, TaskEditorState>,
-    pendingCommentDrafts: Partial<Record<1 | 2, WritingPendingCommentDraft>>,
-    previous?: WritingGradingDraft | null,
-): WritingGradingDraft {
-    return {
-        submissionId,
-        version: previous?.version ?? 0,
-        ownerTeacherId: teacherId,
-        ownerTeacherName: teacherName,
-        basedOnPublishedVersion: previous?.basedOnPublishedVersion ?? 0,
-        createdAt: previous?.createdAt ?? Date.now(),
-        updatedAt: Date.now(),
-        overallSummary: buildDerivedOverallSummary(taskStates),
-        perTask: Object.entries(taskStates).reduce((acc, [key, task]) => {
-            acc[Number(key) as 1 | 2] = buildTaskMarkupState(task);
-            return acc;
-        }, {} as Partial<Record<1 | 2, WritingTaskMarkupState>>),
-        pendingCommentDrafts,
-    };
-}
-
-function calculateLiveTaskBand(task: TaskEditorState): number | null {
-    if (task.isVoided) {
-        return null;
-    }
-
-    if (
-        task.scores.ta === null
-        || task.scores.cc === null
-        || task.scores.lr === null
-        || task.scores.gra === null
-    ) {
-        return null;
-    }
-
-    return task.taskNumber === 1
-        ? calculateTaskBand({ TA: task.scores.ta, CC: task.scores.cc, LR: task.scores.lr, GRA: task.scores.gra })
-        : calculateTaskBand({ TR: task.scores.ta, CC: task.scores.cc, LR: task.scores.lr, GRA: task.scores.gra });
-}
-
-function createReadinessTaskInput(
-    task: TaskEditorState,
-    hasPendingCommentDraft: boolean,
-): WritingReadinessTaskInput {
-    return {
-        taskNumber: task.taskNumber,
-        isVoided: task.isVoided,
-        responseScore: task.scores.ta,
-        ccScore: task.scores.cc,
-        lrScore: task.scores.lr,
-        graScore: task.scores.gra,
-        summaryHtml: task.feedback.taskSummary,
-        hasPendingCommentDraft,
-    };
-}
-
-function escapeHtml(value: string) {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-function convertPlainTextToCommentHtml(value: string) {
-    return value
-        .split(/\n{2,}/)
-        .map((paragraph) => paragraph.trim())
-        .filter(Boolean)
-        .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br />')}</p>`)
-        .join('');
+        ? <IconCircleCheckFilled size={14} stroke={1.9} aria-hidden="true" />
+        : <IconCircleXFilled size={14} stroke={1.9} aria-hidden="true" />;
 }
 
 function getNextCommentHighlightColor() {
     return COMMENT_HIGHLIGHT_COLOR;
 }
 
-function formatAbsoluteDate(timestamp?: number) {
-    if (!timestamp) {
-        return '-';
+function escapeAttrValue(value: string): string {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+        return CSS.escape(value);
     }
-
-    return new Date(timestamp).toLocaleString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
+    return value.replace(/["\\]/g, '\\$&');
 }
 
-function getInitialActiveWritingTask(submission: WritingSubmission, preferredTask?: 1 | 2 | null): 1 | 2 {
-    const availableTasks = submission.tasks
-        .map((task) => task.taskNumber)
-        .filter((taskNumber): taskNumber is 1 | 2 => taskNumber === 1 || taskNumber === 2)
-        .sort((left, right) => left - right);
+function stripHtmlPlain(html: string): string {
+    return html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
-    if (preferredTask && availableTasks.includes(preferredTask)) {
-        return preferredTask;
+function remapCommentCategoryForTask(categoryId: CommentCategoryId, taskNumber: 1 | 2): CommentCategoryId {
+    if (taskNumber === 1 && categoryId === 'tr') return 'ta';
+    if (taskNumber === 2 && categoryId === 'ta') return 'tr';
+    return categoryId;
+}
+
+function getQuickCommentRecentStorageKey(teacherId: string): string {
+    return `writing_quick_comment_recent_${teacherId}`;
+}
+
+function isOutsideEssayEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tagName = target.tagName;
+    if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+        return true;
     }
-
-    return availableTasks[0] || 1;
+    const editableAncestor = target.closest('[contenteditable="true"]');
+    if (editableAncestor && !editableAncestor.closest('#essay-editor-content')) {
+        return true;
+    }
+    return false;
 }
 
-function isVersionConflictError(errorMessage: string) {
-    return errorMessage.includes('A newer published grading already exists')
-        || errorMessage.includes('A newer grading draft already exists');
-}
-
-function serializePendingCommentDrafts(
-    drafts: Partial<Record<1 | 2, WritingPendingCommentDraft>>,
-) {
-    return JSON.stringify(
-        Object.entries(drafts)
-            .sort(([left], [right]) => Number(left) - Number(right))
-            .map(([taskNumber, draft]) => [taskNumber, draft]),
-    );
+function isHardLockLossError(errorMessage?: string): boolean {
+    if (!errorMessage) return false;
+    const normalized = errorMessage.toLowerCase();
+    return normalized.includes('locked by')
+        || normalized.includes('expired')
+        || normalized.includes('another session')
+        || normalized.includes('another teacher')
+        || normalized.includes('no longer owned');
 }
 
 export default function WritingGradingPage() {
@@ -401,6 +239,29 @@ export default function WritingGradingPage() {
     const { user, logout } = useAuth();
     const { navigateTo } = useNavigation('teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.grading);
+    const screenSize = useScreenSize();
+
+    const rawLocationState = (location.state ?? null) as (WritingGradingLocationState & Record<string, unknown>) | null;
+    const gradingIntent = rawLocationState?.gradingIntent;
+    const queueSubmissionIds = useMemo(
+        () => (Array.isArray(rawLocationState?.queueSubmissionIds)
+            ? rawLocationState.queueSubmissionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+            : []),
+        [rawLocationState?.queueSubmissionIds],
+    );
+    const nextQueueSubmissionId = useMemo(() => {
+        if (!submissionId || queueSubmissionIds.length === 0) return null;
+        const idx = queueSubmissionIds.indexOf(submissionId);
+        if (idx < 0 || idx >= queueSubmissionIds.length - 1) return null;
+        return queueSubmissionIds[idx + 1] ?? null;
+    }, [queueSubmissionIds, submissionId]);
+
+    const queuePositionLabel = useMemo(() => {
+        if (!submissionId || queueSubmissionIds.length === 0) return null;
+        const idx = queueSubmissionIds.indexOf(submissionId);
+        return idx >= 0 ? `Submission ${idx + 1} of ${queueSubmissionIds.length}` : null;
+    }, [queueSubmissionIds, submissionId]);
+
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const backToOriginLabel = useMemo(
         () => buildOriginBackLabel(originState, 'Grading'),
@@ -412,7 +273,8 @@ export default function WritingGradingPage() {
     const [submission, setSubmission] = useState<WritingSubmission | null>(null);
     const [publishedGrading, setPublishedGrading] = useState<PublishedWritingGrading | null>(null);
     const [serverDraft, setServerDraft] = useState<WritingGradingDraft | null>(null);
-    const [taskStates, setTaskStates] = useState<Record<1 | 2, TaskEditorState>>({} as Record<1 | 2, TaskEditorState>);
+    const [taskStates, setTaskStates] = useState<Partial<Record<1 | 2, TaskEditorState>>>({});
+    const [testTaskReferences, setTestTaskReferences] = useState<Partial<Record<1 | 2, WritingTestTaskReference>>>({});
     const [mode, setMode] = useState<PageMode>('review');
     const [panelTab, setPanelTab] = useState<PanelTab>('comments');
     const [editorViewMode, setEditorViewMode] = useState<'marked' | 'original'>('marked');
@@ -422,6 +284,7 @@ export default function WritingGradingPage() {
     const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
     const [focusedCommentAnchorViewportTop, setFocusedCommentAnchorViewportTop] = useState<number | null>(null);
     const [focusedCommentRequestKey, setFocusedCommentRequestKey] = useState(0);
+    const [commentFocusOrigin, setCommentFocusOrigin] = useState<'essay' | 'rail'>('essay');
     const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
     const [anchorPositions, setAnchorPositions] = useState<CommentAnchorPosition[]>([]);
     const [editorScrollTop, setEditorScrollTop] = useState(0);
@@ -435,7 +298,16 @@ export default function WritingGradingPage() {
         containsCorrection: false,
     });
     const [quickCommentPresets, setQuickCommentPresets] = useState<QuickCommentPreset[]>(DEFAULT_QUICK_COMMENT_PRESETS);
+    const [recentQuickCommentIds, setRecentQuickCommentIds] = useState<string[]>([]);
+    const [quickCommentSnapshot, setQuickCommentSnapshot] = useState<QuickCommentSelectionSnapshot | null>(null);
+    const [activeOverlay, setActiveOverlay] = useState<ActiveGradingOverlay>(null);
+    const [lastUsedCommentCategory, setLastUsedCommentCategory] = useState<CommentCategoryId>('uncategorized');
+    const quickCommentsOpen = activeOverlay?.kind === 'quick-comments';
+    const bandGuideOpen = activeOverlay?.kind === 'band-guide';
     const [dirty, setDirty] = useState(false);
+    const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+    const [recoveredLocalBackup, setRecoveredLocalBackup] = useState(false);
+    const [autosaveRetryCount, setAutosaveRetryCount] = useState(0);
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -447,6 +319,7 @@ export default function WritingGradingPage() {
     const [pendingCommentMutation, setPendingCommentMutation] = useState<PendingCommentMutationCommand | null>(null);
     const [pendingSuggestionFocus, setPendingSuggestionFocus] = useState<PendingSuggestionFocusCommand | null>(null);
     const [suggestionCache, setSuggestionCache] = useState<WritingSuggestionCacheDoc | null>(null);
+    const [suggestionsCacheLoading, setSuggestionsCacheLoading] = useState(false);
     const [suggestionsLoading, setSuggestionsLoading] = useState(false);
     const [suggestionsReloading, setSuggestionsReloading] = useState(false);
     const [suggestionReviewOpen, setSuggestionReviewOpen] = useState(false);
@@ -459,6 +332,10 @@ export default function WritingGradingPage() {
         correctionText: string;
         position: { top: number; left: number };
     } | null>(null);
+    const [promptImageFailedTask, setPromptImageFailedTask] = useState<Partial<Record<1 | 2, boolean>>>({});
+    const [promptLightboxOpen, setPromptLightboxOpen] = useState(false);
+    const [feedbackFocusRequest, setFeedbackFocusRequest] = useState<{ tab: FeedbackTab; nonce: number } | null>(null);
+    const [auditExpandNonce, setAuditExpandNonce] = useState(0);
     const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
     const [leaveDialogSaving, setLeaveDialogSaving] = useState(false);
     const [pendingLeaveIntent, setPendingLeaveIntent] = useState<PendingLeaveIntent>({ type: 'queue' });
@@ -467,21 +344,26 @@ export default function WritingGradingPage() {
     const [takeoverSubmitting, setTakeoverSubmitting] = useState(false);
     const [regradeReason, setRegradeReason] = useState('');
     const [regradeDialogOpen, setRegradeDialogOpen] = useState(false);
+    const [regradeAdvanceNext, setRegradeAdvanceNext] = useState(false);
     const [regradeError, setRegradeError] = useState<string | null>(null);
     const [savedPendingCommentDraftSignature, setSavedPendingCommentDraftSignature] = useState(() => serializePendingCommentDrafts({}));
     const [editorHydrationNonce, setEditorHydrationNonce] = useState(0);
 
     const viewportRef = useRef<HTMLDivElement>(null);
     const pageRef = useRef<HTMLDivElement>(null);
+    const layoutRef = useRef<HTMLElement>(null);
     const sessionIdRef = useRef(createSessionId());
     const saveQueueRef = useRef(Promise.resolve());
     const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const consecutiveHeartbeatFailuresRef = useRef(0);
     const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const editRevisionRef = useRef(0);
     const mutationNonceRef = useRef(0);
     const quickCommentNonceRef = useRef(0);
     const correctionNonceRef = useRef(0);
     const suggestionFocusNonceRef = useRef(0);
+    const feedbackFocusNonceRef = useRef(0);
     const dirtyRef = useRef(false);
     const hasUnsavedChangesRef = useRef(false);
     const suggestionGenerationActiveRef = useRef(false);
@@ -490,11 +372,205 @@ export default function WritingGradingPage() {
     const submissionRef = useRef<WritingSubmission | null>(null);
     const publishedGradingRef = useRef<PublishedWritingGrading | null>(null);
     const serverDraftRef = useRef<WritingGradingDraft | null>(null);
-    const taskStatesRef = useRef<Record<1 | 2, TaskEditorState>>({} as Record<1 | 2, TaskEditorState>);
+    const taskStatesRef = useRef<Partial<Record<1 | 2, TaskEditorState>>>({});
     const lockInfoRef = useRef<WritingGradingLock | null>(null);
     const pendingCommentDraftsRef = useRef<Partial<Record<1 | 2, PendingCommentDraft>>>({});
     const previousActiveTaskRef = useRef<1 | 2>(activeTask);
     const essayEditorRef = useRef<EssayEditorHandle>(null);
+    const activeOverlayRef = useRef<ActiveGradingOverlay>(null);
+    const overlayTriggerRef = useRef<HTMLElement | null>(null);
+    const composerEscapeHandlerRef = useRef<(() => boolean) | null>(null);
+    const focusedCommentIdRef = useRef<string | null>(null);
+    const hasNativeModalOpenRef = useRef(false);
+    const activeUndoToastIdsRef = useRef<Set<string>>(new Set());
+    const lastUndoToastIdRef = useRef<string | null>(null);
+
+    const registerComposerEscapeHandler = useCallback((handler: (() => boolean) | null) => {
+        composerEscapeHandlerRef.current = handler;
+    }, []);
+
+    const dismissTrackedUndoToasts = useCallback(() => {
+        activeUndoToastIdsRef.current.forEach((id) => {
+            toast.dismiss(id);
+        });
+        activeUndoToastIdsRef.current.clear();
+        lastUndoToastIdRef.current = null;
+    }, []);
+
+    const showSingleUndoToast = useCallback((message: string, onUndo: () => void) => {
+        if (lastUndoToastIdRef.current) {
+            toast.dismiss(lastUndoToastIdRef.current);
+            activeUndoToastIdsRef.current.delete(lastUndoToastIdRef.current);
+            lastUndoToastIdRef.current = null;
+        }
+
+        const toastId = `wgp-undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        let invoked = false;
+        activeUndoToastIdsRef.current.add(toastId);
+        lastUndoToastIdRef.current = toastId;
+
+        toast.show({
+            id: toastId,
+            title: 'Comment updated',
+            message,
+            tone: 'info',
+            action: {
+                label: 'Undo',
+                onClick: () => {
+                    if (invoked || modeRef.current !== 'editing') {
+                        return;
+                    }
+                    invoked = true;
+                    toast.dismiss(toastId);
+                    activeUndoToastIdsRef.current.delete(toastId);
+                    if (lastUndoToastIdRef.current === toastId) {
+                        lastUndoToastIdRef.current = null;
+                    }
+                    onUndo();
+                },
+            },
+        });
+    }, []);
+
+    const openOverlay = useCallback((nextOverlay: ActiveGradingOverlay, triggerEl?: HTMLElement | null) => {
+        if (nextOverlay === null) {
+            setActiveOverlay(null);
+            activeOverlayRef.current = null;
+            overlayTriggerRef.current = null;
+            setQuickCommentSnapshot(null);
+            return;
+        }
+        overlayTriggerRef.current = triggerEl
+            ?? (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null);
+        if (nextOverlay.kind !== 'correction-popup') {
+            setCorrectionRequest(null);
+            setFocusedCorrectionId(null);
+        }
+        if (nextOverlay.kind !== 'quick-comments') {
+            setQuickCommentSnapshot(null);
+        }
+        activeOverlayRef.current = nextOverlay;
+        setActiveOverlay(nextOverlay);
+    }, []);
+
+    const closeOverlay = useCallback((options?: { restoreFocus?: boolean }) => {
+        const previousOverlay = activeOverlayRef.current;
+        const triggerToRestore = overlayTriggerRef.current;
+        activeOverlayRef.current = null;
+        overlayTriggerRef.current = null;
+        setActiveOverlay(null);
+
+        if (previousOverlay?.kind === 'correction-popup') {
+            setCorrectionRequest(null);
+            setFocusedCorrectionId(null);
+        }
+        if (previousOverlay?.kind === 'quick-comments') {
+            setQuickCommentSnapshot(null);
+        }
+        if (options?.restoreFocus && triggerToRestore && triggerToRestore.isConnected) {
+            triggerToRestore.focus({ preventScroll: true });
+        }
+    }, []);
+
+    const handleQuickCommentsOpenChange = useCallback((nextOpen: boolean) => {
+        if (nextOpen) {
+            const snapshot = essayEditorRef.current?.captureSelectionSnapshot() ?? null;
+            setQuickCommentSnapshot(snapshot);
+            const trigger = pageRef.current?.querySelector<HTMLElement>('#quick-comments-fab') ?? null;
+            openOverlay({ kind: 'quick-comments' }, trigger);
+        } else {
+            setQuickCommentSnapshot(null);
+            if (activeOverlayRef.current?.kind === 'quick-comments') {
+                closeOverlay({ restoreFocus: false });
+            }
+        }
+    }, [closeOverlay, openOverlay]);
+
+    const handleToggleBandGuide = useCallback((nextOpen: boolean, triggerEl: HTMLButtonElement | null) => {
+        trackAction('toggleBandGuide', { submissionId, taskNumber: activeTask, open: nextOpen });
+        if (nextOpen) {
+            openOverlay({ kind: 'band-guide' }, triggerEl);
+        } else if (activeOverlayRef.current?.kind === 'band-guide') {
+            closeOverlay({ restoreFocus: false });
+        }
+    }, [activeTask, closeOverlay, openOverlay, submissionId, trackAction]);
+
+    useEffect(() => {
+        activeOverlayRef.current = activeOverlay;
+    }, [activeOverlay]);
+
+    useEffect(() => {
+        focusedCommentIdRef.current = focusedCommentId;
+    }, [focusedCommentId]);
+
+    useEffect(() => {
+        hasNativeModalOpenRef.current = Boolean(
+            leaveDialogOpen
+            || takeoverDialogOpen
+            || regradeDialogOpen
+            || suggestionReviewOpen
+            || promptLightboxOpen,
+        );
+    }, [leaveDialogOpen, promptLightboxOpen, regradeDialogOpen, suggestionReviewOpen, takeoverDialogOpen]);
+
+    // Dismiss tracked undo toasts on submission change or exit to review mode (never toast.clear() in production)
+    useEffect(() => {
+        if (mode !== 'editing') {
+            dismissTrackedUndoToasts();
+        }
+    }, [dismissTrackedUndoToasts, mode]);
+
+    useEffect(() => {
+        dismissTrackedUndoToasts();
+    }, [dismissTrackedUndoToasts, submissionId]);
+
+    // Contract 2 — Single capture-phase Escape priority stack
+    useEffect(() => {
+        const handleEscapeCapture = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            // Priority 1: Native modal <dialog> open — yield completely
+            if (hasNativeModalOpenRef.current || document.querySelector('dialog[open]')) {
+                return;
+            }
+
+            // Priority 2: Active overlay open — close overlay and restore trigger focus
+            if (activeOverlayRef.current !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeOverlay({ restoreFocus: true });
+                return;
+            }
+
+            // Priority 3: Open CommentComposer (mode="new" or inline mode="edit")
+            if (composerEscapeHandlerRef.current) {
+                event.preventDefault();
+                event.stopPropagation();
+                const discarded = composerEscapeHandlerRef.current();
+                if (discarded && focusedCommentIdRef.current) {
+                    essayEditorRef.current?.focusCommentMark(focusedCommentIdRef.current);
+                }
+                return;
+            }
+
+            // Priority 4: Focused CommentCard in rail — clear focus and return focus to essay mark
+            if (focusedCommentIdRef.current) {
+                const targetCommentId = focusedCommentIdRef.current;
+                event.preventDefault();
+                event.stopPropagation();
+                setFocusedCommentId(null);
+                setFocusedCommentAnchorViewportTop(null);
+                essayEditorRef.current?.focusCommentMark(targetCommentId);
+            }
+        };
+
+        document.addEventListener('keydown', handleEscapeCapture, { capture: true });
+        return () => document.removeEventListener('keydown', handleEscapeCapture, { capture: true });
+    }, [closeOverlay]);
 
     useEffect(() => {
         dirtyRef.current = dirty;
@@ -511,6 +587,7 @@ export default function WritingGradingPage() {
 
         previousActiveTaskRef.current = activeTask;
         setReviewFeedbackTab('taskSummary');
+        setLastUsedCommentCategory((current) => remapCommentCategoryForTask(current, activeTask));
     }, [activeTask]);
 
     useEffect(() => {
@@ -551,7 +628,7 @@ export default function WritingGradingPage() {
         if (statusTimerRef.current) {
             clearTimeout(statusTimerRef.current);
         }
-        statusTimerRef.current = setTimeout(() => setStatusMessage(null), 3500);
+        statusTimerRef.current = setTimeout(() => setStatusMessage(null), 4000);
     }, []);
 
     const handleLogout = useCallback(async () => {
@@ -608,14 +685,17 @@ export default function WritingGradingPage() {
     }, [submissionId, user?.displayName, user?.email, user?.uid]);
 
     const setTaskState = useCallback((taskNumber: 1 | 2, updater: (current: TaskEditorState) => TaskEditorState) => {
+        editRevisionRef.current += 1;
         setTaskStates((current) => {
-            const next = { ...current, [taskNumber]: updater(current[taskNumber]) };
-            return next;
+            const existing = current[taskNumber];
+            if (!existing) return current;
+            return { ...current, [taskNumber]: updater(existing) };
         });
         setDirty(true);
     }, []);
 
     const setPendingCommentDraft = useCallback((taskNumber: 1 | 2, draft: PendingCommentDraft | null) => {
+        editRevisionRef.current += 1;
         setPendingCommentDrafts((current) => {
             if (!draft) {
                 if (!current[taskNumber]) {
@@ -648,22 +728,78 @@ export default function WritingGradingPage() {
         && lockInfo.sessionId === sessionIdRef.current
         && lockInfo.expiresAt > Date.now()
     );
+    const isSameTeacherOtherTabLock = Boolean(
+        user?.uid
+        && lockConflict
+        && lockConflict.teacherId === user.uid
+        && lockConflict.sessionId !== sessionIdRef.current
+        && lockConflict.expiresAt > Date.now()
+    );
+
+    const commentOrderById = useMemo(
+        () => computeCommentOrderById(activeTaskState?.comments || []),
+        [activeTaskState?.comments],
+    );
+
+    const activeCommentCount = useMemo(
+        () => (activeTaskState?.comments || []).filter((comment) => comment.status === 'active').length,
+        [activeTaskState?.comments],
+    );
+
+    const pendingSuggestionCount = useMemo(() => {
+        const taskResult = suggestionCache?.perTask?.[activeTask];
+        if (!taskResult) return 0;
+        const all = [
+            ...taskResult.grammar.comments,
+            ...taskResult.grammar.corrections,
+            ...taskResult.vocabularyExpression.comments,
+            ...taskResult.vocabularyExpression.corrections,
+        ];
+        return all.filter((item) => item.reviewStatus === 'pending').length;
+    }, [activeTask, suggestionCache]);
+
+    const liveTaskBand = useMemo(
+        () => (activeTaskState ? calculateLiveTaskBand(activeTaskState) : null),
+        [activeTaskState],
+    );
+
+    const liveOverallBand = useMemo(
+        () => (submission ? calculateLiveOverallBand(taskStates, submission.testMeta.format) : null),
+        [submission, taskStates],
+    );
+
     const submissionReadiness = useMemo(() => {
         const readinessTasks = Object.values(taskStates)
+            .filter((task): task is TaskEditorState => Boolean(task))
             .map((task) => createReadinessTaskInput(task, Boolean(pendingCommentDrafts[task.taskNumber])));
 
         return evaluateWritingSubmissionReadiness(readinessTasks);
     }, [pendingCommentDrafts, taskStates]);
     const activeTaskReadiness = submissionReadiness.tasks[activeTask];
+    const incompleteSiblingTaskNumber = useMemo<1 | 2 | null>(() => {
+        for (const task of Object.values(taskStates)) {
+            if (!task || task.taskNumber === activeTask) continue;
+            const readiness = submissionReadiness.tasks[task.taskNumber];
+            if (readiness && !readiness.publishReady) {
+                return task.taskNumber;
+            }
+        }
+        return null;
+    }, [activeTask, submissionReadiness.tasks, taskStates]);
+
     const hasAnyPendingCommentDraft = submissionReadiness.hasAnyPendingCommentDraft;
     const hasPublishBlockingError = !submissionReadiness.canPublish;
     const suggestionApprovalBlockedReason = mode !== 'editing'
         ? 'Open the grading session to approve suggestions into comments or corrections.'
-        : hasAnyPendingCommentDraft
-            ? 'Finish or cancel the open comment before approving another suggestion.'
-            : correctionRequest
-                ? 'Finish or cancel the open correction before approving another suggestion.'
-                : null;
+        : editorViewMode === 'original'
+            ? 'Switch back to Marked view to approve suggestions.'
+            : activeTaskState?.isVoided
+                ? 'Unvoid this task before approving suggestions.'
+                : hasAnyPendingCommentDraft
+                    ? 'Finish or cancel the open comment before approving another suggestion.'
+                    : correctionRequest
+                        ? 'Finish or cancel the open correction before approving another suggestion.'
+                        : null;
     const suggestionApprovalBlocked = Boolean(suggestionApprovalBlockedReason);
     const activeSuggestionRunState = suggestionCache?.runStateByTask?.[activeTask] || null;
     const suggestionGenerationActive = suggestionsLoading || suggestionsReloading || activeSuggestionRunState?.status === 'generating';
@@ -684,6 +820,9 @@ export default function WritingGradingPage() {
         setHoveredCommentId(null);
         setAnchorPositions([]);
         setHasSelectionInEditor(false);
+        activeOverlayRef.current = null;
+        overlayTriggerRef.current = null;
+        setActiveOverlay(null);
         setEditorSelectionState({
             hasSelection: false,
             from: null,
@@ -693,6 +832,7 @@ export default function WritingGradingPage() {
             containsCorrection: false,
         });
         setPendingQuickComment(null);
+        setQuickCommentSnapshot(null);
         setPendingCorrection(null);
         setPendingCommentMutation(null);
         setPendingSuggestionFocus(null);
@@ -709,6 +849,7 @@ export default function WritingGradingPage() {
         setTaskStates(buildTaskStates(nextSubmission, source));
         setPublishedGrading(nextPublished);
         setServerDraft(nextDraft);
+        setLastSavedAt(nextDraft?.updatedAt ?? null);
         setSubmission(nextSubmission);
         setPendingCommentDrafts(nextDraft?.pendingCommentDrafts ?? {});
         setSavedPendingCommentDraftSignature(serializePendingCommentDrafts(nextDraft?.pendingCommentDrafts ?? {}));
@@ -717,8 +858,55 @@ export default function WritingGradingPage() {
         clearTaskScopedTransientState();
         setEditorViewMode('marked');
         setDirty(false);
+        setAutosaveRetryCount(0);
     }, [clearTaskScopedTransientState]);
 
+    const releaseLock = useCallback(async () => {
+        if (!submissionId || !user?.uid || !lockInfoRef.current) {
+            return;
+        }
+
+        const owned = (
+            lockInfoRef.current.teacherId === user.uid
+            && lockInfoRef.current.sessionId === sessionIdRef.current
+        );
+        if (!owned) {
+            return;
+        }
+
+        await releaseWritingGradingLock(submissionId, user.uid, sessionIdRef.current).catch(() => undefined);
+        setLockInfo(null);
+    }, [submissionId, user?.uid]);
+
+    const acquireLock = useCallback(async (options?: { forceSameTeacherTakeover?: boolean }) => {
+        if (!submissionId || !user?.uid) {
+            return false;
+        }
+
+        const response = await acquireWritingGradingLock({
+            submissionId,
+            teacherId: user.uid,
+            teacherName: user.displayName || user.email || 'Teacher',
+            sessionId: sessionIdRef.current,
+            forceSameTeacherTakeover: options?.forceSameTeacherTakeover,
+        });
+
+        if (!response.success || !response.lock) {
+            setLockConflict(response.conflict || null);
+            return false;
+        }
+
+        consecutiveHeartbeatFailuresRef.current = 0;
+        setLockInfo(response.lock);
+        setLockConflict(null);
+        trackAction(options?.forceSameTeacherTakeover ? 'takeoverOwnLock' : 'acquireLock', {
+            submissionId,
+            mode: modeRef.current,
+        });
+        return true;
+    }, [submissionId, trackAction, user?.displayName, user?.email, user?.uid]);
+
+    // Initial load: resolve tab-stable session ID, submission, presets, local backup, and real lock state.
     useEffect(() => {
         if (!submissionId || !user?.uid) {
             return;
@@ -729,12 +917,28 @@ export default function WritingGradingPage() {
         const load = async () => {
             setLoading(true);
             setError(null);
+            setRecoveredLocalBackup(false);
+            setPromptImageFailedTask({});
 
             try {
-                const [gradingResult, presets, localBackup] = await Promise.all([
+                // Establish tab-stable session ID before inspecting or acquiring locks
+                try {
+                    const existingTabId = await sessionStore?.getString?.(getTabSessionStorageKey());
+                    if (existingTabId) {
+                        sessionIdRef.current = existingTabId;
+                    } else {
+                        await sessionStore?.set?.(getTabSessionStorageKey(), sessionIdRef.current);
+                    }
+                } catch {
+                    // Fallback to in-memory sessionIdRef
+                }
+
+                const [gradingResult, presets, localBackup, initialLock, savedRecentPresets] = await Promise.all([
                     getWritingSubmissionForGrading(submissionId, user.uid),
                     getTeacherQuickCommentPresets(user.uid),
                     storage.get<LocalDraftBackup>(getDraftStorageKey(submissionId)),
+                    getWritingGradingLock(submissionId).catch(() => null),
+                    storage.get<string[]>(getQuickCommentRecentStorageKey(user.uid)).catch(() => null),
                 ]);
 
                 if (!gradingResult.success || !gradingResult.data) {
@@ -743,6 +947,16 @@ export default function WritingGradingPage() {
 
                 if (!isActive) {
                     return;
+                }
+
+                if (Array.isArray(savedRecentPresets)) {
+                    setRecentQuickCommentIds(
+                        savedRecentPresets
+                            .filter((id): id is string => typeof id === 'string' && id.length > 0)
+                            .slice(0, 3),
+                    );
+                } else {
+                    setRecentQuickCommentIds([]);
                 }
 
                 const data: WritingSubmissionForGrading = gradingResult.data;
@@ -763,15 +977,66 @@ export default function WritingGradingPage() {
 
                 setQuickCommentPresets(presets);
                 resetFromGradingSource(data.submission, published, preferredDraft);
-                setMode('review');
-                setLockConflict(nextHasForeignDraft ? data.submission.gradingDraftMeta ? {
-                    submissionId: data.submission.id,
-                    teacherId: data.submission.gradingDraftMeta.ownerTeacherId,
-                    teacherName: data.submission.gradingDraftMeta.ownerTeacherName,
-                    sessionId: '',
-                    heartbeatAt: 0,
-                    expiresAt: 0,
-                } : null : null);
+
+                if (backupMatches) {
+                    setRecoveredLocalBackup(true);
+                    setDirty(true);
+                }
+
+                // Best-effort read-time fallback for older submissions missing snapshotted modelAnswer / rubricNotes
+                const needsReferenceFallback = data.submission.tasks.some(
+                    (task) => !task.modelAnswer && !task.rubricNotes && !task.promptImageCaption,
+                );
+                if (needsReferenceFallback && data.submission.testMeta?.testId) {
+                    void getWritingTestTaskReferences(data.submission.testMeta.testId).then((refs) => {
+                        if (isActive && Object.keys(refs).length > 0) {
+                            setTestTaskReferences(refs);
+                        }
+                    });
+                } else {
+                    setTestTaskReferences({});
+                }
+
+                const now = Date.now();
+                const hasLiveConflict = Boolean(
+                    initialLock
+                    && initialLock.expiresAt > now
+                    && (initialLock.teacherId !== user.uid || initialLock.sessionId !== sessionIdRef.current)
+                );
+
+                const shouldAutoEnterEditing = (
+                    (gradingIntent === 'grade' || gradingIntent === 'resume' || gradingIntent === 'import')
+                    && !nextHasForeignDraft
+                    && !hasLiveConflict
+                );
+
+                if (shouldAutoEnterEditing) {
+                    const lockResult = await acquireWritingGradingLock({
+                        submissionId,
+                        teacherId: user.uid,
+                        teacherName: user.displayName || user.email || 'Teacher',
+                        sessionId: sessionIdRef.current,
+                    });
+                    if (!isActive) return;
+
+                    if (lockResult.success && lockResult.lock) {
+                        consecutiveHeartbeatFailuresRef.current = 0;
+                        setLockInfo(lockResult.lock);
+                        setLockConflict(null);
+                        setMode('editing');
+                        trackAction('openSubmission', {
+                            submissionId: data.submission.id,
+                            state: data.submission.markingStatus,
+                            intent: gradingIntent,
+                        });
+                    } else {
+                        setLockConflict(lockResult.conflict || (hasLiveConflict ? initialLock : null));
+                        setMode('review');
+                    }
+                } else {
+                    setLockConflict(hasLiveConflict ? initialLock : null);
+                    setMode('review');
+                }
             } catch (loadError) {
                 if (!isActive) {
                     return;
@@ -789,7 +1054,38 @@ export default function WritingGradingPage() {
         return () => {
             isActive = false;
         };
-    }, [resetFromGradingSource, submissionId, user?.uid]);
+    }, [gradingIntent, resetFromGradingSource, submissionId, trackAction, user?.displayName, user?.email, user?.uid]);
+
+    // Passive AI suggestion cache fetch ONLY on [activeTask, submission?.id] — never auto-generates or re-fires on autosave!
+    useEffect(() => {
+        const currentSubmissionId = submission?.id;
+        if (!currentSubmissionId) {
+            setSuggestionCache(null);
+            setSuggestionsCacheLoading(false);
+            setSuggestionsLoading(false);
+            setSuggestionsReloading(false);
+            setSuggestionReviewOpen(false);
+            return;
+        }
+
+        let cancelled = false;
+        setSuggestionsCacheLoading(true);
+
+        void getWritingSuggestionCache(currentSubmissionId)
+            .then((cached) => {
+                if (cancelled) return;
+                setSuggestionCache(cached);
+                setSuggestionsCacheLoading(false);
+            })
+            .catch(() => {
+                if (cancelled) return;
+                setSuggestionsCacheLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [activeTask, submission?.id]);
 
     const loadSuggestions = useCallback(async (options: { force?: boolean; source?: 'open' | 'force' | 'continue' } = {}) => {
         const currentSubmission = submissionRef.current;
@@ -849,6 +1145,7 @@ export default function WritingGradingPage() {
         suggestion: WritingSuggestionItem,
         status: 'pending' | 'approved' | 'dismissed',
         actionName: 'approveSuggestion' | 'dismissSuggestion' | 'restoreSuggestion',
+        reviewLink?: WritingSuggestionReviewLink | null,
     ) => {
         const currentSubmission = submissionRef.current;
         if (!currentSubmission) {
@@ -860,6 +1157,7 @@ export default function WritingGradingPage() {
             suggestion.taskNumber,
             suggestion.reviewKey,
             status,
+            reviewLink,
         );
 
         if (!result.success) {
@@ -907,53 +1205,6 @@ export default function WritingGradingPage() {
         });
     }, [activeTask, suggestionReviewOpen, trackAction]);
 
-    useEffect(() => {
-        if (!submission?.id) {
-            setSuggestionCache(null);
-            setSuggestionsLoading(false);
-            setSuggestionsReloading(false);
-            setSuggestionReviewOpen(false);
-            return;
-        }
-
-        let cancelled = false;
-        setSuggestionsLoading(true);
-        suggestionGenerationActiveRef.current = true;
-
-        void getOrCreateWritingSuggestionCache(submission, {
-            taskNumber: activeTask,
-            force: false,
-            source: 'open',
-            sessionId: sessionIdRef.current,
-        }).then((result) => {
-            if (cancelled) {
-                return;
-            }
-
-            if (result.success) {
-                setSuggestionCache(result.data);
-            } else {
-                setSuggestionCache({
-                    submissionId: submission.id,
-                    status: 'failed',
-                    updatedAt: Date.now(),
-                    error: result.error,
-                    perTask: {},
-                    generatedFromEssayHashByTask: {},
-                    reviewStateByTask: {},
-                    runStateByTask: {},
-                });
-            }
-            setSuggestionsLoading(false);
-            suggestionGenerationActiveRef.current = false;
-        });
-
-        return () => {
-            cancelled = true;
-            suggestionGenerationActiveRef.current = false;
-        };
-    }, [activeTask, submission]);
-
     const reloadLatestGradingState = useCallback(async () => {
         if (!submissionId || !user?.uid) {
             return false;
@@ -967,52 +1218,24 @@ export default function WritingGradingPage() {
         const data: WritingSubmissionForGrading = gradingResult.data;
         const published = data.publishedGrading || data.submission.publishedGrading || null;
         resetFromGradingSource(data.submission, published, data.gradingDraft);
+        setRecoveredLocalBackup(false);
         setMode('review');
         showStatus('The grading state changed on another session. Latest data has been reloaded.');
         return true;
     }, [resetFromGradingSource, showStatus, submissionId, user?.uid]);
 
-    const releaseLock = useCallback(async () => {
-        if (!submissionId || !user?.uid || !lockInfoRef.current) {
-            return;
-        }
+    const handleDismissLocalBackup = useCallback(async () => {
+        if (!submissionId) return;
+        await storage.remove(getDraftStorageKey(submissionId)).catch(() => undefined);
+        setRecoveredLocalBackup(false);
+        await reloadLatestGradingState();
+        toast.info('Local unsaved backup discarded.');
+    }, [reloadLatestGradingState, submissionId]);
 
-        const owned = (
-            lockInfoRef.current.teacherId === user.uid
-            && lockInfoRef.current.sessionId === sessionIdRef.current
-        );
-        if (!owned) {
-            return;
-        }
-
-        await releaseWritingGradingLock(submissionId, user.uid, sessionIdRef.current).catch(() => undefined);
-        setLockInfo(null);
-    }, [submissionId, user?.uid]);
-
-    const acquireLock = useCallback(async () => {
-        if (!submissionId || !user?.uid) {
-            return false;
-        }
-
-        const response = await acquireWritingGradingLock({
-            submissionId,
-            teacherId: user.uid,
-            teacherName: user.displayName || user.email || 'Teacher',
-            sessionId: sessionIdRef.current,
-        });
-
-        if (!response.success || !response.lock) {
-            setLockConflict(response.conflict || null);
-            return false;
-        }
-
-        setLockInfo(response.lock);
-        setLockConflict(null);
-        trackAction('acquireLock', { submissionId, mode: modeRef.current });
-        return true;
-    }, [submissionId, trackAction, user?.displayName, user?.email, user?.uid]);
-
-    const startEditing = useCallback(async (reason: 'pending-review' | 'resume-draft' | 'start-regrade') => {
+    const startEditing = useCallback(async (
+        reason: 'pending-review' | 'resume-draft' | 'start-regrade',
+        options?: { forceSameTeacherTakeover?: boolean },
+    ) => {
         if (!submission || !user?.uid) {
             return;
         }
@@ -1023,7 +1246,7 @@ export default function WritingGradingPage() {
             return;
         }
 
-        const locked = await acquireLock();
+        const locked = await acquireLock({ forceSameTeacherTakeover: options?.forceSameTeacherTakeover });
         if (!locked) {
             return;
         }
@@ -1081,7 +1304,10 @@ export default function WritingGradingPage() {
         return next;
     }, []);
 
-    const persistDraft = useCallback(async (source: 'manual' | 'autosave') => {
+    const persistDraft = useCallback(async (
+        source: 'manual' | 'autosave',
+        options?: { trackingSource?: 'manual' | 'autosave' | 'shortcut' },
+    ) => {
         if (!submissionId || !submission || !user?.uid || !hasUnsavedChangesRef.current) {
             return true;
         }
@@ -1101,6 +1327,7 @@ export default function WritingGradingPage() {
 
         return enqueueWrite(async () => {
             setSaving(true);
+            const snapshotRevision = editRevisionRef.current;
             try {
                 await saveLocalBackup();
 
@@ -1123,6 +1350,7 @@ export default function WritingGradingPage() {
                 }
 
                 setServerDraft(response.data);
+                setLastSavedAt(response.data.updatedAt || Date.now());
                 setSavedPendingCommentDraftSignature(serializePendingCommentDrafts(response.data.pendingCommentDrafts ?? {}));
                 setSubmission((current) => current ? ({
                     ...current,
@@ -1135,12 +1363,18 @@ export default function WritingGradingPage() {
                     },
                     markingStatus: current.markingStatus === 'graded' ? 'graded' : 'pending-review',
                 }) : current);
-                setDirty(false);
+
+                // Only clear dirty flag if no newer edits occurred while save was in-flight
+                if (editRevisionRef.current === snapshotRevision) {
+                    setDirty(false);
+                }
+                setRecoveredLocalBackup(false);
+                setAutosaveRetryCount(0);
                 showStatus(source === 'autosave' ? 'Draft autosaved' : 'Draft saved');
                 if (source === 'manual') {
                     toast.success('Draft saved.');
                 }
-                trackAction('saveDraft', { submissionId, source });
+                trackAction('saveDraft', { submissionId, source: options?.trackingSource ?? source });
                 return true;
             } catch (saveError) {
                 if (source === 'manual') {
@@ -1163,7 +1397,18 @@ export default function WritingGradingPage() {
         user?.uid,
     ]);
 
-    const executePublish = useCallback(async (reason?: string) => {
+    const navigateToNextInQueue = useCallback((nextId: string) => {
+        navigateTo('TEACHER_GRADING_DETAIL', { submissionId: nextId }, {
+            reason: 'teacher_grading_publish_and_next',
+            state: {
+                ...(originState ? createTeacherOriginState(originState) : {}),
+                gradingIntent: 'grade',
+                queueSubmissionIds,
+            },
+        });
+    }, [navigateTo, originState, queueSubmissionIds]);
+
+    const executePublish = useCallback(async (reason?: string, options?: { advanceToNext?: boolean }) => {
         if (!submissionId || !submission || !user?.uid) {
             return;
         }
@@ -1186,6 +1431,7 @@ export default function WritingGradingPage() {
         setPublishing(true);
 
         try {
+            let publishedOk = false;
             await enqueueWrite(async () => {
                 const draft = buildCurrentDraft();
                 if (!draft) {
@@ -1209,6 +1455,7 @@ export default function WritingGradingPage() {
                 const nextPublished = response.data;
                 setPublishedGrading(nextPublished);
                 setServerDraft(null);
+                setLastSavedAt(null);
                 setSubmission((current) => current ? ({
                     ...current,
                     publishedGrading: nextPublished,
@@ -1216,13 +1463,26 @@ export default function WritingGradingPage() {
                     markingStatus: 'graded',
                 }) : current);
                 setDirty(false);
+                setRecoveredLocalBackup(false);
                 await storage.remove(getDraftStorageKey(submissionId));
                 await releaseLock();
                 setMode('review');
                 showStatus('Grading published');
-                toast.success('Grading published.');
-                trackAction('submitGrading', { submissionId, auditVersion: nextPublished.auditVersion });
+                if (response.projectionSynced === false) {
+                    toast.warning('Grading published, but the result summary projection will sync later.');
+                } else {
+                    toast.success('Grading published.');
+                }
+                trackAction(options?.advanceToNext ? 'publishAndNext' : 'submitGrading', {
+                    submissionId,
+                    auditVersion: nextPublished.auditVersion,
+                });
+                publishedOk = true;
             });
+
+            if (publishedOk && options?.advanceToNext && nextQueueSubmissionId) {
+                navigateToNextInQueue(nextQueueSubmissionId);
+            }
         } catch (publishError) {
             const errorMessage = publishError instanceof Error ? publishError.message : 'Failed to publish grading';
             showStatus(errorMessage);
@@ -1232,28 +1492,31 @@ export default function WritingGradingPage() {
         }
     }, [
         buildCurrentDraft,
+        currentLockIsOwned,
         enqueueWrite,
         hasPublishBlockingError,
-        currentLockIsOwned,
+        navigateToNextInQueue,
+        nextQueueSubmissionId,
         releaseLock,
         reloadLatestGradingState,
         showStatus,
-        submissionReadiness.firstBlockingReason,
         submission,
         submissionId,
+        submissionReadiness.firstBlockingReason,
         trackAction,
         user?.uid,
     ]);
 
-    const handlePublish = useCallback(async () => {
+    const handlePublish = useCallback(async (options?: { advanceToNext?: boolean }) => {
         if (publishedGradingRef.current) {
             setRegradeReason('');
             setRegradeError(null);
+            setRegradeAdvanceNext(Boolean(options?.advanceToNext));
             setRegradeDialogOpen(true);
             return;
         }
 
-        await executePublish();
+        await executePublish(undefined, options);
     }, [executePublish]);
 
     const handleDiscardTakeover = useCallback(async () => {
@@ -1269,14 +1532,7 @@ export default function WritingGradingPage() {
         }
         setTakeoverReason('');
         setTakeoverDialogOpen(true);
-    }, [
-        acquireLock,
-        showStatus,
-        submission,
-        user?.displayName,
-        user?.email,
-        user?.uid,
-    ]);
+    }, [showStatus, submission, user?.uid]);
 
     const confirmDiscardTakeover = useCallback(async () => {
         if (!submission || !user?.uid) {
@@ -1329,6 +1585,7 @@ export default function WritingGradingPage() {
         user?.uid,
     ]);
 
+    // Resilient lock heartbeat (Rule #6: uses refs for hot values; saves local backup + tolerates 1 transient blip)
     useEffect(() => {
         if (mode !== 'editing') {
             if (heartbeatTimerRef.current) {
@@ -1349,19 +1606,39 @@ export default function WritingGradingPage() {
                     return;
                 }
 
-                void renewWritingGradingLock(submissionId, user.uid, sessionIdRef.current).then((result) => {
-                    if (!result.success || !result.lock) {
-                        setLockInfo(null);
-                        setMode('review');
-                        trackAction('lockExpired', { submissionId });
-                        const lockError = result.error || 'Your grading lock expired';
-                        showStatus(lockError);
-                        toast.warning(lockError);
-                        return;
-                    }
+                void renewWritingGradingLock(submissionId, user.uid, sessionIdRef.current)
+                    .then(async (result) => {
+                        if (result.success && result.lock) {
+                            consecutiveHeartbeatFailuresRef.current = 0;
+                            setLockInfo(result.lock);
+                            return;
+                        }
 
-                    setLockInfo(result.lock);
-                });
+                        await saveLocalBackup().catch(() => undefined);
+                        consecutiveHeartbeatFailuresRef.current += 1;
+                        const hardLoss = isHardLockLossError(result.error);
+
+                        if (hardLoss || consecutiveHeartbeatFailuresRef.current >= 2) {
+                            setLockInfo(null);
+                            setMode('review');
+                            trackAction('lockExpired', { submissionId });
+                            const lockError = result.error || 'Your grading lock expired. Unsaved edits were backed up locally.';
+                            showStatus(lockError);
+                            toast.warning(lockError);
+                        } else {
+                            showStatus('Connection hiccup renewing lock — retrying...');
+                        }
+                    })
+                    .catch(async () => {
+                        await saveLocalBackup().catch(() => undefined);
+                        consecutiveHeartbeatFailuresRef.current += 1;
+                        if (consecutiveHeartbeatFailuresRef.current >= 2) {
+                            setLockInfo(null);
+                            setMode('review');
+                            trackAction('lockExpired', { submissionId });
+                            toast.warning('Unable to renew grading lock. Unsaved edits were backed up locally.');
+                        }
+                    });
             }, WRITING_GRADING_LOCK_HEARTBEAT_MS);
         }
 
@@ -1371,8 +1648,9 @@ export default function WritingGradingPage() {
                 heartbeatTimerRef.current = null;
             }
         };
-    }, [mode, showStatus, submissionId, trackAction, user?.uid]);
+    }, [mode, saveLocalBackup, showStatus, submissionId, trackAction, user?.uid]);
 
+    // Autosave with exponential-like retry backoff so failures don't silently kill autosave forever
     useEffect(() => {
         if (mode !== 'editing' || !hasUnsavedChanges) {
             if (autosaveTimerRef.current) {
@@ -1382,11 +1660,20 @@ export default function WritingGradingPage() {
             return;
         }
 
+        const delayMs = autosaveRetryCount === 0
+            ? 30_000
+            : Math.min(60_000, 15_000 * autosaveRetryCount);
+
         autosaveTimerRef.current = setTimeout(() => {
             void persistDraft('autosave').catch((saveError) => {
-                showStatus(saveError instanceof Error ? saveError.message : 'Failed to autosave draft');
+                setAutosaveRetryCount((count) => count + 1);
+                showStatus(
+                    saveError instanceof Error
+                        ? `Autosave failed (${saveError.message}) — retrying shortly`
+                        : 'Autosave failed — retrying shortly',
+                );
             });
-        }, 30_000);
+        }, delayMs);
 
         return () => {
             if (autosaveTimerRef.current) {
@@ -1394,7 +1681,7 @@ export default function WritingGradingPage() {
                 autosaveTimerRef.current = null;
             }
         };
-    }, [hasUnsavedChanges, mode, persistDraft, showStatus]);
+    }, [autosaveRetryCount, hasUnsavedChanges, mode, persistDraft, showStatus]);
 
     useEffect(() => {
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1430,14 +1717,16 @@ export default function WritingGradingPage() {
         if (autosaveTimerRef.current) {
             clearTimeout(autosaveTimerRef.current);
         }
+        dismissTrackedUndoToasts();
         void releaseLock();
-    }, [releaseLock]);
+    }, [dismissTrackedUndoToasts, releaseLock]);
 
     const handleEditorSelectionStateChange = useCallback((selection: EssaySelectionState) => {
         setEditorSelectionState(selection);
         setHasSelectionInEditor(selection.hasSelection);
     }, []);
 
+    // Measure essay mark anchor coordinates for gutter markers & initial alignment
     useEffect(() => {
         const editorContainer = pageRef.current?.querySelector('#essay-editor-container') as HTMLElement | null;
         if (!editorContainer) {
@@ -1445,11 +1734,15 @@ export default function WritingGradingPage() {
         }
 
         const updatePositions = () => {
+            const bodyEl = (editorContainer.querySelector('.essay-editor-body') as HTMLElement | null) ?? editorContainer;
+            const bodyRect = bodyEl.getBoundingClientRect();
+            const containerRect = editorContainer.getBoundingClientRect();
+
             const nextAnchors = (activeTaskState?.comments || [])
                 .filter((comment) => comment.status !== 'deleted')
                 .map((comment) => ({
                     id: comment.id,
-                    selector: `[data-comment-id="${comment.id}"]`,
+                    selector: `[data-comment-id="${escapeAttrValue(comment.id)}"]`,
                 }))
                 .map(({ id, selector }) => {
                     const mark = editorContainer.querySelector(selector) as HTMLElement | null;
@@ -1458,16 +1751,17 @@ export default function WritingGradingPage() {
                     }
 
                     const markRect = mark.getBoundingClientRect();
-                    const containerRect = editorContainer.getBoundingClientRect();
+                    // Measure relative to .essay-editor-body (which contains .essay-editor-gutter and scrolls with the text)
+                    const anchorTop = Math.max(0, Math.round(markRect.top - bodyRect.top));
                     return {
                         commentId: id,
-                        anchorTop: markRect.top - containerRect.top + editorContainer.scrollTop,
+                        anchorTop,
                         anchorRight: markRect.right - containerRect.left,
-                        anchorCenterY: (markRect.top - containerRect.top + editorContainer.scrollTop) + (markRect.height / 2),
+                        anchorCenterY: anchorTop + (markRect.height / 2),
                         anchorViewportTop: markRect.top,
                     } satisfies CommentAnchorPosition;
                 })
-                .filter(Boolean) as CommentAnchorPosition[];
+                .filter((item): item is CommentAnchorPosition => Boolean(item));
 
             setAnchorPositions(nextAnchors);
             setEditorScrollTop(editorContainer.scrollTop);
@@ -1475,8 +1769,8 @@ export default function WritingGradingPage() {
 
         const viewportContainer = viewportRef.current;
         const raf = requestAnimationFrame(updatePositions);
-        editorContainer.addEventListener('scroll', updatePositions);
-        viewportContainer?.addEventListener('scroll', updatePositions);
+        editorContainer.addEventListener('scroll', updatePositions, { passive: true });
+        viewportContainer?.addEventListener('scroll', updatePositions, { passive: true });
         window.addEventListener('resize', updatePositions);
 
         return () => {
@@ -1492,11 +1786,13 @@ export default function WritingGradingPage() {
             return;
         }
 
+        dismissTrackedUndoToasts();
         clearTaskScopedTransientState();
         setActiveTask(taskNumber);
         trackAction('switchTask', { submissionId, taskNumber });
-    }, [activeTask, clearTaskScopedTransientState, submissionId, trackAction]);
+    }, [activeTask, clearTaskScopedTransientState, dismissTrackedUndoToasts, submissionId, trackAction]);
 
+    // Decision #3: Clicking Suggestions tab switches to the Suggestions tab WITHOUT hijacking with modal
     const handlePanelTabChange = useCallback((nextTab: PanelTab) => {
         if (nextTab !== panelTab) {
             trackAction('switchTab', { submissionId, tab: nextTab });
@@ -1505,10 +1801,7 @@ export default function WritingGradingPage() {
             }
         }
         setPanelTab(nextTab);
-        if (nextTab === 'suggestions') {
-            openSuggestionReview('tab');
-        }
-    }, [activeTask, openSuggestionReview, panelTab, submissionId, trackAction]);
+    }, [activeTask, panelTab, submissionId, trackAction]);
 
     const resolveCommentAnchorViewportTop = useCallback((
         commentId: string | null,
@@ -1531,8 +1824,10 @@ export default function WritingGradingPage() {
             anchorViewportTop?: number | null;
             openCommentsTab?: boolean;
             dismissCorrectionRequest?: boolean;
+            origin?: 'essay' | 'rail';
         },
     ) => {
+        setCommentFocusOrigin(options?.origin ?? 'essay');
         setFocusedCommentId(commentId);
         setFocusedCorrectionId(null);
         setFocusedCommentAnchorViewportTop(
@@ -1542,6 +1837,11 @@ export default function WritingGradingPage() {
 
         if (options?.dismissCorrectionRequest !== false) {
             setCorrectionRequest(null);
+            if (activeOverlayRef.current?.kind === 'correction-popup') {
+                activeOverlayRef.current = null;
+                overlayTriggerRef.current = null;
+                setActiveOverlay(null);
+            }
         }
 
         if (commentId && options?.openCommentsTab !== false) {
@@ -1549,11 +1849,43 @@ export default function WritingGradingPage() {
         }
     }, [resolveCommentAnchorViewportTop]);
 
-    const handleFocusComment = useCallback((commentId: string | null) => {
+    // Bidirectional 2-column sync: clicking a card or stepping in Column 2 scrolls the essay mark into view in Column 1!
+    const handleFocusCommentFromRail = useCallback((
+        commentId: string | null,
+        options?: { scrollEssay?: boolean },
+    ) => {
+        if (commentId && options?.scrollEssay) {
+            essayEditorRef.current?.scrollToComment(commentId);
+        }
         focusCommentInRail(commentId, {
             openCommentsTab: false,
+            origin: 'rail',
         });
     }, [focusCommentInRail]);
+
+    const isCommentCardVisible = useCallback((commentId: string): boolean => {
+        if (!screenSize.isDesktop || panelTab !== 'comments') {
+            return false;
+        }
+        const layout = layoutRef.current;
+        if (!layout) {
+            return false;
+        }
+        const viewport = layout.querySelector('[data-comments-viewport="true"]') as HTMLElement | null;
+        if (!viewport) {
+            return false;
+        }
+        const card = viewport.querySelector(`[data-comment-id="${escapeAttrValue(commentId)}"]`) as HTMLElement | null;
+        if (!card) {
+            return false;
+        }
+        const viewportRect = viewport.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        if (cardRect.height <= 0 || viewportRect.height <= 0) {
+            return false;
+        }
+        return cardRect.top >= viewportRect.top - 4 && cardRect.bottom <= viewportRect.bottom + 4;
+    }, [panelTab, screenSize.isDesktop]);
 
     const handleViewModeChange = useCallback((viewMode: 'marked' | 'original') => {
         setEditorViewMode(viewMode);
@@ -1579,20 +1911,125 @@ export default function WritingGradingPage() {
             text: newText,
             updatedAt: Date.now(),
         }));
-    }, [updateCommentState]);
+        trackAction('editComment', { submissionId, taskNumber: activeTask, commentId });
+    }, [activeTask, submissionId, trackAction, updateCommentState]);
 
     const pushCommentMutation = useCallback((comment: GradingComment, action: 'remove' | 'apply') => {
         mutationNonceRef.current += 1;
+        const category = COMMENT_CATEGORIES[comment.categoryId] || COMMENT_CATEGORIES.uncategorized;
         setPendingCommentMutation({
             taskNumber: comment.taskNumber,
             action,
             commentId: comment.id,
-            color: COMMENT_HIGHLIGHT_COLOR,
+            color: category.color || COMMENT_HIGHLIGHT_COLOR,
             from: comment.from,
             to: comment.to,
             nonce: mutationNonceRef.current,
         });
     }, []);
+
+    // Contract 1 — Undo/Redo Provenance & Status-Preserving Reconciliation
+    const handleMarksReconcile = useCallback((payload: EssayMarksReconcilePayload) => {
+        const { previousCommentIds, presentCommentIds, presentCorrectionIds, docJson } = payload;
+
+        if (
+            focusedCommentIdRef.current
+            && !presentCommentIds.has(focusedCommentIdRef.current)
+            && previousCommentIds.has(focusedCommentIdRef.current)
+        ) {
+            setFocusedCommentId(null);
+            setFocusedCommentAnchorViewportTop(null);
+        }
+
+        setTaskState(activeTask, (current) => {
+            const now = Date.now();
+            const nextComments = current.comments.map((comment) => {
+                const isPresent = presentCommentIds.has(comment.id);
+                const wasPresent = previousCommentIds.has(comment.id);
+
+                // Restored mark: reopen resolved/deleted back to active
+                if (isPresent && !wasPresent && (comment.status === 'resolved' || comment.status === 'deleted')) {
+                    return {
+                        ...comment,
+                        status: 'active' as const,
+                        resolvedAt: undefined,
+                        deletedAt: undefined,
+                        updatedAt: now,
+                    };
+                }
+
+                // Removed active mark: transition to deleted
+                if (!isPresent && wasPresent && comment.status === 'active') {
+                    return {
+                        ...comment,
+                        status: 'deleted' as const,
+                        deletedAt: now,
+                        updatedAt: now,
+                    };
+                }
+
+                // Unchanged comments (including resolved/deleted) stay strictly untouched
+                return comment;
+            });
+
+            const keptCorrectionsById = new Map<string, GradingCorrection>(
+                current.corrections
+                    .filter((correction) => presentCorrectionIds.has(correction.id))
+                    .map((correction) => [correction.id, correction]),
+            );
+
+            const extractedCorrections = extractCorrectionsFromMarkedContent(docJson, activeTask, {
+                createdAt: now,
+                updatedAt: now,
+            });
+
+            const mergedById = new Map<string, GradingCorrection>(keptCorrectionsById);
+            extractedCorrections.forEach((extracted) => {
+                if (!presentCorrectionIds.has(extracted.id)) {
+                    return;
+                }
+                const existing = mergedById.get(extracted.id);
+                if (existing) {
+                    mergedById.set(extracted.id, {
+                        ...extracted,
+                        createdAt: existing.createdAt,
+                        updatedAt: existing.updatedAt,
+                    });
+                } else {
+                    mergedById.set(extracted.id, extracted);
+                }
+            });
+
+            const nextCorrections = [...mergedById.values()].sort((left, right) => {
+                if (left.from !== right.from) return left.from - right.from;
+                if (left.to !== right.to) return left.to - right.to;
+                return left.id.localeCompare(right.id);
+            });
+
+            return {
+                ...current,
+                comments: nextComments,
+                corrections: nextCorrections,
+            };
+        });
+
+        // Validate any open pending comment draft against live doc bounds and anchor text
+        const activeDraft = pendingCommentDraftsRef.current[activeTask];
+        if (activeDraft) {
+            const liveDoc = essayEditorRef.current?.getDoc();
+            if (liveDoc) {
+                const boundsValid = 0 <= activeDraft.from
+                    && activeDraft.from < activeDraft.to
+                    && activeDraft.to <= liveDoc.content.size;
+                const textMatches = boundsValid
+                    && liveDoc.textBetween(activeDraft.from, activeDraft.to, ' ') === activeDraft.anchorText;
+                if (!textMatches) {
+                    setPendingCommentDraft(activeTask, null);
+                    showStatus('Pending comment draft was cleared because the essay markup changed.');
+                }
+            }
+        }
+    }, [activeTask, setPendingCommentDraft, setTaskState, showStatus]);
 
     const createSavedComment = useCallback((
         draft: PendingCommentDraft,
@@ -1612,7 +2049,7 @@ export default function WritingGradingPage() {
             text: html,
             categoryId,
             categoryLabel: preset?.categoryLabel || category.label,
-            color: getNextCommentHighlightColor(),
+            color: category.color || getNextCommentHighlightColor(),
             status: 'active',
             anchorText: draft.anchorText,
             from: draft.from,
@@ -1625,6 +2062,7 @@ export default function WritingGradingPage() {
             ...current,
             comments: [...current.comments, nextComment],
         }));
+        setLastUsedCommentCategory(categoryId);
         setPendingCommentDraft(draft.taskNumber, null);
         if (options?.focusInSidebar === false) {
             setFocusedCommentId(null);
@@ -1642,10 +2080,10 @@ export default function WritingGradingPage() {
             source: options?.source || (preset ? 'quick-comment' : 'comment-tool'),
         });
     }, [
+        focusCommentInRail,
         pushCommentMutation,
         setPendingCommentDraft,
         setTaskState,
-        focusCommentInRail,
         submissionId,
         trackAction,
     ]);
@@ -1690,17 +2128,61 @@ export default function WritingGradingPage() {
             from,
             to,
             anchorViewportTop,
-            categoryId: 'uncategorized',
+            categoryId: remapCommentCategoryForTask(lastUsedCommentCategory, activeTask),
             html: '',
         });
-    }, [activeTask, createSavedComment, setPendingCommentDraft, showStatus]);
+    }, [activeTask, createSavedComment, lastUsedCommentCategory, setPendingCommentDraft, showStatus]);
 
-    const handleResolveComment = useCallback((commentId: string) => {
-        const comment = activeTaskState?.comments.find((entry) => entry.id === commentId);
+    const reopenCommentForTask = useCallback((taskNumber: 1 | 2, commentId: string) => {
+        const comment = taskStatesRef.current[taskNumber]?.comments.find((entry) => entry.id === commentId);
         if (!comment) {
             return;
         }
 
+        setTaskState(taskNumber, (current) => ({
+            ...current,
+            comments: current.comments.map((entry) => (entry.id === commentId
+                ? {
+                    ...entry,
+                    status: 'active' as const,
+                    resolvedAt: undefined,
+                    updatedAt: Date.now(),
+                }
+                : entry)),
+        }));
+        pushCommentMutation(comment, 'apply');
+        trackAction('reopenComment', { submissionId, taskNumber, commentId });
+    }, [pushCommentMutation, setTaskState, submissionId, trackAction]);
+
+    const recoverCommentForTask = useCallback((taskNumber: 1 | 2, commentId: string) => {
+        const comment = taskStatesRef.current[taskNumber]?.comments.find((entry) => entry.id === commentId);
+        if (!comment) {
+            return;
+        }
+
+        setTaskState(taskNumber, (current) => ({
+            ...current,
+            comments: current.comments.map((entry) => (entry.id === commentId
+                ? {
+                    ...entry,
+                    status: 'active' as const,
+                    deletedAt: undefined,
+                    resolvedAt: undefined,
+                    updatedAt: Date.now(),
+                }
+                : entry)),
+        }));
+        pushCommentMutation(comment, 'apply');
+        trackAction('recoverComment', { submissionId, taskNumber, commentId });
+    }, [pushCommentMutation, setTaskState, submissionId, trackAction]);
+
+    const handleResolveComment = useCallback((commentId: string) => {
+        const comment = taskStatesRef.current[activeTask]?.comments.find((entry) => entry.id === commentId);
+        if (!comment) {
+            return;
+        }
+
+        const taskForUndo = activeTask;
         updateCommentState(commentId, (current) => ({
             ...current,
             status: 'resolved',
@@ -1708,15 +2190,23 @@ export default function WritingGradingPage() {
             updatedAt: Date.now(),
         }));
         pushCommentMutation(comment, 'remove');
+        if (focusedCommentIdRef.current === commentId) {
+            setFocusedCommentId(null);
+            setFocusedCommentAnchorViewportTop(null);
+        }
         trackAction('resolveComment', { submissionId, taskNumber: activeTask });
-    }, [activeTask, activeTaskState?.comments, pushCommentMutation, submissionId, trackAction, updateCommentState]);
+        showSingleUndoToast('Comment resolved.', () => {
+            reopenCommentForTask(taskForUndo, commentId);
+        });
+    }, [activeTask, pushCommentMutation, reopenCommentForTask, showSingleUndoToast, submissionId, trackAction, updateCommentState]);
 
     const handleDeleteComment = useCallback((commentId: string) => {
-        const comment = activeTaskState?.comments.find((entry) => entry.id === commentId);
+        const comment = taskStatesRef.current[activeTask]?.comments.find((entry) => entry.id === commentId);
         if (!comment) {
             return;
         }
 
+        const taskForUndo = activeTask;
         updateCommentState(commentId, (current) => ({
             ...current,
             status: 'deleted',
@@ -1724,40 +2214,23 @@ export default function WritingGradingPage() {
             updatedAt: Date.now(),
         }));
         pushCommentMutation(comment, 'remove');
+        if (focusedCommentIdRef.current === commentId) {
+            setFocusedCommentId(null);
+            setFocusedCommentAnchorViewportTop(null);
+        }
         trackAction('deleteComment', { submissionId, taskNumber: activeTask });
-    }, [activeTask, activeTaskState?.comments, pushCommentMutation, submissionId, trackAction, updateCommentState]);
+        showSingleUndoToast('Comment deleted.', () => {
+            recoverCommentForTask(taskForUndo, commentId);
+        });
+    }, [activeTask, pushCommentMutation, recoverCommentForTask, showSingleUndoToast, submissionId, trackAction, updateCommentState]);
 
     const handleRecoverComment = useCallback((commentId: string) => {
-        const comment = activeTaskState?.comments.find((entry) => entry.id === commentId);
-        if (!comment) {
-            return;
-        }
-
-        updateCommentState(commentId, (current) => ({
-            ...current,
-            status: 'active',
-            deletedAt: undefined,
-            resolvedAt: undefined,
-            updatedAt: Date.now(),
-        }));
-        pushCommentMutation(comment, 'apply');
-        trackAction('recoverComment', { submissionId, taskNumber: activeTask });
-    }, [activeTask, activeTaskState?.comments, pushCommentMutation, submissionId, trackAction, updateCommentState]);
+        recoverCommentForTask(activeTask, commentId);
+    }, [activeTask, recoverCommentForTask]);
 
     const handleReopenComment = useCallback((commentId: string) => {
-        const comment = activeTaskState?.comments.find((entry) => entry.id === commentId);
-        if (!comment) {
-            return;
-        }
-
-        updateCommentState(commentId, (current) => ({
-            ...current,
-            status: 'active',
-            resolvedAt: undefined,
-            updatedAt: Date.now(),
-        }));
-        pushCommentMutation(comment, 'apply');
-    }, [activeTaskState?.comments, pushCommentMutation, updateCommentState]);
+        reopenCommentForTask(activeTask, commentId);
+    }, [activeTask, reopenCommentForTask]);
 
     const handleCategoryChange = useCallback((commentId: string, categoryId: CommentCategoryId) => {
         const category = COMMENT_CATEGORIES[categoryId] || COMMENT_CATEGORIES.uncategorized;
@@ -1765,14 +2238,17 @@ export default function WritingGradingPage() {
             ...current,
             categoryId,
             categoryLabel: category.label,
+            color: category.color || COMMENT_HIGHLIGHT_COLOR,
             updatedAt: Date.now(),
         }));
+        setLastUsedCommentCategory(categoryId);
 
-        const comment = activeTaskState?.comments.find((entry) => entry.id === commentId);
+        const comment = taskStatesRef.current[activeTask]?.comments.find((entry) => entry.id === commentId);
         if (comment) {
-            pushCommentMutation(comment, 'apply');
+            pushCommentMutation({ ...comment, categoryId, color: category.color || COMMENT_HIGHLIGHT_COLOR }, 'apply');
         }
-    }, [activeTaskState?.comments, pushCommentMutation, updateCommentState]);
+        trackAction('changeCommentCategory', { submissionId, taskNumber: activeTask, commentId, categoryId });
+    }, [activeTask, pushCommentMutation, submissionId, trackAction, updateCommentState]);
 
     const handlePendingCommentChange = useCallback((html: string) => {
         if (!activePendingCommentDraft) {
@@ -1786,6 +2262,7 @@ export default function WritingGradingPage() {
     }, [activePendingCommentDraft, activeTask, setPendingCommentDraft]);
 
     const handlePendingCommentCategoryChange = useCallback((categoryId: CommentCategoryId) => {
+        setLastUsedCommentCategory(categoryId);
         if (!activePendingCommentDraft) {
             return;
         }
@@ -1839,7 +2316,9 @@ export default function WritingGradingPage() {
             voidReason: reason,
             taskBand: null,
         }));
-    }, [setTaskState]);
+        trackAction('voidTask', { submissionId, taskNumber });
+        toast.warning(`Task ${taskNumber} voided.`);
+    }, [setTaskState, submissionId, trackAction]);
 
     const handleUnvoidTask = useCallback((taskNumber: 1 | 2) => {
         setTaskState(taskNumber, (current) => {
@@ -1851,20 +2330,30 @@ export default function WritingGradingPage() {
             next.taskBand = calculateLiveTaskBand(next);
             return next;
         });
-    }, [setTaskState]);
+        trackAction('unvoidTask', { submissionId, taskNumber });
+        toast.info(`Task ${taskNumber} restored.`);
+    }, [setTaskState, submissionId, trackAction]);
 
-    const handleCreatePreset = useCallback(async (text: string, categoryId: CommentCategoryId) => {
+    const handleCreatePreset = useCallback(async (
+        text: string,
+        categoryId: CommentCategoryId,
+        taskScope: 1 | 2 | 'both',
+    ) => {
         if (!user?.uid) {
             return;
         }
 
         const category = COMMENT_CATEGORIES[categoryId] || COMMENT_CATEGORIES.uncategorized;
+        const customId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `custom-${crypto.randomUUID()}`
+            : `custom-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const nextPresets = await addTeacherQuickCommentPreset(user.uid, {
-            id: `custom-${Date.now()}`,
+            id: customId,
             text,
             categoryId,
             categoryLabel: category.label,
             color: category.color,
+            taskScope,
             isDefault: false,
             createdByTeacherId: user.uid,
             createdAt: Date.now(),
@@ -1872,7 +2361,53 @@ export default function WritingGradingPage() {
         });
 
         setQuickCommentPresets(nextPresets);
-    }, [user?.uid]);
+        trackAction('createQuickCommentPreset', { submissionId, categoryId, taskScope });
+    }, [submissionId, trackAction, user?.uid]);
+
+    const handleSaveCommentAsPreset = useCallback(async (comment: GradingComment) => {
+        const plainText = stripHtmlPlain(comment.text);
+        if (!plainText) {
+            toast.info('Comment has no text to save as a preset.');
+            return;
+        }
+        const normalized = plainText.toLowerCase();
+        const duplicate = quickCommentPresets.some(
+            (preset) => preset.text.trim().toLowerCase() === normalized && preset.categoryId === comment.categoryId,
+        );
+        if (duplicate) {
+            toast.info('This comment is already saved as a preset.');
+            return;
+        }
+
+        try {
+            const defaultScope: 1 | 2 | 'both' = comment.categoryId === 'ta'
+                ? 1
+                : comment.categoryId === 'tr'
+                    ? 2
+                    : 'both';
+            await handleCreatePreset(plainText, comment.categoryId, defaultScope);
+            toast.success('Saved comment as a quick preset.');
+        } catch (presetError) {
+            toast.error(presetError instanceof Error ? presetError.message : 'Failed to save quick comment preset.');
+        }
+    }, [handleCreatePreset, quickCommentPresets]);
+
+    const handleUpdatePreset = useCallback(async (
+        presetId: string,
+        patch: { text: string; categoryId: CommentCategoryId; taskScope: 1 | 2 | 'both' },
+    ) => {
+        if (!user?.uid) {
+            return;
+        }
+
+        const nextPresets = await updateTeacherQuickCommentPreset(user.uid, presetId, {
+            text: patch.text,
+            categoryId: patch.categoryId,
+            taskScope: patch.taskScope,
+        });
+        setQuickCommentPresets(nextPresets);
+        trackAction('updateQuickCommentPreset', { submissionId, presetId, taskScope: patch.taskScope });
+    }, [submissionId, trackAction, user?.uid]);
 
     const handleDeletePreset = useCallback(async (presetId: string) => {
         if (!user?.uid) {
@@ -1881,7 +2416,14 @@ export default function WritingGradingPage() {
 
         const nextPresets = await deleteTeacherQuickCommentPreset(user.uid, presetId);
         setQuickCommentPresets(nextPresets);
-    }, [user?.uid]);
+        setRecentQuickCommentIds((current) => {
+            if (!current.includes(presetId)) return current;
+            const next = current.filter((id) => id !== presetId);
+            void storage.set(getQuickCommentRecentStorageKey(user.uid), next);
+            return next;
+        });
+        trackAction('deleteQuickCommentPreset', { submissionId, presetId });
+    }, [submissionId, trackAction, user?.uid]);
 
     const handleSelectQuickComment = useCallback((preset: QuickCommentPreset) => {
         if (pendingCommentDraftsRef.current[activeTask]) {
@@ -1890,28 +2432,33 @@ export default function WritingGradingPage() {
             return;
         }
 
-        if (!editorSelectionState.hasSelection || editorSelectionState.from === null || editorSelectionState.to === null) {
-            showStatus('Select text in the essay before using a quick comment.');
+        if (!quickCommentSnapshot || quickCommentSnapshot.taskNumber !== activeTask) {
+            toast.warning('Selection changed — highlight the text again to insert.');
             return;
         }
 
-        if (editorSelectionState.containsCorrection) {
-            showStatus('Remove the correction before adding a quick comment on that text.');
-            return;
-        }
+        setRecentQuickCommentIds((current) => {
+            const next = [preset.id, ...current.filter((id) => id !== preset.id)].slice(0, 3);
+            if (user?.uid) {
+                void storage.set(getQuickCommentRecentStorageKey(user.uid), next);
+            }
+            return next;
+        });
 
         quickCommentNonceRef.current += 1;
         setPendingQuickComment({
-            taskNumber: activeTask,
+            taskNumber: quickCommentSnapshot.taskNumber,
             preset,
-            from: editorSelectionState.from,
-            to: editorSelectionState.to,
-            selectedText: editorSelectionState.selectedText,
+            from: quickCommentSnapshot.from,
+            to: quickCommentSnapshot.to,
+            selectedText: quickCommentSnapshot.selectedText,
+            docRevision: quickCommentSnapshot.docRevision,
+            anchorViewportTop: quickCommentSnapshot.rect.top,
             nonce: quickCommentNonceRef.current,
         });
         setFocusedCommentId(null);
         trackAction('useQuickComment', { submissionId, presetId: preset.id });
-    }, [activeTask, editorSelectionState, showStatus, submissionId, trackAction]);
+    }, [activeTask, quickCommentSnapshot, showStatus, submissionId, trackAction, user?.uid]);
 
     const getActiveCommentForRange = useCallback((taskNumber: 1 | 2, from: number, to: number) => {
         const taskState = taskStatesRef.current[taskNumber];
@@ -1952,11 +2499,14 @@ export default function WritingGradingPage() {
     const handleCorrectionRequest = useCallback((from: number, to: number, selectedText: string) => {
         const selection = document.getSelection();
         const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-        const rect = range?.getBoundingClientRect();
+        const rect = range && typeof range.getBoundingClientRect === 'function'
+            ? range.getBoundingClientRect()
+            : essayEditorRef.current?.captureSelectionSnapshot()?.rect;
 
         setFocusedCommentId(null);
         setFocusedCorrectionId(null);
         setFocusedCommentAnchorViewportTop(null);
+        openOverlay({ kind: 'correction-popup' });
         setCorrectionRequest({
             mode: 'create',
             correctionId: undefined,
@@ -1966,7 +2516,7 @@ export default function WritingGradingPage() {
             correctionText: '',
             position: getCorrectionPopupPosition(rect?.top ?? null, rect?.left ?? null),
         });
-    }, [getCorrectionPopupPosition]);
+    }, [getCorrectionPopupPosition, openOverlay]);
 
     const handleCorrectionMarkClick = useCallback((selection: CorrectionMarkSelection) => {
         setFocusedCommentId(null);
@@ -1977,6 +2527,7 @@ export default function WritingGradingPage() {
             return;
         }
 
+        openOverlay({ kind: 'correction-popup' });
         setCorrectionRequest({
             mode: 'edit',
             correctionId: selection.id,
@@ -1986,7 +2537,7 @@ export default function WritingGradingPage() {
             correctionText: selection.correctionText,
             position: getCorrectionPopupPosition(selection.anchorViewportTop, selection.anchorViewportLeft),
         });
-    }, [getCorrectionPopupPosition, mode]);
+    }, [getCorrectionPopupPosition, mode, openOverlay]);
 
     const handleCorrectionItemsBackfill = useCallback((corrections: GradingCorrection[]) => {
         if (corrections.length === 0) {
@@ -1994,18 +2545,18 @@ export default function WritingGradingPage() {
         }
 
         setTaskStates((current) => {
-            const activeTaskState = current[activeTask];
-            if (!activeTaskState || activeTaskState.corrections.length > 0) {
+            const currentTaskState = current[activeTask];
+            if (!currentTaskState || currentTaskState.corrections.length > 0) {
                 return current;
             }
 
             return {
                 ...current,
                 [activeTask]: {
-                    ...activeTaskState,
+                    ...currentTaskState,
                     corrections: normalizeTaskCorrections({
                         taskNumber: activeTask,
-                        markedContent: activeTaskState.markedContent,
+                        markedContent: currentTaskState.markedContent,
                         corrections,
                         fallbackTimestamp: Date.now(),
                     }),
@@ -2017,9 +2568,16 @@ export default function WritingGradingPage() {
     const dismissCorrectionRequest = useCallback(() => {
         setCorrectionRequest(null);
         setFocusedCorrectionId(null);
-    }, []);
+        if (activeOverlayRef.current?.kind === 'correction-popup') {
+            closeOverlay({ restoreFocus: false });
+        }
+    }, [closeOverlay]);
 
-    const applyCorrection = useCallback((correctionText: string, commentText: string) => {
+    const applyCorrection = useCallback((
+        correctionText: string,
+        commentText: string,
+        commentCategoryId?: CommentCategoryId,
+    ) => {
         if (!correctionRequest) {
             return;
         }
@@ -2076,7 +2634,7 @@ export default function WritingGradingPage() {
                         anchorText: normalizedSelection.anchorText,
                         from: normalizedSelection.from,
                         to: normalizedSelection.to,
-                        categoryId: 'uncategorized',
+                        categoryId: commentCategoryId || 'uncategorized',
                         html,
                     }, html, undefined, {
                         focusInSidebar: false,
@@ -2087,8 +2645,12 @@ export default function WritingGradingPage() {
         }
 
         setCorrectionRequest(null);
+        if (activeOverlayRef.current?.kind === 'correction-popup') {
+            closeOverlay({ restoreFocus: false });
+        }
     }, [
         activeTask,
+        closeOverlay,
         correctionRequest,
         createSavedComment,
         getActiveCommentForRange,
@@ -2118,61 +2680,87 @@ export default function WritingGradingPage() {
         setFocusedCorrectionId(null);
         trackAction('deleteCorrection', { submissionId, taskNumber: activeTask });
         setCorrectionRequest(null);
-    }, [activeTask, correctionRequest, removeTaskCorrection, submissionId, trackAction]);
+        if (activeOverlayRef.current?.kind === 'correction-popup') {
+            closeOverlay({ restoreFocus: false });
+        }
+    }, [activeTask, closeOverlay, correctionRequest, removeTaskCorrection, submissionId, trackAction]);
 
-    const focusSuggestionInEssay = useCallback((suggestion: WritingSuggestionItem) => {
+    // Resolve AI suggestion plain-text offsets to live TipTap doc offsets cleanly
+    const resolveSuggestionDocRange = useCallback((suggestion: WritingSuggestionItem) => {
+        const liveDoc = essayEditorRef.current?.getDoc()
+            ?? taskStatesRef.current[suggestion.taskNumber]?.markedContent
+            ?? null;
+        if (liveDoc) {
+            const mapped = mapPlainTextRangeToDocRange(
+                liveDoc,
+                suggestion.from,
+                suggestion.to,
+                suggestion.anchorText,
+            );
+            if (mapped) {
+                return mapped;
+            }
+        }
+        return { from: suggestion.from, to: suggestion.to };
+    }, []);
+
+    const focusSuggestionInEssay = useCallback((suggestion: WritingSuggestionItem, mappedRange?: { from: number; to: number }) => {
+        const range = mappedRange ?? resolveSuggestionDocRange(suggestion);
         suggestionFocusNonceRef.current += 1;
         setPendingSuggestionFocus({
             taskNumber: suggestion.taskNumber,
-            from: suggestion.from,
-            to: suggestion.to,
+            from: range.from,
+            to: range.to,
             nonce: suggestionFocusNonceRef.current,
         });
-    }, []);
+    }, [resolveSuggestionDocRange]);
 
     const createCommentFromSuggestion = useCallback((suggestion: WritingSuggestionItem) => {
         if (pendingCommentDraftsRef.current[suggestion.taskNumber]) {
             setPanelTab('comments');
             showStatus('Finish or cancel the open comment before approving another suggestion.');
-            return false;
+            return null;
         }
 
         const html = convertPlainTextToCommentHtml(suggestion.suggestedCommentText || '');
         if (!isMeaningfulHtml(html)) {
             showStatus('This suggestion is missing comment text and cannot be approved automatically.');
-            return false;
+            return null;
         }
 
+        const docRange = resolveSuggestionDocRange(suggestion);
+        const commentId = `comment-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         setFocusedCommentId(null);
         createSavedComment({
-            commentId: `comment-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            commentId,
             taskNumber: suggestion.taskNumber,
             anchorText: suggestion.anchorText,
-            from: suggestion.from,
-            to: suggestion.to,
+            from: docRange.from,
+            to: docRange.to,
             categoryId: suggestion.categoryId,
             html,
-        }, html, undefined, { source: 'suggestion' });
-        focusSuggestionInEssay(suggestion);
-        return true;
-    }, [createSavedComment, focusSuggestionInEssay, showStatus]);
+        }, html, undefined, { focusInSidebar: false, source: 'suggestion' });
+        focusSuggestionInEssay(suggestion, docRange);
+        return commentId;
+    }, [createSavedComment, focusSuggestionInEssay, resolveSuggestionDocRange, showStatus]);
 
     const applySuggestionCorrection = useCallback((suggestion: WritingSuggestionItem) => {
         if (correctionRequest) {
             showStatus('Finish or cancel the open correction before approving another suggestion.');
-            return false;
+            return null;
         }
         if (!suggestion.replacementText?.trim()) {
             showStatus('This suggestion is missing correction text and cannot be approved automatically.');
-            return false;
+            return null;
         }
 
+        const docRange = resolveSuggestionDocRange(suggestion);
         const timestamp = Date.now();
         const nextCorrectionId = `correction-${timestamp}-${Math.random().toString(36).slice(2)}`;
         const normalizedSelection = normalizeCorrectionSelection({
             selectedText: suggestion.anchorText,
-            from: suggestion.from,
-            to: suggestion.to,
+            from: docRange.from,
+            to: docRange.to,
         });
 
         upsertTaskCorrection(suggestion.taskNumber, {
@@ -2186,7 +2774,7 @@ export default function WritingGradingPage() {
             updatedAt: timestamp,
         });
         correctionNonceRef.current += 1;
-        focusSuggestionInEssay(suggestion);
+        focusSuggestionInEssay(suggestion, docRange);
         setPendingCorrection({
             taskNumber: suggestion.taskNumber,
             action: 'apply',
@@ -2201,33 +2789,98 @@ export default function WritingGradingPage() {
             taskNumber: suggestion.taskNumber,
             focus: suggestion.focus,
         });
-        return true;
-    }, [correctionRequest, focusSuggestionInEssay, showStatus, submissionId, trackAction, upsertTaskCorrection]);
+        return nextCorrectionId;
+    }, [
+        correctionRequest,
+        focusSuggestionInEssay,
+        resolveSuggestionDocRange,
+        showStatus,
+        submissionId,
+        trackAction,
+        upsertTaskCorrection,
+    ]);
 
     const dismissSuggestion = useCallback((suggestion: WritingSuggestionItem) => {
         void persistSuggestionReviewStatus(suggestion, 'dismissed', 'dismissSuggestion');
     }, [persistSuggestionReviewStatus]);
 
     const restoreSuggestion = useCallback((suggestion: WritingSuggestionItem) => {
-        void persistSuggestionReviewStatus(suggestion, 'pending', 'restoreSuggestion');
+        void persistSuggestionReviewStatus(suggestion, 'pending', 'restoreSuggestion', null);
     }, [persistSuggestionReviewStatus]);
 
-    const approveSuggestion = useCallback((suggestion: WritingSuggestionItem) => {
+    // Real Undo for approved suggestions: removes the linked essay mark/comment/correction and resets to pending
+    const undoApprovedSuggestion = useCallback((suggestion: WritingSuggestionItem) => {
+        const link = suggestionCache?.reviewLinksByTask?.[suggestion.taskNumber]?.[suggestion.reviewKey];
+        const taskState = taskStatesRef.current[suggestion.taskNumber];
+
+        if (suggestion.kind === 'comment') {
+            const targetComment = link?.commentId
+                ? taskState?.comments.find((c) => c.id === link.commentId)
+                : taskState?.comments.find((c) => c.status === 'active' && c.anchorText === suggestion.anchorText);
+            if (targetComment) {
+                setTaskState(suggestion.taskNumber, (current) => ({
+                    ...current,
+                    comments: current.comments.filter((c) => c.id !== targetComment.id),
+                }));
+                pushCommentMutation(targetComment, 'remove');
+            }
+        } else {
+            const targetCorrection = link?.correctionId
+                ? taskState?.corrections.find((c) => c.id === link.correctionId)
+                : taskState?.corrections.find((c) => c.anchorText === suggestion.anchorText);
+            if (targetCorrection) {
+                removeTaskCorrection(suggestion.taskNumber, targetCorrection.id);
+                correctionNonceRef.current += 1;
+                setPendingCorrection({
+                    taskNumber: suggestion.taskNumber,
+                    action: 'remove',
+                    from: targetCorrection.from,
+                    to: targetCorrection.to,
+                    correctionId: targetCorrection.id,
+                    nonce: correctionNonceRef.current,
+                });
+            }
+        }
+
+        void persistSuggestionReviewStatus(suggestion, 'pending', 'restoreSuggestion', null);
+    }, [
+        persistSuggestionReviewStatus,
+        pushCommentMutation,
+        removeTaskCorrection,
+        setTaskState,
+        suggestionCache?.reviewLinksByTask,
+    ]);
+
+    // Decision #3: Keep Review Modal OPEN on Approve + support inline edits + store mark link for real Undo
+    const approveSuggestion = useCallback((
+        suggestion: WritingSuggestionItem,
+        override?: SuggestionApprovalOverride,
+    ) => {
         if (suggestionApprovalBlockedReason) {
             showStatus(suggestionApprovalBlockedReason);
             return;
         }
 
-        const started = suggestion.kind === 'comment'
-            ? createCommentFromSuggestion(suggestion)
-            : applySuggestionCorrection(suggestion);
+        const effectiveSuggestion: WritingSuggestionItem = override
+            ? {
+                ...suggestion,
+                ...(override.replacementText ? { replacementText: override.replacementText } : {}),
+                ...(override.suggestedCommentText ? { suggestedCommentText: override.suggestedCommentText } : {}),
+            }
+            : suggestion;
 
-        if (!started) {
+        const createdId = effectiveSuggestion.kind === 'comment'
+            ? createCommentFromSuggestion(effectiveSuggestion)
+            : applySuggestionCorrection(effectiveSuggestion);
+
+        if (!createdId) {
             return;
         }
 
-        void persistSuggestionReviewStatus(suggestion, 'approved', 'approveSuggestion');
-        setSuggestionReviewOpen(false);
+        const reviewLink: WritingSuggestionReviewLink = effectiveSuggestion.kind === 'comment'
+            ? { commentId: createdId }
+            : { correctionId: createdId };
+        void persistSuggestionReviewStatus(effectiveSuggestion, 'approved', 'approveSuggestion', reviewLink);
     }, [
         applySuggestionCorrection,
         createCommentFromSuggestion,
@@ -2235,6 +2888,57 @@ export default function WritingGradingPage() {
         showStatus,
         suggestionApprovalBlockedReason,
     ]);
+
+    const batchApproveSuggestions = useCallback(async (suggestions: WritingSuggestionItem[]) => {
+        if (suggestionApprovalBlockedReason || suggestions.length === 0) {
+            if (suggestionApprovalBlockedReason) showStatus(suggestionApprovalBlockedReason);
+            return;
+        }
+
+        let appliedCount = 0;
+        for (const suggestion of suggestions) {
+            const createdId = suggestion.kind === 'comment'
+                ? createCommentFromSuggestion(suggestion)
+                : applySuggestionCorrection(suggestion);
+            if (!createdId) continue;
+
+            appliedCount += 1;
+            const reviewLink: WritingSuggestionReviewLink = suggestion.kind === 'comment'
+                ? { commentId: createdId }
+                : { correctionId: createdId };
+            await persistSuggestionReviewStatus(suggestion, 'approved', 'approveSuggestion', reviewLink);
+            // Yield a frame so EssayEditor commits the TipTap mark before the next item reads the doc
+            await new Promise<void>((resolve) => {
+                if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => resolve());
+                } else {
+                    setTimeout(resolve, 0);
+                }
+            });
+        }
+
+        if (appliedCount > 0) {
+            trackAction('batchApproveSuggestions', { submissionId, taskNumber: activeTask, count: appliedCount });
+            toast.success(`Applied ${appliedCount} suggestion${appliedCount === 1 ? '' : 's'} to essay.`);
+        }
+    }, [
+        activeTask,
+        applySuggestionCorrection,
+        createCommentFromSuggestion,
+        persistSuggestionReviewStatus,
+        showStatus,
+        submissionId,
+        suggestionApprovalBlockedReason,
+        trackAction,
+    ]);
+
+    const batchDismissSuggestions = useCallback(async (suggestions: WritingSuggestionItem[]) => {
+        if (suggestions.length === 0) return;
+        for (const suggestion of suggestions) {
+            await persistSuggestionReviewStatus(suggestion, 'dismissed', 'dismissSuggestion');
+        }
+        toast.info(`Dismissed ${suggestions.length} suggestion${suggestions.length === 1 ? '' : 's'}.`);
+    }, [persistSuggestionReviewStatus]);
 
     const handleGenerateMoreSuggestions = useCallback(() => {
         if (suggestionGenerationActive) {
@@ -2251,10 +2955,12 @@ export default function WritingGradingPage() {
             return;
         }
 
+        const advanceToNext = regradeAdvanceNext;
         setRegradeError(null);
         setRegradeDialogOpen(false);
-        await executePublish(reason);
-    }, [executePublish, regradeReason]);
+        setRegradeAdvanceNext(false);
+        await executePublish(reason, { advanceToNext });
+    }, [executePublish, regradeAdvanceNext, regradeReason]);
 
     const navigateBackToOrigin = useCallback((reason: string) => {
         if (originState) {
@@ -2282,6 +2988,8 @@ export default function WritingGradingPage() {
             } finally {
                 setLeaveDialogSaving(false);
             }
+        } else if (submissionId) {
+            await storage.remove(getDraftStorageKey(submissionId)).catch(() => undefined);
         }
 
         setLeaveDialogOpen(false);
@@ -2296,7 +3004,16 @@ export default function WritingGradingPage() {
             return;
         }
         navigateBackToOrigin('teacher_grading_back_to_queue');
-    }, [handleLogout, navigateBackToOrigin, navigateTo, pendingLeaveIntent, persistDraft, releaseLock, showStatus]);
+    }, [
+        handleLogout,
+        navigateBackToOrigin,
+        navigateTo,
+        pendingLeaveIntent,
+        persistDraft,
+        releaseLock,
+        showStatus,
+        submissionId,
+    ]);
 
     const handleBackToQueue = useCallback(async () => {
         if (openLeaveWarning('back-to-queue', { type: 'queue' })) {
@@ -2315,6 +3032,77 @@ export default function WritingGradingPage() {
     }, [openLeaveWarning]);
 
     useTeacherNavigationGuard(studioNavigationGuard);
+
+    // Slice 2C — Studio keyboard shortcuts: Ctrl/Cmd+S, Alt+C, Alt+Q
+    useEffect(() => {
+        if (mode !== 'editing') {
+            return;
+        }
+
+        const handleStudioShortcuts = (event: KeyboardEvent) => {
+            if (hasNativeModalOpenRef.current || document.querySelector('dialog[open]')) {
+                return;
+            }
+
+            // Ctrl/Cmd+S -> Save draft (source: 'shortcut')
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                if (!saving && currentLockIsOwned && hasUnsavedChangesRef.current) {
+                    void persistDraft('manual', { trackingSource: 'shortcut' }).catch(() => undefined);
+                }
+                return;
+            }
+
+            // Alt+C (event.code === 'KeyC') -> Open CorrectionPopup when selection is active
+            if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyC') {
+                if (isOutsideEssayEditableTarget(event.target)) {
+                    return;
+                }
+                if (
+                    editorViewMode === 'marked'
+                    && !taskStatesRef.current[activeTask]?.isVoided
+                    && editorSelectionState.hasSelection
+                    && !editorSelectionState.containsCorrection
+                    && editorSelectionState.from !== null
+                    && editorSelectionState.to !== null
+                ) {
+                    event.preventDefault();
+                    handleCorrectionRequest(
+                        editorSelectionState.from,
+                        editorSelectionState.to,
+                        editorSelectionState.selectedText,
+                    );
+                }
+                return;
+            }
+
+            // Alt+Q (event.code === 'KeyQ') -> Toggle QuickCommentsDialog
+            if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyQ') {
+                const isCurrentlyOpen = activeOverlayRef.current?.kind === 'quick-comments';
+                if (!isCurrentlyOpen && isOutsideEssayEditableTarget(event.target)) {
+                    return;
+                }
+                if (!isCurrentlyOpen && (editorViewMode !== 'marked' || taskStatesRef.current[activeTask]?.isVoided)) {
+                    return;
+                }
+                event.preventDefault();
+                handleQuickCommentsOpenChange(!isCurrentlyOpen);
+            }
+        };
+
+        document.addEventListener('keydown', handleStudioShortcuts);
+        return () => document.removeEventListener('keydown', handleStudioShortcuts);
+    }, [
+        activeTask,
+        currentLockIsOwned,
+        editorSelectionState,
+        editorViewMode,
+        handleCorrectionRequest,
+        handleQuickCommentsOpenChange,
+        mode,
+        persistDraft,
+        saving,
+    ]);
 
     const renderStudioShell = useCallback((studioBar: ReactNode, content: ReactNode) => (
         <div className="teacher-workspace-viewport wgp-shell" ref={viewportRef}>
@@ -2399,7 +3187,13 @@ export default function WritingGradingPage() {
     }
 
     const promptTask = submission.tasks.find((task) => task.taskNumber === activeTask) ?? submission.tasks[0]!;
+    const fallbackRef = testTaskReferences[activeTask];
+    const resolvedPromptCaption = promptTask.promptImageCaption || fallbackRef?.promptImageCaption;
+    const resolvedModelAnswer = promptTask.modelAnswer || fallbackRef?.modelAnswer;
+    const resolvedRubricNotes = promptTask.rubricNotes || fallbackRef?.rubricNotes;
     const publishedTask = publishedGrading?.perTask[activeTask] || null;
+    const showingOwnedDraftInReview = mode === 'review' && ownsDraft;
+
     const correctionLinkedComment = correctionRequest
         ? activeTaskState.comments.find((comment) => (
             comment.status === 'active'
@@ -2415,19 +3209,74 @@ export default function WritingGradingPage() {
     const commentPositions = anchorPositions
         .map((anchor) => {
             const comment = activeTaskState.comments.find((entry) => entry.id === anchor.commentId);
-            return comment ? { commentId: comment.id, color: COMMENT_HIGHLIGHT_COLOR, top: anchor.anchorTop - editorScrollTop } : null;
+            if (!comment) return null;
+            const categoryColor = COMMENT_CATEGORIES[comment.categoryId]?.color || COMMENT_HIGHLIGHT_COLOR;
+            return { commentId: comment.id, color: categoryColor, top: anchor.anchorTop };
         })
-        .filter(Boolean) as Array<{ commentId: string; color: string; top: number }>;
+        .filter((item): item is { commentId: string; color: string; top: number } => Boolean(item));
     const canStartTakeover = Boolean(
         hasForeignDraft
         && (!lockConflict || lockConflict.expiresAt <= Date.now() || lockConflict.teacherId === user?.uid)
     );
 
+    const headerOverallBand = mode === 'editing' || showingOwnedDraftInReview
+        ? liveOverallBand
+        : (publishedGrading?.overallBand ?? null);
+
+    const contextLabel = humanizeSubmissionContext(submission.context);
     const submissionTitleMeta = [
+        queuePositionLabel,
         submission.testMeta?.testTitle,
-        submission.studentId ? `ID ${submission.studentId.slice(-4)}` : null,
+        contextLabel,
         `${activeTaskState.wordCount} words`,
     ].filter(Boolean).join(' · ');
+
+    const isUnderWordMin = activeTaskState.wordMinimum > 0 && activeTaskState.wordCount < activeTaskState.wordMinimum;
+    const formattedSavedTime = formatVietnamTimeHHmm(lastSavedAt);
+    const draftSaveStatusLabel = saving
+        ? 'Saving…'
+        : hasUnsavedChanges
+            ? 'Unsaved draft'
+            : formattedSavedTime
+                ? `Saved · ${formattedSavedTime}`
+                : 'Saved';
+    const draftSaveStatusTone = saving
+        ? 'is-saving'
+        : hasUnsavedChanges
+            ? 'is-unsaved'
+            : 'is-saved';
+
+    const scoredCriteriaCount = [
+        activeTaskState.scores.ta,
+        activeTaskState.scores.cc,
+        activeTaskState.scores.lr,
+        activeTaskState.scores.gra,
+    ].filter((value) => typeof value === 'number').length;
+
+    const annotationEvidenceParts = (() => {
+        const counts = new Map<string, number>();
+        const taskSpecificLabel = activeTask === 1 ? 'TA' : 'TR';
+        for (const comment of activeTaskState.comments) {
+            if (comment.status !== 'active') continue;
+            const label = comment.categoryId === 'ta' || comment.categoryId === 'tr'
+                ? taskSpecificLabel
+                : comment.categoryId === 'uncategorized'
+                    ? 'General'
+                    : (COMMENT_CATEGORIES[comment.categoryId]?.label || 'General');
+            counts.set(label, (counts.get(label) || 0) + 1);
+        }
+        const canonicalOrder = ['GRA', 'LR', 'CC', taskSpecificLabel, 'General'];
+        const categoryParts = Array.from(counts.entries())
+            .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : canonicalOrder.indexOf(a[0]) - canonicalOrder.indexOf(b[0])))
+            .map(([label, count]) => `${count} ${label}`);
+        const correctionCount = activeTaskState.corrections.length;
+        if (correctionCount > 0) {
+            categoryParts.push(`${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`);
+        }
+        return categoryParts;
+    })();
+
+    const formattedRubricNotesForGuide = formatWritingRubricNotes(resolvedRubricNotes, activeTask);
 
     const studioBar = (
         <header className="wgp-studio-bar">
@@ -2451,12 +3300,29 @@ export default function WritingGradingPage() {
                         </div>
                         <span className={`wgp-status-pill ${mode === 'editing' ? 'editing' : submission.markingStatus === 'graded' ? 'published' : 'pending'}`}>
                             <span className="wgp-status-dot" aria-hidden="true" />
-                            {mode === 'editing' ? 'Editing' : submission.markingStatus === 'graded' ? 'Graded' : 'In Review'}
+                            {mode === 'editing'
+                                ? 'Editing'
+                                : submission.markingStatus === 'graded'
+                                    ? 'Graded'
+                                    : ownsDraft
+                                        ? 'Draft Saved'
+                                        : 'In Review'}
                         </span>
+                        {headerOverallBand !== null && (
+                            <span className="wgp-band-pill" title="Overall IELTS Writing Band">
+                                Band {headerOverallBand.toFixed(1)}
+                            </span>
+                        )}
                         {mode === 'editing' && currentLockIsOwned && (
-                            <span className="wgp-lock-badge" title="Active grading lock held by your session">
-                                <IconLock size={12} stroke={2} aria-hidden="true" />
-                                <span>{hasUnsavedChanges ? 'Unsaved draft' : 'Lock active'}</span>
+                            <span className={`wgp-save-status ${draftSaveStatusTone}`} aria-live="polite">
+                                {saving ? (
+                                    <IconCloudUpload size={13} stroke={1.9} aria-hidden="true" />
+                                ) : hasUnsavedChanges ? (
+                                    <span className="wgp-save-status-dot" aria-hidden="true" />
+                                ) : (
+                                    <IconCloudCheck size={13} stroke={1.9} aria-hidden="true" />
+                                )}
+                                <span>{draftSaveStatusLabel}</span>
                             </span>
                         )}
                     </div>
@@ -2470,25 +3336,37 @@ export default function WritingGradingPage() {
                     )}
 
                     {mode === 'review' ? (
-                        submission.markingStatus === 'graded' ? (
-                            <button
-                                type="button"
-                                className="wgp-primary-btn"
-                                onClick={() => void startEditing(ownsDraft ? 'resume-draft' : 'start-regrade')}
-                                disabled={hasForeignDraft}
-                            >
-                                {ownsDraft ? 'Resume Draft' : 'Edit / Regrade'}
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                className="wgp-primary-btn"
-                                onClick={() => void startEditing('pending-review')}
-                                disabled={hasForeignDraft}
-                            >
-                                Start Grading
-                            </button>
-                        )
+                        <>
+                            {submission.markingStatus === 'graded' && nextQueueSubmissionId && (
+                                <button
+                                    type="button"
+                                    className="wgp-secondary-btn"
+                                    onClick={() => navigateToNextInQueue(nextQueueSubmissionId)}
+                                >
+                                    <span>Next Submission</span>
+                                    <IconArrowRight size={14} stroke={2} aria-hidden="true" />
+                                </button>
+                            )}
+                            {submission.markingStatus === 'graded' ? (
+                                <button
+                                    type="button"
+                                    className="wgp-primary-btn"
+                                    onClick={() => void startEditing(ownsDraft ? 'resume-draft' : 'start-regrade')}
+                                    disabled={hasForeignDraft}
+                                >
+                                    {ownsDraft ? 'Resume Draft' : 'Edit / Regrade'}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="wgp-primary-btn"
+                                    onClick={() => void startEditing(ownsDraft ? 'resume-draft' : 'pending-review')}
+                                    disabled={hasForeignDraft}
+                                >
+                                    {ownsDraft ? 'Resume Draft' : 'Start Grading'}
+                                </button>
+                            )}
+                        </>
                     ) : (
                         <>
                             <button
@@ -2507,6 +3385,18 @@ export default function WritingGradingPage() {
                             >
                                 {publishing ? 'Publishing…' : 'Submit Grading'}
                             </button>
+                            {nextQueueSubmissionId && (
+                                <button
+                                    type="button"
+                                    className="wgp-secondary-btn"
+                                    onClick={() => void handlePublish({ advanceToNext: true })}
+                                    disabled={publishing || hasPublishBlockingError || !currentLockIsOwned}
+                                    title="Publish this grading and immediately open the next submission in your queue"
+                                >
+                                    <span>Submit &amp; Next</span>
+                                    <IconArrowRight size={14} stroke={2} aria-hidden="true" />
+                                </button>
+                            )}
                         </>
                     )}
                 </div>
@@ -2521,26 +3411,78 @@ export default function WritingGradingPage() {
 
             {taskCount > 1 && (
                 <div className="wgp-task-tabs" role="group" aria-label="Writing tasks">
-                    {submission.tasks.map((task) => (
+                    {submission.tasks.map((task) => {
+                        const tState = taskStates[task.taskNumber];
+                        const tReadiness = submissionReadiness.tasks[task.taskNumber];
+                        const tBand = tState ? calculateLiveTaskBand(tState) : null;
+                        return (
+                            <button
+                                key={task.taskNumber}
+                                type="button"
+                                aria-pressed={activeTask === task.taskNumber}
+                                className={`wgp-task-tab ${activeTask === task.taskNumber ? 'active' : ''}`}
+                                onClick={() => handleTaskChange(task.taskNumber)}
+                            >
+                                <span>Task {task.taskNumber}</span>
+                                {tState?.isVoided ? (
+                                    <span className="wgp-task-tab-void">Voided</span>
+                                ) : tBand !== null ? (
+                                    <span className={`wgp-task-tab-badge ${tReadiness?.publishReady ? 'is-ready' : ''}`}>
+                                        {tBand.toFixed(1)}
+                                    </span>
+                                ) : null}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
+            {recoveredLocalBackup && (
+                <div className="wgp-banner wgp-banner-info" role="status">
+                    <span>Recovered unsaved local changes from this browser. Save draft to sync them to the cloud.</span>
+                    <div className="wgp-banner-actions">
+                        {mode === 'editing' && currentLockIsOwned && (
+                            <button
+                                type="button"
+                                className="wgp-inline-btn"
+                                onClick={() => void persistDraft('manual')}
+                                disabled={saving}
+                            >
+                                {saving ? 'Saving…' : 'Save Now'}
+                            </button>
+                        )}
                         <button
-                            key={task.taskNumber}
                             type="button"
-                            aria-pressed={activeTask === task.taskNumber}
-                            className={`wgp-task-tab ${activeTask === task.taskNumber ? 'active' : ''}`}
-                            onClick={() => handleTaskChange(task.taskNumber)}
+                            className="wgp-inline-btn"
+                            onClick={() => void handleDismissLocalBackup()}
                         >
-                            <span>Task {task.taskNumber}</span>
-                            {taskStates[task.taskNumber]?.isVoided && (
-                                <span className="wgp-task-tab-void">Voided</span>
-                            )}
+                            Dismiss Local Backup
                         </button>
-                    ))}
+                    </div>
+                </div>
+            )}
+
+            {isSameTeacherOtherTabLock && mode === 'review' && (
+                <div className="wgp-banner wgp-banner-warning" role="status">
+                    <span>This submission is currently locked by your account in another browser tab.</span>
+                    <button
+                        type="button"
+                        className="wgp-inline-btn"
+                        onClick={() => void startEditing(
+                            submission.markingStatus === 'graded'
+                                ? (ownsDraft ? 'resume-draft' : 'start-regrade')
+                                : (ownsDraft ? 'resume-draft' : 'pending-review'),
+                            { forceSameTeacherTakeover: true },
+                        )}
+                    >
+                        Take Over From My Other Tab
+                    </button>
                 </div>
             )}
 
             {lockConflict && lockConflict.teacherId !== user?.uid && lockConflict.expiresAt > Date.now() && (
                 <div className="wgp-banner wgp-banner-warning" role="status">
-                    Locked by {lockConflict.teacherName || lockConflict.teacherId} until {formatAbsoluteDate(lockConflict.expiresAt)}.
+                    Locked by {lockConflict.teacherName || lockConflict.teacherId} until {formatVietnamDateTime(lockConflict.expiresAt)}.
                     Unpublished private drafts do not transfer automatically when a lock expires.
                 </div>
             )}
@@ -2571,9 +3513,17 @@ export default function WritingGradingPage() {
                 </div>
             )}
 
-            <main className="wgp-layout" id="wgp-studio-main" tabIndex={-1}>
+            <main className="wgp-layout" id="wgp-studio-main" tabIndex={-1} ref={layoutRef}>
+                <CommentConnectorBridge
+                    layoutRef={layoutRef}
+                    activeId={focusedCommentId ?? activePendingCommentDraft?.commentId ?? null}
+                    isPending={Boolean(!focusedCommentId && activePendingCommentDraft)}
+                    isDesktop={screenSize.isDesktop}
+                    visible={panelTab === 'comments' && editorViewMode === 'marked'}
+                />
+
                 <section className="wgp-left-column">
-                    {/* Marked / Original view toggle */}
+                    {/* Marked / Original view toggle + word count meter */}
                     <div className="wgp-editor-topbar">
                         <div className="wgp-panel-tabs wgp-editor-view-tabs" role="group" aria-label="Essay display mode">
                             <button
@@ -2593,74 +3543,113 @@ export default function WritingGradingPage() {
                                 Original
                             </button>
                         </div>
+                        <span className={`wgp-editor-word-meter ${isUnderWordMin ? 'is-under-min' : ''}`}>
+                            {activeTaskState.wordCount}
+                            {activeTaskState.wordMinimum > 0 ? ` / ${activeTaskState.wordMinimum}` : ''} words
+                        </span>
                     </div>
+
                     <div className="wgp-editor-card-wrapper">
                         <div className={`wgp-editor-card ${mode === 'review' ? 'wgp-editor-card-readonly' : ''}`}>
-                        <EssayEditor
-                            key={`essay-${submission.id}-${activeTask}-${editorHydrationNonce}`}
-                            originalEssayText={activeTaskState.essayText}
-                            initialContent={activeTaskState.markedContent}
-                            wordCount={activeTaskState.wordCount}
-                            activeTimeSeconds={activeTaskState.activeTimeSeconds}
-                            taskNumber={activeTask}
-                            viewMode={editorViewMode}
-                            onAddComment={handleAddComment}
-                            onGutterDotClick={(commentId) => {
-                                focusCommentInRail(commentId);
-                            }}
-                            onCommentMarkClick={(commentId, anchorViewportTop) => {
-                                focusCommentInRail(commentId, {
-                                    anchorViewportTop,
-                                });
-                            }}
-                            onCommentMarkHover={setHoveredCommentId}
-                            onSelectionStateChange={handleEditorSelectionStateChange}
-                            onContentChange={(json) => {
-                                setTaskState(activeTask, (current) => ({ ...current, markedContent: json as Record<string, any> }));
-                            }}
-                            onCorrectionItemsChange={handleCorrectionItemsBackfill}
-                            onCorrectionRequest={handleCorrectionRequest}
-                            onCorrectionMarkClick={handleCorrectionMarkClick}
-                            pendingQuickComment={pendingQuickComment}
-                            pendingCorrection={pendingCorrection}
-                            pendingCommentMutation={pendingCommentMutation}
-                            pendingCommentDraft={activePendingCommentDraft}
-                            pendingFocusRange={pendingSuggestionFocus}
-                            commentPositions={commentPositions}
-                            comments={activeTaskState.comments}
-                            focusedCommentId={focusedCommentId}
-                            focusedCorrectionId={focusedCorrectionId}
-                            hoveredCommentId={hoveredCommentId}
-                            readOnly={mode !== 'editing'}
-                            editorRef={essayEditorRef}
-                        />
-
-                        {mode === 'editing' && (
-                            <QuickCommentsDialog
+                            {activeTaskState.isVoided && (
+                                <div className="wgp-banner wgp-banner-danger wgp-editor-void-banner" role="status">
+                                    <span>
+                                        <strong>Task {activeTask} voided</strong>
+                                        {activeTaskState.voidReason ? ` — ${activeTaskState.voidReason}` : ''}
+                                    </span>
+                                    {mode === 'editing' && (
+                                        <button
+                                            type="button"
+                                            className="wgp-inline-btn"
+                                            onClick={() => handleUnvoidTask(activeTask)}
+                                        >
+                                            Undo void
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                            <EssayEditor
+                                key={`essay-${submission.id}-${activeTask}-${editorHydrationNonce}`}
+                                originalEssayText={activeTaskState.essayText}
+                                initialContent={activeTaskState.markedContent}
+                                wordCount={activeTaskState.wordCount}
+                                activeTimeSeconds={activeTaskState.activeTimeSeconds}
                                 taskNumber={activeTask}
-                                hasSelection={hasSelectionInEditor}
-                                presets={quickCommentPresets}
-                                onSelectPreset={handleSelectQuickComment}
-                                onCreatePreset={handleCreatePreset}
-                                onDeletePreset={handleDeletePreset}
+                                viewMode={editorViewMode}
+                                onAddComment={handleAddComment}
+                                onGutterDotClick={(commentId, anchorViewportTop) => {
+                                    focusCommentInRail(commentId, { anchorViewportTop });
+                                }}
+                                onCommentMarkClick={(commentId, anchorViewportTop) => {
+                                    focusCommentInRail(commentId, { anchorViewportTop });
+                                }}
+                                onCommentMarkHover={setHoveredCommentId}
+                                onSelectionStateChange={handleEditorSelectionStateChange}
+                                onContentChange={(json) => {
+                                    setTaskState(activeTask, (current) => ({ ...current, markedContent: json }));
+                                }}
+                                onCorrectionItemsChange={handleCorrectionItemsBackfill}
+                                onCorrectionRequest={handleCorrectionRequest}
+                                onCorrectionMarkClick={handleCorrectionMarkClick}
+                                onMarksReconcile={handleMarksReconcile}
+                                toolbarSlot={mode === 'editing' ? (
+                                    <QuickCommentsDialog
+                                        taskNumber={activeTask}
+                                        hasSelection={hasSelectionInEditor}
+                                        selectionSnapshot={quickCommentSnapshot}
+                                        presets={quickCommentPresets}
+                                        recentPresetIds={recentQuickCommentIds}
+                                        isMobileSheet={screenSize.isMobile}
+                                        open={quickCommentsOpen}
+                                        onOpenChange={handleQuickCommentsOpenChange}
+                                        onSelectPreset={handleSelectQuickComment}
+                                        onCreatePreset={handleCreatePreset}
+                                        onUpdatePreset={handleUpdatePreset}
+                                        onDeletePreset={handleDeletePreset}
+                                    />
+                                ) : undefined}
+                                onOpenQuickComments={mode === 'editing' ? () => handleQuickCommentsOpenChange(true) : undefined}
+                                suppressBubbleMenu={activeOverlay !== null}
+                                suppressFocusedTooltip={panelTab === 'comments'}
+                                isCommentCardVisible={isCommentCardVisible}
+                                openClusterKey={activeOverlay?.kind === 'cluster-menu' ? activeOverlay.clusterKey : null}
+                                onClusterMenuToggle={(clusterKey, triggerEl) => {
+                                    if (clusterKey) {
+                                        openOverlay({ kind: 'cluster-menu', clusterKey }, triggerEl);
+                                    } else if (activeOverlayRef.current?.kind === 'cluster-menu') {
+                                        closeOverlay({ restoreFocus: false });
+                                    }
+                                }}
+                                commentOrderById={commentOrderById}
+                                pendingQuickComment={pendingQuickComment}
+                                quickCommentSelectionSnapshot={quickCommentsOpen ? quickCommentSnapshot : null}
+                                pendingCorrection={pendingCorrection}
+                                pendingCommentMutation={pendingCommentMutation}
+                                pendingCommentDraft={activePendingCommentDraft}
+                                pendingFocusRange={pendingSuggestionFocus}
+                                commentPositions={commentPositions}
+                                comments={activeTaskState.comments}
+                                focusedCommentId={focusedCommentId}
+                                focusedCorrectionId={focusedCorrectionId}
+                                hoveredCommentId={hoveredCommentId}
+                                readOnly={mode !== 'editing'}
+                                editorRef={essayEditorRef}
                             />
-                        )}
 
-                        <CorrectionPopup
-                            isOpen={Boolean(correctionRequest)}
-                            selectedText={correctionRequest?.selectedText || ''}
-                            initialValue={correctionRequest?.correctionText || ''}
-                            position={correctionRequest?.position || { top: 24, left: 24 }}
-                            mode={correctionRequest?.mode || 'create'}
-                            commentDisabledReason={correctionCommentDisabledReason}
-                            onApply={applyCorrection}
-                            onDelete={correctionRequest?.mode === 'edit' ? deleteCorrection : undefined}
-                            onDismiss={dismissCorrectionRequest}
-                        />
+                            <CorrectionPopup
+                                isOpen={Boolean(correctionRequest)}
+                                selectedText={correctionRequest?.selectedText || ''}
+                                initialValue={correctionRequest?.correctionText || ''}
+                                position={correctionRequest?.position || { top: 24, left: 24 }}
+                                mode={correctionRequest?.mode || 'create'}
+                                taskNumber={activeTask}
+                                commentDisabledReason={correctionCommentDisabledReason}
+                                onApply={applyCorrection}
+                                onDelete={correctionRequest?.mode === 'edit' ? deleteCorrection : undefined}
+                                onDismiss={dismissCorrectionRequest}
+                            />
+                        </div>
                     </div>
-                    </div>{/* end wgp-editor-card-wrapper */}
-
-                    {/* Score strip removed — scoring is in sidebar per mockup */}
                 </section>
 
                 <aside className="wgp-right-column">
@@ -2681,7 +3670,10 @@ export default function WritingGradingPage() {
                             onClick={() => editorViewMode === 'marked' && handlePanelTabChange('comments')}
                             disabled={editorViewMode === 'original'}
                         >
-                            Comments
+                            <span>Comments</span>
+                            {activeCommentCount > 0 && (
+                                <span className="wgp-panel-tab-count">{activeCommentCount}</span>
+                            )}
                         </button>
                         <button
                             type="button"
@@ -2689,7 +3681,10 @@ export default function WritingGradingPage() {
                             className={`wgp-panel-tab ${panelTab === 'suggestions' ? 'active' : ''}`}
                             onClick={() => handlePanelTabChange('suggestions')}
                         >
-                            Suggestions
+                            <span>Suggestions</span>
+                            {pendingSuggestionCount > 0 && (
+                                <span className="wgp-panel-tab-count">{pendingSuggestionCount}</span>
+                            )}
                         </button>
                         <button
                             type="button"
@@ -2701,105 +3696,240 @@ export default function WritingGradingPage() {
                         </button>
                     </div>
 
-                    {panelTab === 'prompt' && (
-                        <div className="wgp-panel-card wgp-panel-card--seamless">
-                            <div className="wgp-card-title">Task {activeTask} Prompt</div>
-                            {promptTask.promptImageUrl && (
-                                <img className="wgp-prompt-image" src={promptTask.promptImageUrl} alt={`Task ${activeTask} prompt`} />
-                            )}
-                            <p className="wgp-prompt-text">{promptTask.promptText}</p>
-                            <div className="wgp-meta-grid">
-                                <div><span>Words</span><strong>{activeTaskState.wordCount}</strong></div>
-                                <div><span>Active Time</span><strong>{Math.round(activeTaskState.activeTimeSeconds / 60)} min</strong></div>
-                                <div><span>Paste Attempts</span><strong>{submission.pasteAttemptCount}</strong></div>
-                                <div><span>Marking</span><strong>{submission.markingStatus}</strong></div>
-                            </div>
-                        </div>
-                    )}
-
-                    {panelTab === 'comments' && (
-                        <div className="wgp-comments-card">
-                            <CommentSidebar
-                                comments={activeTaskState.comments}
-                                taskNumber={activeTask}
-                                focusedCommentId={focusedCommentId}
-                                focusedCommentAnchorViewportTop={focusedCommentAnchorViewportTop}
-                                focusedCommentRequestKey={focusedCommentRequestKey}
-                                hoveredCommentId={hoveredCommentId}
-                                anchorPositions={anchorPositions}
-                                editorScrollTop={editorScrollTop}
-                                pendingCommentDraft={activePendingCommentDraft}
-                                onFocusComment={handleFocusComment}
-                                onHoverComment={setHoveredCommentId}
-                                onEditComment={handleEditComment}
-                                onResolveComment={handleResolveComment}
-                                onReopenComment={handleReopenComment}
-                                onDeleteComment={handleDeleteComment}
-                                onRecoverComment={handleRecoverComment}
-                                onCategoryChange={handleCategoryChange}
-                                onSavePendingComment={handleSavePendingComment}
-                                onPendingCommentChange={handlePendingCommentChange}
-                                onPendingCommentCategoryChange={handlePendingCommentCategoryChange}
-                                onCancelPendingComment={handleCancelPendingComment}
-                                readOnly={mode !== 'editing'}
-                            />
-                        </div>
-                    )}
-
-                    {panelTab === 'suggestions' && (
-                        <WritingSuggestionsPanel
-                            cache={suggestionCache}
-                            taskNumber={activeTask}
-                            loading={suggestionsLoading}
-                            reloading={suggestionsReloading}
-                            runState={activeSuggestionRunState}
-                            canApprove={mode === 'editing'}
-                            canGenerateMore={suggestionCanGenerateMore}
-                            approvalBlockedReason={suggestionApprovalBlockedReason}
-                            onReload={() => void loadSuggestions({ force: true, source: 'force' })}
-                            onGenerateMore={handleGenerateMoreSuggestions}
-                            onOpenReview={() => openSuggestionReview('summary')}
-                        />
-                    )}
-
-                    {panelTab === 'scoring' && (
-                        <div className="wgp-panel-stack">
-                            {mode === 'editing' ? (
-                                <>
-                                    <CriteriaScoringPanel
-                                        taskNumber={activeTask}
-                                        scores={activeTaskState.scores}
-                                        onChange={(scores) => handleTaskScoresChange(activeTask, scores)}
-                                        isVoided={activeTaskState.isVoided}
-                                    />
-
-                                    <TabbedFeedbackEditor
-                                        key={`feedback-${submission.id}-${activeTask}-${editorHydrationNonce}`}
-                                        taskNumber={activeTask}
-                                        feedback={activeTaskState.feedback}
-                                        onChange={(feedback) => handleTaskFeedbackChange(activeTask, feedback)}
-                                        onTabChange={(tab) => trackAction('switchTab', { submissionId, tab: `feedback-${tab}` })}
-                                        onEditorAction={(action, tab) => trackAction('formatFeedback', {
-                                            submissionId,
-                                            taskNumber: activeTask,
-                                            tab: `feedback-${tab}`,
-                                            action,
-                                        })}
-                                    />
-                                </>
-                            ) : (
-                                <>
-                                    <div className="wgp-panel-card--flat">
-                                        <div className="wgp-card-title">Published Scores</div>
-                                        <div className="wgp-score-grid">
-                                            <div><span>{activeTask === 1 ? 'Task Achievement' : 'Task Response'}</span><strong>{publishedTask?.criteriaScores?.[activeTask === 1 ? 'TA' : 'TR'] ?? '-'}</strong></div>
-                                            <div><span>Coherence & Cohesion</span><strong>{publishedTask?.criteriaScores?.CC ?? '-'}</strong></div>
-                                            <div><span>Lexical Resource</span><strong>{publishedTask?.criteriaScores?.LR ?? '-'}</strong></div>
-                                            <div><span>Grammatical Range</span><strong>{publishedTask?.criteriaScores?.GRA ?? '-'}</strong></div>
-                                            <div><span>Task Band</span><strong>{publishedTask?.isVoided ? 'Voided' : publishedTask?.taskBand ?? '-'}</strong></div>
-                                            <div><span>Overall Band</span><strong>{publishedGrading?.overallBand ?? '-'}</strong></div>
+                    <div className="wgp-right-panel-body">
+                        {panelTab === 'prompt' && (
+                            <div className="wgp-panel-card">
+                                <div className="wgp-card-title">Task {activeTask} Prompt</div>
+                                {promptTask.promptImageUrl && (
+                                    promptImageFailedTask[activeTask] ? (
+                                        <div className="wgp-prompt-image-fallback">
+                                            Task {activeTask} reference image could not be loaded.
                                         </div>
-                                        {/* ── Task Feedback (tabbed, same design as edit mode) ── */}
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="wgp-prompt-image-btn"
+                                                onClick={() => setPromptLightboxOpen(true)}
+                                                aria-label={`Zoom Task ${activeTask} prompt image`}
+                                            >
+                                                <img
+                                                    className="wgp-prompt-image"
+                                                    src={promptTask.promptImageUrl}
+                                                    alt={`Task ${activeTask} prompt`}
+                                                    onError={() => setPromptImageFailedTask((prev) => ({ ...prev, [activeTask]: true }))}
+                                                />
+                                                <span className="wgp-prompt-image-zoom-hint">
+                                                    <IconZoomIn size={12} stroke={2} aria-hidden="true" />
+                                                    Zoom
+                                                </span>
+                                            </button>
+                                            {resolvedPromptCaption && (
+                                                <p className="wgp-prompt-image-caption">{resolvedPromptCaption}</p>
+                                            )}
+                                        </>
+                                    )
+                                )}
+                                <p className="wgp-prompt-text">{promptTask.promptText}</p>
+
+                                <div className="wgp-meta-grid">
+                                    <div>
+                                        <span>Words</span>
+                                        <strong>
+                                            {activeTaskState.wordCount}
+                                            {activeTaskState.wordMinimum > 0 ? ` / ${activeTaskState.wordMinimum} min` : ''}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span>Active Time</span>
+                                        <strong>{Math.round(activeTaskState.activeTimeSeconds / 60)} min</strong>
+                                    </div>
+                                    <div>
+                                        <span>Paste Attempts</span>
+                                        <strong>{submission.pasteAttemptCount}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Status</span>
+                                        <strong>{humanizeMarkingStatus(submission.markingStatus)}</strong>
+                                    </div>
+                                </div>
+
+                                {resolvedModelAnswer && (
+                                    <details className="wgp-reference-disclosure">
+                                        <summary>Reference Model Answer (Task {activeTask})</summary>
+                                        <div className="wgp-reference-disclosure-body">
+                                            {resolvedModelAnswer}
+                                        </div>
+                                    </details>
+                                )}
+
+                                {resolvedRubricNotes && (
+                                    <details className="wgp-reference-disclosure">
+                                        <summary>Examiner Rubric Notes</summary>
+                                        <div className="wgp-reference-disclosure-body">
+                                            {formatWritingRubricNotes(resolvedRubricNotes, activeTask)}
+                                        </div>
+                                    </details>
+                                )}
+                            </div>
+                        )}
+
+                        {panelTab === 'comments' && (
+                            <div className="wgp-comments-card">
+                                <CommentSidebar
+                                    comments={activeTaskState.comments}
+                                    commentOrderById={commentOrderById}
+                                    taskNumber={activeTask}
+                                    focusedCommentId={focusedCommentId}
+                                    focusedCommentAnchorViewportTop={focusedCommentAnchorViewportTop}
+                                    focusedCommentRequestKey={focusedCommentRequestKey}
+                                    focusOrigin={commentFocusOrigin}
+                                    hoveredCommentId={hoveredCommentId}
+                                    anchorPositions={anchorPositions}
+                                    editorScrollTop={editorScrollTop}
+                                    pendingCommentDraft={activePendingCommentDraft}
+                                    activeOverlay={activeOverlay}
+                                    onOpenOverlay={openOverlay}
+                                    onCloseOverlay={closeOverlay}
+                                    registerComposerEscapeHandler={registerComposerEscapeHandler}
+                                    onFocusComment={handleFocusCommentFromRail}
+                                    onHoverComment={setHoveredCommentId}
+                                    onEditComment={handleEditComment}
+                                    onResolveComment={handleResolveComment}
+                                    onReopenComment={handleReopenComment}
+                                    onDeleteComment={handleDeleteComment}
+                                    onRecoverComment={handleRecoverComment}
+                                    onCategoryChange={handleCategoryChange}
+                                    onSaveAsPreset={(comment) => {
+                                        void handleSaveCommentAsPreset(comment);
+                                    }}
+                                    onSavePendingComment={handleSavePendingComment}
+                                    onPendingCommentChange={handlePendingCommentChange}
+                                    onPendingCommentCategoryChange={handlePendingCommentCategoryChange}
+                                    onCancelPendingComment={handleCancelPendingComment}
+                                    readOnly={mode !== 'editing'}
+                                />
+                            </div>
+                        )}
+
+                        {panelTab === 'suggestions' && (
+                            <WritingSuggestionsPanel
+                                cache={suggestionCache}
+                                taskNumber={activeTask}
+                                checkingCache={suggestionsCacheLoading}
+                                loading={suggestionsLoading}
+                                reloading={suggestionsReloading}
+                                runState={activeSuggestionRunState}
+                                canApprove={mode === 'editing'}
+                                canGenerateMore={suggestionCanGenerateMore}
+                                approvalBlockedReason={suggestionApprovalBlockedReason}
+                                onGenerate={() => void loadSuggestions({ force: false, source: 'open' })}
+                                onReload={() => void loadSuggestions({ force: true, source: 'force' })}
+                                onGenerateMore={handleGenerateMoreSuggestions}
+                                onOpenReview={() => openSuggestionReview('summary')}
+                            />
+                        )}
+
+                        {panelTab === 'scoring' && (
+                            <div className="wgp-panel-stack">
+                                {mode === 'editing' ? (
+                                    <>
+                                        <div className="wgp-evidence-strip" aria-label="Task annotation evidence">
+                                            <span className="wgp-evidence-label">Marked:</span>{' '}
+                                            <span className="wgp-evidence-values">
+                                                {annotationEvidenceParts.length > 0
+                                                    ? annotationEvidenceParts.join(' · ')
+                                                    : 'No annotations yet'}
+                                            </span>
+                                        </div>
+
+                                        <CriteriaScoringPanel
+                                            taskNumber={activeTask}
+                                            scores={activeTaskState.scores}
+                                            onChange={(scores) => handleTaskScoresChange(activeTask, scores)}
+                                            isVoided={activeTaskState.isVoided}
+                                            liveTaskBand={liveTaskBand}
+                                            liveOverallBand={liveOverallBand}
+                                            testFormat={submission.testMeta.format}
+                                            bandGuideOpen={bandGuideOpen}
+                                            onToggleBandGuide={handleToggleBandGuide}
+                                            rubricNotes={formattedRubricNotesForGuide}
+                                        />
+
+                                        <TabbedFeedbackEditor
+                                            key={`feedback-${submission.id}-${activeTask}-${editorHydrationNonce}`}
+                                            taskNumber={activeTask}
+                                            feedback={activeTaskState.feedback}
+                                            onChange={(feedback) => handleTaskFeedbackChange(activeTask, feedback)}
+                                            onTabChange={(tab) => trackAction('switchTab', { submissionId, tab: `feedback-${tab}` })}
+                                            onEditorAction={(action, tab) => trackAction('formatFeedback', {
+                                                submissionId,
+                                                taskNumber: activeTask,
+                                                tab: `feedback-${tab}`,
+                                                action,
+                                            })}
+                                            focusTabRequest={feedbackFocusRequest}
+                                        />
+                                    </>
+                                ) : (
+                                    <div className="wgp-panel-card--flat">
+                                        <div className="wgp-card-title">
+                                            {showingOwnedDraftInReview
+                                                ? (publishedGrading ? 'Draft Scores (Unpublished Changes)' : 'Draft Scores (Unpublished)')
+                                                : 'Published Scores'}
+                                        </div>
+                                        <div className="wgp-score-grid">
+                                            <div>
+                                                <span>{activeTask === 1 ? 'Task Achievement' : 'Task Response'}</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (activeTaskState.scores.ta !== null ? activeTaskState.scores.ta.toFixed(1) : '\u2014')
+                                                        : (publishedTask?.criteriaScores?.[activeTask === 1 ? 'TA' : 'TR']?.toFixed(1) ?? '\u2014')}
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span>Coherence &amp; Cohesion</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (activeTaskState.scores.cc !== null ? activeTaskState.scores.cc.toFixed(1) : '\u2014')
+                                                        : (publishedTask?.criteriaScores?.CC?.toFixed(1) ?? '\u2014')}
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span>Lexical Resource</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (activeTaskState.scores.lr !== null ? activeTaskState.scores.lr.toFixed(1) : '\u2014')
+                                                        : (publishedTask?.criteriaScores?.LR?.toFixed(1) ?? '\u2014')}
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span>Grammatical Range</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (activeTaskState.scores.gra !== null ? activeTaskState.scores.gra.toFixed(1) : '\u2014')
+                                                        : (publishedTask?.criteriaScores?.GRA?.toFixed(1) ?? '\u2014')}
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span>Task Band</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (activeTaskState.isVoided ? 'Voided' : liveTaskBand !== null ? liveTaskBand.toFixed(1) : '\u2014')
+                                                        : (publishedTask?.isVoided ? 'Voided' : typeof publishedTask?.taskBand === 'number' ? publishedTask.taskBand.toFixed(1) : '\u2014')}
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span>Overall Band</span>
+                                                <strong>
+                                                    {showingOwnedDraftInReview
+                                                        ? (liveOverallBand !== null ? liveOverallBand.toFixed(1) : '\u2014')
+                                                        : (typeof publishedGrading?.overallBand === 'number' ? publishedGrading.overallBand.toFixed(1) : '\u2014')}
+                                                </strong>
+                                            </div>
+                                        </div>
+
+                                        {/* Task Feedback (tabbed, matches edit mode) */}
                                         {(() => {
                                             const feedbackTabs = [
                                                 { id: 'taskSummary', label: 'Task Summary' },
@@ -2808,19 +3938,27 @@ export default function WritingGradingPage() {
                                                 { id: 'LR', label: 'LR' },
                                                 { id: 'GRA', label: 'GRA' },
                                             ];
-                                            const feedbackData: Record<string, string> = {
-                                                taskSummary: publishedTask?.taskSummary || activeTaskState.feedback.taskSummary || '',
-                                                [activeTask === 1 ? 'TA' : 'TR']: activeTask === 1
-                                                    ? (publishedTask?.perCriteriaFeedback?.TA || '')
-                                                    : (publishedTask?.perCriteriaFeedback?.TR || ''),
-                                                CC: publishedTask?.perCriteriaFeedback?.CC || '',
-                                                LR: publishedTask?.perCriteriaFeedback?.LR || '',
-                                                GRA: publishedTask?.perCriteriaFeedback?.GRA || '',
-                                            };
+                                            const feedbackData: Record<string, string> = showingOwnedDraftInReview
+                                                ? {
+                                                    taskSummary: activeTaskState.feedback.taskSummary || '',
+                                                    [activeTask === 1 ? 'TA' : 'TR']: activeTaskState.feedback.ta || '',
+                                                    CC: activeTaskState.feedback.cc || '',
+                                                    LR: activeTaskState.feedback.lr || '',
+                                                    GRA: activeTaskState.feedback.gra || '',
+                                                }
+                                                : {
+                                                    taskSummary: publishedTask?.taskSummary || '',
+                                                    [activeTask === 1 ? 'TA' : 'TR']: activeTask === 1
+                                                        ? (publishedTask?.perCriteriaFeedback?.TA || '')
+                                                        : (publishedTask?.perCriteriaFeedback?.TR || ''),
+                                                    CC: publishedTask?.perCriteriaFeedback?.CC || '',
+                                                    LR: publishedTask?.perCriteriaFeedback?.LR || '',
+                                                    GRA: publishedTask?.perCriteriaFeedback?.GRA || '',
+                                                };
                                             return (
                                                 <div className="tabbed-feedback-editor" id="review-feedback-viewer">
                                                     <div className="feedback-tabs" id="review-feedback-tabs">
-                                                        {feedbackTabs.map(tab => (
+                                                        {feedbackTabs.map((tab) => (
                                                             <button
                                                                 key={tab.id}
                                                                 type="button"
@@ -2833,90 +3971,134 @@ export default function WritingGradingPage() {
                                                         ))}
                                                     </div>
                                                     <div className="feedback-editor-content">
-                                                        <RichContent className="wgp-rich-copy" content={feedbackData[reviewFeedbackTab] || ''} />
+                                                        {isMeaningfulHtml(feedbackData[reviewFeedbackTab] || '') ? (
+                                                            <RichContent className="wgp-rich-copy" content={feedbackData[reviewFeedbackTab] || ''} />
+                                                        ) : (
+                                                            <p className="wgp-modal-copy">No feedback entered for this section yet.</p>
+                                                        )}
                                                     </div>
                                                 </div>
                                             );
                                         })()}
                                     </div>
-                                </>
-                            )}
+                                )}
 
-                            {Boolean(submission.auditTrail?.length) && (
-                                <div className="wgp-panel-card">
-                                    <GradingAuditTrail entries={submission.auditTrail || []} />
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                {Boolean(submission.auditTrail?.length) && (
+                                    <GradingAuditTrail
+                                        entries={submission.auditTrail || []}
+                                        expandRequestNonce={auditExpandNonce}
+                                    />
+                                )}
+                            </div>
+                        )}
+                    </div>
 
-                    {/* Readiness Checklist — matches mockup */}
-                    {mode === 'editing' && (
-                        <div className="wgp-readiness-checklist">
-                            <div className="wgp-readiness-title">
-                                <IconChecklist size={14} stroke={1.8} aria-hidden="true" />
-                                Readiness
-                            </div>
-                            <div className="wgp-readiness-items">
-                                <div className="wgp-readiness-item">
-                                    <span>Scores Set</span>
-                                    <span className={`wgp-readiness-indicator ${activeTaskReadiness?.scoresReady ? 'ready' : 'not-ready'}`}>
-                                        {renderReadinessIcon(Boolean(activeTaskReadiness?.scoresReady))}
-                                    </span>
+                    {/* Pinned Compact Footer Dock: Interactive Readiness + Utility Links */}
+                    <div className="wgp-rail-footer">
+                        {mode === 'editing' && (
+                            <div className="wgp-readiness-dock">
+                                <div className="wgp-readiness-dock-top">
+                                    <div className="wgp-readiness-title">
+                                        <IconChecklist size={14} stroke={1.8} aria-hidden="true" />
+                                        Readiness
+                                    </div>
+                                    <div className={`wgp-readiness-summary ${submissionReadiness.canPublish ? 'ready' : 'not-ready'}`}>
+                                        {submissionReadiness.canPublish
+                                            ? `Ready to Submit (${submissionReadiness.readyTaskCount}/${submissionReadiness.activeTaskCount})`
+                                            : `${submissionReadiness.readyTaskCount}/${submissionReadiness.activeTaskCount} tasks ready`}
+                                    </div>
                                 </div>
-                                <div className="wgp-readiness-item">
-                                    <span>Summary Required</span>
-                                    <span className={`wgp-readiness-indicator ${activeTaskReadiness?.summaryReady ? 'ready' : 'not-ready'}`}>
-                                        {renderReadinessIcon(Boolean(activeTaskReadiness?.summaryReady))}
-                                    </span>
-                                </div>
-                                <div className="wgp-readiness-item">
-                                    <span>Comment Draft Clear</span>
-                                    <span className={`wgp-readiness-indicator ${activeTaskReadiness?.commentDraftClear ? 'ready' : 'not-ready'}`}>
-                                        {renderReadinessIcon(Boolean(activeTaskReadiness?.commentDraftClear))}
-                                    </span>
+                                <div className="wgp-readiness-pills">
+                                    <button
+                                        type="button"
+                                        className={`wgp-readiness-pill wgp-readiness-item ${activeTaskReadiness?.scoresReady ? 'is-ready' : 'is-missing'}`}
+                                        onClick={() => setPanelTab('scoring')}
+                                    >
+                                        <span className={`wgp-readiness-indicator ${activeTaskReadiness?.scoresReady ? 'ready' : 'not-ready'}`}>
+                                            {renderReadinessIcon(Boolean(activeTaskReadiness?.scoresReady))}
+                                        </span>
+                                        <span>{activeTaskState.isVoided ? 'Task voided' : `${scoredCriteriaCount}/4 scored`}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`wgp-readiness-pill wgp-readiness-item ${activeTaskReadiness?.summaryReady ? 'is-ready' : 'is-missing'}`}
+                                        onClick={() => {
+                                            setPanelTab('scoring');
+                                            feedbackFocusNonceRef.current += 1;
+                                            setFeedbackFocusRequest({ tab: 'taskSummary', nonce: feedbackFocusNonceRef.current });
+                                        }}
+                                    >
+                                        <span className={`wgp-readiness-indicator ${activeTaskReadiness?.summaryReady ? 'ready' : 'not-ready'}`}>
+                                            {renderReadinessIcon(Boolean(activeTaskReadiness?.summaryReady))}
+                                        </span>
+                                        <span>Summary written</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`wgp-readiness-pill wgp-readiness-item ${activeTaskReadiness?.commentDraftClear ? 'is-ready' : 'is-missing'}`}
+                                        onClick={() => {
+                                            if (editorViewMode === 'original') {
+                                                setEditorViewMode('marked');
+                                            }
+                                            setPanelTab('comments');
+                                        }}
+                                    >
+                                        <span className={`wgp-readiness-indicator ${activeTaskReadiness?.commentDraftClear ? 'ready' : 'not-ready'}`}>
+                                            {renderReadinessIcon(Boolean(activeTaskReadiness?.commentDraftClear))}
+                                        </span>
+                                        <span>No open drafts</span>
+                                    </button>
+                                    {incompleteSiblingTaskNumber && (
+                                        <button
+                                            type="button"
+                                            className="wgp-readiness-pill is-missing"
+                                            onClick={() => handleTaskChange(incompleteSiblingTaskNumber)}
+                                        >
+                                            <span>Finish Task {incompleteSiblingTaskNumber} &rarr;</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
-                            <div className={`wgp-readiness-summary ${submissionReadiness.canPublish ? 'ready' : 'not-ready'}`}>
-                                <span>Ready to Submit</span>
-                                <span>
-                                    {submissionReadiness.readyTaskCount}/{submissionReadiness.activeTaskCount} tasks ready
-                                </span>
-                            </div>
-                        </div>
-                    )}
+                        )}
 
-                    {/* Bottom Utility Links */}
-                    <div className="wgp-utility-links">
-                        <div className="wgp-utility-links-left">
-                            <button
-                                type="button"
-                                className="wgp-utility-link"
-                                onClick={() => { handlePanelTabChange('suggestions'); openSuggestionReview('summary'); }}
-                            >
-                                Review AI Suggestions
-                            </button>
-                            {Boolean(submission.auditTrail?.length) && (
+                        <div className="wgp-utility-links">
+                            <div className="wgp-utility-links-left">
                                 <button
                                     type="button"
                                     className="wgp-utility-link"
-                                    onClick={() => handlePanelTabChange('scoring')}
+                                    onClick={() => {
+                                        handlePanelTabChange('suggestions');
+                                        openSuggestionReview('summary');
+                                    }}
                                 >
-                                    Audit Trail
+                                    Review AI Suggestions
                                 </button>
+                                {Boolean(submission.auditTrail?.length) && (
+                                    <button
+                                        type="button"
+                                        className="wgp-utility-link"
+                                        onClick={() => {
+                                            setPanelTab('scoring');
+                                            setAuditExpandNonce((n) => n + 1);
+                                        }}
+                                    >
+                                        Audit Trail
+                                    </button>
+                                )}
+                            </div>
+                            {mode === 'editing' && (
+                                <div className="wgp-utility-void-wrapper">
+                                    <VoidTaskButton
+                                        taskNumber={activeTask}
+                                        isVoided={activeTaskState.isVoided}
+                                        voidReason={activeTaskState.voidReason}
+                                        essayExcerpt={activeTaskState.essayText}
+                                        onVoid={(reason) => handleVoidTask(activeTask, reason)}
+                                        onUnvoid={() => handleUnvoidTask(activeTask)}
+                                    />
+                                </div>
                             )}
                         </div>
-                        {mode === 'editing' && (
-                            <div className="wgp-utility-void-wrapper">
-                                <VoidTaskButton
-                                    taskNumber={activeTask}
-                                    isVoided={activeTaskState.isVoided}
-                                    voidReason={activeTaskState.voidReason}
-                                    onVoid={(reason) => handleVoidTask(activeTask, reason)}
-                                    onUnvoid={() => handleUnvoidTask(activeTask)}
-                                />
-                            </div>
-                        )}
                     </div>
                 </aside>
             </main>
@@ -2925,6 +4107,9 @@ export default function WritingGradingPage() {
                 open={suggestionReviewOpen}
                 cache={suggestionCache}
                 taskNumber={activeTask}
+                essayText={activeTaskState.essayText}
+                existingComments={activeTaskState.comments}
+                existingCorrections={activeTaskState.corrections}
                 loading={suggestionsLoading}
                 reloading={suggestionsReloading}
                 runState={activeSuggestionRunState}
@@ -2933,12 +4118,37 @@ export default function WritingGradingPage() {
                 approvalBlocked={suggestionApprovalBlocked}
                 approvalBlockedReason={suggestionApprovalBlockedReason}
                 onClose={closeSuggestionReview}
+                onGenerate={() => void loadSuggestions({ force: false, source: 'open' })}
                 onReload={() => void loadSuggestions({ force: true, source: 'force' })}
                 onGenerateMore={handleGenerateMoreSuggestions}
                 onApproveSuggestion={approveSuggestion}
                 onDismissSuggestion={dismissSuggestion}
                 onRestoreSuggestion={restoreSuggestion}
+                onUndoApprovedSuggestion={undoApprovedSuggestion}
+                onBatchApproveSuggestions={(items) => void batchApproveSuggestions(items)}
+                onBatchDismissSuggestions={(items) => void batchDismissSuggestions(items)}
             />
+
+            <NativeDialog
+                opened={promptLightboxOpen && Boolean(promptTask.promptImageUrl)}
+                onClose={() => setPromptLightboxOpen(false)}
+                title={`Task ${activeTask} Prompt Visual`}
+                size="lg"
+                className="teacher-modal-dialog wgp-dialog"
+            >
+                <div className="wgp-dialog-body">
+                    {promptTask.promptImageUrl && (
+                        <img
+                            className="wgp-prompt-lightbox-img"
+                            src={promptTask.promptImageUrl}
+                            alt={`Task ${activeTask} prompt zoomed`}
+                        />
+                    )}
+                    {resolvedPromptCaption && (
+                        <p className="wgp-prompt-image-caption">{resolvedPromptCaption}</p>
+                    )}
+                </div>
+            </NativeDialog>
 
             <NativeDialog
                 opened={leaveDialogOpen}
@@ -2957,9 +4167,9 @@ export default function WritingGradingPage() {
                 <div className="wgp-dialog-body">
                     <p className="wgp-modal-copy">
                         {leaveWarningMode === 'unsaved-and-generating'
-                            ? 'Writing suggestion generation is still running in this browser, and you also have unsaved grading changes. Leaving now may cancel the AI run and lose unsaved grading work unless you save first.'
+                            ? 'AI writing suggestions are still generating, and you also have unsaved grading changes. Leaving now will cancel the suggestion run and discard unsaved grading work unless you save first.'
                             : leaveWarningMode === 'generating-only'
-                                ? 'Writing suggestion generation is still running in this browser. Leaving now may cancel the AI run and require another paid generation later.'
+                                ? 'AI writing suggestions are still generating. Leaving now will cancel the in-progress suggestion run.'
                                 : hasAnyPendingCommentDraft
                                     ? 'Open comment composers and unsaved grading changes will be lost unless you save a draft first.'
                                     : 'You have unsaved grading changes. Save a draft before returning to the queue?'}
@@ -3058,6 +4268,7 @@ export default function WritingGradingPage() {
                     if (publishing) return;
                     trackAction('cancelRegrade', { submissionId, source: 'grading_dialog' });
                     setRegradeDialogOpen(false);
+                    setRegradeAdvanceNext(false);
                     setRegradeError(null);
                 }}
                 title="Publish regrade"
@@ -3091,6 +4302,7 @@ export default function WritingGradingPage() {
                             onClick={() => {
                                 trackAction('cancelRegrade', { submissionId, source: 'grading_dialog' });
                                 setRegradeDialogOpen(false);
+                                setRegradeAdvanceNext(false);
                                 setRegradeError(null);
                             }}
                             disabled={publishing}

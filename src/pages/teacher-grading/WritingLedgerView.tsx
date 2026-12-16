@@ -9,6 +9,7 @@ import { IconEye } from '@tabler/icons-react';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import {
     formatVietnamSubmittedTime,
+    getPublishedOverallBand,
     getStudentDisplayInfo,
     getTotalWordCount,
     getWritingFormatLabel,
@@ -54,6 +55,7 @@ export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
                     const isLate = Boolean(submission.context?.isLate);
                     const isImported = Boolean(submission.context?.externalImport);
                     const isSelected = inspectedId === submission.id;
+                    const publishedBand = getPublishedOverallBand(submission);
 
                     const avatarToneClass = student.isDeleted
                         ? ' is-muted'
@@ -100,6 +102,11 @@ export const WritingLedgerView: React.FC<WritingLedgerViewProps> = ({
                                             <span className="tg-badge__dot" aria-hidden="true" />
                                             <span>{status.label}</span>
                                         </span>
+                                        {publishedBand !== null && (
+                                            <span className="tg-badge" data-tone="neutral">
+                                                Band {publishedBand.toFixed(1)}
+                                            </span>
+                                        )}
                                     </div>
                                     <div
                                         className="tg-prompt-title"

@@ -1,8 +1,31 @@
 /* ============================================================================
    WritingGradingPage.css — Archetype 4 (Focused Studio Desk)
-   Synced with Teacher View Warm-Matte design language (`--teacher-*` tokens).
-   Zero :root mutations; strictly scoped to `.wgp-shell` / `.wgp-*`.
+   Calibrated for Teacher View Warm-Matte tokens & 12px root scale
+   (`:root:has(.teacher-workspace-viewport) { font-size: 75% }`).
+   Locked-height dual-scroll studio on desktop (>=1024px), natural flow below.
    ============================================================================ */
+
+/* Accessible skip link — hidden until keyboard focus (prevents raw top text leak) */
+.wgp-shell .teacher-workspace-skip {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    z-index: 200;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--teacher-accent, #3f6a58);
+    color: #fffefa;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 4px 12px rgba(47, 56, 49, 0.24);
+}
+
+.wgp-shell .teacher-workspace-skip:focus {
+    left: 12px;
+    outline: 2px solid #fffefa;
+    outline-offset: 2px;
+}
 
 .wgp-shell {
     --wgp-serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
@@ -35,7 +58,9 @@
     --wgp-radius-full: 999px;
 
     font-family: var(--wgp-sans);
+    font-size: 14px;
     color: var(--wgp-ink);
+    background: var(--wgp-canvas);
     overflow-x: hidden;
 }
 
@@ -44,6 +69,95 @@
     flex-direction: column;
     min-block-size: 100%;
     padding: 0;
+}
+
+/* Desktop locked-height dual-scroll studio */
+@media (min-width: 1024px) {
+    .wgp-shell {
+        height: 100dvh;
+        overflow: hidden;
+    }
+
+    .wgp-shell-layout {
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .wgp-shell-content {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        padding: 14px 22px 16px;
+    }
+
+    .wgp-shell-panel {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .wgp-page {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .wgp-layout {
+        flex: 1 1 auto;
+        min-height: 0;
+        height: 100%;
+        align-items: stretch;
+    }
+
+    .wgp-left-column {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        height: 100%;
+    }
+
+    .wgp-editor-card-wrapper {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .wgp-editor-card {
+        flex: 1 1 auto;
+        min-height: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 0;
+    }
+
+    .wgp-right-column {
+        min-height: 0;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .wgp-right-panel-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .wgp-comments-card {
+        flex: 1 1 auto;
+        min-height: 0;
+        height: 100%;
+    }
 }
 
 /* ============================================================================
@@ -55,16 +169,17 @@
     top: 0;
     z-index: 50;
     inline-size: 100%;
-    background: rgba(255, 254, 250, 0.94);
+    flex-shrink: 0;
+    background: rgba(255, 254, 250, 0.96);
     backdrop-filter: blur(10px);
     border-block-end: 1px solid var(--wgp-border);
     box-shadow: 0 1px 4px rgba(56, 74, 59, 0.04);
 }
 
 .wgp-studio-bar-inner {
-    inline-size: min(100%, 1480px);
+    inline-size: min(100%, 1520px);
     margin-inline: auto;
-    padding: 10px var(--teacher-page-inline, 24px);
+    padding: 8px 22px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -99,12 +214,12 @@
     background: transparent;
     color: var(--wgp-muted);
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .wgp-back-link-icon {
@@ -143,7 +258,7 @@
 .wgp-studio-title {
     margin: 0;
     font-family: var(--wgp-serif);
-    font-size: 1.25rem;
+    font-size: 19px;
     font-weight: 400;
     line-height: 1.2;
     color: var(--wgp-heading);
@@ -151,19 +266,19 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-inline-size: 36ch;
+    max-inline-size: 34ch;
 }
 
 .wgp-header-student-id {
     font-family: var(--wgp-sans);
-    font-size: 0.75rem;
+    font-size: 12px;
     font-weight: 500;
     color: var(--wgp-muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-inline-size: 52ch;
+    max-inline-size: 56ch;
 }
 
 .wgp-header-actions {
@@ -174,26 +289,26 @@
 }
 
 .wgp-status-text {
-    font-size: 0.78rem;
+    font-size: 12.5px;
     font-weight: 500;
     color: var(--wgp-muted);
     padding-inline-end: 4px;
     white-space: nowrap;
-    max-inline-size: 28ch;
+    max-inline-size: 30ch;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-/* Status & Lock Pills */
+/* Status, Band & Lock Pills */
 .wgp-status-pill {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 9px;
+    padding: 3px 10px;
     border-radius: var(--wgp-radius-full);
     border: 1px solid transparent;
     font-family: var(--wgp-sans);
-    font-size: 0.72rem;
+    font-size: 11.5px;
     font-weight: 600;
     letter-spacing: 0.02em;
     white-space: nowrap;
@@ -215,28 +330,62 @@
 
 .wgp-status-pill.editing {
     background: var(--wgp-warm);
-    border-color: rgba(140, 74, 47, 0.22);
+    border-color: rgba(140, 74, 47, 0.24);
     color: var(--wgp-warm-ink);
 }
 
 .wgp-status-pill.published {
     background: var(--wgp-accent-soft);
-    border-color: rgba(63, 106, 88, 0.24);
+    border-color: rgba(63, 106, 88, 0.26);
     color: var(--wgp-section-ink);
 }
 
-.wgp-lock-badge {
+.wgp-band-pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
+    padding: 3px 10px;
+    border-radius: var(--wgp-radius-full);
+    border: 1px solid rgba(63, 106, 88, 0.28);
+    background: var(--wgp-accent-soft);
+    color: var(--wgp-section-ink);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.wgp-save-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
     border-radius: var(--wgp-radius-full);
     border: 1px solid var(--wgp-border);
     background: var(--wgp-canvas);
     color: var(--wgp-muted);
-    font-size: 0.72rem;
+    font-size: 11.5px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+.wgp-save-status.is-unsaved {
+    border-color: rgba(168, 113, 20, 0.3);
+    background: rgba(217, 155, 45, 0.08);
+    color: #7c5210;
+}
+
+.wgp-save-status.is-saved {
+    color: var(--wgp-muted);
+}
+
+.wgp-save-status-dot {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background: #a87114;
+    flex-shrink: 0;
 }
 
 /* ============================================================================
@@ -253,11 +402,11 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-block-size: 36px;
+    min-block-size: 35px;
     padding: 0 14px;
     border-radius: var(--wgp-radius-md);
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 13px;
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
@@ -316,11 +465,11 @@
     border: 1px solid currentColor;
     background: var(--wgp-surface);
     color: inherit;
-    font-size: 0.78rem;
+    font-size: 12.5px;
 }
 
 .wgp-inline-btn:hover:not(:disabled) {
-    background: rgba(255, 254, 250, 0.72);
+    background: rgba(255, 254, 250, 0.8);
 }
 
 .wgp-secondary-btn:disabled,
@@ -347,13 +496,13 @@
 
 .wgp-shell-content {
     flex: 1 1 auto;
-    padding: 18px var(--teacher-page-inline, 24px) var(--teacher-bottom-clearance, 40px);
+    padding: 14px 22px 32px;
     box-sizing: border-box;
     min-inline-size: 0;
 }
 
 .wgp-shell-panel {
-    inline-size: min(100%, 1480px);
+    inline-size: min(100%, 1520px);
     margin-inline: auto;
     min-inline-size: 0;
 }
@@ -368,11 +517,12 @@
 }
 
 .wgp-ai-banner {
-    margin-block-end: 14px;
+    margin-block-end: 10px;
+    flex-shrink: 0;
 }
 
 /* ============================================================================
-   TASK TABS — Warm Underline / Folder Strip
+   TASK TABS & SUB-BAR
    ============================================================================ */
 
 .wgp-task-tabs {
@@ -380,23 +530,24 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-block-end: 16px;
-    padding-block-end: 10px;
+    margin-block-end: 10px;
+    padding-block-end: 8px;
     border-block-end: 1px solid var(--wgp-border);
+    flex-shrink: 0;
 }
 
 .wgp-task-tab {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-block-size: 34px;
-    padding: 0 14px;
+    gap: 7px;
+    min-block-size: 33px;
+    padding: 0 13px;
     border-radius: var(--wgp-radius-md);
     border: 1px solid var(--wgp-border);
     background: var(--wgp-surface);
     color: var(--wgp-muted);
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
@@ -419,21 +570,43 @@
     outline-offset: 2px;
 }
 
+.wgp-task-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--wgp-subtle);
+    color: var(--wgp-heading);
+}
+
+.wgp-task-tab-badge.is-ready {
+    background: var(--wgp-accent-soft);
+    color: var(--wgp-section-ink);
+}
+
+.wgp-task-tab.active .wgp-task-tab-badge {
+    background: rgba(255, 254, 250, 0.22);
+    color: #fffefa;
+}
+
 .wgp-task-tab-void {
     display: inline-flex;
     align-items: center;
-    padding: 2px 6px;
+    padding: 1px 7px;
     border-radius: var(--wgp-radius-full);
     background: var(--wgp-red);
     color: var(--wgp-red-ink);
-    font-size: 0.68rem;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
 
 .wgp-task-tab.active .wgp-task-tab-void {
-    background: rgba(255, 254, 250, 0.2);
+    background: rgba(255, 254, 250, 0.22);
     color: #fffefa;
 }
 
@@ -446,13 +619,14 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px 14px;
-    margin: 0 0 14px;
-    padding: 10px 14px;
+    gap: 8px 14px;
+    margin: 0 0 10px;
+    padding: 9px 14px;
     border-radius: var(--wgp-radius-lg);
     border: 1px solid transparent;
-    font-size: var(--teacher-body-size, 0.875rem);
-    line-height: 1.5;
+    font-size: 13px;
+    line-height: 1.48;
+    flex-shrink: 0;
 }
 
 .wgp-banner-warning {
@@ -461,10 +635,22 @@
     color: var(--wgp-warm-ink);
 }
 
+.wgp-banner-info {
+    background: var(--wgp-accent-soft);
+    border-color: rgba(63, 106, 88, 0.24);
+    color: var(--wgp-section-ink);
+}
+
 .wgp-banner-danger {
     background: var(--wgp-red);
     border-color: rgba(154, 61, 52, 0.24);
     color: var(--wgp-red-ink);
+}
+
+.wgp-banner-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .wgp-inline-note {
@@ -472,15 +658,40 @@
 }
 
 /* ============================================================================
-   MAIN SPLIT DESK — Essay Manuscript (Left) + Grading Rail (Right)
+   MAIN SPLIT DESK — Essay Manuscript (Left) + Grading Rail (Right) + Connector
    ============================================================================ */
 
 .wgp-layout {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 460px);
+    grid-template-columns: minmax(0, 800px) minmax(370px, 468px);
+    justify-content: center;
     gap: 24px;
     align-items: start;
     min-inline-size: 0;
+}
+
+/* Subtle 60fps SVG Bezier Connector between Column 1 & Column 2 */
+.wgp-connector-bridge {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 30;
+    overflow: visible;
+    transition: opacity 0.16s ease;
+}
+
+.wgp-connector-path {
+    stroke-width: 1.5px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.wgp-connector-dot {
+    fill: var(--wgp-accent, #3f6a58);
+    fill-opacity: 0.82;
 }
 
 .wgp-left-column,
@@ -491,7 +702,7 @@
 .wgp-right-column {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
 }
 
 /* ============================================================================
@@ -511,8 +722,21 @@
 .wgp-editor-topbar {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
-    margin-block-end: 10px;
+    justify-content: space-between;
+    gap: 10px;
+    margin-block-end: 8px;
+    flex-shrink: 0;
+}
+
+.wgp-editor-word-meter {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wgp-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.wgp-editor-word-meter.is-under-min {
+    color: var(--wgp-warm-ink);
 }
 
 .wgp-editor-card-wrapper {
@@ -521,9 +745,9 @@
 }
 
 .wgp-editor-card {
-    min-block-size: 640px;
-    overflow: visible;
-    padding: 28px 36px;
+    min-block-size: 560px;
+    overflow: hidden;
+    padding: 0;
 }
 
 .wgp-editor-card .essay-editor-wrapper {
@@ -532,14 +756,14 @@
     background: transparent;
 }
 
-.wgp-editor-card-readonly .essay-editor-toolbar,
+.wgp-editor-card-readonly .essay-editor-toolbar-shell,
 .wgp-editor-card-readonly .essay-bubble-menu {
     display: none;
 }
 
 .wgp-editor-view-tabs {
     inline-size: auto;
-    min-inline-size: 200px;
+    min-inline-size: 196px;
 }
 
 /* ============================================================================
@@ -554,26 +778,48 @@
     border: 1px solid var(--wgp-border-soft);
     border-radius: var(--wgp-radius-lg);
     min-inline-size: 0;
+    flex-shrink: 0;
 }
 
 .wgp-panel-tab {
     flex: 1 1 0;
     min-inline-size: 0;
-    min-block-size: 32px;
+    min-block-size: 33px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0 10px;
+    gap: 5px;
+    padding: 0 9px;
     border: 1px solid transparent;
     border-radius: var(--wgp-radius-sm);
     background: transparent;
     color: var(--wgp-muted);
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wgp-panel-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(47, 56, 49, 0.08);
+    color: var(--wgp-muted);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.wgp-panel-tab.active .wgp-panel-tab-count {
+    background: var(--wgp-accent-soft);
+    color: var(--wgp-section-ink);
 }
 
 .wgp-panel-tab:hover:not(.active):not(:disabled) {
@@ -598,30 +844,65 @@
 }
 
 /* ============================================================================
-   RIGHT RAIL PANELS — Prompt, Comments, Scoring
+   RIGHT RAIL PANELS — Prompt, Comments, Suggestions, Scoring
    ============================================================================ */
 
+.wgp-right-panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-inline-size: 0;
+}
+
 .wgp-comments-card {
-    min-block-size: clamp(420px, 56vh, 620px);
+    min-block-size: 380px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    padding-block-start: 12px;
+    padding-block-start: 10px;
 }
 
 .wgp-panel-stack {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
     min-inline-size: 0;
+    padding-bottom: 4px;
+}
+
+.wgp-editor-void-banner {
+    margin: 0;
+    border-radius: 0;
+    border-inline: 0;
+    border-top: 0;
+    border-bottom: 1px solid rgba(154, 61, 52, 0.24);
+}
+
+.wgp-evidence-strip {
+    padding: 7px 12px;
+    border-radius: var(--wgp-radius-md);
+    border: 1px solid var(--wgp-border-soft);
+    background: var(--wgp-canvas);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--wgp-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wgp-evidence-label {
+    font-weight: 700;
+    color: var(--wgp-heading);
+}
+
+.wgp-evidence-values {
+    color: var(--wgp-muted);
 }
 
 .wgp-panel-card {
-    padding: 16px 18px;
-}
-
-.wgp-panel-card.wgp-panel-card--seamless {
-    border-radius: var(--wgp-radius-xl);
+    padding: 15px 16px;
 }
 
 .wgp-panel-card--flat {
@@ -636,9 +917,9 @@
 }
 
 .wgp-card-title {
-    margin: 0 0 12px;
+    margin: 0 0 10px;
     font-family: var(--wgp-serif);
-    font-size: 1.05rem;
+    font-size: 17px;
     font-weight: 400;
     color: var(--wgp-heading);
     letter-spacing: -0.005em;
@@ -648,70 +929,146 @@
     margin-block-end: 0;
 }
 
-/* Prompt Panel */
-.wgp-prompt-image {
-    inline-size: 100%;
-    border-radius: var(--wgp-radius-md);
+/* Prompt Panel + Image Lightbox + Collapsible Model Answer */
+.wgp-prompt-image-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    margin: 0 0 12px;
     border: 1px solid var(--wgp-border);
-    margin-block-end: 12px;
-    object-fit: cover;
+    border-radius: var(--wgp-radius-md);
+    background: var(--wgp-canvas);
+    overflow: hidden;
+    cursor: zoom-in;
+    position: relative;
+}
+
+.wgp-prompt-image {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 240px;
+    object-fit: contain;
+    background: #ffffff;
+}
+
+.wgp-prompt-image-zoom-hint {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(31, 47, 39, 0.84);
+    color: #fffefa;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.wgp-prompt-image-fallback {
+    padding: 12px;
+    margin-bottom: 12px;
+    border-radius: var(--wgp-radius-md);
+    border: 1px dashed var(--wgp-border-strong);
+    background: var(--wgp-canvas);
+    color: var(--wgp-muted);
+    font-size: 12.5px;
+    text-align: center;
+}
+
+.wgp-prompt-image-caption {
+    margin: -6px 0 12px;
+    font-size: 12px;
+    color: var(--wgp-muted);
+    font-style: italic;
+}
+
+.wgp-prompt-lightbox-img {
+    display: block;
+    max-width: 100%;
+    max-height: 72vh;
+    margin: 0 auto;
+    border-radius: 8px;
 }
 
 .wgp-prompt-text {
     margin: 0;
     white-space: pre-wrap;
-    line-height: 1.68;
+    line-height: 1.66;
     color: var(--wgp-ink);
-    font-size: var(--teacher-body-size, 0.875rem);
+    font-size: 14px;
+}
+
+.wgp-reference-disclosure {
+    margin-top: 14px;
+    border: 1px solid var(--wgp-border);
+    border-radius: var(--wgp-radius-md);
+    background: var(--wgp-canvas);
+    overflow: hidden;
+}
+
+.wgp-reference-disclosure summary {
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--wgp-heading);
+    cursor: pointer;
+    user-select: none;
+}
+
+.wgp-reference-disclosure-body {
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--wgp-border-soft);
+    background: var(--wgp-surface);
+    font-family: var(--wgp-serif);
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--wgp-ink);
+    white-space: pre-wrap;
 }
 
 /* Meta & Published Score Grids */
 .wgp-meta-grid,
-.wgp-score-grid,
-.wgp-feedback-columns {
+.wgp-score-grid {
     display: grid;
     gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .wgp-meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-block-start: 14px;
 }
 
 .wgp-meta-grid div {
-    padding: 10px 12px;
+    padding: 9px 11px;
     border-radius: var(--wgp-radius-md);
     background: var(--wgp-canvas);
     border: 1px solid var(--wgp-border-soft);
 }
 
-.wgp-score-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .wgp-score-grid div {
-    padding: 10px 12px;
+    padding: 9px 11px;
     border-radius: var(--wgp-radius-md);
     background: var(--wgp-surface);
     border: 1px solid var(--wgp-border);
 }
 
 .wgp-meta-grid span,
-.wgp-score-grid span,
-.wgp-feedback-columns span {
+.wgp-score-grid span {
     display: block;
     margin-block-end: 3px;
     font-family: var(--wgp-sans);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.05em;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--wgp-dim);
 }
 
 .wgp-score-grid strong,
 .wgp-meta-grid strong {
-    font-size: 0.98rem;
+    font-size: 14.5px;
     font-weight: 600;
     color: var(--wgp-heading);
     font-variant-numeric: tabular-nums;
@@ -720,91 +1077,124 @@
 .wgp-rich-copy {
     color: var(--wgp-ink);
     line-height: 1.65;
-    font-size: var(--teacher-body-size, 0.875rem);
+    font-size: 14px;
 }
 
 .wgp-rich-copy p:first-child {
     margin-block-start: 0;
 }
 
+.wgp-rich-copy ul {
+    list-style: disc outside;
+    padding-left: 1.4em;
+    margin: 6px 0;
+}
+
+.wgp-rich-copy ol {
+    list-style: decimal outside;
+    padding-left: 1.4em;
+    margin: 6px 0;
+}
+
 /* ============================================================================
-   READINESS CHECKLIST
+   COMPACT PINNED FOOTER DOCK (Interactive Readiness + Utility Links)
    ============================================================================ */
 
-.wgp-readiness-checklist {
-    padding: 14px 16px;
+.wgp-rail-footer {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wgp-readiness-dock {
+    padding: 10px 12px;
     background: var(--wgp-surface);
     border: 1px solid var(--wgp-border);
-    border-radius: var(--wgp-radius-xl);
+    border-radius: var(--wgp-radius-lg);
     box-shadow: var(--wgp-shadow-sheet);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wgp-readiness-dock-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .wgp-readiness-title {
     font-family: var(--wgp-sans);
-    font-size: 0.72rem;
+    font-size: 11.5px;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--wgp-muted);
-    margin-block-end: 10px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.wgp-readiness-items {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-}
-
-.wgp-readiness-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
-    font-weight: 500;
-    color: var(--wgp-ink);
-}
-
-.wgp-readiness-indicator {
-    line-height: 1;
-    inline-size: 16px;
-    block-size: 16px;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-}
-
-.wgp-readiness-indicator.ready {
-    color: var(--wgp-accent);
-}
-
-.wgp-readiness-indicator.not-ready {
-    color: var(--wgp-red-ink);
+    gap: 5px;
 }
 
 .wgp-readiness-summary {
-    margin-block-start: 11px;
-    padding-block-start: 10px;
-    border-block-start: 1px solid var(--wgp-border-soft);
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 10px;
-    font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
 
 .wgp-readiness-summary.ready {
-    color: var(--wgp-section-ink);
+    color: var(--wgp-accent);
 }
 
 .wgp-readiness-summary.not-ready {
-    color: var(--wgp-muted);
+    color: var(--wgp-warm-ink);
+}
+
+.wgp-readiness-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.wgp-readiness-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--wgp-border);
+    background: var(--wgp-canvas);
+    color: var(--wgp-ink);
+    font-family: var(--wgp-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.wgp-readiness-pill:hover {
+    background: var(--wgp-subtle);
+    border-color: var(--wgp-border-strong);
+}
+
+.wgp-readiness-pill.is-ready {
+    border-color: rgba(63, 106, 88, 0.28);
+    background: var(--wgp-accent-soft);
+    color: var(--wgp-section-ink);
+}
+
+.wgp-readiness-pill.is-missing {
+    border-color: rgba(154, 61, 52, 0.28);
+    background: var(--wgp-red);
+    color: var(--wgp-red-ink);
+}
+
+.wgp-readiness-indicator {
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
 }
 
 /* ============================================================================
@@ -816,8 +1206,8 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 10px 14px;
-    padding: 4px 2px;
+    gap: 8px 12px;
+    padding: 2px 2px 0;
 }
 
 .wgp-utility-links-left {
@@ -834,10 +1224,8 @@
     border-radius: var(--wgp-radius-sm);
     cursor: pointer;
     font-family: var(--wgp-sans);
-    font-size: 0.72rem;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--wgp-muted);
     transition: color 0.14s ease;
 }
@@ -849,6 +1237,23 @@
 .wgp-utility-link:focus-visible {
     outline: 2px solid var(--wgp-accent);
     outline-offset: 2px;
+}
+
+.wgp-utility-link--danger:hover,
+.wgp-utility-link--danger:focus-visible {
+    color: var(--wgp-red-ink);
+}
+
+.wgp-void-excerpt {
+    margin: 0;
+    padding: 9px 12px;
+    border-left: 3px solid var(--wgp-border-strong);
+    border-radius: 0 var(--wgp-radius-sm) var(--wgp-radius-sm) 0;
+    background: var(--wgp-canvas);
+    color: var(--wgp-ink);
+    font-family: var(--wgp-serif);
+    font-size: 13.5px;
+    line-height: 1.5;
 }
 
 .wgp-utility-void-wrapper {
@@ -869,7 +1274,7 @@
     margin: 0;
     color: var(--wgp-muted);
     line-height: 1.55;
-    font-size: var(--teacher-body-size, 0.875rem);
+    font-size: 13.5px;
 }
 
 .wgp-modal-textarea {
@@ -879,13 +1284,12 @@
     border-radius: var(--wgp-radius-md);
     padding: 10px 12px;
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-body-size, 0.875rem);
+    font-size: 13.5px;
     line-height: 1.5;
     color: var(--wgp-ink);
     resize: vertical;
     background: #ffffff;
     box-sizing: border-box;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .wgp-modal-textarea:focus {
@@ -897,7 +1301,7 @@
 .wgp-modal-error {
     margin: 0;
     color: var(--wgp-red-ink);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 12.5px;
     font-weight: 600;
 }
 
@@ -910,21 +1314,21 @@
 }
 
 /* ============================================================================
-   VOID TASK BUTTON & AUDIT TRAIL (Warm Matte Component Styles)
+   VOID TASK BUTTON (Warm Matte Component Styles)
    ============================================================================ */
 
 .wgp-void-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-block-size: 32px;
-    padding: 0 11px;
+    gap: 5px;
+    min-block-size: 30px;
+    padding: 0 10px;
     border-radius: var(--wgp-radius-md);
     border: 1px solid rgba(154, 61, 52, 0.28);
     background: var(--wgp-surface);
     color: var(--wgp-red-ink);
     font-family: var(--wgp-sans);
-    font-size: 0.78rem;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease;
@@ -935,14 +1339,9 @@
     border-color: rgba(154, 61, 52, 0.44);
 }
 
-.wgp-void-trigger:focus-visible {
-    outline: 2px solid var(--wgp-accent);
-    outline-offset: 2px;
-}
-
 .wgp-void-card {
     inline-size: 100%;
-    padding: 12px 14px;
+    padding: 11px 13px;
     border-radius: var(--wgp-radius-lg);
     border: 1px solid rgba(154, 61, 52, 0.26);
     background: var(--wgp-surface);
@@ -968,13 +1367,13 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 12.5px;
     font-weight: 600;
     color: var(--wgp-red-ink);
 }
 
 .wgp-void-reason-text {
-    font-size: 0.75rem;
+    font-size: 12px;
     color: var(--wgp-muted);
     margin-block-start: 2px;
 }
@@ -990,13 +1389,9 @@
     background: var(--wgp-surface);
     color: var(--wgp-section-ink);
     font-family: var(--wgp-sans);
-    font-size: 0.75rem;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-}
-
-.wgp-void-undo-btn:hover {
-    background: var(--wgp-accent-soft);
 }
 
 .wgp-void-textarea {
@@ -1007,16 +1402,10 @@
     background: #ffffff;
     color: var(--wgp-ink);
     font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
+    font-size: 13px;
     line-height: 1.45;
     resize: vertical;
     box-sizing: border-box;
-}
-
-.wgp-void-textarea:focus {
-    outline: none;
-    border-color: var(--wgp-accent);
-    box-shadow: var(--wgp-shadow-focus);
 }
 
 .wgp-void-footer {
@@ -1028,7 +1417,7 @@
 }
 
 .wgp-void-counter {
-    font-size: 0.72rem;
+    font-size: 11.5px;
     color: var(--wgp-dim);
     font-variant-numeric: tabular-nums;
 }
@@ -1044,7 +1433,7 @@
     padding: 0 11px;
     border-radius: var(--wgp-radius-sm);
     font-family: var(--wgp-sans);
-    font-size: 0.75rem;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
 }
@@ -1053,10 +1442,6 @@
     border: 1px solid var(--wgp-border-strong);
     background: var(--wgp-surface);
     color: var(--wgp-ink);
-}
-
-.wgp-void-cancel-btn:hover {
-    background: var(--wgp-subtle);
 }
 
 .wgp-void-confirm-btn {
@@ -1070,148 +1455,22 @@
     cursor: not-allowed;
 }
 
-/* Grading Audit Trail */
-.wgp-audit-trail {
-    border-radius: var(--wgp-radius-lg);
-    border: 1px solid var(--wgp-border);
-    background: var(--wgp-surface);
-    overflow: hidden;
-}
-
-.wgp-audit-toggle {
-    inline-size: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    min-block-size: 40px;
-    padding: 8px 14px;
-    background: var(--wgp-canvas);
-    border: 0;
-    cursor: pointer;
-    font-family: var(--wgp-sans);
-    font-size: var(--teacher-meta-size, 0.8125rem);
-    font-weight: 600;
-    color: var(--wgp-heading);
-    transition: background-color 0.14s ease;
-}
-
-.wgp-audit-toggle:hover {
-    background: var(--wgp-subtle);
-}
-
-.wgp-audit-toggle:focus-visible {
-    outline: 2px solid var(--wgp-accent);
-    outline-offset: -2px;
-}
-
-.wgp-audit-toggle-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.wgp-audit-list {
-    padding: 8px 14px 12px;
-    border-block-start: 1px solid var(--wgp-border-soft);
-}
-
-.wgp-audit-entry {
-    padding: 10px 0;
-    border-block-end: 1px solid var(--wgp-border-soft);
-}
-
-.wgp-audit-entry:last-child {
-    border-block-end: 0;
-    padding-block-end: 2px;
-}
-
-.wgp-audit-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-    margin-block-end: 6px;
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-}
-
-.wgp-audit-time {
-    color: var(--wgp-muted);
-    font-weight: 500;
-}
-
-.wgp-audit-version {
-    color: var(--wgp-dim);
-}
-
-.wgp-audit-reason {
-    font-size: 0.78rem;
-    color: var(--wgp-muted);
-    background: var(--wgp-canvas);
-    border-inline-start: 2px solid var(--wgp-border-strong);
-    padding: 6px 10px;
-    border-radius: 0 var(--wgp-radius-sm) var(--wgp-radius-sm) 0;
-    margin-block-end: 8px;
-    font-style: italic;
-}
-
-.wgp-audit-table {
-    inline-size: 100%;
-    font-size: 0.75rem;
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
-}
-
-.wgp-audit-table th {
-    text-align: left;
-    padding: 3px 6px;
-    color: var(--wgp-dim);
-    font-weight: 600;
-    border-block-end: 1px solid var(--wgp-border-soft);
-}
-
-.wgp-audit-table th:last-child,
-.wgp-audit-table td:last-child {
-    text-align: right;
-}
-
-.wgp-audit-table td {
-    padding: 4px 6px;
-    color: var(--wgp-ink);
-}
-
-.wgp-audit-table td:last-child {
-    color: var(--wgp-heading);
-    font-weight: 600;
-}
-
-.wgp-audit-void-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-inline-start: 6px;
-    color: var(--wgp-red-ink);
-    font-size: 0.68rem;
-    font-weight: 600;
-}
-
 /* ============================================================================
-   RESPONSIVE BREAKPOINTS (1440 / 1280 / 1024 / 768 / 375 — 0px overflow)
+   RESPONSIVE BREAKPOINTS (1440 / 1280 / 1024 / 768 / 375 / 320 — 0px overflow)
    ============================================================================ */
 
 @media (max-width: 1180px) {
     .wgp-layout {
-        grid-template-columns: minmax(0, 1.15fr) minmax(320px, 390px);
+        grid-template-columns: minmax(0, 1.18fr) minmax(330px, 410px);
         gap: 18px;
-    }
-
-    .wgp-editor-card {
-        padding: 22px 24px;
     }
 }
 
 @media (max-width: 1023px) {
+    .wgp-connector-bridge {
+        display: none;
+    }
+
     .wgp-studio-bar-inner {
         flex-wrap: wrap;
         gap: 10px;
@@ -1234,8 +1493,11 @@
     }
 
     .wgp-editor-card {
-        min-block-size: 460px;
-        padding: 20px 22px;
+        min-block-size: 420px;
+    }
+
+    .wgp-comments-card {
+        max-block-size: 540px;
     }
 }
 
@@ -1259,7 +1521,7 @@
     }
 
     .wgp-studio-title {
-        font-size: 1.125rem;
+        font-size: 17px;
         max-inline-size: 100%;
     }
 
@@ -1280,14 +1542,12 @@
     .wgp-back-link,
     .wgp-task-tab,
     .wgp-panel-tab,
-    .wgp-void-trigger,
-    .wgp-audit-toggle {
+    .wgp-void-trigger {
         min-block-size: 44px;
     }
 
     .wgp-editor-card {
-        min-block-size: 360px;
-        padding: 14px 12px;
+        min-block-size: 340px;
     }
 
     .wgp-panel-tabs {
@@ -1320,6 +1580,21 @@
     }
 }
 
+@media (max-width: 480px) {
+    .wgp-panel-tabs {
+        gap: 2px;
+        padding: 3px;
+    }
+
+    .wgp-panel-tab {
+        flex: 1 1 0;
+        min-inline-size: 0;
+        padding: 0 5px;
+        font-size: 11.5px;
+        gap: 4px;
+    }
+}
+
 @media (pointer: coarse) {
     .wgp-back-link,
     .wgp-primary-btn,
@@ -1329,7 +1604,8 @@
     .wgp-task-tab,
     .wgp-panel-tab,
     .wgp-void-trigger,
-    .wgp-audit-toggle {
+    .wgp-utility-link,
+    .wgp-readiness-pill {
         min-block-size: 44px;
     }
 }

@@ -5,11 +5,12 @@ import { deleteDoc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, where,
 import {
     autoSubmitFromRTDB,
     createSubmission,
+    discardPrivateDraft,
     readCommittedWritingSubmission,
     getWritingSubmissionForGrading,
     materializeSubmissionResult,
     publishGrading,
-    updateGrading,
+    saveGradingDraft,
 } from './writingSubmissionService';
 
 const {
@@ -98,7 +99,13 @@ describe('writingSubmissionService', () => {
         mockResolveResultOwnership.mockReset();
         (auth as any).currentUser = null;
         (runFirestoreTransaction as any).mockImplementation(async (_db: any, callback: any) => callback({
-            get: async () => ({ exists: () => false }), set: setDoc,
+            get: async (refPath: string) => {
+                const mocked = await (getDoc as any)(refPath);
+                return mocked ?? { exists: () => false };
+            },
+            set: setDoc,
+            update: updateDoc,
+            delete: deleteDoc,
         }));
         (runTransaction as any).mockImplementation(async (_path: string, updater: (current: unknown) => unknown) => {
             const value = updater(null);
@@ -745,359 +752,193 @@ describe('writingSubmissionService', () => {
         );
     });
 
-    it('syncs grading through the normalized owner instead of raw teacher fallbacks', async () => {
-        mockResolveResultOwnership.mockResolvedValueOnce({
-            visibility: {
-                contextType: 'class_session',
-                sourceType: 'session',
-                sourceId: 'SESSION-3',
-                sourceNameSnapshot: 'Graded Writing',
-                visibilityOwnerTeacherId: 'teacher-2',
-                ownerResolutionSource: 'session.createdByUserId',
-                ownershipResolved: true,
-                unresolvedReason: null,
-                homeworkId: null,
-                sessionCode: 'SESSION-3',
-                courseId: null,
-                classId: null,
-                assignmentId: null,
+    it('preserves canonical Band 0.0 non-voided tasks and recomputes taskBand from criteriaScores on publish', async () => {
+        const submission = {
+            id: 'result-band-zero',
+            studentId: 'student-zero',
+            studentName: 'Student Zero',
+            context: { type: 'live-session', sessionCode: 'SESSION-3' },
+            testMeta: {
+                testId: 'test-zero',
+                testTitle: 'Full Writing Test',
+                format: 'full-test',
+                duration: 60,
             },
-            sourceLookupAttempted: true,
-            strongestKnownSourceClue: 'session:SESSION-3',
-        });
+            tasks: [
+                { taskNumber: 1, taskType: 'bar-chart', promptText: 'P1', wordMinimum: 150, essayText: 'blank', wordCount: 1, activeTimeSeconds: 10 },
+                { taskNumber: 2, taskType: 'opinion', promptText: 'P2', wordMinimum: 250, essayText: 'solid essay', wordCount: 250, activeTimeSeconds: 600 },
+            ],
+            submittedAt: 3000,
+            totalElapsedTimeSeconds: 610,
+            pasteAttemptCount: 0,
+            markingStatus: 'pending-review',
+            annotations: [],
+            auditTrail: [],
+        } as any;
+        const draft = {
+            submissionId: 'result-band-zero',
+            version: 1,
+            ownerTeacherId: 'teacher-2',
+            ownerTeacherName: 'Teacher Two',
+            basedOnPublishedVersion: 0,
+            createdAt: 100,
+            updatedAt: 200,
+            overallSummary: '<p>Overall</p>',
+            perTask: {
+                1: {
+                    taskNumber: 1,
+                    markedContent: null,
+                    comments: [],
+                    corrections: [],
+                    isVoided: false,
+                    criteriaScores: { TA: 0, CC: 0, LR: 0, GRA: 0 },
+                    taskBand: 9, // stale client value must be ignored and recomputed to 0
+                    taskSummary: '<p>Off topic</p>',
+                    perCriteriaFeedback: { TA: '', CC: '', LR: '', GRA: '' },
+                },
+                2: {
+                    taskNumber: 2,
+                    markedContent: null,
+                    comments: [],
+                    corrections: [],
+                    isVoided: false,
+                    criteriaScores: { TR: 6, CC: 6, LR: 6, GRA: 6 },
+                    taskBand: 0, // stale client value must be recomputed to 6
+                    taskSummary: '<p>Good essay</p>',
+                    perCriteriaFeedback: { TR: '', CC: '', LR: '', GRA: '' },
+                },
+            },
+        } as any;
 
-        (getDoc as any).mockResolvedValue({
-            exists: () => true,
-            data: () => ({
-                id: 'result-3',
-                studentId: 'student-3',
-                studentName: 'Student Three',
-                context: {
-                    type: 'live-session',
-                    sessionCode: 'SESSION-3',
-                },
-                testMeta: {
-                    testId: 'test-3',
-                    testTitle: 'Graded Writing',
-                    format: 'full-test',
-                    duration: 60,
-                },
-                tasks: [],
-                submittedAt: 3000,
-                totalElapsedTimeSeconds: 120,
-                pasteAttemptCount: 0,
-                markingStatus: 'pending-review',
-                annotations: [],
-                auditTrail: [],
-            }),
+        (getDoc as any).mockImplementation((refPath: string) => {
+            if (refPath.includes('writing_submissions')) {
+                return Promise.resolve({ exists: () => true, data: () => submission });
+            }
+            return Promise.resolve({ exists: () => true, data: () => draft });
         });
         (get as any).mockImplementation((path: string) => {
-            if (path === 'test_results/result-3') {
+            if (path === 'test_results/result-band-zero') {
                 return Promise.resolve({
                     exists: () => true,
                     val: () => ({
-                        resultId: 'result-3',
-                        studentId: 'student-3',
-                        teacherId: 'legacy-teacher',
+                        resultId: 'result-band-zero',
+                        studentId: 'student-zero',
                         sessionCode: 'SESSION-3',
-                        testTitle: 'Graded Writing',
+                        testTitle: 'Full Writing Test',
                         testType: 'test',
                         testSkill: 'writing',
                         submittedAt: 3000,
-                        timeElapsed: 120,
+                        timeElapsed: 610,
                         createdAt: 3000,
                     }),
                 });
             }
-
-            if (path === 'game_sessions/SESSION-3') {
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => ({
-                        createdByUserId: 'teacher-2',
-                        title: 'Writing Session',
-                    }),
-                });
-            }
-
             return Promise.resolve({ exists: () => false, val: () => null });
         });
 
-        await updateGrading(
-            'result-3',
-            {
-                teacherId: 'grader-1',
-                teacherName: 'Grader One',
-                gradedAt: 4000,
-                overallBand: 7,
-                perTask: [],
-                feedback: {
-                    overall: 'Good',
-                    perCriteria: {
-                        CC: 'cc',
-                        LR: 'lr',
-                        GRA: 'gra',
-                    },
-                },
-            } as any,
-            []
-        );
+        const res = await publishGrading('result-band-zero', draft, {
+            expectedDraftVersion: 1,
+            expectedPublishedVersion: 0,
+            skipNotification: true,
+        });
 
-        const canonicalWrite = getSetCall(0)[1];
-        const indexUpdates = getUpdatePayload(0);
-        expect(indexUpdates['test_results_by_teacher/teacher-2/result-3']).toEqual(
+        expect(res.success).toBe(true);
+        // Weighted: Task 1 (0.0 * 1/3) + Task 2 (6.0 * 2/3) = 4.0 (NOT 6.0 from dropping Band 0.0!)
+        expect(res.data?.overallBand).toBe(4);
+        expect(res.data?.perTask[1]?.taskBand).toBe(0);
+        expect(res.data?.perTask[2]?.taskBand).toBe(6);
+
+        // Updates existing test_results row via child-level update(), NOT root set()
+        expect(set).not.toHaveBeenCalledWith('test_results/result-band-zero', expect.anything());
+        expect(update).toHaveBeenCalledWith(
+            'test_results/result-band-zero',
             expect.objectContaining({
-                resultId: 'result-3',
-                studentId: 'student-3',
-            })
-        );
-        expect(indexUpdates['test_results_by_teacher/grader-1/result-3']).toBeUndefined();
-        expect(canonicalWrite).toEqual(
-            expect.objectContaining({
-                bandScore: 7,
-                feedbackUpdatedBy: 'grader-1',
-                visibility: expect.objectContaining({
-                    visibilityOwnerTeacherId: 'teacher-2',
-                    ownershipResolved: true,
-                }),
+                bandScore: 4,
+                markingStatus: 'graded',
+                feedbackUpdatedBy: 'teacher-2',
             })
         );
     });
 
-    it('rebuilds the RTDB result record when teachers cannot read the canonical row during final submit', async () => {
-        (getDoc as any).mockResolvedValue({
-            exists: () => true,
-            data: () => ({
-                id: 'result-missing',
-                studentId: 'student-missing',
-                studentName: 'Student Missing',
-                context: {
-                    type: 'live-session',
-                    sessionCode: 'SESSION-MISSING',
-                },
-                testMeta: {
-                    testId: 'test-missing',
-                    testTitle: 'Missing Result Writing',
-                    format: 'task1-only',
-                    duration: 45,
-                },
-                tasks: [],
-                submittedAt: 5000,
-                totalElapsedTimeSeconds: 150,
-                pasteAttemptCount: 0,
-                markingStatus: 'pending-review',
-                annotations: [],
-                auditTrail: [],
-            }),
-        });
-        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        (get as any).mockImplementation((path: string) => {
-            if (path === 'test_results/result-missing') {
-                return Promise.reject(new Error('Permission denied'));
-            }
+    it('rejects first-save draft conflict when expectedDraftVersion is null and a server draft exists', async () => {
+        const submission = { id: 'sub-conflict', markingStatus: 'pending-review', tasks: [], testMeta: { format: 'task1-only' } } as any;
+        const existingDraft = { submissionId: 'sub-conflict', version: 2, ownerTeacherId: 'teacher-1', perTask: {} } as any;
 
-            if (path === 'game_sessions/SESSION-MISSING') {
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => ({
-                        createdByUserId: 'teacher-1',
-                        linkedClassId: 'class-missing',
-                        courseId: 'course-missing',
-                        moduleId: 'module-missing',
-                    }),
-                });
+        (getDoc as any).mockImplementation((refPath: string) => {
+            if (refPath.includes('writing_submissions')) {
+                return Promise.resolve({ exists: () => true, data: () => submission });
             }
-
-            return Promise.resolve({ exists: () => false, val: () => null });
+            return Promise.resolve({ exists: () => true, data: () => existingDraft });
         });
 
-        const result = await updateGrading(
-            'result-missing',
-            {
-                teacherId: 'teacher-1',
-                teacherName: 'Teacher One',
-                gradedAt: 6000,
-                overallBand: 6.5,
-                perTask: [],
-                feedback: {
-                    overall: 'Recovered from missing RTDB row',
-                    perCriteria: {
-                        CC: 'cc',
-                        LR: 'lr',
-                        GRA: 'gra',
-                    },
-                },
-            } as any,
-            []
-        );
+        const res = await saveGradingDraft('sub-conflict', existingDraft, {
+            expectedDraftVersion: null,
+            expectedPublishedVersion: 0,
+        });
 
-        expect(result).toEqual({ success: true });
-        expect(warnSpy).toHaveBeenCalledWith(
-            expect.stringContaining('Existing RTDB result row unreadable during grading sync'),
-            expect.any(Error)
-        );
-
-        const canonicalWrite = getSetCall(0)[1];
-        const indexUpdates = getUpdatePayload(0);
-        expect(canonicalWrite).toEqual(
-            expect.objectContaining({
-                resultId: 'result-missing',
-                studentId: 'student-missing',
-                bandScore: 6.5,
-                markingStatus: 'graded',
-                feedbackUpdatedBy: 'teacher-1',
-                context: expect.objectContaining({
-                    type: 'class_session',
-                    sessionCode: 'SESSION-MISSING',
-                }),
-            })
-        );
-        expect(indexUpdates['test_results_by_teacher/teacher-1/result-missing']).toEqual(
-            expect.objectContaining({
-                resultId: 'result-missing',
-                studentId: 'student-missing',
-                markingStatus: 'graded',
-            })
-        );
-        expect(indexUpdates['test_results_by_session/SESSION-MISSING/result-missing']).toEqual(
-            expect.objectContaining({
-                resultId: 'result-missing',
-                studentId: 'student-missing',
-                markingStatus: 'graded',
-            })
-        );
-
-        warnSpy.mockRestore();
+        expect(res.success).toBe(false);
+        expect(res.error).toContain('newer grading draft');
+        expect(setDoc).not.toHaveBeenCalled();
     });
 
-    it('marks linked homework attempts as graded after final writing grading', async () => {
-        (getDoc as any).mockResolvedValue({
-            exists: () => true,
-            data: () => ({
-                id: 'result-homework',
-                studentId: 'student-homework',
-                studentName: 'Student Homework',
-                context: {
-                    type: 'homework',
-                    homeworkId: 'homework-1',
-                    homeworkSubmissionId: 'homework-submission-1',
+    it('rejects publishing a voided task when voidReason is empty and discards private drafts transactionally', async () => {
+        const submission = {
+            id: 'sub-void',
+            studentId: 'student-1',
+            studentName: 'Student',
+            context: { type: 'solo-practice' },
+            testMeta: { testId: 't1', testTitle: 'T', format: 'task1-only', duration: 20 },
+            tasks: [{ taskNumber: 1, taskType: 'bar-chart', promptText: 'P', wordMinimum: 150, essayText: 'x', wordCount: 1, activeTimeSeconds: 1 }],
+            submittedAt: 100,
+            totalElapsedTimeSeconds: 1,
+            pasteAttemptCount: 0,
+            markingStatus: 'pending-review',
+            annotations: [],
+            auditTrail: [],
+        } as any;
+        const draft = {
+            submissionId: 'sub-void',
+            version: 1,
+            ownerTeacherId: 'teacher-1',
+            ownerTeacherName: 'Teacher',
+            basedOnPublishedVersion: 0,
+            createdAt: 100,
+            updatedAt: 200,
+            overallSummary: '',
+            perTask: {
+                1: {
+                    taskNumber: 1,
+                    markedContent: null,
+                    comments: [],
+                    corrections: [],
+                    isVoided: true,
+                    voidReason: '   ',
+                    criteriaScores: {},
+                    taskBand: null,
+                    taskSummary: '',
+                    perCriteriaFeedback: { CC: '', LR: '', GRA: '' },
                 },
-                testMeta: {
-                    testId: 'test-homework',
-                    testTitle: 'Homework Writing',
-                    format: 'task1-only',
-                    duration: 45,
-                },
-                tasks: [
-                    {
-                        taskNumber: 1,
-                        taskType: 'bar-chart',
-                        promptText: 'Prompt',
-                        wordMinimum: 150,
-                        essayText: 'Homework essay',
-                        wordCount: 2,
-                        activeTimeSeconds: 90,
-                    },
-                ],
-                submittedAt: 7000,
-                totalElapsedTimeSeconds: 180,
-                pasteAttemptCount: 0,
-                markingStatus: 'pending-review',
-                annotations: [],
-                auditTrail: [],
-            }),
-        });
-        (get as any).mockResolvedValue({ exists: () => false, val: () => null });
+            },
+        } as any;
 
-        const result = await updateGrading(
-            'result-homework',
-            {
-                teacherId: 'grader-2',
-                teacherName: 'Grader Two',
-                gradedAt: 8000,
-                overallBand: 6.5,
-                perTask: [],
-                feedback: {
-                    overall: 'Reviewed',
-                    perCriteria: {
-                        CC: 'cc',
-                        LR: 'lr',
-                        GRA: 'gra',
-                    },
-                },
-            } as any,
-            [],
-            { markingStatus: 'graded' }
-        );
-
-        expect(result).toEqual({ success: true });
-        expect(mockMarkHomeworkSubmissionGraded).toHaveBeenCalledWith(
-            'homework-submission-1',
-            { bandScore: 6.5 }
-        );
-    });
-
-    it('keeps draft grading pending and skips canonical result sync until final submit', async () => {
-        (getDoc as any).mockResolvedValue({
-            exists: () => true,
-            data: () => ({
-                id: 'result-draft',
-                studentId: 'student-draft',
-                studentName: 'Student Draft',
-                context: {
-                    type: 'live-session',
-                    sessionCode: 'SESSION-DRAFT',
-                },
-                testMeta: {
-                    testId: 'test-draft',
-                    testTitle: 'Draft Writing',
-                    format: 'task1-only',
-                    duration: 60,
-                },
-                tasks: [],
-                submittedAt: 3500,
-                totalElapsedTimeSeconds: 120,
-                pasteAttemptCount: 0,
-                markingStatus: 'pending-review',
-                annotations: [],
-                auditTrail: [],
-            }),
-        });
-
-        const result = await updateGrading(
-            'result-draft',
-            {
-                teacherId: 'grader-1',
-                teacherName: 'Grader One',
-                gradedAt: 4500,
-                overallBand: 6,
-                perTask: [],
-                feedback: {
-                    overall: 'Draft feedback',
-                    perCriteria: {
-                        CC: 'cc',
-                        LR: 'lr',
-                        GRA: 'gra',
-                    },
-                },
-            } as any,
-            [],
-            {
-                markingStatus: 'pending-review',
+        (getDoc as any).mockImplementation((refPath: string) => {
+            if (refPath.includes('writing_submissions')) {
+                return Promise.resolve({ exists: () => true, data: () => submission });
             }
-        );
+            return Promise.resolve({ exists: () => true, data: () => draft });
+        });
 
-        expect(result).toEqual({ success: true });
-        expect(updateDoc).toHaveBeenCalledWith(
-            'writing_submissions/result-draft',
-            expect.objectContaining({
-                markingStatus: 'pending-review',
-                grading: expect.objectContaining({
-                    overallBand: 6,
-                }),
-            })
-        );
-        expect(update).not.toHaveBeenCalled();
+        const pubRes = await publishGrading('sub-void', draft, { expectedDraftVersion: 1, expectedPublishedVersion: 0, skipNotification: true });
+        expect(pubRes.success).toBe(false);
+        expect(pubRes.error).toContain('void reason');
+
+        const discardRes = await discardPrivateDraft('sub-void', {
+            actorTeacherId: 'teacher-2',
+            actorTeacherName: 'Teacher Two',
+            reason: 'Take over abandoned draft',
+        });
+        expect(discardRes.success).toBe(true);
+        expect(deleteDoc).toHaveBeenCalledWith('writing_grading_drafts/sub-void');
     });
 
     it('auto-submits writing results through the same canonical materialization path', async () => {
@@ -1689,9 +1530,9 @@ describe('writingSubmissionService', () => {
             recipientId: 'student-1',
             operationKey: 'writing-graded:submission-1:1',
             type: 'success',
-            title: '\uD83D\uDCCA Writing Graded',
+            title: 'Writing Graded',
             message: 'Teacher One has graded your essay "IELTS Writing". Overall Band: 6.0',
-            link: '/student/academic-record',
+            link: '/result/submission-1',
         });
         const compatibilityProjectionCall = (updateDoc as any).mock.calls.find(([_refPath, payload]: [string, any]) => Array.isArray(payload?.annotations));
         expect(compatibilityProjectionCall?.[1]?.annotations).toEqual([

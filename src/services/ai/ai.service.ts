@@ -165,6 +165,7 @@ export interface WritingSuggestionFinding {
 
 export interface WritingSuggestionBatchRequest {
   taskPrompt: string;
+  taskType?: string;
   essay: {
     taskNumber: 1 | 2;
     paragraphs: WritingSuggestionParagraphInput[];
@@ -177,7 +178,7 @@ export interface WritingSuggestionBatchRequest {
 export interface WritingSuggestionBatchResponse {
   findings: WritingSuggestionFinding[];
   hasMorePotential: boolean;
-  provider: 'gemini' | 'groq';
+  provider: 'gemini' | 'groq' | 'workers-ai';
   model: string;
   rawPrompt: string;
   rawResponse: string;

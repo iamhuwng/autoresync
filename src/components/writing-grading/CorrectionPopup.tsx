@@ -1,43 +1,32 @@
 /**
- * CorrectionPopup — Inline popup for entering correction text
+ * CorrectionPopup — Compact Inline Popup for Entering Correction Text
  *
- * Appears near the selected text when the teacher clicks "Correction" in the
- * toolbar or BubbleMenu. Contains a text input labeled "Correct to:", an Apply
- * button, and a close button.
+ * Compact by default: preview + replacement input + Apply/Save + collapsible
+ * "+ Add explanatory comment" disclosure with 1-click category pills.
  *
  * Interaction:
- * - Enter submits the correction
- * - Escape dismisses without applying
- * - Click outside dismisses without applying
- * - Apply button creates a correctionMark on the selected text
- *
- * @see specs/grading-editor-redesign FR-9, FR-10
- * @module components/writing-grading/CorrectionPopup
+ * - Enter (in replacement input) or Ctrl/Cmd+Enter (anywhere) submits
+ * - Escape anywhere inside the popup (including comment textarea) dismisses
+ * - Click outside or scrolling the essay dismisses cleanly
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { IconX } from '@tabler/icons-react';
+import { IconMessagePlus, IconTrash, IconX } from '@tabler/icons-react';
+import { COMMENT_CATEGORIES, type CommentCategoryId } from '../../types/ielts-writing.types';
+import { clampOverlayToViewport } from './annotationOverlayPosition';
 import './CorrectionPopup.css';
 
 export interface CorrectionPopupProps {
-    /** Whether the popup is visible */
     isOpen: boolean;
-    /** The original selected text being corrected */
     selectedText: string;
-    /** Existing correction text when editing */
     initialValue?: string;
-    /** Position relative to the editor container */
     position: { top: number; left: number };
-    /** Popup mode */
     mode?: 'create' | 'edit';
-    /** Optional message shown when comment creation is unavailable for this range */
+    taskNumber?: 1 | 2;
     commentDisabledReason?: string | null;
-    /** Called with correction text and optional comment text when the teacher submits */
-    onApply: (correctionText: string, commentText: string) => void;
-    /** Called when the correction should be removed */
+    onApply: (correctionText: string, commentText: string, commentCategoryId?: CommentCategoryId) => void;
     onDelete?: () => void;
-    /** Called when the popup is dismissed without applying */
     onDismiss: () => void;
 }
 
@@ -47,6 +36,7 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
     initialValue = '',
     position,
     mode = 'create',
+    taskNumber = 1,
     commentDisabledReason = null,
     onApply,
     onDelete,
@@ -54,24 +44,46 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
 }) => {
     const [correctionText, setCorrectionText] = useState('');
     const [commentText, setCommentText] = useState('');
+    const [showCommentComposer, setShowCommentComposer] = useState(false);
+    const [commentCategoryId, setCommentCategoryId] = useState<CommentCategoryId>('gra');
+    const [clampedPos, setClampedPos] = useState(position);
     const inputRef = useRef<HTMLInputElement>(null);
+    const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
     const popupRef = useRef<HTMLDivElement>(null);
     const portalRoot = typeof document !== 'undefined' ? document.body : null;
-    const fixedPosition = getClampedPopupPosition(position);
 
-    // Focus input when popup opens
+    const categoryOptions = useMemo(() => [
+        taskNumber === 1 ? COMMENT_CATEGORIES.ta : COMMENT_CATEGORIES.tr,
+        COMMENT_CATEGORIES.cc,
+        COMMENT_CATEGORIES.lr,
+        COMMENT_CATEGORIES.gra,
+        COMMENT_CATEGORIES.uncategorized,
+    ], [taskNumber]);
+
     useEffect(() => {
         if (isOpen) {
             setCorrectionText(initialValue.trimEnd());
             setCommentText('');
-            // Small delay to ensure DOM is rendered
+            setShowCommentComposer(false);
+            setCommentCategoryId('gra');
+            setClampedPos(position);
             requestAnimationFrame(() => {
                 inputRef.current?.focus();
+                inputRef.current?.select();
             });
         }
-    }, [initialValue, isOpen]);
+    }, [initialValue, isOpen, position]);
 
-    // Click outside to dismiss
+    // Measure actual DOM dimensions for exact viewport clamping (no hardcoded 360px guess)
+    useLayoutEffect(() => {
+        if (!isOpen || !popupRef.current) return;
+        const rect = popupRef.current.getBoundingClientRect();
+        const width = rect.width || 350;
+        const height = rect.height || 168;
+        setClampedPos(clampOverlayToViewport(position, { width, height }, 12));
+    }, [isOpen, position, showCommentComposer, commentDisabledReason, mode]);
+
+    // Click outside + scroll dismiss
     useEffect(() => {
         if (!isOpen) return;
 
@@ -81,36 +93,45 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
             }
         };
 
-        // Delay listener to avoid catching the click that opened the popup
+        const handleScrollDismiss = (e: Event) => {
+            if (popupRef.current && popupRef.current.contains(e.target as Node)) {
+                return;
+            }
+            onDismiss();
+        };
+
         const timer = setTimeout(() => {
             document.addEventListener('mousedown', handleClickOutside);
+            window.addEventListener('scroll', handleScrollDismiss, true);
         }, 50);
 
         return () => {
             clearTimeout(timer);
             document.removeEventListener('mousedown', handleClickOutside);
+            window.removeEventListener('scroll', handleScrollDismiss, true);
         };
     }, [isOpen, onDismiss]);
 
-    // Handle keyboard
-    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            if (correctionText.trim()) {
-                onApply(correctionText.trim(), commentText.trim());
-            }
-        }
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            onDismiss();
-        }
-    }, [commentText, correctionText, onApply, onDismiss]);
-
     const handleApply = useCallback(() => {
         if (correctionText.trim()) {
-            onApply(correctionText.trim(), commentText.trim());
+            onApply(correctionText.trim(), commentText.trim(), commentCategoryId);
         }
-    }, [commentText, correctionText, onApply]);
+    }, [commentCategoryId, commentText, correctionText, onApply]);
+
+    const handlePopupKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            handleApply();
+        }
+    }, [handleApply]);
+
+    const handleInputKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleApply();
+        }
+    }, [handleApply]);
 
     if (!isOpen) return null;
 
@@ -118,15 +139,19 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
         <div
             ref={popupRef}
             className="correction-popup"
+            role="dialog"
+            aria-label={mode === 'edit' ? 'Edit correction' : 'Add correction'}
             style={{
-                top: fixedPosition.top,
-                left: fixedPosition.left,
+                top: clampedPos.top,
+                left: clampedPos.left,
             }}
             id="correction-popup"
+            onKeyDown={handlePopupKeyDown}
         >
-            {/* Header with selected text preview */}
             <div className="correction-popup-header">
-                <span className="correction-popup-label">Correct to:</span>
+                <span className="correction-popup-label">
+                    {mode === 'edit' ? 'Edit Correction' : 'Correct To'}
+                </span>
                 <button
                     type="button"
                     className="correction-popup-close"
@@ -139,18 +164,16 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
                 </button>
             </div>
 
-            {/* Selected text preview (struck through) */}
             <div className="correction-popup-preview" id="correction-popup-preview">
                 <span className="correction-preview-original">{selectedText}</span>
                 {correctionText && (
                     <>
-                        <span className="correction-preview-arrow"> → </span>
+                        <span className="correction-preview-arrow"> &rarr; </span>
                         <span className="correction-preview-new">{correctionText}</span>
                     </>
                 )}
             </div>
 
-            {/* Input + Apply */}
             <div className="correction-popup-input-row">
                 <input
                     ref={inputRef}
@@ -158,11 +181,11 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
                     className="correction-popup-input"
                     value={correctionText}
                     onChange={(e) => setCorrectionText(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Type correction…"
+                    onKeyDown={handleInputKeyDown}
+                    placeholder="Type replacement..."
                     id="correction-popup-input"
                     autoComplete="off"
-                    spellCheck={false}
+                    spellCheck={true}
                 />
                 <button
                     type="button"
@@ -175,34 +198,92 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
                 </button>
             </div>
 
-            <div className="correction-popup-comment-block">
-                <label className="correction-popup-comment-label" htmlFor="correction-popup-comment">
-                    Optional comment on the selected text
-                </label>
-                {commentDisabledReason ? (
-                    <div className="correction-popup-comment-note">{commentDisabledReason}</div>
-                ) : (
+            {commentDisabledReason ? (
+                <div className="correction-popup-comment-note">{commentDisabledReason}</div>
+            ) : !showCommentComposer ? (
+                <div className="correction-popup-footer-bar">
+                    <button
+                        type="button"
+                        className="correction-popup-add-comment-toggle"
+                        onClick={() => {
+                            setShowCommentComposer(true);
+                            requestAnimationFrame(() => commentTextareaRef.current?.focus());
+                        }}
+                    >
+                        <IconMessagePlus size={14} stroke={1.9} aria-hidden="true" />
+                        <span>Add explanatory comment</span>
+                    </button>
+                    {mode === 'edit' && onDelete && (
+                        <button
+                            className="correction-popup-delete"
+                            onClick={onDelete}
+                            type="button"
+                            id="correction-popup-delete"
+                        >
+                            <IconTrash size={13} stroke={1.9} aria-hidden="true" />
+                            <span>Delete</span>
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <div className="correction-popup-comment-block">
+                    <div className="correction-popup-comment-header">
+                        <label className="correction-popup-comment-label" htmlFor="correction-popup-comment">
+                            Explanatory comment
+                        </label>
+                        <button
+                            type="button"
+                            className="correction-popup-comment-hide"
+                            onClick={() => {
+                                setCommentText('');
+                                setShowCommentComposer(false);
+                            }}
+                        >
+                            Remove note
+                        </button>
+                    </div>
+                    <div className="correction-popup-category-pills" role="group" aria-label="Comment category">
+                        {categoryOptions.map((cat) => (
+                            <button
+                                key={cat.id}
+                                type="button"
+                                className={`correction-popup-cat-pill ${commentCategoryId === cat.id ? 'is-selected' : ''}`}
+                                aria-pressed={commentCategoryId === cat.id}
+                                onClick={() => setCommentCategoryId(cat.id)}
+                            >
+                                <span
+                                    className="correction-popup-cat-dot"
+                                    style={{ backgroundColor: cat.color }}
+                                    aria-hidden="true"
+                                />
+                                <span>{cat.label}</span>
+                            </button>
+                        ))}
+                    </div>
                     <textarea
+                        ref={commentTextareaRef}
                         id="correction-popup-comment"
                         className="correction-popup-comment-input"
                         value={commentText}
                         onChange={(event) => setCommentText(event.target.value)}
-                        placeholder="Add a comment anchored to this selected text..."
-                        rows={4}
+                        placeholder="Explain why this change improves the essay..."
+                        rows={3}
+                        spellCheck={true}
                     />
-                )}
-            </div>
-
-            {mode === 'edit' && onDelete && (
-                <div className="correction-popup-actions">
-                    <button
-                        className="correction-popup-delete"
-                        onClick={onDelete}
-                        type="button"
-                        id="correction-popup-delete"
-                    >
-                        Delete Correction
-                    </button>
+                    <div className="correction-popup-footer-bar">
+                        <span className="correction-popup-shortcut-hint">Ctrl+Enter to save · Esc to close</span>
+                        {mode === 'edit' && onDelete && (
+                            <button
+                                className="correction-popup-delete"
+                                onClick={onDelete}
+                                type="button"
+                                id="correction-popup-delete"
+                            >
+                                <IconTrash size={13} stroke={1.9} aria-hidden="true" />
+                                <span>Delete</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
         </div>
@@ -210,22 +291,5 @@ const CorrectionPopup: React.FC<CorrectionPopupProps> = ({
 
     return portalRoot ? createPortal(popup, portalRoot) : popup;
 };
-
-function getClampedPopupPosition(position: { top: number; left: number }) {
-    if (typeof window === 'undefined') {
-        return position;
-    }
-
-    const popupWidth = Math.min(380, window.innerWidth - 24);
-    const popupHeight = 360;
-    const margin = 12;
-    const maxLeft = Math.max(margin, window.innerWidth - popupWidth - margin);
-    const maxTop = Math.max(margin, window.innerHeight - popupHeight - margin);
-
-    return {
-        top: Math.min(Math.max(position.top, margin), maxTop),
-        left: Math.min(Math.max(position.left, margin), maxLeft),
-    };
-}
 
 export default CorrectionPopup;

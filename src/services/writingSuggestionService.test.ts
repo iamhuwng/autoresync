@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDoc, setDoc } from 'firebase/firestore';
 import { runWritingSuggestions } from './ai-port';
 import {
+    createWritingSuggestionEssayHash,
     getOrCreateWritingSuggestionCache,
     inferTask1SuggestionType,
     normalizeSuggestionTaskResult,
@@ -24,6 +25,7 @@ vi.mock('firebase/firestore', () => ({
     doc: vi.fn((...segments: string[]) => segments.join('/')),
     getDoc: vi.fn(),
     setDoc: vi.fn(),
+    Timestamp: { fromMillis: vi.fn((ms: number) => ({ toMillis: () => ms })) },
 }));
 
 vi.mock('./draftCloudService', () => ({
@@ -112,7 +114,7 @@ function createReadyCache(): WritingSuggestionCacheDoc {
         perTask: {
             1: normalized.taskResult,
         },
-        generatedFromEssayHashByTask: { 1: createEssayHashForTest(createTask().essayText) },
+        generatedFromEssayHashByTask: { 1: createWritingSuggestionEssayHash(createTask().essayText) },
         reviewStateByTask: {
             1: {
                 [suggestion.reviewKey]: 'pending',
@@ -436,5 +438,104 @@ describe('writingSuggestionService', () => {
             kind: 'comment',
             replacementText: undefined,
         });
+    });
+
+    it('handles abbreviations in sentence segmentation and word-boundary anchor matching for short tokens', () => {
+        const essay = 'This is e.g. a very clear chart.\r\n\r\nDr. Smith noted this is rising.';
+        const sentences = segmentEssayIntoSentences(essay);
+        expect(sentences).toHaveLength(2);
+        expect(sentences[0]?.text).toBe('This is e.g. a very clear chart.');
+        expect(sentences[1]?.text).toBe('Dr. Smith noted this is rising.');
+
+        // "is" appears inside "This" AND as a standalone word "is" — word-boundary matching resolves cleanly!
+        const range = resolveSuggestionAnchor(sentences, 0, 'is');
+        expect(range).toEqual({ from: 5, to: 7 });
+        expect(essay.slice(range!.from, range!.to)).toBe('is');
+    });
+
+    it('clears prior task findings on Force Regenerate and generates compact Firestore-safe reviewKeys', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => true,
+            data: () => createReadyCache(),
+        } as any);
+        vi.mocked(runWritingSuggestions).mockResolvedValue({
+            ok: true,
+            data: {
+                findings: [
+                    {
+                        sentenceIndex: 1,
+                        anchorText: 'increase',
+                        title: 'Singular verb',
+                        reason: 'Use singular form.',
+                        focus: 'grammar',
+                        kind: 'correction',
+                        issueFamily: 'agreement',
+                        replacementText: 'increases',
+                        confidence: 95,
+                    },
+                ],
+                hasMorePotential: false,
+            },
+            meta: { provider: 'gemini', model: 'gemini/gemini-3.5-flash-lite', attempts: [], taskVersion: 2 },
+            text: '{}',
+        } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask()]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-force',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) throw new Error('expected result');
+        const corrections = result.data.perTask[1]!.grammar.corrections;
+        // Stale finding ('show') was cleared, only new finding ('increase') exists!
+        expect(corrections).toHaveLength(1);
+        expect(corrections[0]?.anchorText).toBe('increase');
+        expect(corrections[0]?.reviewKey.length).toBeLessThanOrEqual(32);
+        expect(corrections[0]?.reviewKey).not.toContain('.');
+    });
+
+    it('marks run as failed (not incomplete) when combined and all 4 split quadrants fail', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => false,
+            data: () => undefined,
+        } as any);
+        vi.mocked(runWritingSuggestions).mockResolvedValue({
+            ok: false,
+            error: 'unavailable',
+            message: 'Gateway unavailable',
+            meta: { attempts: [] },
+        } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask()]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-fail',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) throw new Error('expected result');
+        expect(result.data.runStateByTask?.[1]?.status).toBe('failed');
+        expect(result.data.status).toBe('failed');
+    });
+
+    it('short-circuits empty essays without invoking AI gateway', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => false,
+            data: () => undefined,
+        } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask({ essayText: '   ' })]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-empty',
+        });
+
+        expect(result.success).toBe(true);
+        expect(runWritingSuggestions).not.toHaveBeenCalled();
     });
 });

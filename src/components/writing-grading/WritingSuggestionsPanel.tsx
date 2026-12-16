@@ -1,4 +1,6 @@
 import React from 'react';
+import { IconRefresh, IconSparkles } from '@tabler/icons-react';
+import { isWritingSuggestionRunLeaseActive } from '../../utils/writingSuggestionLease';
 import type {
     WritingSuggestionCacheDoc,
     WritingSuggestionItem,
@@ -10,12 +12,15 @@ import './WritingSuggestionsPanel.css';
 interface WritingSuggestionsPanelProps {
     cache: WritingSuggestionCacheDoc | null;
     taskNumber: 1 | 2;
+    checkingCache?: boolean;
     loading: boolean;
     reloading: boolean;
     runState?: WritingSuggestionTaskRunState | null;
     canApprove: boolean;
     canGenerateMore: boolean;
     approvalBlockedReason?: string | null;
+    /** Triggered for first-time on-demand generation when uncached */
+    onGenerate?: () => void;
     onReload: () => void;
     onGenerateMore: () => void;
     onOpenReview: () => void;
@@ -38,82 +43,41 @@ function getTaskSuggestions(taskResult: WritingSuggestionTaskResult): WritingSug
     ];
 }
 
-function SuggestionHeader({
-    message,
-    secondaryMessage,
-    onReload,
-    onGenerateMore,
-    onOpenReview,
-    reloadLabel,
-    reloadDisabled,
-    generateMoreDisabled,
-    showGenerateMore,
-    openDisabled,
-}: {
-    message: string;
-    secondaryMessage?: string | null;
-    onReload: () => void;
-    onGenerateMore: () => void;
-    onOpenReview: () => void;
-    reloadLabel: string;
-    reloadDisabled: boolean;
-    generateMoreDisabled: boolean;
-    showGenerateMore: boolean;
-    openDisabled: boolean;
-}) {
-    return (
-        <>
-            <div className="wsp-header">
-                <div className="wsp-eyebrow">Suggestions</div>
-                <p className="wsp-status-copy">{message}</p>
-                {secondaryMessage && <p className="wsp-status-copy wsp-status-copy--secondary">{secondaryMessage}</p>}
-            </div>
-
-            <div className="wsp-toolbar-actions">
-                <button
-                    type="button"
-                    className="wsp-secondary-btn"
-                    onClick={onReload}
-                    disabled={reloadDisabled}
-                >
-                    {reloadLabel}
-                </button>
-                {showGenerateMore && (
-                    <button
-                        type="button"
-                        className="wsp-secondary-btn"
-                        onClick={onGenerateMore}
-                        disabled={generateMoreDisabled}
-                    >
-                        Generate More
-                    </button>
-                )}
-                <button
-                    type="button"
-                    className="wsp-primary-btn"
-                    onClick={onOpenReview}
-                    disabled={openDisabled}
-                >
-                    Open Review
-                </button>
-            </div>
-        </>
-    );
+function formatFriendlyPhase(phase?: string): string {
+    switch (phase) {
+        case 'combined-scan':
+            return 'Scanning grammar and vocabulary';
+        case 'split-retry':
+            return 'Running detailed category scan';
+        case 'split-grammar-correction':
+            return 'Checking grammar corrections';
+        case 'split-grammar-improvement':
+            return 'Checking grammar guidance';
+        case 'split-vocabulary-correction':
+            return 'Checking lexical corrections';
+        case 'split-vocabulary-improvement':
+            return 'Checking lexical expression';
+        default:
+            return 'Analyzing essay';
+    }
 }
 
 export default function WritingSuggestionsPanel({
     cache,
     taskNumber,
+    checkingCache = false,
     loading,
     reloading,
     runState = null,
     canApprove,
     canGenerateMore,
     approvalBlockedReason = null,
+    onGenerate,
     onReload,
     onGenerateMore,
     onOpenReview,
 }: WritingSuggestionsPanelProps) {
+    const hasTaskCache = Boolean(cache?.perTask?.[taskNumber]);
     const taskResult = cache?.perTask?.[taskNumber] || createEmptyTaskResult(taskNumber);
     const suggestions = getTaskSuggestions(taskResult);
     const counts = suggestions.reduce((acc, suggestion) => {
@@ -126,69 +90,143 @@ export default function WritingSuggestionsPanel({
         approved: 0,
         dismissed: 0,
     });
-    const reloadButtonLabel = reloading ? 'Regenerating...' : 'Force Regenerate';
-    const isGenerating = loading || reloading || runState?.status === 'generating';
-    const progressMessage = isGenerating && runState?.phase
-        ? `${runState.phase.replace(/-/g, ' ')}. ${runState.acceptedCount} finding${runState.acceptedCount === 1 ? '' : 's'} accepted so far.`
-        : null;
 
-    if (isGenerating) {
+    const reloadButtonLabel = reloading ? 'Regenerating…' : 'Force Regenerate';
+    const hasLiveRunLease = isWritingSuggestionRunLeaseActive(runState);
+    const hasExpiredRunLease = runState?.status === 'generating' && !hasLiveRunLease && !loading && !reloading;
+    const isGenerating = loading || reloading || hasLiveRunLease;
+    const isFailed = runState?.status === 'failed' || (!hasTaskCache && cache?.status === 'failed');
+    const isInterrupted = hasExpiredRunLease || runState?.status === 'interrupted' || (!hasTaskCache && cache?.status === 'interrupted');
+    const isUncached = !checkingCache && !isGenerating && !isFailed && !isInterrupted && !hasTaskCache;
+
+    if (checkingCache && !isGenerating) {
         return (
             <section className="wsp-card" aria-label={`Task ${taskNumber} suggestions`}>
-                <SuggestionHeader
-                    message={`Scanning Task ${taskNumber} suggestions in this browser.`}
-                    secondaryMessage={progressMessage
-                        ? `Safe: keep reading or grading on this page. Avoid refreshing, closing the tab, navigating away, signing out, or starting another suggestion run until this finishes. ${progressMessage}`
-                        : 'Safe: keep reading or grading on this page. Avoid refreshing, closing the tab, navigating away, signing out, or starting another suggestion run until this finishes.'}
-                    onReload={onReload}
-                    onGenerateMore={onGenerateMore}
-                    onOpenReview={onOpenReview}
-                    reloadLabel={reloadButtonLabel}
-                    reloadDisabled
-                    generateMoreDisabled
-                    showGenerateMore={false}
-                    openDisabled
-                />
+                <div className="wsp-header">
+                    <div className="wsp-eyebrow">
+                        <IconSparkles size={13} stroke={2} aria-hidden="true" />
+                        <span>AI Suggestions</span>
+                    </div>
+                    <p className="wsp-status-copy">Checking saved suggestions for Task {taskNumber}…</p>
+                </div>
             </section>
         );
     }
 
-    if (cache?.status === 'failed') {
+    if (isGenerating) {
+        const phaseLabel = formatFriendlyPhase(runState?.phase);
+        const progressText = runState?.acceptedCount
+            ? `${phaseLabel} · ${runState.acceptedCount} finding${runState.acceptedCount === 1 ? '' : 's'} ready so far.`
+            : `${phaseLabel}…`;
         return (
             <section className="wsp-card" aria-label={`Task ${taskNumber} suggestions`}>
-                <SuggestionHeader
-                    message={cache.error || 'Suggestions could not be generated.'}
-                    onReload={onReload}
-                    onGenerateMore={onGenerateMore}
-                    onOpenReview={onOpenReview}
-                    reloadLabel={reloadButtonLabel}
-                    reloadDisabled={reloading}
-                    generateMoreDisabled
-                    showGenerateMore={false}
-                    openDisabled
-                />
+                <div className="wsp-header">
+                    <div className="wsp-eyebrow">
+                        <IconSparkles size={13} stroke={2} aria-hidden="true" />
+                        <span>AI Suggestions</span>
+                    </div>
+                    <p className="wsp-status-copy">Scanning Task {taskNumber} suggestions in this browser.</p>
+                    <p className="wsp-status-copy wsp-status-copy--secondary">
+                        {progressText} You can keep reading or grading on this page while it finishes.
+                    </p>
+                </div>
+                <div className="wsp-toolbar-actions">
+                    <button type="button" className="wsp-secondary-btn" onClick={onReload} disabled>
+                        {reloadButtonLabel}
+                    </button>
+                    <button type="button" className="wsp-primary-btn" onClick={onOpenReview} disabled>
+                        Open Review
+                    </button>
+                </div>
+            </section>
+        );
+    }
+
+    if (isUncached) {
+        return (
+            <section className="wsp-card" aria-label={`Task ${taskNumber} suggestions`}>
+                <div className="wsp-header">
+                    <div className="wsp-eyebrow">
+                        <IconSparkles size={13} stroke={2} aria-hidden="true" />
+                        <span>AI Suggestions</span>
+                    </div>
+                    <p className="wsp-status-copy">
+                        Generate grammar and lexical suggestions for Task {taskNumber} on demand.
+                    </p>
+                    <p className="wsp-status-copy wsp-status-copy--secondary">
+                        Suggestions are cached once generated so you can review, edit, and approve them into the essay.
+                    </p>
+                </div>
+                <div className="wsp-toolbar-actions">
+                    <button
+                        type="button"
+                        className="wsp-primary-btn"
+                        onClick={onGenerate ?? onReload}
+                    >
+                        <IconSparkles size={14} stroke={1.9} aria-hidden="true" />
+                        <span>Generate Suggestions</span>
+                    </button>
+                </div>
+            </section>
+        );
+    }
+
+    if (isFailed || isInterrupted) {
+        const message = runState?.error
+            || cache?.error
+            || (isInterrupted
+                ? 'The previous suggestion run was interrupted before finishing.'
+                : 'Suggestions could not be generated right now.');
+        return (
+            <section className="wsp-card" aria-label={`Task ${taskNumber} suggestions`}>
+                <div className="wsp-header">
+                    <div className="wsp-eyebrow">
+                        <IconSparkles size={13} stroke={2} aria-hidden="true" />
+                        <span>AI Suggestions</span>
+                    </div>
+                    <p className="wsp-status-copy">{message}</p>
+                </div>
+                <div className="wsp-toolbar-actions">
+                    <button
+                        type="button"
+                        className="wsp-secondary-btn"
+                        onClick={onReload}
+                        disabled={reloading}
+                    >
+                        <IconRefresh size={14} stroke={1.9} aria-hidden="true" />
+                        <span>{reloadButtonLabel}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="wsp-primary-btn"
+                        onClick={onOpenReview}
+                        disabled={counts.total === 0}
+                    >
+                        Open Review
+                    </button>
+                </div>
             </section>
         );
     }
 
     return (
         <section className="wsp-card" aria-label={`Task ${taskNumber} suggestions`}>
-            <SuggestionHeader
-                message={counts.total > 0
-                    ? `${counts.total} suggestion${counts.total === 1 ? '' : 's'} ready for Task ${taskNumber}.`
-                    : `No worthwhile suggestions found for Task ${taskNumber}.`}
-                secondaryMessage={runState?.status === 'incomplete'
-                    ? 'The latest run completed with partial failures. You can keep these findings and generate more later.'
-                    : null}
-                onReload={onReload}
-                onGenerateMore={onGenerateMore}
-                onOpenReview={onOpenReview}
-                reloadLabel={reloadButtonLabel}
-                reloadDisabled={reloading}
-                generateMoreDisabled={reloading || isGenerating}
-                showGenerateMore={canGenerateMore}
-                openDisabled={counts.total === 0}
-            />
+            <div className="wsp-header">
+                <div className="wsp-eyebrow">
+                    <IconSparkles size={13} stroke={2} aria-hidden="true" />
+                    <span>AI Suggestions</span>
+                </div>
+                <p className="wsp-status-copy">
+                    {counts.total > 0
+                        ? `${counts.total} suggestion${counts.total === 1 ? '' : 's'} ready for Task ${taskNumber}.`
+                        : `No grammar or lexical issues flagged for Task ${taskNumber}.`}
+                </p>
+                {runState?.status === 'incomplete' && (
+                    <p className="wsp-status-copy wsp-status-copy--secondary">
+                        Some categories could not be completed. Saved findings are ready to review, or you can generate more.
+                    </p>
+                )}
+            </div>
 
             <div className="wsp-summary-grid">
                 <div className="wsp-summary-tile">
@@ -203,6 +241,35 @@ export default function WritingSuggestionsPanel({
                     <span>Dismissed</span>
                     <strong>{counts.dismissed}</strong>
                 </div>
+            </div>
+
+            <div className="wsp-toolbar-actions">
+                <button
+                    type="button"
+                    className="wsp-primary-btn"
+                    onClick={onOpenReview}
+                    disabled={counts.total === 0}
+                >
+                    Open Review
+                </button>
+                {canGenerateMore && (
+                    <button
+                        type="button"
+                        className="wsp-secondary-btn"
+                        onClick={onGenerateMore}
+                        disabled={reloading || isGenerating}
+                    >
+                        Generate More
+                    </button>
+                )}
+                <button
+                    type="button"
+                    className="wsp-secondary-btn"
+                    onClick={onReload}
+                    disabled={reloading}
+                >
+                    {reloadButtonLabel}
+                </button>
             </div>
 
             {!canApprove && (

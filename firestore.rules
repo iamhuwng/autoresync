@@ -654,7 +654,14 @@ service cloud.firestore {
                 && request.resource.data.administrativeImport.importedByTeacherId == request.auth.uid
                 && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid));
       allow update: if request.auth != null
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'studentId', 'teacherId', 'homeworkId', 'startedAt', 'administrativeImport', 'listeningVersionId'])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'studentId', 'teacherId', 'homeworkId', 'startedAt', 'listeningVersionId'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['administrativeImport'])
+            || (resource.data.status == 'in_progress'
+                && !resource.data.keys().hasAny(['administrativeImport'])
+                && resource.data.teacherId == request.auth.uid
+                && request.resource.data.status == 'submitted'
+                && request.resource.data.administrativeImport.source == 'external-admin-import'
+                && request.resource.data.administrativeImport.importedByTeacherId == request.auth.uid))
         && (!isListeningHomeworkSubmission(resource.data)
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'score', 'maxScore', 'percentage', 'bandScore', 'resultId', 'submittedAt', 'latePenaltyApplied']))
         && (!resource.data.keys().hasAny(['submittedAt'])

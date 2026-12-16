@@ -222,10 +222,19 @@ export interface WritingSubmissionTask {
     taskType: WritingTask1Type | WritingTask2Type;
     promptText: string;              // Embedded from test (immutable snapshot)
     promptImageUrl?: string;         // Embedded from test
+    promptImageCaption?: string;     // Optional alt text / caption embedded from test
     wordMinimum: number;
     essayText: string;               // Student's essay
     wordCount: number;
     activeTimeSeconds: number;       // Active writing time (keystroke-gap tracked)
+    modelAnswer?: string;            // Optional teacher model answer snapshot
+    showModelAnswerToStudent?: boolean; // Snapshot of student model-answer visibility flag
+    rubricNotes?: {                  // Optional teacher rubric notes snapshot
+        TA?: string;
+        CC?: string;
+        LR?: string;
+        GRA?: string;
+    };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -287,12 +296,12 @@ export interface CommentCategoryDefinition {
 }
 
 export const COMMENT_CATEGORIES: Record<CommentCategoryId, CommentCategoryDefinition> = {
-    gra: { id: 'gra', label: 'GRA', color: '#ef4444' },
-    lr: { id: 'lr', label: 'LR', color: '#f97316' },
-    cc: { id: 'cc', label: 'CC', color: '#0ea5e9' },
-    ta: { id: 'ta', label: 'TA', color: '#22c55e' },
-    tr: { id: 'tr', label: 'TR', color: '#22c55e' },
-    uncategorized: { id: 'uncategorized', label: 'General', color: '#64748b' },
+    gra: { id: 'gra', label: 'GRA', color: '#9B5A72' },
+    lr: { id: 'lr', label: 'LR', color: '#6B7330' },
+    cc: { id: 'cc', label: 'CC', color: '#6A67A6' },
+    ta: { id: 'ta', label: 'TA', color: '#4F7A8C' },
+    tr: { id: 'tr', label: 'TR', color: '#4F7A8C' },
+    uncategorized: { id: 'uncategorized', label: 'General', color: '#77786D' },
 };
 
 export const COMMENT_HIGHLIGHT_COLOR = '#facc15';
@@ -304,6 +313,7 @@ export interface QuickCommentPreset {
     categoryLabel: string;
     color: string;
     isDefault: boolean;
+    taskScope?: 1 | 2 | 'both';
     createdByTeacherId?: string;
     createdAt?: number;
     updatedAt?: number;
@@ -449,6 +459,13 @@ export type WritingSuggestionRunStatus = 'idle' | 'generating' | 'complete' | 'i
 
 export type WritingSuggestionReviewStateByTask = Partial<Record<1 | 2, Record<string, WritingSuggestionReviewStatus>>>;
 
+export interface WritingSuggestionReviewLink {
+    commentId?: string;
+    correctionId?: string;
+}
+
+export type WritingSuggestionReviewLinksByTask = Partial<Record<1 | 2, Record<string, WritingSuggestionReviewLink>>>;
+
 export type WritingSuggestionBucketId =
     | 'grammar-comments'
     | 'grammar-corrections'
@@ -566,6 +583,7 @@ export interface WritingSuggestionCacheDoc {
     perTask: Partial<Record<1 | 2, WritingSuggestionTaskResult>>;
     generatedFromEssayHashByTask: Partial<Record<1 | 2, string>>;
     reviewStateByTask: WritingSuggestionReviewStateByTask;
+    reviewLinksByTask?: WritingSuggestionReviewLinksByTask;
     diagnosticsByTask?: WritingSuggestionDiagnosticsByTask;
     runStateByTask?: WritingSuggestionRunStateByTask;
 }

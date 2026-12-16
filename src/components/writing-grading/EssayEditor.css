@@ -1,22 +1,16 @@
 /**
  * EssayEditor Styles — Synced with Teacher View Warm-Matte design tokens.
- *
- * Left column manuscript editor of the Focused Studio grading desk.
- * @module components/writing-grading/EssayEditor.css
+ * Calibrated for 12px root scale (`html:has(.teacher-workspace-viewport) { font-size: 75% }`).
  */
-
-/* ═══════════════════════════════════════════════════════════════
-   WRAPPER
-   ═══════════════════════════════════════════════════════════════ */
 
 .essay-editor-wrapper {
     display: flex;
     flex-direction: column;
     height: 100%;
+    min-height: 0;
     background: var(--teacher-surface, #fffefa);
     border-radius: 0;
     border: none;
-    overflow: hidden;
     position: relative;
 }
 
@@ -30,8 +24,14 @@
     z-index: 40;
     display: flex;
     justify-content: center;
-    padding: 4px 0 14px;
+    padding: 12px 16px 10px;
+    background: linear-gradient(
+        to bottom,
+        var(--teacher-surface, #fffefa) 72%,
+        rgba(255, 254, 250, 0)
+    );
     pointer-events: none;
+    flex-shrink: 0;
 }
 
 .essay-editor-toolbar {
@@ -41,18 +41,18 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    padding: 5px 6px;
-    background: rgba(255, 254, 250, 0.96);
+    padding: 4px 6px;
+    background: rgba(255, 254, 250, 0.98);
     border: 1px solid var(--teacher-border-strong, #d7d3c6);
     border-radius: 12px;
-    box-shadow: 0 8px 22px rgba(47, 56, 49, 0.08);
+    box-shadow: 0 6px 18px rgba(47, 56, 49, 0.08);
     backdrop-filter: blur(10px);
     max-width: 100%;
 }
 
 .essay-toolbar-btn {
-    min-height: 34px;
-    padding: 0 12px;
+    min-height: 33px;
+    padding: 0 11px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -64,7 +64,7 @@
     cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
-    font-size: 0.8125rem;
+    font-size: 13px;
     font-weight: 600;
 }
 
@@ -74,8 +74,8 @@
 }
 
 .essay-toolbar-btn-icon {
-    width: 34px;
-    min-width: 34px;
+    width: 33px;
+    min-width: 33px;
     padding: 0;
 }
 
@@ -108,50 +108,74 @@
 .essay-toolbar-divider {
     width: 1px;
     align-self: stretch;
-    margin: 4px 3px;
+    margin: 5px 2px;
     background: var(--teacher-border, #e7e3d8);
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   EDITOR CONTAINER (with gutter)
+   EDITOR CONTAINER (independent scroll pane on desktop)
    ═══════════════════════════════════════════════════════════════ */
 
 .essay-editor-container {
     position: relative;
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
 }
 
 .essay-editor-body {
+    position: relative;
     display: flex;
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
 }
 
 .essay-editor-editable {
-    flex: 1;
-    padding: 16px 20px 20px 30px;
-    min-height: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 12px 28px 36px 48px;
 }
 
-/* Hover comment tooltip — warm dark forest charcoal */
+/* Hover comment tooltip — measured, scrollable, warm dark forest charcoal */
 .essay-comment-tooltip {
     position: fixed;
-    width: min(280px, calc(100% - 32px));
-    max-width: min(280px, calc(100vw - 32px));
+    width: max-content;
+    min-width: 190px;
+    max-width: min(300px, calc(100vw - 24px));
     max-height: min(240px, calc(100vh - 32px));
     overflow: auto;
-    padding: 11px 13px;
+    padding: 10px 12px;
     border-radius: 10px;
-    background: rgba(31, 47, 39, 0.96);
+    background: rgba(31, 47, 39, 0.97);
     color: #fffefa;
-    box-shadow: 0 14px 32px rgba(24, 34, 29, 0.26);
+    box-shadow: 0 14px 32px rgba(24, 34, 29, 0.28);
     border: 1px solid rgba(231, 227, 216, 0.22);
-    z-index: 110;
-    pointer-events: none;
+    z-index: 115;
+    pointer-events: auto;
     font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
+}
+
+.essay-comment-tooltip-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(231, 227, 216, 0.16);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #d6e4da;
+}
+
+.essay-comment-tooltip-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
 }
 
 .essay-comment-tooltip::before {
@@ -159,38 +183,39 @@
     position: absolute;
     width: 10px;
     height: 10px;
-    background: rgba(31, 47, 39, 0.96);
+    background: rgba(31, 47, 39, 0.97);
     border-inline-start: 1px solid rgba(231, 227, 216, 0.22);
     border-top: 1px solid rgba(231, 227, 216, 0.22);
     transform: rotate(45deg);
 }
 
 .essay-comment-tooltip[data-placement='right']::before {
-    top: calc(50% - 5px);
+    top: calc(var(--tooltip-arrow-offset, 50%) - 5px);
     left: -6px;
-}
-
-.essay-comment-tooltip[data-placement='left']::before {
-    top: calc(50% - 5px);
-    right: -6px;
-    transform: rotate(225deg);
-}
-
-.essay-comment-tooltip[data-placement='top']::before {
-    left: calc(50% - 5px);
-    bottom: -6px;
-    transform: rotate(135deg);
-}
-
-.essay-comment-tooltip[data-placement='bottom']::before {
-    left: calc(50% - 5px);
-    top: -6px;
     transform: rotate(-45deg);
 }
 
+.essay-comment-tooltip[data-placement='left']::before {
+    top: calc(var(--tooltip-arrow-offset, 50%) - 5px);
+    right: -6px;
+    transform: rotate(135deg);
+}
+
+.essay-comment-tooltip[data-placement='top']::before {
+    left: calc(var(--tooltip-arrow-offset, 50%) - 5px);
+    bottom: -6px;
+    transform: rotate(225deg);
+}
+
+.essay-comment-tooltip[data-placement='bottom']::before {
+    left: calc(var(--tooltip-arrow-offset, 50%) - 5px);
+    top: -6px;
+    transform: rotate(45deg);
+}
+
 .essay-comment-tooltip-body {
-    font-size: 0.84rem;
-    line-height: 1.55;
+    font-size: 13px;
+    line-height: 1.54;
 }
 
 .essay-comment-tooltip-body p:first-child {
@@ -201,9 +226,15 @@
     margin-bottom: 0;
 }
 
-.essay-comment-tooltip-body ul,
+.essay-comment-tooltip-body ul {
+    list-style: disc outside;
+    margin: 5px 0 2px 16px;
+    padding: 0;
+}
+
 .essay-comment-tooltip-body ol {
-    margin: 0.45rem 0 0.1rem 1rem;
+    list-style: decimal outside;
+    margin: 5px 0 2px 16px;
     padding: 0;
 }
 
@@ -211,10 +242,11 @@
 .essay-editor-editable .ProseMirror {
     outline: none;
     font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
-    font-size: 16px;
-    line-height: 1.82;
+    font-size: 16.5px;
+    line-height: 1.86;
     color: var(--teacher-ink, #2f3831);
-    min-height: 220px;
+    min-height: 240px;
+    max-inline-size: 72ch;
 }
 
 .essay-editor-content {
@@ -222,14 +254,13 @@
 }
 
 .essay-editor-editable .ProseMirror p {
-    margin-bottom: 14px;
+    margin: 0 0 15px;
 }
 
 .essay-editor-editable .ProseMirror p:last-child {
     margin-bottom: 0;
 }
 
-/* Placeholder */
 .essay-editor-editable .ProseMirror p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     float: left;
@@ -244,18 +275,21 @@
    ═══════════════════════════════════════════════════════════════ */
 
 .essay-original-view {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 16px 20px;
+    padding: 20px 28px 36px;
+    padding-inline-start: 48px;
 }
 
 .essay-original-text {
     font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
-    font-size: 16px;
-    line-height: 1.82;
+    font-size: 16.5px;
+    line-height: 1.86;
     color: var(--teacher-ink, #2f3831);
     white-space: pre-wrap;
     word-wrap: break-word;
+    max-inline-size: 72ch;
 }
 
 .essay-placeholder {
@@ -264,45 +298,54 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   METADATA BAR
-   ═══════════════════════════════════════════════════════════════ */
-
-.essay-editor-metadata {
-    display: none;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   BUBBLE MENU — Warm Forest Charcoal
+   BUBBLE MENU — Warm Forest Charcoal with crisp Tabler icons
    ═══════════════════════════════════════════════════════════════ */
 
 .essay-bubble-menu {
     position: fixed;
-    display: flex;
+    display: inline-flex;
+    align-items: center;
     gap: 3px;
     padding: 4px 6px;
-    background: rgba(31, 47, 39, 0.96);
-    border: 1px solid rgba(231, 227, 216, 0.22);
-    border-radius: 9px;
-    box-shadow: 0 8px 22px rgba(24, 34, 29, 0.24);
-    z-index: 115;
+    background: rgba(31, 47, 39, 0.97);
+    border: 1px solid rgba(231, 227, 216, 0.24);
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(24, 34, 29, 0.26);
+    z-index: 118;
+    animation: bubbleMenuIn 0.1s ease-out;
+}
+
+@keyframes bubbleMenuIn {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .bubble-btn {
-    width: 32px;
+    min-width: 32px;
     height: 32px;
-    display: flex;
+    padding: 0 8px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 5px;
     border: none;
     background: transparent;
     color: #fffefa;
-    border-radius: 6px;
+    border-radius: 7px;
     cursor: pointer;
-    font-size: 14px;
+    font-family: var(--teacher-sans, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif);
+    font-size: 12px;
+    font-weight: 600;
     transition: background-color 0.12s ease;
 }
 
-.bubble-btn:hover {
+.bubble-btn:hover:not(:disabled) {
     background: rgba(255, 254, 250, 0.16);
 }
 
@@ -316,75 +359,84 @@
     cursor: not-allowed;
 }
 
-.bubble-btn:disabled:hover {
-    background: transparent;
+.bubble-sep {
+    width: 1px;
+    height: 18px;
+    background: rgba(231, 227, 216, 0.2);
+    margin: 0 1px;
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   COMMENT & CORRECTION MARKS (in essay text)
+   COMMENT & CORRECTION FOCUS / HOVER STATES (synced with Column 2)
    ═══════════════════════════════════════════════════════════════ */
 
-.essay-editor-editable .comment-mark {
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-    border-radius: 2px;
-    position: relative;
-}
-
 .essay-editor-editable .comment-mark.comment-focused {
-    background-color: rgba(63, 106, 88, 0.22) !important;
-    border-bottom-width: 2.5px !important;
-    border-bottom-style: solid !important;
-    border-bottom-color: var(--teacher-accent, #3f6a58) !important;
-    outline: 2px solid rgba(63, 106, 88, 0.28);
-    outline-offset: 1px;
-    border-radius: 3px;
+    background-color: rgba(63, 106, 88, 0.16);
+    text-decoration: underline 2px #3F6A58;
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: auto;
+    outline: none;
+    border-radius: 2px;
 }
 
-.essay-editor-editable .comment-mark.comment-hovered {
-    background-color: rgba(63, 106, 88, 0.13) !important;
-    border-bottom-width: 2.5px !important;
-    border-bottom-style: dotted !important;
-    border-bottom-color: var(--teacher-accent, #3f6a58) !important;
+@media (forced-colors: active) {
+    .essay-editor-editable .comment-mark.comment-focused {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+    }
+}
+
+.essay-editor-editable .comment-mark.comment-pulse {
+    animation: essayMarkPulse 0.9s ease-out;
+}
+
+@keyframes essayMarkPulse {
+    0% {
+        box-shadow: 0 0 0 6px rgba(63, 106, 88, 0.24);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(63, 106, 88, 0);
+    }
+}
+
+.essay-editor-editable .comment-mark:not(.comment-focused).comment-hovered {
+    background-color: rgba(217, 155, 45, 0.22);
+    text-decoration-color: #8C5E10;
 }
 
 .essay-editor-editable .pending-comment-preview {
-    border-bottom: 2px dotted var(--teacher-pencil-warm, #ac7951);
-    box-shadow:
-        inset 0 -4px 10px -8px rgba(172, 121, 81, 0.85),
-        0 2px 10px -9px rgba(172, 121, 81, 0.75);
+    background-color: rgba(63, 106, 88, 0.12);
+    text-decoration: underline 2px dashed #3F6A58;
+    text-underline-offset: 3px;
+    border-bottom: 0;
     border-radius: 2px;
-    padding-bottom: 1px;
 }
 
-.essay-editor-editable .correction-mark.correction-focused {
-    background-color: rgba(154, 61, 52, 0.12);
-    outline: 2px solid rgba(154, 61, 52, 0.28);
-    outline-offset: 2px;
-    border-radius: 4px;
+.essay-editor-editable .quick-comment-selection-preview {
+    background-color: rgba(63, 106, 88, 0.14);
+    border-radius: 2px;
+    text-decoration: none;
 }
 
-.essay-editor-editable .correction-mark.correction-hovered {
-    background-color: rgba(154, 61, 52, 0.08);
+@media (forced-colors: active) {
+    .essay-editor-editable .quick-comment-selection-preview {
+        outline: 2px solid Highlight;
+    }
+}
+
+.essay-editor-editable .correction-mark.correction-focused .correction-mark-replacement {
+    background: var(--teacher-red, #f5e2df);
     border-radius: 4px;
+    padding: 0 3px;
 }
 
 @media (max-width: 699px) {
     .essay-editor-editable {
-        padding: 12px 10px 16px 26px;
-    }
-
-    .essay-original-view {
-        padding: 12px 10px 16px;
+        padding: 10px 14px 24px 36px;
     }
 
     .essay-toolbar-btn {
-        min-height: 44px;
-    }
-
-    .essay-toolbar-btn-icon {
-        width: 44px;
-        min-width: 44px;
+        min-height: 40px;
     }
 }
 
@@ -392,6 +444,5 @@
     .essay-toolbar-btn,
     .bubble-btn {
         min-height: 44px;
-        min-width: 44px;
     }
 }
