@@ -18,6 +18,7 @@
  *   --tier <list>           Filter tiers (PURGE_HIGH_CONFIDENCE,PURGE_CANDIDATE,REVIEW,KEEP)
  *   --min-score <n>         Only include files with score >= n
  *   --top <n>               Limit detailed rows printed in table/markdown mode (default: 60)
+ *   --fail-on-banned        CI ratchet mode: exit 1 if any test triggers a banned anti-pattern
  */
 
 import { execFileSync } from 'node:child_process';
@@ -29,6 +30,17 @@ const TEST_FILE_RE = /\.(test|spec)\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const CODE_FILE_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const IMPORT_RE = /(?:from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"])/g;
 
+export const BANNED_SIGNAL_IDS = new Set([
+  'zero-production-logic-tautology',
+  'static-rule-fragment-echo',
+  'css-source-regex',
+  'deprecated-functions-dir',
+  'unimplemented-placeholder-fails',
+  'smoke-or-fixture-ceremony',
+  'ui-library-stub-echo',
+  'zero-assertions',
+]);
+
 export function parseArgs(argv) {
   const opts = {
     vitestJson: [],
@@ -39,6 +51,7 @@ export function parseArgs(argv) {
     tiers: null,
     minScore: null,
     top: 60,
+    failOnBanned: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -50,9 +63,26 @@ export function parseArgs(argv) {
     else if (arg === '--tier' && argv[i + 1]) opts.tiers = new Set(argv[++i].split(',').map((s) => s.trim()));
     else if (arg === '--min-score' && argv[i + 1]) opts.minScore = Number(argv[++i]);
     else if (arg === '--top' && argv[i + 1]) opts.top = Number(argv[++i]);
+    else if (arg === '--fail-on-banned') opts.failOnBanned = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
   }
   return opts;
+}
+
+export function findBannedSignalViolations(report) {
+  const violations = [];
+  for (const r of report.results || []) {
+    const banned = (r.signals || []).filter((s) => BANNED_SIGNAL_IDS.has(s.id));
+    if (banned.length > 0) {
+      violations.push({
+        file: r.file,
+        score: r.score,
+        tier: r.tier,
+        bannedSignals: banned,
+      });
+    }
+  }
+  return violations;
 }
 
 function listRepoFiles(rootDir) {
@@ -822,20 +852,34 @@ function formatMarkdown(report, top) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
-    console.log('Usage: node scripts/analyze-low-value-tests.mjs [--vitest-json <file>] [--repeat-json <file>] [--format table|json|markdown] [--out <file>] [--area <area>] [--tier <tiers>] [--min-score <n>] [--top <n>]');
+    console.log('Usage: node scripts/analyze-low-value-tests.mjs [--vitest-json <file>] [--repeat-json <file>] [--format table|json|markdown] [--out <file>] [--area <area>] [--tier <tiers>] [--min-score <n>] [--top <n>] [--fail-on-banned]');
     process.exit(0);
   }
   const report = analyzeRepository(process.cwd(), opts);
-  let output;
-  if (opts.format === 'json') output = JSON.stringify(report, null, 2);
-  else if (opts.format === 'markdown') output = formatMarkdown(report, opts.top);
-  else output = formatTable(report, opts.top);
-
-  if (opts.out) {
-    fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
-    fs.writeFileSync(opts.out, `${output}\n`, 'utf8');
-    console.log(`Wrote audit report to ${opts.out}`);
+  if (opts.failOnBanned) {
+    const violations = findBannedSignalViolations(report);
+    if (violations.length > 0) {
+      console.error(`Test value ratchet FAILED: ${violations.length} file(s) contain banned low-value test anti-patterns:`);
+      for (const v of violations) {
+        const sigs = v.bannedSignals.map((s) => `${s.id} (${s.detail})`).join('; ');
+        console.error(`  - ${v.file}: ${sigs}`);
+      }
+      process.exitCode = 1;
+    } else {
+      console.log(`Test value ratchet: PASS (${report.summary.totalFiles} test files, 0 banned low-value anti-patterns).`);
+    }
   } else {
-    console.log(output);
+    let output;
+    if (opts.format === 'json') output = JSON.stringify(report, null, 2);
+    else if (opts.format === 'markdown') output = formatMarkdown(report, opts.top);
+    else output = formatTable(report, opts.top);
+
+    if (opts.out) {
+      fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
+      fs.writeFileSync(opts.out, `${output}\n`, 'utf8');
+      console.log(`Wrote audit report to ${opts.out}`);
+    } else {
+      console.log(output);
+    }
   }
 }

@@ -565,8 +565,17 @@ export const countBookSourcePdfPagesFromProvider = async (
     return bytes;
   };
 
-  let loadingTask: { readonly promise: Promise<{ readonly numPages: number; destroy(): Promise<void> }>; destroy(): Promise<void> } | undefined;
+  let loadingTask: {
+    readonly promise: Promise<{ readonly numPages: number; destroy(): Promise<void> }>;
+    onPassword: ((updatePassword: (password: string | Error) => void, reason: number) => void) | null;
+    destroy(): Promise<void>;
+  } | undefined;
   let rangeTransport: { abort(): void } | undefined;
+  let outcome:
+    | { readonly ok: true; readonly value: BookSourcePdfCountResult }
+    | { readonly ok: false; readonly error: Error }
+    | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     // Fast-path: bounded classic-xref structural page counter (reads ~2-3 x 64 KiB windows
@@ -579,7 +588,7 @@ export const countBookSourcePdfPagesFromProvider = async (
           throw new Error('book_source_processor_pdf_page_count_invalid');
         }
         await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
-        return { pageCount: fastPageCount, bytesRead, rangeRequests };
+        outcome = { ok: true, value: { pageCount: fastPageCount, bytesRead, rangeRequests } };
       }
     } catch (structuralError) {
       const normalized = normalizePdfFailure(structuralError);
@@ -589,100 +598,111 @@ export const countBookSourcePdfPagesFromProvider = async (
       // Non-fatal structural parsing ambiguity: fall back to PDF.js.
     }
 
-    const { PDFDataRangeTransport, getDocument } = await runBookSourceProcessorBeforeDeadline(
-      input.deadlineAt,
-      async () => loadPdfjs(),
-    );
-    const rangeFailure = new Promise<never>((_, reject) => { rejectRangeFailure = reject; });
-    if (aborted || input.signal?.aborted) {
-      throw new Error('book_source_processor_cancelled');
-    }
+    if (!outcome) {
+      const { PDFDataRangeTransport, getDocument } = await runBookSourceProcessorBeforeDeadline(
+        input.deadlineAt,
+        async () => loadPdfjs(),
+      );
+      const rangeFailure = new Promise<never>((_, reject) => { rejectRangeFailure = reject; });
+      void rangeFailure.catch(() => undefined);
+      if (aborted || input.signal?.aborted) {
+        throw new Error('book_source_processor_cancelled');
+      }
 
-    class PrivateProviderRangeTransport extends PDFDataRangeTransport {
-      requestDataRange(begin: number, end: number): void {
-        const length = end - begin;
-        if (aborted || input.signal?.aborted) {
-          rejectRangeFailure?.(new Error('book_source_processor_cancelled'));
-          return;
-        }
-        if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end)
-          || begin < 0 || end <= begin || end > input.byteSize || length > rangeChunkBytes) {
-          rejectRangeFailure?.(new Error('book_source_processor_range_invalid'));
-          return;
-        }
-        rangeRequests += 1;
-        aggregateReserved += length;
-        if (rangeRequests > input.maxRangeRequests || aggregateReserved > input.maxAggregateBytes) {
-          rejectRangeFailure?.(new Error('book_source_processor_range_budget_exceeded'));
-          return;
-        }
+      class PrivateProviderRangeTransport extends PDFDataRangeTransport {
+        requestDataRange(begin: number, end: number): void {
+          const length = end - begin;
+          if (aborted || input.signal?.aborted) {
+            rejectRangeFailure?.(new Error('book_source_processor_cancelled'));
+            return;
+          }
+          if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end)
+            || begin < 0 || end <= begin || end > input.byteSize || length > rangeChunkBytes) {
+            rejectRangeFailure?.(new Error('book_source_processor_range_invalid'));
+            return;
+          }
+          rangeRequests += 1;
+          aggregateReserved += length;
+          if (rangeRequests > input.maxRangeRequests || aggregateReserved > input.maxAggregateBytes) {
+            rejectRangeFailure?.(new Error('book_source_processor_range_budget_exceeded'));
+            return;
+          }
 
-        const operation = (async () => {
-          await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
-          const bytes = await runBookSourceProcessorBeforeDeadline(
-            input.deadlineAt,
-            async (remainingMs) => readProviderRange(
-              input,
-              begin,
-              length,
-              requestController.signal,
-              remainingMs,
-            ),
+          const operation = (async () => {
+            await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
+            const bytes = await runBookSourceProcessorBeforeDeadline(
+              input.deadlineAt,
+              async (remainingMs) => readProviderRange(
+                input,
+                begin,
+                length,
+                requestController.signal,
+                remainingMs,
+              ),
+            );
+            await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
+            bytesRead += bytes.byteLength;
+            // PDF.js takes ownership of this TypedArray. Record metrics first and
+            // never touch it after delivery.
+            this.onDataRange(begin, bytes);
+          })();
+          pending.add(operation);
+          void operation.then(
+            () => pending.delete(operation),
+            (error) => {
+              pending.delete(operation);
+              rejectRangeFailure?.(error);
+            },
           );
-          await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
-          bytesRead += bytes.byteLength;
-          // PDF.js takes ownership of this TypedArray. Record metrics first and
-          // never touch it after delivery.
-          this.onDataRange(begin, bytes);
-        })();
-        pending.add(operation);
-        void operation.then(
-          () => pending.delete(operation),
-          (error) => {
-            pending.delete(operation);
-            rejectRangeFailure?.(error);
-          },
-        );
+        }
+
+        abort(): void {
+          aborted = true;
+          requestController.abort();
+        }
       }
 
-      abort(): void {
-        aborted = true;
-        requestController.abort();
+      const range = new PrivateProviderRangeTransport(input.byteSize, null);
+      rangeTransport = range;
+      range.transportReady();
+      loadingTask = getDocument({
+        range,
+        length: input.byteSize,
+        rangeChunkSize: rangeChunkBytes,
+        disableStream: true,
+        disableAutoFetch: true,
+        disableFontFace: true,
+        enableXfa: false,
+        isEvalSupported: false,
+        isImageDecoderSupported: false,
+        isOffscreenCanvasSupported: false,
+        stopAtErrors: true,
+        useWasm: false,
+        useWorkerFetch: false,
+      });
+      void loadingTask.promise.catch(() => undefined);
+      // Defer password rejection to a microtask so pdf.js attaches its handler to
+      // PasswordRequest's internal Promise.withResolvers() before rejection in workerd.
+      loadingTask.onPassword = (updatePassword) => {
+        queueMicrotask(() => {
+          updatePassword(new Error('book_source_processor_pdf_password_required'));
+        });
+      };
+      const document = await runBookSourceProcessorBeforeDeadline(
+        input.deadlineAt,
+        async () => Promise.race([loadingTask!.promise, rangeFailure]),
+      );
+      if (!Number.isSafeInteger(document.numPages) || document.numPages < 1
+        || document.numPages > MAX_SOURCE_PAGES) {
+        throw new Error('book_source_processor_pdf_page_count_invalid');
       }
+      await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
+      const result = { pageCount: document.numPages, bytesRead, rangeRequests };
+      await runBookSourceProcessorBeforeDeadline(input.deadlineAt, async () => document.destroy());
+      outcome = { ok: true, value: result };
     }
-
-    const range = new PrivateProviderRangeTransport(input.byteSize, null);
-    rangeTransport = range;
-    range.transportReady();
-    loadingTask = getDocument({
-      range,
-      length: input.byteSize,
-      rangeChunkSize: rangeChunkBytes,
-      disableStream: true,
-      disableAutoFetch: true,
-      disableFontFace: true,
-      enableXfa: false,
-      isEvalSupported: false,
-      isImageDecoderSupported: false,
-      isOffscreenCanvasSupported: false,
-      stopAtErrors: true,
-      useWasm: false,
-      useWorkerFetch: false,
-    });
-    const document = await runBookSourceProcessorBeforeDeadline(
-      input.deadlineAt,
-      async () => Promise.race([loadingTask!.promise, rangeFailure]),
-    );
-    if (!Number.isSafeInteger(document.numPages) || document.numPages < 1
-      || document.numPages > MAX_SOURCE_PAGES) {
-      throw new Error('book_source_processor_pdf_page_count_invalid');
-    }
-    await runBookSourceProcessorBeforeDeadline(input.deadlineAt, input.assertNotCancelled);
-    const result = { pageCount: document.numPages, bytesRead, rangeRequests };
-    await runBookSourceProcessorBeforeDeadline(input.deadlineAt, async () => document.destroy());
-    return result;
   } catch (error) {
-    throw normalizePdfFailure(error);
+    outcome = { ok: false, error: normalizePdfFailure(error) };
   } finally {
     aborted = true;
     requestController.abort();
@@ -698,8 +718,17 @@ export const countBookSourcePdfPagesFromProvider = async (
       async () => cleanup.then(() => { cleanupFinished = true; }),
     ).catch(() => undefined);
     if (!cleanupFinished) {
-      if (!input.deferCleanup) throw new Error('book_source_processor_cleanup_unavailable');
-      input.deferCleanup(cleanup);
+      if (!input.deferCleanup) {
+        cleanupError = new Error('book_source_processor_cleanup_unavailable');
+      } else {
+        input.deferCleanup(cleanup);
+      }
     }
   }
+
+  if (cleanupError) throw cleanupError;
+  if (!outcome || !outcome.ok) {
+    throw outcome?.error ?? new Error('book_source_processor_pdf_count_failed');
+  }
+  return outcome.value;
 };
