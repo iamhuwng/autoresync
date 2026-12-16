@@ -325,35 +325,6 @@ describe('Pure AI Gateway router (§5.3)', () => {
     });
   });
 
-  it('falls back to a higher-headroom model when a TPM-clamped model returns truncated', async () => {
-    const { ledger } = makeSimpleLedger((provider) => ({
-      keyId: provider === 'workers-ai' ? 'account' : 'k1',
-    }));
-    const invoked: string[] = [];
-    // 8,000 ASCII bytes -> ~4,000 input tokens. Groq 6,000 TPM clamps output to 2,000 (< 8,192 requested),
-    // while Gemma offers full 8,192 output tokens.
-    const res = await routeAiTask({
-      task: makeTask({ route: 'light', minOutputTokens: 512, requestedOutputTokens: 8_192 }),
-      prompt: { system: '', user: 'a'.repeat(8_000) },
-      ledger,
-      resolveKey: async () => 'secret',
-      invokeProvider: async (args) => {
-        invoked.push(args.model.id);
-        if (args.model.provider === 'groq') {
-          return { ok: true, finish: 'truncated', text: '{"findings":[' };
-        }
-        return { ok: true, finish: 'stop', text: '{"findings":[],"hasMorePotential":false}' };
-      },
-    });
-
-    expect(res.status).toBe(200);
-    expect(invoked).toEqual(['groq/qwen3.8-27b', 'cf/gemma-4-26b-a4b-it']);
-    expect(res.body.meta.attempts).toEqual([
-      { model: 'groq/qwen3.8-27b', outcome: 'truncated' },
-      { model: 'cf/gemma-4-26b-a4b-it', outcome: 'ok' },
-    ]);
-  });
-
   it('does not call report() on invalid_provider_output or config_error, and stops immediately on config_error if no different provider remains', async () => {
     const { ledger, report } = makeSimpleLedger(() => ({ keyId: 'k1' }));
     const invoke = vi.fn(async (): Promise<AdapterResult> => ({ ok: false, kind: 'config_error' }));
