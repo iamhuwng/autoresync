@@ -149,4 +149,38 @@ describe('ToastNotification shared announcement system', () => {
     });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
+
+  it('disables the action button during the 650ms leaving fade-out window to prevent double-fire', () => {
+    const onUndo = vi.fn();
+    render(<ToastContainer />);
+
+    let id = '';
+    act(() => {
+      id = toast.show({
+        id: 'undo-toast-1',
+        title: 'Comment updated',
+        message: 'Comment resolved.',
+        tone: 'info',
+        action: { label: 'Undo', onClick: onUndo },
+      });
+    });
+
+    const undoBtn = screen.getByRole('button', { name: 'Undo' });
+    expect(undoBtn).toBeEnabled();
+
+    act(() => {
+      toast.dismiss(id);
+    });
+
+    expect(screen.getByRole('status')).toHaveClass('toast-card--leaving');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
 });
