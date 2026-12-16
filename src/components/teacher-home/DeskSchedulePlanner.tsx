@@ -35,7 +35,9 @@ const WEEKDAY_HEADERS = [
     { short: 'Sun', full: 'Sunday' },
 ] as const;
 
-const MAX_STACK_NOTES = 4;
+const MAX_STACK_SLIDES = 4;
+const NOTES_PER_SLIDE = 2;
+const MAX_VISIBLE_NOTES = MAX_STACK_SLIDES * NOTES_PER_SLIDE;
 const WHEEL_STEP_THRESHOLD = 24;
 const WHEEL_COOLDOWN_MS = 220;
 const WHEEL_IDLE_RESET_MS = 160;
@@ -315,49 +317,56 @@ export function DeskNotesDeck({
     const lastWheelStepAtRef = useRef(0);
     const lastWheelEventAtRef = useRef(0);
 
-    const stackEntries = useMemo(
-        () => agenda.entries.slice(0, MAX_STACK_NOTES),
+    const visibleEntries = useMemo(
+        () => agenda.entries.slice(0, MAX_VISIBLE_NOTES),
         [agenda.entries],
     );
-    const stackCount = stackEntries.length;
+    const slides = useMemo(() => {
+        const grouped: DeskNoteEntry[][] = [];
+        for (let i = 0; i < visibleEntries.length; i += NOTES_PER_SLIDE) {
+            grouped.push(visibleEntries.slice(i, i + NOTES_PER_SLIDE));
+        }
+        return grouped;
+    }, [visibleEntries]);
+    const slideCount = slides.length;
     const totalOverflowCount =
-        agenda.overflowCount + Math.max(0, agenda.entries.length - MAX_STACK_NOTES);
+        agenda.overflowCount + Math.max(0, agenda.entries.length - MAX_VISIBLE_NOTES);
 
-    const stackKey = `${agenda.selectedDay}|${stackEntries.map((entry) => entry.id).join(',')}`;
+    const stackKey = `${agenda.selectedDay}|${visibleEntries.map((entry) => entry.id).join(',')}`;
     const [activeState, setActiveState] = useState<{ key: string; index: number }>({
         key: stackKey,
         index: 0,
     });
     const activeIndex =
-        stackCount > 0 && activeState.key === stackKey
-            ? ((activeState.index % stackCount) + stackCount) % stackCount
+        slideCount > 0 && activeState.key === stackKey
+            ? ((activeState.index % slideCount) + slideCount) % slideCount
             : 0;
 
-    const selectNoteIndex = useCallback(
+    const selectSlideIndex = useCallback(
         (nextIndex: number) => {
-            if (stackCount <= 1) return;
-            const normalized = ((nextIndex % stackCount) + stackCount) % stackCount;
+            if (slideCount <= 1) return;
+            const normalized = ((nextIndex % slideCount) + slideCount) % slideCount;
             setActiveState({ key: stackKey, index: normalized });
         },
-        [stackCount, stackKey],
+        [slideCount, stackKey],
     );
 
-    const stepNote = useCallback(
+    const stepSlide = useCallback(
         (delta: 1 | -1) => {
-            if (stackCount <= 1) return;
+            if (slideCount <= 1) return;
             setActiveState((prev) => {
                 const base = prev.key === stackKey ? prev.index : 0;
-                const next = ((base + delta) % stackCount + stackCount) % stackCount;
+                const next = ((base + delta) % slideCount + slideCount) % slideCount;
                 return { key: stackKey, index: next };
             });
         },
-        [stackCount, stackKey],
+        [slideCount, stackKey],
     );
 
-    // Non-passive native wheel listener so hovering the note stack flips notes without scrolling the page.
+    // Non-passive native wheel listener so hovering the note stack flips slides without scrolling the page.
     useEffect(() => {
         const el = noteStackRef.current;
-        if (!el || stackCount <= 1) return;
+        if (!el || slideCount <= 1) return;
 
         const handleWheel = (event: WheelEvent) => {
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -380,7 +389,7 @@ export function DeskNotesDeck({
                 const direction: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
                 wheelAccumRef.current = 0;
                 lastWheelStepAtRef.current = now;
-                stepNote(direction);
+                stepSlide(direction);
             }
         };
 
@@ -388,36 +397,36 @@ export function DeskNotesDeck({
         return () => {
             el.removeEventListener('wheel', handleWheel);
         };
-    }, [stackCount, stepNote]);
+    }, [slideCount, stepSlide]);
 
     const handleStackKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-        if (stackCount <= 1) return;
+        if (slideCount <= 1) return;
         if (event.key === 'ArrowDown') {
             event.preventDefault();
-            stepNote(1);
+            stepSlide(1);
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
-            stepNote(-1);
+            stepSlide(-1);
         }
     };
 
     const showLoadingNotes =
-        scheduleStatus === 'loading' && !hasSchedulePayload && stackCount === 0;
+        scheduleStatus === 'loading' && !hasSchedulePayload && slideCount === 0;
     const showFatalErrorNotes =
-        scheduleStatus === 'error' && !hasSchedulePayload && stackCount === 0;
+        scheduleStatus === 'error' && !hasSchedulePayload && slideCount === 0;
     const showInlineErrorNotes = scheduleStatus === 'error' && !showFatalErrorNotes;
 
-    const orderedStack = useMemo(() => {
-        if (stackCount === 0) return [] as Array<{ entry: DeskNoteEntry; originalIndex: number; pos: number }>;
-        return Array.from({ length: stackCount }, (_, pos) => {
-            const originalIndex = (activeIndex + pos) % stackCount;
+    const orderedSlides = useMemo(() => {
+        if (slideCount === 0) return [] as Array<{ entries: DeskNoteEntry[]; originalIndex: number; pos: number }>;
+        return Array.from({ length: slideCount }, (_, pos) => {
+            const originalIndex = (activeIndex + pos) % slideCount;
             return {
-                entry: stackEntries[originalIndex],
+                entries: slides[originalIndex],
                 originalIndex,
                 pos,
             };
         });
-    }, [stackEntries, stackCount, activeIndex]);
+    }, [slides, slideCount, activeIndex]);
 
     return (
         <section
@@ -456,7 +465,7 @@ export function DeskNotesDeck({
                         </button>
                     </div>
                 </div>
-            ) : stackCount === 0 ? (
+            ) : slideCount === 0 ? (
                 <div className="desk-note-sheet desk-note-sheet--static">
                     <div className="desk-notes-head">
                         <h3 className="tactile-eyebrow" data-testid="desk-notes-heading">
@@ -474,29 +483,33 @@ export function DeskNotesDeck({
                                 Add an event for the {agenda.ordinalDay}
                             </span>
                         </button>
+                    </div>
+                    <div className="desk-note-line">
                         <span className="desk-note-whisper">Remember to prepare materials.</span>
                     </div>
                 </div>
             ) : (
                 <div
                     ref={noteStackRef}
-                    className={`desk-notes-stack-shell${stackCount > 1 ? ' has-dots' : ''}`}
-                    data-count={stackCount}
+                    className={`desk-notes-stack-shell${slideCount > 1 ? ' has-dots' : ''}`}
+                    data-count={slideCount}
                     data-testid="desk-notes-stack"
                 >
                     <div
                         className="desk-notes-stack"
-                        data-count={stackCount}
+                        data-count={slideCount}
                         aria-live="polite"
                     >
-                        {orderedStack.map(({ entry, originalIndex, pos }) => {
+                        {orderedSlides.map(({ entries, originalIndex, pos }) => {
                             const isFront = pos === 0;
+                            const hasOverdueOnSlide = entries.some((entry) => entry.isOverdue);
+                            const slideKey = entries.map((entry) => entry.id).join('+');
                             return (
                                 <article
-                                    key={entry.id}
-                                    className={`desk-note-sheet${entry.isPast ? ' is-past' : ''}${stackCount > 1 ? ' has-dots' : ''}`}
+                                    key={slideKey}
+                                    className={`desk-note-sheet${slideCount > 1 ? ' has-dots' : ''}`}
                                     data-pos={pos}
-                                    data-tone={entry.dotTone}
+                                    data-tone={hasOverdueOnSlide ? 'terra' : entries[0]?.dotTone ?? 'sage'}
                                     data-testid={isFront ? 'desk-note-front' : `desk-note-back-${pos}`}
                                     aria-hidden={!isFront || undefined}
                                 >
@@ -505,8 +518,8 @@ export function DeskNotesDeck({
                                             type="button"
                                             className="desk-note-bring-front"
                                             tabIndex={-1}
-                                            aria-label={`Show note ${originalIndex + 1}: ${entry.title}`}
-                                            onClick={() => selectNoteIndex(originalIndex)}
+                                            aria-label={`Show slide ${originalIndex + 1}`}
+                                            onClick={() => selectSlideIndex(originalIndex)}
                                         />
                                     ) : null}
 
@@ -527,94 +540,99 @@ export function DeskNotesDeck({
                                                 </span>
                                             ) : null}
                                         </div>
-                                        <span
-                                            className={`desk-note-status desk-note-status--${entry.dotTone}`}
-                                        >
-                                            {entry.statusMeta}
-                                        </span>
-                                    </div>
-
-                                    <div className="desk-note-line desk-note-line--primary">
-                                        <button
-                                            type="button"
-                                            className="desk-note-trigger"
-                                            tabIndex={isFront ? 0 : -1}
-                                            title={entry.detailTooltip}
-                                            onClick={() => onRunAction(entry.primaryAction)}
-                                        >
-                                            <span
-                                                className={`desk-note-dot desk-note-dot--${entry.dotTone}`}
-                                                aria-hidden="true"
-                                            />
-                                            <span className="desk-note-title">
-                                                {entry.title}
-                                            </span>
-                                        </button>
-                                        <div className="desk-note-actions">
-                                            {entry.secondaryAction ? (
-                                                <button
-                                                    type="button"
-                                                    className="tactile-link-btn"
-                                                    tabIndex={isFront ? 0 : -1}
-                                                    aria-label={`Edit ${entry.title}`}
-                                                    onClick={() => onRunAction(entry.secondaryAction!)}
-                                                >
-                                                    Edit
-                                                </button>
-                                            ) : null}
-                                            <button
-                                                type="button"
-                                                className={`tactile-btn${entry.dotTone === 'sage' ? ' tactile-btn--sage' : ''}`}
-                                                tabIndex={isFront ? 0 : -1}
-                                                onClick={() => onRunAction(entry.primaryAction)}
-                                            >
-                                                {entry.primaryAction.label}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="desk-note-line desk-note-line--meta">
-                                        <span
-                                            className="desk-note-context-copy"
-                                            title={entry.contextLine}
-                                        >
-                                            {entry.contextLine}
-                                        </span>
                                         {isFront && totalOverflowCount > 0 ? (
                                             <button
                                                 type="button"
                                                 className="tactile-link-btn desk-note-overflow-btn"
                                                 onClick={onOpenFullSchedule}
                                             >
-                                                +{totalOverflowCount} more in full schedule →
+                                                +{totalOverflowCount} more →
                                             </button>
-                                        ) : (
+                                        ) : null}
+                                    </div>
+
+                                    {entries.map((entry) => (
+                                        <div
+                                            key={entry.id}
+                                            className={`desk-note-line desk-note-line--row${entry.isPast ? ' is-past' : ''}`}
+                                        >
+                                            <button
+                                                type="button"
+                                                className="desk-note-trigger"
+                                                tabIndex={isFront ? 0 : -1}
+                                                title={entry.detailTooltip}
+                                                onClick={() => onRunAction(entry.primaryAction)}
+                                            >
+                                                <span
+                                                    className={`desk-note-dot desk-note-dot--${entry.dotTone}`}
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="desk-note-row-text">
+                                                    <span className={`desk-note-row-time desk-note-row-time--${entry.dotTone}`}>
+                                                        {entry.timeLabel}
+                                                    </span>
+                                                    <span className="desk-note-row-sep" aria-hidden="true"> — </span>
+                                                    <span className="desk-note-row-title">{entry.title}</span>
+                                                </span>
+                                            </button>
+                                            <div className="desk-note-actions">
+                                                {entry.secondaryAction ? (
+                                                    <button
+                                                        type="button"
+                                                        className="tactile-link-btn desk-note-mini-btn"
+                                                        tabIndex={isFront ? 0 : -1}
+                                                        aria-label={`Edit ${entry.title}`}
+                                                        onClick={() => onRunAction(entry.secondaryAction!)}
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    className="tactile-link-btn desk-note-mini-btn"
+                                                    tabIndex={isFront ? 0 : -1}
+                                                    aria-label={`${entry.primaryAction.label} ${entry.title}`}
+                                                    onClick={() => onRunAction(entry.primaryAction)}
+                                                >
+                                                    {entry.primaryAction.kind === 'openClass'
+                                                        ? 'Open →'
+                                                        : entry.primaryAction.kind === 'openHomework'
+                                                            ? 'Inspect →'
+                                                            : 'Edit'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+
+                                    {entries.length < NOTES_PER_SLIDE ? (
+                                        <div className="desk-note-line desk-note-line--whisper">
                                             <span className="desk-note-whisper">
                                                 Remember to prepare materials.
                                             </span>
-                                        )}
-                                    </div>
+                                        </div>
+                                    ) : null}
                                 </article>
                             );
                         })}
                     </div>
 
-                    {stackCount > 1 ? (
+                    {slideCount > 1 ? (
                         <nav
                             className="desk-notes-dots"
-                            aria-label={`Switch note (${activeIndex + 1} of ${stackCount})`}
+                            aria-label={`Switch note slide (${activeIndex + 1} of ${slideCount})`}
                             data-testid="desk-notes-dots"
                         >
-                            {stackEntries.map((entry, idx) => {
+                            {slides.map((slideEntries, idx) => {
                                 const isActive = idx === activeIndex;
+                                const labelTitles = slideEntries.map((entry) => entry.title).join(', ');
                                 return (
                                     <button
-                                        key={entry.id}
+                                        key={slideEntries.map((entry) => entry.id).join('+')}
                                         type="button"
                                         className={`desk-notes-dot${isActive ? ' is-active' : ''}`}
-                                        aria-label={`Show note ${idx + 1} of ${stackCount}: ${entry.title}`}
+                                        aria-label={`Show note slide ${idx + 1} of ${slideCount}: ${labelTitles}`}
                                         aria-current={isActive ? 'step' : undefined}
-                                        onClick={() => selectNoteIndex(idx)}
+                                        onClick={() => selectSlideIndex(idx)}
                                     />
                                 );
                             })}

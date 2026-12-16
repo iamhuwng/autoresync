@@ -52,7 +52,7 @@ const SAMPLE_DEADLINES: HomeScheduleDeadline[] = [
 ];
 
 describe('DeskSchedulePlanner', () => {
-    it('renders accessible blank-padded calendar grid, stacked paper notes, wheel cycling, and vertical dot rail', () => {
+    it('renders accessible blank-padded calendar grid, 2 notes per slide, wheel cycling, and vertical dot rail', () => {
         let nowCursor = 1_700_000_000_000;
         vi.spyOn(Date, 'now').mockImplementation(() => nowCursor);
 
@@ -99,7 +99,7 @@ describe('DeskSchedulePlanner', () => {
             />,
         );
 
-        // December 2026 has 31 days; leading Monday and trailing Fri-Sun slots must be empty (no adjacent-month buttons)
+        // December 2026 has 31 days; leading Monday and trailing Fri-Sun slots must be empty
         const grid = screen.getByRole('grid', { name: 'December 2026' });
         expect(grid.querySelectorAll('[role="columnheader"]')).toHaveLength(7);
         expect(grid.querySelectorAll('[role="gridcell"]')).toHaveLength(35);
@@ -116,22 +116,25 @@ describe('DeskSchedulePlanner', () => {
         fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
         expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-25');
 
-        // Stacked ruled notes: 3 notes -> 1 front sheet, 2 back sheets, 3 vertical dots
+        // 3 notes -> 2 slides (Slide 1 has 2 notes: IELTS Reading + Review writing; Slide 2 has Speaking practice)
         expect(screen.getByTestId('desk-notes-heading').textContent).toBe('NOTES FOR THE 17TH');
-        expect(screen.getByTestId('desk-note-front').textContent).toContain('IELTS Reading class');
+        const frontSlide = screen.getByTestId('desk-note-front');
+        expect(frontSlide.textContent).toContain('IELTS Reading class');
+        expect(frontSlide.textContent).toContain('Review writing assignments');
         const dotsRail = screen.getByTestId('desk-notes-dots');
         const dotButtons = dotsRail.querySelectorAll('button.desk-notes-dot');
-        expect(dotButtons).toHaveLength(3);
+        expect(dotButtons).toHaveLength(2);
         expect(dotButtons[0].getAttribute('aria-current')).toBe('step');
 
-        // Wheel scroll down cycles to note 2; wheel scroll up returns to note 1
+        // Wheel scroll down cycles to Slide 2 (Speaking practice + whisper filler); wheel scroll up returns to Slide 1
         const stackShell = screen.getByTestId('desk-notes-stack');
         const wheelDown = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true });
         act(() => {
             stackShell.dispatchEvent(wheelDown);
         });
         expect(wheelDown.defaultPrevented).toBe(true);
-        expect(screen.getByTestId('desk-note-front').textContent).toContain('Review writing assignments');
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('Speaking practice');
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('Remember to prepare materials.');
         expect(dotsRail.querySelectorAll('button.desk-notes-dot')[1].getAttribute('aria-current')).toBe('step');
 
         nowCursor += 300;
@@ -142,13 +145,8 @@ describe('DeskSchedulePlanner', () => {
         expect(wheelUp.defaultPrevented).toBe(true);
         expect(screen.getByTestId('desk-note-front').textContent).toContain('IELTS Reading class');
 
-        // Clicking a vertical dot jumps directly to note 3
-        fireEvent.click(dotButtons[2]);
-        expect(screen.getByTestId('desk-note-front').textContent).toContain('Speaking practice');
-
-        // Jump back to note 1 and trigger primary + secondary actions
-        fireEvent.click(dotButtons[0]);
-        fireEvent.click(screen.getByText('Open class →'));
+        // Primary & secondary actions on Slide 1
+        fireEvent.click(screen.getByLabelText('Open class → IELTS Reading class'));
         expect(onRunAction).toHaveBeenLastCalledWith({
             kind: 'openClass',
             label: 'Open class →',
@@ -175,13 +173,13 @@ describe('DeskSchedulePlanner', () => {
         expect(onOpenFullSchedule).toHaveBeenCalledTimes(1);
     });
 
-    it('caps vertical dots at 4 for many notes and hides dots for a single note', () => {
+    it('caps vertical dots at 4 slides (8 visible notes) and hides dots for <= 2 notes', () => {
         const nowMs = new Date('2026-12-17T08:00:00+07:00').getTime();
-        const manyDeadlines: HomeScheduleDeadline[] = Array.from({ length: 6 }, (_, index) => ({
+        const manyDeadlines: HomeScheduleDeadline[] = Array.from({ length: 10 }, (_, index) => ({
             homeworkId: `hw-${index + 1}`,
             title: `Overdue Task ${index + 1}`,
-            dueDateMs: new Date(`2026-12-0${index + 1}T12:00:00+07:00`).getTime(),
-            localDate: `2026-12-0${index + 1}`,
+            dueDateMs: new Date(`2026-12-${String(index + 1).padStart(2, '0')}T12:00:00+07:00`).getTime(),
+            localDate: `2026-12-${String(index + 1).padStart(2, '0')}`,
             dueTimeLabel: '12:00',
             targetLabel: 'Grade 9',
             isOverdue: true,
@@ -217,13 +215,13 @@ describe('DeskSchedulePlanner', () => {
         );
 
         expect(screen.getByTestId('desk-notes-dots').querySelectorAll('button.desk-notes-dot')).toHaveLength(4);
-        expect(screen.getByText('+2 more in full schedule →')).toBeTruthy();
+        expect(screen.getByText('+2 more →')).toBeTruthy();
 
-        const singleAgenda = buildDeskDayAgenda({
+        const twoNoteAgenda = buildDeskDayAgenda({
             selectedDay: '2026-12-17',
             todayKey: '2026-12-17',
             nowMs,
-            occurrences: [SAMPLE_OCCURRENCES[0]],
+            occurrences: SAMPLE_OCCURRENCES,
             deadlines: [],
             homeworkRows: [],
             classes: [],
@@ -234,7 +232,7 @@ describe('DeskSchedulePlanner', () => {
                 monthAnchor="2026-12-01"
                 todayKey="2026-12-17"
                 selectedDay="2026-12-17"
-                agenda={singleAgenda}
+                agenda={twoNoteAgenda}
                 occurrencesByDay={new Map()}
                 deadlinesByDay={new Map()}
                 scheduleStatus="ready"

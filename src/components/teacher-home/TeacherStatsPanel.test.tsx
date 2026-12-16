@@ -8,11 +8,13 @@ afterEach(() => {
 });
 
 describe('TeacherStatsPanel', () => {
-    it('renders the 42-tick telemetry dock, spotlights hovered dials, toggles Week/Month, and navigates on click', () => {
+    it('renders 36-tick dock with writing, speaking, homework submission %, students, and AI connected tick box', () => {
         const onPeriodChange = vi.fn();
         const onOpenGrading = vi.fn();
+        const onOpenSpeaking = vi.fn();
         const onOpenHomework = vi.fn();
         const onOpenClasses = vi.fn();
+        const onRefreshAi = vi.fn();
 
         const stats = buildTeacherHomeStats({
             period: 'week',
@@ -20,6 +22,9 @@ describe('TeacherStatsPanel', () => {
             writingGradedCount: 8,
             writingTotalCount: 12,
             writingPendingCount: 4,
+            speakingGradedCount: 3,
+            speakingTotalCount: 4,
+            speakingPendingCount: 1,
             writingActivity: [],
             resultActivity: [],
             homeworkRows: [
@@ -28,6 +33,7 @@ describe('TeacherStatsPanel', () => {
                     status: 'active',
                     archived: false,
                     createdAt: new Date('2026-12-16T10:00:00+07:00').getTime(),
+                    stats: { submitted: 3, totalAssigned: 5 },
                 } as any,
             ],
             classes: [
@@ -59,47 +65,63 @@ describe('TeacherStatsPanel', () => {
                 period="week"
                 onPeriodChange={onPeriodChange}
                 writingStatus="ready"
+                speakingStatus="ready"
                 homeworkStatus="ready"
                 classesStatus="ready"
+                aiConnection={{ status: 'connected', cooldownSeconds: null, reason: null, refresh: onRefreshAi }}
                 onOpenGrading={onOpenGrading}
+                onOpenSpeaking={onOpenSpeaking}
                 onOpenHomework={onOpenHomework}
                 onOpenClasses={onOpenClasses}
             />,
         );
 
-        expect(screen.getByTestId('stats-tick-strip').querySelectorAll('.tactile-dock-tick')).toHaveLength(42);
+        expect(screen.getByTestId('stats-tick-strip').querySelectorAll('.tactile-dock-tick')).toHaveLength(36);
         expect(screen.getByTestId('stat-writing').textContent).toContain('8/12');
-        expect(screen.getByTestId('stat-homework').textContent).toContain('1this week');
+        expect(screen.getByTestId('stat-speaking').textContent).toContain('3/4');
+        expect(screen.getByTestId('stat-homework').textContent).toContain('1· 60%');
         expect(screen.getByTestId('stat-students').textContent).toContain('1/2');
         expect(screen.getByTestId('stat-online-time').textContent).toContain('30m');
 
-        // Hovering a dial spotlights its dedicated metric readout
-        fireEvent.mouseEnter(screen.getByTestId('stat-writing'));
-        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('67% writing graded');
+        // Companion AI tick box
+        const aiBox = screen.getByTestId('stat-ai-status');
+        expect(aiBox.getAttribute('data-status')).toBe('connected');
+        expect(aiBox.textContent).toContain('AI STATUS');
+        expect(aiBox.textContent).toContain('Connected');
+        expect(aiBox.textContent).toContain('Gateway live');
+        fireEvent.click(aiBox);
+        expect(onRefreshAi).toHaveBeenCalledTimes(1);
+
+        // Hover spotlighting
+        fireEvent.mouseEnter(screen.getByTestId('stat-speaking'));
+        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('75% speaking graded');
 
         fireEvent.mouseEnter(screen.getByTestId('stat-homework'));
-        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('1 assigned this week');
+        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('60% homework submitted');
 
         fireEvent.click(screen.getByRole('button', { name: 'Month' }));
         expect(onPeriodChange).toHaveBeenCalledWith('month');
 
         fireEvent.click(screen.getByTestId('stat-writing'));
         expect(onOpenGrading).toHaveBeenCalledTimes(1);
-
+        fireEvent.click(screen.getByTestId('stat-speaking'));
+        expect(onOpenSpeaking).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByTestId('stat-homework'));
         expect(onOpenHomework).toHaveBeenCalledTimes(1);
-
         fireEvent.click(screen.getByTestId('stat-students'));
         expect(onOpenClasses).toHaveBeenCalledTimes(1);
     });
 
-    it('renders honest unavailable indicators instead of fake zeros on source errors', () => {
+    it('renders honest unavailable and AI offline states without fake zeros', () => {
         const stats = buildTeacherHomeStats({
             period: 'week',
             todayKey: '2026-12-17',
             writingGradedCount: 0,
             writingTotalCount: 0,
             writingPendingCount: 0,
+            speakingGradedCount: 0,
+            speakingTotalCount: 0,
+            speakingPendingCount: 0,
             writingActivity: [],
             resultActivity: [],
             homeworkRows: [],
@@ -115,19 +137,25 @@ describe('TeacherStatsPanel', () => {
                 period="week"
                 onPeriodChange={vi.fn()}
                 writingStatus="error"
+                speakingStatus="error"
                 homeworkStatus="error"
                 classesStatus="error"
+                aiConnection={{ status: 'offline', cooldownSeconds: 18, reason: 'Offline', refresh: vi.fn() }}
                 onOpenGrading={vi.fn()}
+                onOpenSpeaking={vi.fn()}
                 onOpenHomework={vi.fn()}
                 onOpenClasses={vi.fn()}
             />,
         );
 
         expect(screen.getByTestId('stat-writing').textContent).toContain('—');
+        expect(screen.getByTestId('stat-speaking').textContent).toContain('—');
         expect(screen.getByTestId('stat-homework').textContent).toContain('—');
         expect(screen.getByTestId('stat-students').textContent).toContain('—');
 
-        fireEvent.mouseEnter(screen.getByTestId('stat-writing'));
-        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('Writing unavailable');
+        const aiBox = screen.getByTestId('stat-ai-status');
+        expect(aiBox.getAttribute('data-status')).toBe('offline');
+        expect(aiBox.textContent).toContain('Offline');
+        expect(aiBox.textContent).toContain('Retry 18s');
     });
 });

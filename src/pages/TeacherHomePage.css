@@ -232,6 +232,10 @@
     min-inline-size: 0;
 }
 
+.tactile-right-col {
+    container: teacher-right-col / inline-size;
+}
+
 .desk-planner {
     display: flex;
     flex-direction: column;
@@ -624,15 +628,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     min-inline-size: 0;
     min-block-size: 38px;
-    padding-block: 6px;
+    padding-block: 5px;
     border-block-end: 1px solid var(--desk-border);
 }
 
-.desk-note-line--meta {
-    padding-block: 8px;
+.desk-note-line--row.is-past .desk-note-trigger {
+    opacity: 0.72;
+}
+
+.desk-note-line--whisper {
+    padding-block: 6px;
 }
 
 .desk-note-trigger {
@@ -646,9 +654,9 @@
     flex: 1;
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     text-align: start;
-    color: var(--desk-heading);
+    color: var(--desk-ink);
     cursor: pointer;
 }
 
@@ -664,8 +672,8 @@
 }
 
 .desk-note-dot {
-    inline-size: 8px;
-    block-size: 8px;
+    inline-size: 7px;
+    block-size: 7px;
     border-radius: 999px;
     flex-shrink: 0;
 }
@@ -686,18 +694,45 @@
     background: var(--desk-terra);
 }
 
-.desk-note-title {
-    font: 400 1.02rem / 1.28 var(--desk-serif);
-    color: var(--desk-heading);
+.desk-note-row-text {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font: 400 0.84rem / 1.3 var(--teacher-sans);
+    color: var(--desk-ink);
 }
 
-.desk-note-context-copy {
-    font: 400 0.78rem / 1.3 var(--teacher-sans);
-    color: var(--desk-muted);
+.desk-note-row-time {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--desk-sage-deep);
+}
+
+.desk-note-row-time--terra {
+    color: var(--desk-terra);
+}
+
+.desk-note-row-time--amber {
+    color: var(--desk-amber);
+}
+
+.desk-note-row-time--slate {
+    color: var(--desk-slate);
+}
+
+.desk-note-row-sep {
+    color: var(--desk-dim);
+}
+
+.desk-note-row-title {
+    font-weight: 500;
+    color: var(--desk-heading);
+}
+
+.desk-note-title {
+    font: 400 0.94rem / 1.28 var(--desk-serif);
+    color: var(--desk-heading);
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -707,16 +742,22 @@
 .desk-note-actions {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
 }
 
+.desk-note-mini-btn {
+    padding: 3px 6px;
+    font-size: 0.74rem;
+}
+
 .desk-note-overflow-btn {
-    padding-inline: 4px;
-    font-size: 0.76rem;
+    padding: 2px 4px;
+    font-size: 0.74rem;
     color: var(--desk-muted);
     flex-shrink: 0;
     white-space: nowrap;
+    margin-inline-start: auto;
 }
 
 .desk-note-whisper {
@@ -973,8 +1014,16 @@
 }
 
 /* =========================================================
-   RIGHT BOTTOM: Recessed Desk Telemetry Dock (@tavrixui/agent-time-split)
+   RIGHT BOTTOM: Split Row — Compact TavrixUI Telemetry Dock + AI Tick Box
    ========================================================= */
+.tactile-telemetry-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 124px;
+    gap: 12px;
+    align-items: stretch;
+    min-inline-size: 0;
+}
+
 .tactile-dock {
     display: flex;
     flex-direction: column;
@@ -1117,12 +1166,12 @@
     flex-shrink: 0;
 }
 
-/* TavrixUI 42-Tick Precision Segmented Strip */
+/* TavrixUI 36-Tick Precision Segmented Strip */
 .tactile-dock-strip {
     display: grid;
-    grid-template-columns: repeat(42, minmax(0, 1fr));
+    grid-template-columns: repeat(36, minmax(0, 1fr));
     gap: 2px;
-    block-size: 18px;
+    block-size: 16px;
     min-inline-size: 0;
 }
 
@@ -1137,6 +1186,10 @@
     background: var(--desk-sage);
 }
 
+.tactile-dock-tick--plum {
+    background: #7b6689;
+}
+
 .tactile-dock-tick--terra {
     background: rgba(154, 61, 52, 0.72);
 }
@@ -1149,10 +1202,10 @@
     background: var(--desk-slate);
 }
 
-/* 3 Horizontal Click-Through Telemetry Dials */
+/* 4 Horizontal Click-Through Telemetry Dials */
 .tactile-dock-dials {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     padding-block-start: 6px;
     border-block-start: 1px solid var(--desk-border);
@@ -1218,6 +1271,10 @@
     color: var(--desk-sage);
 }
 
+.tactile-stat-icon--plum {
+    color: #7b6689;
+}
+
 .tactile-stat-icon--amber {
     color: var(--desk-amber);
 }
@@ -1235,29 +1292,125 @@
 }
 
 .tactile-dock-dial-val strong {
-    font: 600 1.06rem / 1.1 var(--teacher-sans);
+    font: 600 1.02rem / 1.1 var(--teacher-sans);
     letter-spacing: -0.02em;
     color: var(--desk-heading);
 }
 
 .tactile-stat-denom {
-    font: 500 0.76rem / 1.1 var(--teacher-sans);
+    font: 500 0.74rem / 1.1 var(--teacher-sans);
     color: var(--desk-dim);
 }
 
 .tactile-stat-unit {
     font: 500 0.68rem / 1.1 var(--teacher-sans);
-    color: var(--desk-dim);
+    color: var(--desk-amber);
     margin-inline-start: 2px;
     white-space: nowrap;
 }
 
 .tactile-stat-skel {
     display: inline-block;
-    inline-size: 46px;
-    block-size: 15px;
+    inline-size: 40px;
+    block-size: 14px;
     border-radius: 4px;
     background: var(--desk-paper-soft);
+}
+
+/* Companion Hardware AI Connection Tick Box */
+.tactile-ai-box {
+    appearance: none;
+    border: 0;
+    padding: 12px 10px;
+    border-radius: 16px;
+    background: #ede9df;
+    box-shadow:
+        inset 0 1px 2px rgba(47, 56, 49, 0.09),
+        inset 0 0 0 1px rgba(47, 56, 49, 0.09);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--desk-ink);
+    font: inherit;
+    min-inline-size: 0;
+}
+
+.tactile-ai-box:hover {
+    background: #e7e2d6;
+}
+
+.tactile-ai-eyebrow {
+    font: 700 0.66rem / 1 var(--teacher-sans);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--desk-dim);
+}
+
+.tactile-ai-tickbox {
+    inline-size: 38px;
+    block-size: 38px;
+    border-radius: 11px;
+    background: var(--desk-paper);
+    border: 1.5px solid var(--desk-border-strong);
+    box-shadow: 0 3px 10px rgba(47, 56, 49, 0.08);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--desk-muted);
+}
+
+.tactile-ai-tickbox svg {
+    inline-size: 19px;
+    block-size: 19px;
+}
+
+.tactile-ai-box[data-status='connected'] .tactile-ai-tickbox {
+    background: var(--desk-sage);
+    border-color: var(--desk-sage-deep);
+    color: #fffefa;
+    box-shadow: 0 4px 12px rgba(44, 78, 64, 0.24);
+}
+
+.tactile-ai-box[data-status='offline'] .tactile-ai-tickbox {
+    background: var(--desk-terra-soft);
+    border-color: rgba(154, 61, 52, 0.45);
+    color: var(--desk-terra);
+}
+
+.tactile-ai-box[data-status='unverified'] .tactile-ai-tickbox {
+    background: var(--desk-amber-soft);
+    border-color: rgba(148, 96, 37, 0.4);
+    color: var(--desk-amber);
+}
+
+.tactile-ai-check-pulse {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 999px;
+    background: var(--desk-dim);
+}
+
+.tactile-ai-title {
+    font: 600 0.78rem / 1.15 var(--teacher-sans);
+    color: var(--desk-heading);
+    margin-block-start: 2px;
+}
+
+.tactile-ai-sub {
+    font: 500 0.69rem / 1.15 var(--teacher-sans);
+    color: var(--desk-muted);
+}
+
+.tactile-ai-box[data-status='connected'] .tactile-ai-sub {
+    color: var(--desk-sage);
+}
+
+.tactile-ai-box[data-status='offline'] .tactile-ai-sub {
+    color: var(--desk-terra);
 }
 
 @keyframes tactile-tick-shine {
@@ -1270,7 +1423,7 @@
 }
 
 /* =========================================================
-   BOTTOM ROW: 3 Tactile Pocket Folders (@tavrixui/side-folder)
+   BOTTOM ROW: 3 Tactile Paper Folders with Overlapping Sheets
    ========================================================= */
 .tactile-bottom-zone {
     min-inline-size: 0;
@@ -1280,81 +1433,205 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
+    padding-block-start: 10px;
     min-inline-size: 0;
 }
 
 .tactile-folder {
     position: relative;
-    block-size: 176px;
-    perspective: 760px;
+    block-size: 186px;
+    perspective: 780px;
     min-inline-size: 0;
 }
 
+/* Heavy cardstock folder back panel + real top-left die-cut manila tab */
 .tactile-sf-back {
     position: absolute;
     inset: 0;
-    border-radius: 13px;
-    border: 1px solid rgba(63, 106, 88, 0.24);
-    background: linear-gradient(135deg, rgba(63, 106, 88, 0.14), rgba(63, 106, 88, 0.05));
+    border-radius: 0 13px 13px 13px;
+    border: 1px solid rgba(52, 86, 71, 0.28);
+    background: linear-gradient(180deg, #dce5dd 0%, #cdd9cf 56%, #becdc1 100%);
+    box-shadow:
+        inset 0 6px 14px rgba(34, 54, 44, 0.08),
+        0 2px 6px rgba(47, 56, 49, 0.05);
+}
+
+.tactile-sf-back::before {
+    content: '';
+    position: absolute;
+    top: -11px;
+    left: -1px;
+    inline-size: 92px;
+    block-size: 12px;
+    border-radius: 8px 10px 0 0;
+    border: 1px solid rgba(52, 86, 71, 0.28);
+    border-block-end: 0;
+    background: linear-gradient(180deg, #e4ebe5 0%, #dce5dd 100%);
 }
 
 .tactile-folder--amber .tactile-sf-back {
-    border-color: rgba(148, 96, 37, 0.25);
-    background: linear-gradient(135deg, rgba(148, 96, 37, 0.14), rgba(148, 96, 37, 0.05));
+    border-color: rgba(148, 96, 37, 0.28);
+    background: linear-gradient(180deg, #ede2d0 0%, #e4d4bb 56%, #d9c5a5 100%);
+    box-shadow:
+        inset 0 6px 14px rgba(96, 62, 22, 0.09),
+        0 2px 6px rgba(47, 56, 49, 0.05);
+}
+
+.tactile-folder--amber .tactile-sf-back::before {
+    border-color: rgba(148, 96, 37, 0.28);
+    background: linear-gradient(180deg, #f3e9da 0%, #ede2d0 100%);
 }
 
 .tactile-folder--slate .tactile-sf-back {
-    border-color: rgba(59, 85, 104, 0.24);
-    background: linear-gradient(135deg, rgba(59, 85, 104, 0.14), rgba(59, 85, 104, 0.05));
+    border-color: rgba(59, 85, 104, 0.28);
+    background: linear-gradient(180deg, #dce3e8 0%, #cdd7df 56%, #becbd5 100%);
+    box-shadow:
+        inset 0 6px 14px rgba(35, 52, 66, 0.09),
+        0 2px 6px rgba(47, 56, 49, 0.05);
 }
 
+.tactile-folder--slate .tactile-sf-back::before {
+    border-color: rgba(59, 85, 104, 0.28);
+    background: linear-gradient(180deg, #e5ebf0 0%, #dce3e8 100%);
+}
+
+/* Layered paper stack seated physically inside the folder pocket */
 .tactile-sf-sheets {
-    position: relative;
+    position: absolute;
+    inset: 0;
     z-index: 2;
-    padding: 8px 10px 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    pointer-events: none;
 }
 
 .tactile-sf-sheet {
-    appearance: none;
-    inline-size: 100%;
-    block-size: 28px;
-    background: var(--desk-paper);
+    --sheet-bg: #fffefa;
+    position: absolute;
+    inset-inline: 10px;
+    top: 34px;
+    block-size: 138px;
+    background-color: var(--sheet-bg);
+    background-image:
+        linear-gradient(180deg, var(--sheet-bg) 0 32px, transparent 32px),
+        repeating-linear-gradient(180deg, transparent 0 11px, rgba(47, 56, 49, 0.048) 11px 12px);
     border-width: 1px;
     border-style: solid;
-    border-color: var(--desk-border-strong);
-    border-radius: 7px;
-    padding: 4px 9px;
+    border-color: rgba(47, 56, 49, 0.16);
+    border-block-end-color: rgba(47, 56, 49, 0.08);
+    border-radius: 5px 5px 2px 2px;
+    color: var(--desk-ink);
+    pointer-events: none;
+    transform-origin: center bottom;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.92),
+        0 -3px 10px rgba(47, 56, 49, 0.08),
+        0 1px 3px rgba(47, 56, 49, 0.07);
+}
+
+.tactile-sf-sheet-trigger {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    inline-size: 100%;
+    block-size: 34px;
+    padding: 8px 12px 0;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
-    color: var(--desk-ink);
+    color: inherit;
     font: inherit;
     text-align: start;
     cursor: pointer;
-    box-shadow: 0 3px 10px rgba(47, 56, 49, 0.07);
+    pointer-events: auto;
+    border-radius: 5px 5px 0 0;
 }
 
-.tactile-sf-sheet:hover {
+.tactile-sf-sheet-trigger:focus-visible {
+    outline: 2px solid var(--desk-sage);
+    outline-offset: -2px;
+}
+
+/* 3-sheet stepped paper stack (back -> middle -> front) */
+.tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='0'] {
+    --sheet-bg: #f3efe6;
+    z-index: 2;
+    inset-inline: 17px;
+    top: 10px;
+    block-size: 136px;
+    transform: rotate(-0.55deg);
+}
+
+.tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='1'] {
+    --sheet-bg: #f9f6ef;
+    z-index: 3;
+    inset-inline: 13px;
+    top: 44px;
+    block-size: 120px;
+    transform: rotate(0.35deg);
+}
+
+.tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='2'] {
+    --sheet-bg: #fffefa;
+    z-index: 4;
+    inset-inline: 9px;
+    top: 78px;
+    block-size: 98px;
+    transform: rotate(0deg);
+}
+
+/* 2-sheet stepped paper stack (e.g. Drafts with 2 items) */
+.tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='0'] {
+    --sheet-bg: #f6f3eb;
+    z-index: 2;
+    inset-inline: 14px;
+    top: 22px;
+    block-size: 136px;
+    transform: rotate(-0.4deg);
+}
+
+.tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='1'] {
+    --sheet-bg: #fffefa;
+    z-index: 3;
+    inset-inline: 9px;
+    top: 64px;
+    block-size: 112px;
+    transform: rotate(0deg);
+}
+
+/* Single sheet seated inside the pocket */
+.tactile-sf-sheets[data-sheet-count='1'] .tactile-sf-sheet {
+    --sheet-bg: #fffefa;
+    z-index: 3;
+    inset-inline: 10px;
+    top: 34px;
+    block-size: 138px;
+    transform: rotate(0deg);
+}
+
+.tactile-sf-sheet:has(.tactile-sf-sheet-trigger:hover),
+.tactile-sf-sheet:focus-within {
     border-color: var(--desk-sage);
 }
 
-.tactile-folder--amber .tactile-sf-sheet:hover {
+.tactile-folder--amber .tactile-sf-sheet:has(.tactile-sf-sheet-trigger:hover),
+.tactile-folder--amber .tactile-sf-sheet:focus-within {
     border-color: var(--desk-amber);
 }
 
-.tactile-folder--slate .tactile-sf-sheet:hover {
+.tactile-folder--slate .tactile-sf-sheet:has(.tactile-sf-sheet-trigger:hover),
+.tactile-folder--slate .tactile-sf-sheet:focus-within {
     border-color: var(--desk-slate);
 }
 
 .tactile-sf-sheet--static,
 .tactile-sf-sheet--error {
     cursor: default;
-    block-size: auto;
-    min-block-size: 36px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 12px 0;
+    pointer-events: auto;
 }
 
 .tactile-sf-sheet--static .tactile-sf-doc-title {
@@ -1363,8 +1640,8 @@
 }
 
 .tactile-sf-sheet--error {
+    --sheet-bg: #fdf4f2;
     border-color: rgba(154, 61, 52, 0.3);
-    background: var(--desk-terra-soft);
 }
 
 .tactile-sf-sheet--error .tactile-sf-doc-title {
@@ -1384,8 +1661,9 @@
 }
 
 .tactile-sf-doc-title {
-    font-size: 0.78rem;
+    font-size: 0.77rem;
     font-weight: 600;
+    line-height: 1.25;
     color: var(--desk-ink);
     white-space: nowrap;
     overflow: hidden;
@@ -1394,8 +1672,9 @@
 }
 
 .tactile-sf-doc-meta {
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     font-weight: 700;
+    line-height: 1.25;
     color: var(--desk-sage);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -1410,58 +1689,63 @@
     color: var(--desk-slate);
 }
 
-/* Frosted Translucent Front Pocket */
+/* Matte Cardstock Front Pocket Flap (papers tuck physically behind z-index: 6) */
 .tactile-sf-pocket {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    block-size: 62px;
+    block-size: 66px;
     z-index: 6;
     appearance: none;
     inline-size: 100%;
     text-align: start;
-    border-radius: 0 12px 12px 12px;
-    background: linear-gradient(180deg, rgba(63, 106, 88, 0.86) 0%, rgba(44, 78, 64, 0.96) 100%);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 6px 6px 13px 13px;
+    background: linear-gradient(180deg, #477460 0%, #3a6150 48%, #2e5041 100%);
+    border: 1px solid rgba(30, 56, 45, 0.38);
+    border-block-start-color: rgba(255, 255, 255, 0.24);
     color: #fff;
-    padding: 9px 13px;
+    padding: 11px 14px 10px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     cursor: pointer;
     transform-origin: bottom center;
-    box-shadow: 0 8px 18px rgba(44, 78, 64, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    box-shadow:
+        0 -5px 14px rgba(32, 42, 36, 0.16),
+        0 8px 18px rgba(44, 78, 64, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-.tactile-sf-pocket::before {
+/* Subtle debossed cardstock crease line near the pocket rim */
+.tactile-sf-pocket::after {
     content: '';
     position: absolute;
-    top: -9px;
-    left: -1px;
-    width: 74px;
-    height: 10px;
-    border-radius: 7px 7px 0 0;
-    background: rgba(63, 106, 88, 0.88);
+    inset-inline: 12px;
+    top: 4px;
+    block-size: 1px;
+    background: rgba(255, 255, 255, 0.14);
+    pointer-events: none;
 }
 
 .tactile-folder--amber .tactile-sf-pocket {
-    background: linear-gradient(180deg, rgba(162, 108, 44, 0.86) 0%, rgba(128, 82, 30, 0.96) 100%);
-    box-shadow: 0 8px 18px rgba(128, 82, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-}
-
-.tactile-folder--amber .tactile-sf-pocket::before {
-    background: rgba(162, 108, 44, 0.86);
+    background: linear-gradient(180deg, #a77130 0%, #926025 48%, #7d501d 100%);
+    border-color: rgba(96, 60, 18, 0.38);
+    border-block-start-color: rgba(255, 255, 255, 0.24);
+    box-shadow:
+        0 -5px 14px rgba(52, 36, 16, 0.16),
+        0 8px 18px rgba(128, 82, 30, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .tactile-folder--slate .tactile-sf-pocket {
-    background: linear-gradient(180deg, rgba(64, 93, 114, 0.86) 0%, rgba(46, 68, 86, 0.96) 100%);
-    box-shadow: 0 8px 18px rgba(46, 68, 86, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-}
-
-.tactile-folder--slate .tactile-sf-pocket::before {
-    background: rgba(64, 93, 114, 0.86);
+    background: linear-gradient(180deg, #49677e 0%, #3b5568 48%, #2e4455 100%);
+    border-color: rgba(34, 52, 66, 0.38);
+    border-block-start-color: rgba(255, 255, 255, 0.24);
+    box-shadow:
+        0 -5px 14px rgba(24, 38, 48, 0.16),
+        0 8px 18px rgba(46, 68, 86, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .tactile-sf-label {
@@ -1553,31 +1837,56 @@
     }
 
     .tactile-sf-sheet {
-        transition: transform 340ms var(--desk-spring), box-shadow 240ms ease, border-color 160ms ease;
+        transition: transform 320ms var(--desk-spring), box-shadow 220ms ease, border-color 160ms ease;
     }
 
     .tactile-sf-pocket {
-        transition: transform 340ms var(--desk-spring), background-color 220ms ease;
+        transition: transform 320ms var(--desk-spring), box-shadow 220ms ease;
     }
 
-    .tactile-folder:hover .tactile-sf-sheet[data-sheet='0'],
-    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='0'] {
-        transform: translateX(6px) translateY(-5px) rotate(-1.2deg);
+    /* Gentle paper-fan rise when hovering the folder */
+    .tactile-folder:hover .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='0'],
+    .tactile-folder:focus-within .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='0'] {
+        transform: translateY(-5px) rotate(-0.9deg);
     }
 
-    .tactile-folder:hover .tactile-sf-sheet[data-sheet='1'],
-    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='1'] {
-        transform: translateX(10px) translateY(-3px) rotate(0.5deg);
+    .tactile-folder:hover .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='1'],
+    .tactile-folder:focus-within .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='1'] {
+        transform: translateY(-3px) rotate(0.45deg);
     }
 
-    .tactile-folder:hover .tactile-sf-sheet[data-sheet='2'],
-    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet='2'] {
-        transform: translateX(5px) translateY(-1px) rotate(0.9deg);
+    .tactile-folder:hover .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='2'],
+    .tactile-folder:focus-within .tactile-sf-sheets[data-sheet-count='3'] .tactile-sf-sheet[data-sheet='2'] {
+        transform: translateY(-1px) rotate(0deg);
+    }
+
+    .tactile-folder:hover .tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='0'],
+    .tactile-folder:focus-within .tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='0'] {
+        transform: translateY(-4px) rotate(-0.7deg);
+    }
+
+    .tactile-folder:hover .tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='1'],
+    .tactile-folder:focus-within .tactile-sf-sheets[data-sheet-count='2'] .tactile-sf-sheet[data-sheet='1'] {
+        transform: translateY(-1px) rotate(0deg);
+    }
+
+    /* Pulling an individual sheet upward out of the pocket */
+    .tactile-folder .tactile-sf-sheet[data-sheet]:has(.tactile-sf-sheet-trigger:hover),
+    .tactile-folder .tactile-sf-sheet[data-sheet]:focus-within {
+        transform: translateY(-11px) rotate(0deg) !important;
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.96),
+            0 -6px 14px rgba(47, 56, 49, 0.14),
+            0 4px 10px rgba(47, 56, 49, 0.1);
     }
 
     .tactile-folder:hover .tactile-sf-pocket,
     .tactile-folder:focus-within .tactile-sf-pocket {
-        transform: rotateX(-24deg) translateY(5px);
+        transform: translateY(2px);
+        box-shadow:
+            0 -7px 18px rgba(32, 42, 36, 0.2),
+            0 10px 22px rgba(44, 78, 64, 0.2),
+            inset 0 1px 0 rgba(255, 255, 255, 0.34);
     }
 }
 
@@ -1633,23 +1942,55 @@
     }
 }
 
-@container teacher-stats (max-width: 360px) {
+@container teacher-right-col (max-width: 470px) {
+    .tactile-telemetry-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tactile-ai-box {
+        flex-direction: row;
+        justify-content: flex-start;
+        padding: 10px 14px;
+        gap: 10px;
+        text-align: start;
+        min-block-size: 48px;
+    }
+
+    .tactile-ai-eyebrow {
+        order: 1;
+    }
+
+    .tactile-ai-tickbox {
+        order: 0;
+        inline-size: 30px;
+        block-size: 30px;
+        border-radius: 8px;
+    }
+
+    .tactile-ai-title {
+        order: 2;
+        margin-block-start: 0;
+    }
+
+    .tactile-ai-sub {
+        order: 3;
+        margin-inline-start: auto;
+    }
+}
+
+@container teacher-stats (max-width: 400px) {
     .tactile-dock-strip {
         gap: 1px;
     }
 
     .tactile-dock-dials {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 2px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
     }
 
     .tactile-dock-dial {
-        padding: 4px;
+        padding: 4px 6px;
         margin-inline: 0;
-    }
-
-    .tactile-stat-unit {
-        display: none;
     }
 }
 
@@ -1660,6 +2001,7 @@
 
     .tactile-folders-row {
         grid-template-columns: minmax(0, 1fr);
+        gap: 24px;
     }
 
     .tactile-folder {
@@ -1669,28 +2011,60 @@
     }
 
     .tactile-sf-sheets {
-        padding: 10px 10px 12px;
-        gap: 6px;
+        position: relative;
+        inset: auto;
+        padding: 12px 10px 0;
+        display: flex;
+        flex-direction: column;
+        pointer-events: auto;
     }
 
+    .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet[data-sheet],
+    .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet,
     .tactile-sf-sheet {
+        position: relative;
+        inset-inline: auto;
+        top: auto;
+        block-size: auto;
+        min-block-size: 56px;
+        margin-block-start: -12px;
+        transform: none;
+    }
+
+    .tactile-sf-sheet-trigger {
         block-size: auto;
         min-block-size: 44px;
-        padding: 8px 12px;
+        padding: 11px 12px 18px;
+    }
+
+    .tactile-sf-sheet--static,
+    .tactile-sf-sheet--error {
+        padding: 11px 12px 18px;
+    }
+
+    .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet[data-sheet]:first-child,
+    .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet:first-child,
+    .tactile-sf-sheet:first-child {
+        margin-block-start: 0;
     }
 
     .tactile-sf-pocket {
         position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
         block-size: auto;
-        min-block-size: 58px;
-        margin-block-start: 6px;
+        min-block-size: 60px;
+        margin-block-start: -14px;
     }
 
     .tactile-folder:hover .tactile-sf-sheet[data-sheet],
     .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
+    .tactile-folder .tactile-sf-sheet[data-sheet]:has(.tactile-sf-sheet-trigger:hover),
+    .tactile-folder .tactile-sf-sheet[data-sheet]:focus-within,
     .tactile-folder:hover .tactile-sf-pocket,
     .tactile-folder:focus-within .tactile-sf-pocket {
-        transform: none;
+        transform: none !important;
     }
 }
 
@@ -1743,22 +2117,6 @@
     .tactile-icon-btn {
         inline-size: 44px;
         block-size: 44px;
-    }
-
-    .tactile-dock-tick {
-        transition: background-color 220ms ease, opacity 180ms ease;
-    }
-
-    .tactile-dock-tick[data-live]::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(to top, transparent, rgba(255, 255, 255, 0.75), transparent) 0 0 / 100% 300%;
-        animation: tactile-tick-shine 1600ms linear infinite;
-    }
-
-    .tactile-dock-dial {
-        transition: opacity 180ms ease, background-color 140ms ease;
     }
 
     .tactile-di-row {
@@ -1824,26 +2182,58 @@
     }
 
 :where(:root[data-input-mode='touch']) .tactile-sf-sheets {
-        padding: 10px 10px 12px;
-        gap: 6px;
+        position: relative;
+        inset: auto;
+        padding: 12px 10px 0;
+        display: flex;
+        flex-direction: column;
+        pointer-events: auto;
     }
 
-:where(:root[data-input-mode='touch']) .tactile-sf-sheet {
+:where(:root[data-input-mode='touch']) .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet[data-sheet],
+    :where(:root[data-input-mode='touch']) .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet,
+    :where(:root[data-input-mode='touch']) .tactile-sf-sheet {
+        position: relative;
+        inset-inline: auto;
+        top: auto;
+        block-size: auto;
+        min-block-size: 56px;
+        margin-block-start: -12px;
+        transform: none;
+    }
+
+:where(:root[data-input-mode='touch']) .tactile-sf-sheet-trigger {
         block-size: auto;
         min-block-size: 44px;
-        padding: 8px 12px;
+        padding: 11px 12px 18px;
+    }
+
+:where(:root[data-input-mode='touch']) .tactile-sf-sheet--static,
+    :where(:root[data-input-mode='touch']) .tactile-sf-sheet--error {
+        padding: 11px 12px 18px;
+    }
+
+:where(:root[data-input-mode='touch']) .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet[data-sheet]:first-child,
+    :where(:root[data-input-mode='touch']) .tactile-sf-sheets[data-sheet-count] .tactile-sf-sheet:first-child,
+    :where(:root[data-input-mode='touch']) .tactile-sf-sheet:first-child {
+        margin-block-start: 0;
     }
 
 :where(:root[data-input-mode='touch']) .tactile-sf-pocket {
         position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
         block-size: auto;
-        min-block-size: 58px;
-        margin-block-start: 6px;
+        min-block-size: 60px;
+        margin-block-start: -14px;
     }
 
 :where(:root[data-input-mode='touch']) .tactile-folder:hover .tactile-sf-sheet[data-sheet],
     :where(:root[data-input-mode='touch']) .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
+    :where(:root[data-input-mode='touch']) .tactile-folder .tactile-sf-sheet[data-sheet]:has(.tactile-sf-sheet-trigger:hover),
+    :where(:root[data-input-mode='touch']) .tactile-folder .tactile-sf-sheet[data-sheet]:focus-within,
     :where(:root[data-input-mode='touch']) .tactile-folder:hover .tactile-sf-pocket,
     :where(:root[data-input-mode='touch']) .tactile-folder:focus-within .tactile-sf-pocket {
-        transform: none;
+        transform: none !important;
     }

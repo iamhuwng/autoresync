@@ -66,7 +66,10 @@ export function PocketFoldersRow({
                 aria-busy={draftsLoading}
             >
                 <div className="tactile-sf-back" aria-hidden="true" />
-                <div className="tactile-sf-sheets">
+                <div
+                    className="tactile-sf-sheets"
+                    data-sheet-count={draftsLoading || draftsError ? 1 : Math.max(1, visibleDrafts.length)}
+                >
                     {draftsLoading ? (
                         <div className="tactile-sf-sheet tactile-sf-sheet--static" role="status">
                             <span className="tactile-sf-doc-title">Loading your drafts…</span>
@@ -89,19 +92,23 @@ export function PocketFoldersRow({
                             const title = draft.metadata?.title || draft.title || 'Untitled draft';
                             const badge = draft.draftKind === 'writing' ? 'Writing' : 'THCS';
                             return (
-                                <button
+                                <div
                                     key={`${draft.draftKind}:${draft.id}`}
-                                    type="button"
                                     className="tactile-sf-sheet"
                                     data-sheet={index}
-                                    aria-label={`Resume ${title}`}
-                                    onClick={() => onOpenDraft(draft)}
                                 >
-                                    <span className="tactile-sf-doc-title" title={title}>
-                                        {title}
-                                    </span>
-                                    <span className="tactile-sf-doc-meta">{badge}</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className="tactile-sf-sheet-trigger"
+                                        aria-label={`Resume ${title}`}
+                                        onClick={() => onOpenDraft(draft)}
+                                    >
+                                        <span className="tactile-sf-doc-title" title={title}>
+                                            {title}
+                                        </span>
+                                        <span className="tactile-sf-doc-meta">{badge}</span>
+                                    </button>
+                                </div>
                             );
                         })
                     ) : (
@@ -138,7 +145,10 @@ export function PocketFoldersRow({
                 aria-busy={recentResultsStatus === 'loading'}
             >
                 <div className="tactile-sf-back" aria-hidden="true" />
-                <div className="tactile-sf-sheets">
+                <div
+                    className="tactile-sf-sheets"
+                    data-sheet-count={recentResultsStatus !== 'ready' ? 1 : Math.max(1, visibleResults.length)}
+                >
                     {recentResultsStatus === 'loading' ? (
                         <div className="tactile-sf-sheet tactile-sf-sheet--static" role="status">
                             <span className="tactile-sf-doc-title">Loading recent results…</span>
@@ -163,19 +173,23 @@ export function PocketFoldersRow({
                             const score = formatRecentResultScore(result);
                             const label = `${student} · ${title}`;
                             return (
-                                <button
+                                <div
                                     key={result.resultId}
-                                    type="button"
                                     className="tactile-sf-sheet"
                                     data-sheet={index}
-                                    aria-label={`Open result ${student} — ${title} (${score})`}
-                                    onClick={() => onOpenResult(result)}
                                 >
-                                    <span className="tactile-sf-doc-title" title={label}>
-                                        {label}
-                                    </span>
-                                    <span className="tactile-sf-doc-meta">{score}</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className="tactile-sf-sheet-trigger"
+                                        aria-label={`Open result ${student} — ${title} (${score})`}
+                                        onClick={() => onOpenResult(result)}
+                                    >
+                                        <span className="tactile-sf-doc-title" title={label}>
+                                            {label}
+                                        </span>
+                                        <span className="tactile-sf-doc-meta">{score}</span>
+                                    </button>
+                                </div>
                             );
                         })
                     ) : (
@@ -212,7 +226,10 @@ export function PocketFoldersRow({
                 aria-busy={classesStatus === 'loading'}
             >
                 <div className="tactile-sf-back" aria-hidden="true" />
-                <div className="tactile-sf-sheets">
+                <div
+                    className="tactile-sf-sheets"
+                    data-sheet-count={classesStatus !== 'ready' ? 1 : Math.max(1, visibleClasses.length)}
+                >
                     {classesStatus === 'loading' ? (
                         <div className="tactile-sf-sheet tactile-sf-sheet--static" role="status">
                             <span className="tactile-sf-doc-title">Loading your classes…</span>
@@ -236,19 +253,23 @@ export function PocketFoldersRow({
                             const label = `${cls.name} · ${cls.classCode}`;
                             const meta = `${count} ${count === 1 ? 'student' : 'students'}`;
                             return (
-                                <button
+                                <div
                                     key={cls.id}
-                                    type="button"
                                     className="tactile-sf-sheet"
                                     data-sheet={index}
-                                    aria-label={`Open ${cls.name}`}
-                                    onClick={() => onOpenClass(cls)}
                                 >
-                                    <span className="tactile-sf-doc-title" title={label}>
-                                        {label}
-                                    </span>
-                                    <span className="tactile-sf-doc-meta">{meta}</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className="tactile-sf-sheet-trigger"
+                                        aria-label={`Open ${cls.name}`}
+                                        onClick={() => onOpenClass(cls)}
+                                    >
+                                        <span className="tactile-sf-doc-title" title={label}>
+                                            {label}
+                                        </span>
+                                        <span className="tactile-sf-doc-meta">{meta}</span>
+                                    </button>
+                                </div>
                             );
                         })
                     ) : (

@@ -1,17 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getClass, type TeacherClassWithMembers } from '../../services/classManager';
 import { getTeacherResults, type TestResultRecord } from '../../services/testResults.service';
+import {
+    getAIStatusSnapshot,
+    refreshAIStatus,
+    subscribeAIStatus,
+    type AIStatusSnapshot,
+} from '../../services/ai-status.service';
 import {
     getFirstOfVietnamMonth,
     getMondayOfVietnamWeek,
 } from '../teacher-schedule/scheduleUtils';
 import type { PendingClassJoinRequest } from './teacherHomeModel';
 
+export interface SpeakingSubmissionsSummary {
+    readonly gradedCount: number;
+    readonly totalCount: number;
+    readonly pendingCount: number;
+}
+
 export interface RecentResultsState {
     readonly status: 'loading' | 'ready' | 'error';
     readonly rows: readonly TestResultRecord[];
     readonly totalCount: number;
     readonly activityEntries: readonly { readonly studentId: string; readonly timestampMs: number }[];
+    readonly speakingSummary: SpeakingSubmissionsSummary;
 }
 
 export interface DeskOnlineTimeState {
@@ -115,24 +128,50 @@ export function usePendingClassJoinRequests(
  * Read-only bounded reader for the teacher's recent results pocket folder.
  * Uses canonical `getTeacherResults(teacherId)` visibility enforcement and fails closed on error.
  */
+const EMPTY_SPEAKING_SUMMARY: SpeakingSubmissionsSummary = {
+    gradedCount: 0,
+    totalCount: 0,
+    pendingCount: 0,
+};
+
+function isSpeakingResult(row: TestResultRecord): boolean {
+    const skill = (row as { testSkill?: string }).testSkill;
+    const type = (row as { testType?: string }).testType;
+    const hasSpeakingPayload = Boolean((row as { speakingSubmission?: unknown }).speakingSubmission);
+    return skill === 'speaking' || type === 'speaking' || hasSpeakingPayload;
+}
+
 export function useTeacherRecentResults(teacherId: string, requestSeq: number): RecentResultsState {
     const [state, setState] = useState<RecentResultsState>(() => ({
         status: teacherId ? 'loading' : 'ready',
         rows: [],
         totalCount: 0,
         activityEntries: [],
+        speakingSummary: EMPTY_SPEAKING_SUMMARY,
     }));
 
     useEffect(() => {
         let current = true;
         if (!teacherId) {
-            setState({ status: 'ready', rows: [], totalCount: 0, activityEntries: [] });
+            setState({
+                status: 'ready',
+                rows: [],
+                totalCount: 0,
+                activityEntries: [],
+                speakingSummary: EMPTY_SPEAKING_SUMMARY,
+            });
             return () => {
                 current = false;
             };
         }
 
-        setState({ status: 'loading', rows: [], totalCount: 0, activityEntries: [] });
+        setState({
+            status: 'loading',
+            rows: [],
+            totalCount: 0,
+            activityEntries: [],
+            speakingSummary: EMPTY_SPEAKING_SUMMARY,
+        });
 
         void getTeacherResults(teacherId)
             .then((rows) => {
@@ -146,17 +185,43 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
                         timestampMs: row.submittedAt || row.createdAt || 0,
                     }))
                     .filter((entry) => Boolean(entry.studentId) && Number.isFinite(entry.timestampMs) && entry.timestampMs > 0);
+
+                let speakingTotal = 0;
+                let speakingGraded = 0;
+                let speakingPending = 0;
+                for (const row of sorted) {
+                    if (!isSpeakingResult(row)) continue;
+                    speakingTotal += 1;
+                    const status = (row as { markingStatus?: string }).markingStatus;
+                    if (status === 'pending-review') {
+                        speakingPending += 1;
+                    } else {
+                        speakingGraded += 1;
+                    }
+                }
+
                 setState({
                     status: 'ready',
                     rows: sorted.slice(0, MAX_RECENT_RESULTS),
                     totalCount: sorted.length,
                     activityEntries,
+                    speakingSummary: {
+                        gradedCount: speakingGraded,
+                        totalCount: speakingTotal,
+                        pendingCount: speakingPending,
+                    },
                 });
             })
             .catch(() => {
                 if (!current) return;
                 // Fail closed: clear cached rows on permission denied or read error.
-                setState({ status: 'error', rows: [], totalCount: 0, activityEntries: [] });
+                setState({
+                    status: 'error',
+                    rows: [],
+                    totalCount: 0,
+                    activityEntries: [],
+                    speakingSummary: EMPTY_SPEAKING_SUMMARY,
+                });
             });
 
         return () => {
@@ -165,6 +230,70 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
     }, [teacherId, requestSeq]);
 
     return state;
+}
+
+export interface AiConnectionState {
+    readonly status: 'checking' | 'connected' | 'unverified' | 'offline';
+    readonly cooldownSeconds: number | null;
+    readonly reason: string | null;
+    readonly refresh: () => void;
+}
+
+const NOOP_UNSUBSCRIBE = () => {};
+const IDLE_AI_SNAPSHOT: AIStatusSnapshot = { loaded: false, details: null };
+
+export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
+    const snap = useSyncExternalStore(
+        enabled ? subscribeAIStatus : () => NOOP_UNSUBSCRIBE,
+        enabled ? getAIStatusSnapshot : () => IDLE_AI_SNAPSHOT,
+        () => IDLE_AI_SNAPSHOT,
+    );
+
+    const refresh = () => {
+        if (!enabled) return;
+        void refreshAIStatus({ force: true });
+    };
+
+    if (!enabled || !snap.loaded || !snap.details) {
+        return {
+            status: 'checking',
+            cooldownSeconds: null,
+            reason: null,
+            refresh,
+        };
+    }
+
+    if (snap.details.inconclusive) {
+        return {
+            status: 'unverified',
+            cooldownSeconds: null,
+            reason: snap.details.reason ?? 'AI availability could not be verified.',
+            refresh,
+        };
+    }
+
+    if (snap.details.available) {
+        return {
+            status: 'connected',
+            cooldownSeconds: null,
+            reason: null,
+            refresh,
+        };
+    }
+
+    const cooldown =
+        typeof snap.details.shortestCooldownRemaining === 'number' &&
+        Number.isFinite(snap.details.shortestCooldownRemaining) &&
+        snap.details.shortestCooldownRemaining > 0
+            ? Math.ceil(snap.details.shortestCooldownRemaining / 1000)
+            : null;
+
+    return {
+        status: 'offline',
+        cooldownSeconds: cooldown,
+        reason: snap.details.reason ?? 'AI service is temporarily unavailable.',
+        refresh,
+    };
 }
 
 const DESK_TIME_STORAGE_PREFIX = 'luyentap:teacher_desk_time:v1:';

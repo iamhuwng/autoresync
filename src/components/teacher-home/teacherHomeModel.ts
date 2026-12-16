@@ -366,8 +366,8 @@ export function buildDeskDayAgenda(params: {
         deadlines,
         homeworkRows,
         classes,
-        maxSelectedEntries = 4,
-        maxFallbackEntries = 4,
+        maxSelectedEntries = 8,
+        maxFallbackEntries = 8,
     } = params;
 
     const classById = new Map(classes.map((cls) => [cls.id, cls]));
@@ -754,9 +754,18 @@ export interface TeacherHomeStats {
         readonly pendingCount: number;
         readonly percent: number;
     };
+    readonly speaking: {
+        readonly gradedCount: number;
+        readonly totalCount: number;
+        readonly pendingCount: number;
+        readonly percent: number;
+    };
     readonly homework: {
         readonly assignedInPeriod: number;
         readonly activeTotal: number;
+        readonly submittedCount: number;
+        readonly assignedSlotsCount: number;
+        readonly submissionPercent: number;
     };
     readonly students: {
         readonly activeInPeriod: number;
@@ -791,6 +800,9 @@ export function buildTeacherHomeStats(params: {
     readonly writingGradedCount: number;
     readonly writingTotalCount: number;
     readonly writingPendingCount: number;
+    readonly speakingGradedCount?: number;
+    readonly speakingTotalCount?: number;
+    readonly speakingPendingCount?: number;
     readonly writingActivity: readonly { readonly studentId: string; readonly submittedAt: number }[];
     readonly resultActivity: readonly { readonly studentId: string; readonly timestampMs: number }[];
     readonly homeworkRows: readonly HomeworkAssignment[];
@@ -805,6 +817,9 @@ export function buildTeacherHomeStats(params: {
         writingGradedCount,
         writingTotalCount,
         writingPendingCount,
+        speakingGradedCount = 0,
+        speakingTotalCount = 0,
+        speakingPendingCount = 0,
         writingActivity,
         resultActivity,
         homeworkRows,
@@ -824,13 +839,27 @@ export function buildTeacherHomeStats(params: {
     const safePending = Math.max(0, Math.trunc(writingPendingCount));
     const writingPercent = safeTotal > 0 ? Math.round((safeGraded / safeTotal) * 100) : 0;
 
-    // 2. Homework assigned in selected Asia/Ho_Chi_Minh period + total active
+    // 2. Speaking graded / total
+    const safeSpeakGraded = Math.max(0, Math.trunc(speakingGradedCount));
+    const safeSpeakTotal = Math.max(safeSpeakGraded, Math.trunc(speakingTotalCount));
+    const safeSpeakPending = Math.max(0, Math.trunc(speakingPendingCount));
+    const speakingPercent = safeSpeakTotal > 0 ? Math.round((safeSpeakGraded / safeSpeakTotal) * 100) : 0;
+
+    // 3. Homework assigned in selected Asia/Ho_Chi_Minh period + active submission percentage
     let assignedInPeriod = 0;
     let activeTotal = 0;
+    let submittedCount = 0;
+    let assignedSlotsCount = 0;
     for (const row of homeworkRows) {
         if (row.archived || row.status === 'draft') continue;
         if (row.status === 'active' || row.status === 'past_due') {
             activeTotal += 1;
+            const totalAssigned = Number(row.stats?.totalAssigned ?? 0);
+            const submitted = Number(row.stats?.submitted ?? 0);
+            if (Number.isFinite(totalAssigned) && totalAssigned > 0) {
+                assignedSlotsCount += totalAssigned;
+                submittedCount += Math.min(totalAssigned, Math.max(0, Number.isFinite(submitted) ? submitted : 0));
+            }
         }
         const assignedAtMs = row.scheduling?.availableFrom ?? row.createdAt;
         if (typeof assignedAtMs === 'number' && Number.isFinite(assignedAtMs) && assignedAtMs > 0) {
@@ -840,6 +869,8 @@ export function buildTeacherHomeStats(params: {
             }
         }
     }
+    const submissionPercent =
+        assignedSlotsCount > 0 ? Math.round((submittedCount / assignedSlotsCount) * 100) : 0;
 
     // 3. Unique enrolled students vs active in period (from class rosters + writing/test submissions)
     const activeClasses = classes.filter((cls) => cls.status === 'active');
@@ -899,9 +930,18 @@ export function buildTeacherHomeStats(params: {
             pendingCount: safePending,
             percent: writingPercent,
         },
+        speaking: {
+            gradedCount: safeSpeakGraded,
+            totalCount: safeSpeakTotal,
+            pendingCount: safeSpeakPending,
+            percent: speakingPercent,
+        },
         homework: {
             assignedInPeriod,
             activeTotal,
+            submittedCount,
+            assignedSlotsCount,
+            submissionPercent,
         },
         students: {
             activeInPeriod,

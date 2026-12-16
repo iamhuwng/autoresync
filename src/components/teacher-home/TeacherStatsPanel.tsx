@@ -1,28 +1,33 @@
 /**
- * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock.
- * Adapted from TavrixUI `@tavrixui/agent-time-split` (recessed bezel frame, interactive
- * multi-tick precision strip with hover/focus spotlighting, and live pulse tick; MIT License,
- * cavaldos/TavrixUI), keeping height compact alongside the stacked ruled note deck.
+ * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock + companion AI tick box.
+ * Left dock adapted from TavrixUI `@tavrixui/agent-time-split` (recessed stone bezel, 36-tick
+ * interactive precision strip, 4 click-through telemetry dials: Writing, Speaking, Homework +
+ * submission %, and Students). Right companion tile displays live AI gateway connectivity as
+ * a tactile checkable tick box wired to `ai-status.service.ts`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TeacherHomeStats, TeacherStatsPeriod } from './teacherHomeModel';
+import type { AiConnectionState } from './useTeacherHomeData';
 
 export interface TeacherStatsPanelProps {
     readonly stats: TeacherHomeStats;
     readonly period: TeacherStatsPeriod;
     readonly onPeriodChange: (period: TeacherStatsPeriod) => void;
     readonly writingStatus: 'loading' | 'ready' | 'error';
+    readonly speakingStatus: 'loading' | 'ready' | 'error';
     readonly homeworkStatus: 'loading' | 'ready' | 'error';
     readonly classesStatus: 'loading' | 'ready' | 'error';
+    readonly aiConnection: AiConnectionState;
     readonly onOpenGrading: () => void;
+    readonly onOpenSpeaking: () => void;
     readonly onOpenHomework: () => void;
     readonly onOpenClasses: () => void;
 }
 
-type FocusKey = 'writing' | 'homework' | 'students' | 'online';
-type TickTone = 'sage' | 'amber' | 'slate' | 'terra' | 'off';
+type FocusKey = 'writing' | 'speaking' | 'homework' | 'students' | 'online';
+type TickTone = 'sage' | 'plum' | 'amber' | 'slate' | 'terra' | 'off';
 
-const TICK_COUNT = 42;
+const TICK_COUNT = 36;
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 
 function prefersReducedMotion(): boolean {
@@ -100,6 +105,15 @@ function WritingStatIcon() {
     );
 }
 
+function SpeakingStatIcon() {
+    return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="5.75" y="2.25" width="4.5" height="7" rx="2.25" />
+            <path d="M3.5 7.75a4.5 4.5 0 0 0 9 0M8 12.25v2" />
+        </svg>
+    );
+}
+
 function HomeworkPeriodIcon({ period }: { readonly period: TeacherStatsPeriod }) {
     if (period === 'week') {
         return (
@@ -138,24 +152,55 @@ function ClockStatIcon() {
     );
 }
 
+function AiTickGlyph({ status }: { readonly status: AiConnectionState['status'] }) {
+    if (status === 'connected') {
+        return (
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4.2 9.4 7.4 12.6 13.8 5.8" />
+            </svg>
+        );
+    }
+    if (status === 'offline') {
+        return (
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M5.2 5.2 12.8 12.8M12.8 5.2 5.2 12.8" />
+            </svg>
+        );
+    }
+    if (status === 'unverified') {
+        return (
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6.8 6.8a2.3 2.3 0 1 1 3.7 1.8c-.7.5-1.5 1-1.5 2" />
+                <circle cx="9" cy="13.5" r="0.65" fill="currentColor" stroke="none" />
+            </svg>
+        );
+    }
+    return <span className="tactile-ai-check-pulse" aria-hidden="true" />;
+}
+
 export function TeacherStatsPanel({
     stats,
     period,
     onPeriodChange,
     writingStatus,
+    speakingStatus,
     homeworkStatus,
     classesStatus,
+    aiConnection,
     onOpenGrading,
+    onOpenSpeaking,
     onOpenHomework,
     onOpenClasses,
 }: TeacherStatsPanelProps) {
     const [focusedKey, setFocusedKey] = useState<FocusKey | null>(null);
 
     const writingReady = writingStatus === 'ready';
+    const speakingReady = speakingStatus === 'ready';
     const homeworkReady = homeworkStatus === 'ready';
     const classesReady = classesStatus === 'ready';
 
     const shownGraded = useCountUp(stats.writing.gradedCount, writingReady);
+    const shownSpeaking = useCountUp(stats.speaking.gradedCount, speakingReady);
     const shownHomework = useCountUp(stats.homework.assignedInPeriod, homeworkReady);
     const shownActiveStudents = useCountUp(stats.students.activeInPeriod, classesReady);
 
@@ -180,20 +225,49 @@ export function TeacherStatsPanel({
                     : `${stats.writing.percent}% writing graded`,
                 readoutDetail: writingReady
                     ? stats.writing.pendingCount > 0
-                        ? `${stats.writing.pendingCount} waiting review`
+                        ? `${stats.writing.pendingCount} waiting`
                         : stats.writing.totalCount > 0
-                            ? 'All submissions graded'
-                            : 'No submissions yet'
+                            ? 'All graded'
+                            : 'No essays yet'
                     : writingStatus === 'loading'
                         ? 'Loading…'
                         : 'Unavailable',
             };
         }
 
+        if (focusedKey === 'speaking') {
+            const lit = speakingReady && stats.speaking.totalCount > 0
+                ? Math.round((stats.speaking.gradedCount / stats.speaking.totalCount) * TICK_COUNT)
+                : 0;
+            const pendingLit = speakingReady && stats.speaking.totalCount > 0
+                ? Math.min(TICK_COUNT - lit, Math.round((stats.speaking.pendingCount / stats.speaking.totalCount) * TICK_COUNT))
+                : 0;
+            const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) => {
+                if (idx < lit) return 'plum';
+                if (idx < lit + pendingLit) return 'terra';
+                return 'off';
+            });
+            return {
+                ticks: list,
+                liveTickIndex: lit > 0 ? lit - 1 : -1,
+                readoutLead: speakingStatus === 'error'
+                    ? 'Speaking unavailable'
+                    : stats.speaking.totalCount > 0
+                        ? `${stats.speaking.percent}% speaking graded`
+                        : 'No speaking yet',
+                readoutDetail: speakingReady
+                    ? stats.speaking.pendingCount > 0
+                        ? `${stats.speaking.pendingCount} waiting`
+                        : `${stats.speaking.totalCount} total`
+                    : speakingStatus === 'loading'
+                        ? 'Loading…'
+                        : 'Unavailable',
+            };
+        }
+
         if (focusedKey === 'homework') {
-            const denom = Math.max(stats.homework.activeTotal, stats.homework.assignedInPeriod, 1);
-            const lit = homeworkReady && stats.homework.assignedInPeriod > 0
-                ? Math.max(2, Math.round((stats.homework.assignedInPeriod / denom) * TICK_COUNT))
+            const lit = homeworkReady && stats.homework.assignedSlotsCount > 0
+                ? Math.round((stats.homework.submittedCount / stats.homework.assignedSlotsCount) * TICK_COUNT)
                 : 0;
             const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) =>
                 idx < lit ? 'amber' : 'off',
@@ -203,9 +277,9 @@ export function TeacherStatsPanel({
                 liveTickIndex: lit > 0 ? lit - 1 : -1,
                 readoutLead: homeworkStatus === 'error'
                     ? 'Homework unavailable'
-                    : `${stats.homework.assignedInPeriod} assigned ${stats.periodLabel}`,
+                    : `${stats.homework.submissionPercent}% homework submitted`,
                 readoutDetail: homeworkReady
-                    ? `${stats.homework.activeTotal} active total`
+                    ? `${stats.homework.assignedInPeriod} ${stats.periodLabel} · ${stats.homework.activeTotal} active`
                     : homeworkStatus === 'loading'
                         ? 'Loading…'
                         : 'Unavailable',
@@ -228,9 +302,7 @@ export function TeacherStatsPanel({
                 readoutDetail: classesReady
                     ? stats.students.onlineNow > 0
                         ? `${stats.students.onlineNow} online · ${stats.periodLabel}`
-                        : stats.students.totalUnique > 0
-                            ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique} ${stats.periodLabel}`
-                            : 'No enrolled students'
+                        : `${stats.students.activeInPeriod}/${stats.students.totalUnique} ${stats.periodLabel}`
                     : classesStatus === 'loading'
                         ? 'Loading…'
                         : 'Unavailable',
@@ -249,7 +321,7 @@ export function TeacherStatsPanel({
                 ticks: list,
                 liveTickIndex: lit > 0 ? lit - 1 : -1,
                 readoutLead: `${stats.onlineTime.formattedToday} on desk today`,
-                readoutDetail: `${stats.onlineTime.formattedPeriod} ${stats.periodLabel} · this device`,
+                readoutDetail: `${stats.onlineTime.formattedPeriod} ${stats.periodLabel}`,
             };
         }
 
@@ -257,10 +329,11 @@ export function TeacherStatsPanel({
         const weights = [
             writingReady ? stats.writing.gradedCount : 0,
             writingReady ? stats.writing.pendingCount : 0,
-            homeworkReady ? stats.homework.assignedInPeriod : 0,
+            speakingReady ? stats.speaking.gradedCount : 0,
+            homeworkReady ? stats.homework.submittedCount : 0,
             classesReady ? stats.students.activeInPeriod : 0,
         ];
-        const tones: TickTone[] = ['sage', 'terra', 'amber', 'slate'];
+        const tones: TickTone[] = ['sage', 'terra', 'plum', 'amber', 'slate'];
         const totalSignal = weights.reduce((acc, v) => acc + v, 0);
 
         if (totalSignal <= 0) {
@@ -268,7 +341,7 @@ export function TeacherStatsPanel({
                 ticks: Array.from({ length: TICK_COUNT }, () => 'off' as TickTone),
                 liveTickIndex: -1,
                 readoutLead: 'Desk pulse ready',
-                readoutDetail: `${stats.homework.activeTotal} active homework`,
+                readoutDetail: `${stats.homework.activeTotal} active hw`,
             };
         }
 
@@ -284,12 +357,8 @@ export function TeacherStatsPanel({
         if (writingReady && stats.writing.totalCount > 0) {
             leadParts.push(`${stats.writing.percent}% graded`);
         }
-        if (classesReady && stats.students.totalUnique > 0) {
-            leadParts.push(
-                stats.students.onlineNow > 0
-                    ? `${stats.students.onlineNow} online`
-                    : `${stats.students.activeInPeriod}/${stats.students.totalUnique} active`,
-            );
+        if (homeworkReady && stats.homework.assignedSlotsCount > 0) {
+            leadParts.push(`${stats.homework.submissionPercent}% submitted`);
         }
 
         return {
@@ -298,172 +367,252 @@ export function TeacherStatsPanel({
             readoutLead: leadParts.join(' · ') || 'Desk pulse',
             readoutDetail: `${stats.homework.activeTotal} active hw`,
         };
-    }, [focusedKey, stats, writingReady, writingStatus, homeworkReady, homeworkStatus, classesReady, classesStatus]);
+    }, [
+        focusedKey,
+        stats,
+        writingReady,
+        writingStatus,
+        speakingReady,
+        speakingStatus,
+        homeworkReady,
+        homeworkStatus,
+        classesReady,
+        classesStatus,
+    ]);
 
     const shortPeriodTag = period === 'week' ? 'wk' : 'mo';
 
+    const aiTitle =
+        aiConnection.status === 'connected'
+            ? 'Connected'
+            : aiConnection.status === 'offline'
+                ? 'Offline'
+                : aiConnection.status === 'unverified'
+                    ? 'Unverified'
+                    : 'Checking';
+
+    const aiSub =
+        aiConnection.status === 'connected'
+            ? 'Gateway live'
+            : aiConnection.status === 'offline'
+                ? aiConnection.cooldownSeconds
+                    ? `Retry ${aiConnection.cooldownSeconds}s`
+                    : 'Tap to retry'
+                : aiConnection.status === 'unverified'
+                    ? 'Click to check'
+                    : 'Pinging…';
+
     return (
-        <section
-            className="tactile-dock"
-            aria-label="Teaching statistics"
-            data-testid="teacher-stats-panel"
-            onMouseLeave={() => setFocusedKey(null)}
-        >
-            {/* Recessed Matte Bezel Top Rail: Live Online Time + Week/Month Switch */}
-            <div className="tactile-dock-bezel">
-                <div
-                    className="tactile-dock-clock"
-                    data-testid="stat-online-time"
-                    data-active={focusedKey === 'online' || undefined}
-                    onMouseEnter={() => setFocusedKey('online')}
-                    title={`Desk time on this device: ${stats.onlineTime.formattedToday} today, ${stats.onlineTime.formattedPeriod} ${stats.periodLabel}`}
-                >
-                    <span className="tactile-dock-clock-dot" aria-hidden="true" />
-                    <span className="tactile-dock-clock-icon">
-                        <ClockStatIcon />
-                    </span>
-                    <strong className="tactile-dock-clock-val">{stats.onlineTime.formattedToday}</strong>
-                    <span className="tactile-dock-clock-sub">
-                        today · {stats.onlineTime.formattedPeriod} {shortPeriodTag}
-                    </span>
+        <div className="tactile-telemetry-row" data-testid="teacher-stats-row">
+            <section
+                className="tactile-dock"
+                aria-label="Teaching statistics"
+                data-testid="teacher-stats-panel"
+                onMouseLeave={() => setFocusedKey(null)}
+            >
+                <div className="tactile-dock-bezel">
+                    <div
+                        className="tactile-dock-clock"
+                        data-testid="stat-online-time"
+                        data-active={focusedKey === 'online' || undefined}
+                        onMouseEnter={() => setFocusedKey('online')}
+                        title={`Desk time on this device: ${stats.onlineTime.formattedToday} today, ${stats.onlineTime.formattedPeriod} ${stats.periodLabel}`}
+                    >
+                        <span className="tactile-dock-clock-dot" aria-hidden="true" />
+                        <span className="tactile-dock-clock-icon">
+                            <ClockStatIcon />
+                        </span>
+                        <strong className="tactile-dock-clock-val">{stats.onlineTime.formattedToday}</strong>
+                        <span className="tactile-dock-clock-sub">
+                            today · {stats.onlineTime.formattedPeriod} {shortPeriodTag}
+                        </span>
+                    </div>
+
+                    <div
+                        className="tactile-seg-tray"
+                        role="group"
+                        aria-label="Statistics period"
+                        data-testid="teacher-stats-period"
+                    >
+                        {(['week', 'month'] as const).map((option) => (
+                            <button
+                                key={option}
+                                type="button"
+                                className={`tactile-seg-btn${period === option ? ' is-active' : ''}`}
+                                aria-pressed={period === option}
+                                onClick={() => onPeriodChange(option)}
+                            >
+                                {option === 'week' ? 'Week' : 'Month'}
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
-                <div
-                    className="tactile-seg-tray"
-                    role="group"
-                    aria-label="Statistics period"
-                    data-testid="teacher-stats-period"
-                >
-                    {(['week', 'month'] as const).map((option) => (
+                <div className="tactile-dock-plate" data-picking={focusedKey !== null || undefined}>
+                    <div className="tactile-dock-readout">
+                        <span className="tactile-dock-lead" data-testid="stats-readout-lead">
+                            {readoutLead}
+                        </span>
+                        <span className="tactile-dock-detail">{readoutDetail}</span>
+                    </div>
+
+                    <div className="tactile-dock-strip" aria-hidden="true" data-testid="stats-tick-strip">
+                        {ticks.map((tone, idx) => (
+                            <span
+                                key={idx}
+                                className={`tactile-dock-tick tactile-dock-tick--${tone}`}
+                                data-live={idx === liveTickIndex || undefined}
+                            />
+                        ))}
+                    </div>
+
+                    <div className="tactile-dock-dials">
                         <button
-                            key={option}
                             type="button"
-                            className={`tactile-seg-btn${period === option ? ' is-active' : ''}`}
-                            aria-pressed={period === option}
-                            onClick={() => onPeriodChange(option)}
+                            className="tactile-dock-dial"
+                            data-testid="stat-writing"
+                            data-on={focusedKey === 'writing' || undefined}
+                            onMouseEnter={() => setFocusedKey('writing')}
+                            onFocus={() => setFocusedKey('writing')}
+                            onBlur={() => setFocusedKey(null)}
+                            onClick={onOpenGrading}
+                            aria-label={`Writing graded: ${writingReady ? `${stats.writing.gradedCount} of ${stats.writing.totalCount} (${stats.writing.percent}%)` : writingStatus}. Open grading.`}
                         >
-                            {option === 'week' ? 'Week' : 'Month'}
+                            <span className="tactile-dock-dial-head">
+                                <span className="tactile-stat-icon tactile-stat-icon--sage">
+                                    <WritingStatIcon />
+                                </span>
+                                <span>Writing</span>
+                            </span>
+                            <span className="tactile-dock-dial-val">
+                                {writingStatus === 'loading' ? (
+                                    <span className="tactile-stat-skel" aria-hidden="true" />
+                                ) : writingStatus === 'error' ? (
+                                    '—'
+                                ) : (
+                                    <>
+                                        <strong>{shownGraded}</strong>
+                                        <span className="tactile-stat-denom">/{stats.writing.totalCount}</span>
+                                    </>
+                                )}
+                            </span>
                         </button>
-                    ))}
-                </div>
-            </div>
 
-            {/* Raised Ivory Telemetry Plate */}
-            <div className="tactile-dock-plate" data-picking={focusedKey !== null || undefined}>
-                <div className="tactile-dock-readout">
-                    <span className="tactile-dock-lead" data-testid="stats-readout-lead">
-                        {readoutLead}
-                    </span>
-                    <span className="tactile-dock-detail">{readoutDetail}</span>
-                </div>
-
-                {/* TavrixUI 42-Tick Precision Instrument Strip */}
-                <div className="tactile-dock-strip" aria-hidden="true" data-testid="stats-tick-strip">
-                    {ticks.map((tone, idx) => (
-                        <span
-                            key={idx}
-                            className={`tactile-dock-tick tactile-dock-tick--${tone}`}
-                            data-live={idx === liveTickIndex || undefined}
-                        />
-                    ))}
-                </div>
-
-                {/* 3 Compact Interactive Telemetry Dials */}
-                <div className="tactile-dock-dials">
-                    <button
-                        type="button"
-                        className="tactile-dock-dial"
-                        data-testid="stat-writing"
-                        data-on={focusedKey === 'writing' || undefined}
-                        onMouseEnter={() => setFocusedKey('writing')}
-                        onFocus={() => setFocusedKey('writing')}
-                        onBlur={() => setFocusedKey(null)}
-                        onClick={onOpenGrading}
-                        aria-label={`Writing graded: ${writingReady ? `${stats.writing.gradedCount} of ${stats.writing.totalCount}` : writingStatus}. Open grading.`}
-                    >
-                        <span className="tactile-dock-dial-head">
-                            <span className="tactile-stat-icon tactile-stat-icon--sage">
-                                <WritingStatIcon />
+                        <button
+                            type="button"
+                            className="tactile-dock-dial"
+                            data-testid="stat-speaking"
+                            data-on={focusedKey === 'speaking' || undefined}
+                            onMouseEnter={() => setFocusedKey('speaking')}
+                            onFocus={() => setFocusedKey('speaking')}
+                            onBlur={() => setFocusedKey(null)}
+                            onClick={onOpenSpeaking}
+                            aria-label={`Speaking graded: ${speakingReady ? `${stats.speaking.gradedCount} of ${stats.speaking.totalCount}` : speakingStatus}. Open results.`}
+                        >
+                            <span className="tactile-dock-dial-head">
+                                <span className="tactile-stat-icon tactile-stat-icon--plum">
+                                    <SpeakingStatIcon />
+                                </span>
+                                <span>Speaking</span>
                             </span>
-                            <span>Writing</span>
-                        </span>
-                        <span className="tactile-dock-dial-val">
-                            {writingStatus === 'loading' ? (
-                                <span className="tactile-stat-skel" aria-hidden="true" />
-                            ) : writingStatus === 'error' ? (
-                                '—'
-                            ) : (
-                                <>
-                                    <strong>{shownGraded}</strong>
-                                    <span className="tactile-stat-denom">/{stats.writing.totalCount}</span>
-                                </>
-                            )}
-                        </span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="tactile-dock-dial"
-                        data-testid="stat-homework"
-                        data-on={focusedKey === 'homework' || undefined}
-                        onMouseEnter={() => setFocusedKey('homework')}
-                        onFocus={() => setFocusedKey('homework')}
-                        onBlur={() => setFocusedKey(null)}
-                        onClick={onOpenHomework}
-                        aria-label={`Homework assigned ${stats.periodLabel}: ${homeworkReady ? stats.homework.assignedInPeriod : homeworkStatus}. Open homework.`}
-                    >
-                        <span className="tactile-dock-dial-head">
-                            <span className="tactile-stat-icon tactile-stat-icon--amber">
-                                <HomeworkPeriodIcon period={period} />
+                            <span className="tactile-dock-dial-val">
+                                {speakingStatus === 'loading' ? (
+                                    <span className="tactile-stat-skel" aria-hidden="true" />
+                                ) : speakingStatus === 'error' ? (
+                                    '—'
+                                ) : (
+                                    <>
+                                        <strong>{shownSpeaking}</strong>
+                                        <span className="tactile-stat-denom">/{stats.speaking.totalCount}</span>
+                                    </>
+                                )}
                             </span>
-                            <span>Homework</span>
-                        </span>
-                        <span className="tactile-dock-dial-val">
-                            {homeworkStatus === 'loading' ? (
-                                <span className="tactile-stat-skel" aria-hidden="true" />
-                            ) : homeworkStatus === 'error' ? (
-                                '—'
-                            ) : (
-                                <>
-                                    <strong>{shownHomework}</strong>
-                                    <span className="tactile-stat-unit">{stats.periodLabel}</span>
-                                </>
-                            )}
-                        </span>
-                    </button>
+                        </button>
 
-                    <button
-                        type="button"
-                        className="tactile-dock-dial"
-                        data-testid="stat-students"
-                        data-on={focusedKey === 'students' || undefined}
-                        onMouseEnter={() => setFocusedKey('students')}
-                        onFocus={() => setFocusedKey('students')}
-                        onBlur={() => setFocusedKey(null)}
-                        onClick={onOpenClasses}
-                        aria-label={`Active students ${stats.periodLabel}: ${classesReady ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique}` : classesStatus}. Open classes.`}
-                    >
-                        <span className="tactile-dock-dial-head">
-                            <span className="tactile-stat-icon tactile-stat-icon--slate">
-                                <StudentsStatIcon />
+                        <button
+                            type="button"
+                            className="tactile-dock-dial"
+                            data-testid="stat-homework"
+                            data-on={focusedKey === 'homework' || undefined}
+                            onMouseEnter={() => setFocusedKey('homework')}
+                            onFocus={() => setFocusedKey('homework')}
+                            onBlur={() => setFocusedKey(null)}
+                            onClick={onOpenHomework}
+                            aria-label={`Homework ${stats.periodLabel}: ${homeworkReady ? `${stats.homework.assignedInPeriod} assigned, ${stats.homework.submissionPercent}% submitted` : homeworkStatus}. Open homework.`}
+                        >
+                            <span className="tactile-dock-dial-head">
+                                <span className="tactile-stat-icon tactile-stat-icon--amber">
+                                    <HomeworkPeriodIcon period={period} />
+                                </span>
+                                <span>Homework</span>
                             </span>
-                            <span>Students</span>
-                        </span>
-                        <span className="tactile-dock-dial-val">
-                            {classesStatus === 'loading' ? (
-                                <span className="tactile-stat-skel" aria-hidden="true" />
-                            ) : classesStatus === 'error' ? (
-                                '—'
-                            ) : (
-                                <>
-                                    <strong>{shownActiveStudents}</strong>
-                                    <span className="tactile-stat-denom">/{stats.students.totalUnique}</span>
-                                </>
-                            )}
-                        </span>
-                    </button>
+                            <span className="tactile-dock-dial-val">
+                                {homeworkStatus === 'loading' ? (
+                                    <span className="tactile-stat-skel" aria-hidden="true" />
+                                ) : homeworkStatus === 'error' ? (
+                                    '—'
+                                ) : (
+                                    <>
+                                        <strong>{shownHomework}</strong>
+                                        <span className="tactile-stat-unit">
+                                            · {stats.homework.submissionPercent}%
+                                        </span>
+                                    </>
+                                )}
+                            </span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="tactile-dock-dial"
+                            data-testid="stat-students"
+                            data-on={focusedKey === 'students' || undefined}
+                            onMouseEnter={() => setFocusedKey('students')}
+                            onFocus={() => setFocusedKey('students')}
+                            onBlur={() => setFocusedKey(null)}
+                            onClick={onOpenClasses}
+                            aria-label={`Active students ${stats.periodLabel}: ${classesReady ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique}` : classesStatus}. Open classes.`}
+                        >
+                            <span className="tactile-dock-dial-head">
+                                <span className="tactile-stat-icon tactile-stat-icon--slate">
+                                    <StudentsStatIcon />
+                                </span>
+                                <span>Students</span>
+                            </span>
+                            <span className="tactile-dock-dial-val">
+                                {classesStatus === 'loading' ? (
+                                    <span className="tactile-stat-skel" aria-hidden="true" />
+                                ) : classesStatus === 'error' ? (
+                                    '—'
+                                ) : (
+                                    <>
+                                        <strong>{shownActiveStudents}</strong>
+                                        <span className="tactile-stat-denom">/{stats.students.totalUnique}</span>
+                                    </>
+                                )}
+                            </span>
+                        </button>
+                    </div>
                 </div>
-            </div>
-        </section>
+            </section>
+
+            {/* Tactile Companion AI Connection Tick Box */}
+            <button
+                type="button"
+                className="tactile-ai-box"
+                data-status={aiConnection.status}
+                data-testid="stat-ai-status"
+                onClick={aiConnection.refresh}
+                title={aiConnection.reason ?? 'Click to re-check AI gateway connection'}
+                aria-label={`AI status: ${aiTitle}, ${aiSub}. Click to refresh status.`}
+            >
+                <span className="tactile-ai-eyebrow">AI STATUS</span>
+                <span className="tactile-ai-tickbox" aria-hidden="true">
+                    <AiTickGlyph status={aiConnection.status} />
+                </span>
+                <span className="tactile-ai-title">{aiTitle}</span>
+                <span className="tactile-ai-sub">{aiSub}</span>
+            </button>
+        </div>
     );
 }

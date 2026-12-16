@@ -48,6 +48,7 @@ import {
     type TeacherStatsPeriod,
 } from '../components/teacher-home/teacherHomeModel';
 import {
+    useAiConnectionStatus,
     usePendingClassJoinRequests,
     useTeacherDeskOnlineTime,
     useTeacherRecentResults,
@@ -97,6 +98,7 @@ function TeacherHomeContent() {
     const drafts = useTeacherDrafts({ userId: user?.uid ?? '', enabled: Boolean(user?.uid), scope: 'thcs-writing' });
     const recentResults = useTeacherRecentResults(user?.uid ?? '', resultsRequest);
     const deskOnlineTime = useTeacherDeskOnlineTime(user?.uid ?? '', todayKey);
+    const aiConnection = useAiConnectionStatus(Boolean(user?.uid));
     const pendingJoinRequests = usePendingClassJoinRequests(
         user?.uid ?? '',
         classes.status,
@@ -275,6 +277,9 @@ function TeacherHomeContent() {
                 writingGradedCount: attention.writingOverview.gradedCount,
                 writingTotalCount: attention.writingOverview.totalCount,
                 writingPendingCount: attention.writing.rows.length,
+                speakingGradedCount: recentResults.speakingSummary.gradedCount,
+                speakingTotalCount: recentResults.speakingSummary.totalCount,
+                speakingPendingCount: recentResults.speakingSummary.pendingCount,
                 writingActivity: attention.writingOverview.activityEntries,
                 resultActivity: recentResults.activityEntries,
                 homeworkRows: attention.homework.rows,
@@ -289,6 +294,9 @@ function TeacherHomeContent() {
             attention.writingOverview.gradedCount,
             attention.writingOverview.totalCount,
             attention.writing.rows.length,
+            recentResults.speakingSummary.gradedCount,
+            recentResults.speakingSummary.totalCount,
+            recentResults.speakingSummary.pendingCount,
             attention.writingOverview.activityEntries,
             recentResults.activityEntries,
             attention.homework.rows,
@@ -512,9 +520,12 @@ function TeacherHomeContent() {
                         period={statsPeriod}
                         onPeriodChange={setStatsPeriod}
                         writingStatus={attention.writingOverview.status}
+                        speakingStatus={recentResults.status}
                         homeworkStatus={attention.homework.status}
                         classesStatus={classes.status}
+                        aiConnection={aiConnection}
                         onOpenGrading={() => go('TEACHER_GRADING', undefined, 'openWorkspace')}
+                        onOpenSpeaking={() => go('TEACHER_RESULTS', undefined, 'openWorkspace')}
                         onOpenHomework={() => go('TEACHER_HOMEWORK', undefined, 'openWorkspace')}
                         onOpenClasses={() => go('TEACHER_CLASSES', undefined, 'openWorkspace')}
                     />

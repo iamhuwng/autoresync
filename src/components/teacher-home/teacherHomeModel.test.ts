@@ -350,6 +350,7 @@ describe('teacherHomeModel', () => {
                 archived: false,
                 createdAt: new Date('2026-12-15T10:00:00+07:00').getTime(),
                 scheduling: { availableFrom: new Date('2026-12-15T10:00:00+07:00').getTime() },
+                stats: { submitted: 3, totalAssigned: 4 },
             } as any,
             {
                 id: 'hw-month',
@@ -357,6 +358,7 @@ describe('teacherHomeModel', () => {
                 archived: false,
                 createdAt: new Date('2026-12-02T10:00:00+07:00').getTime(),
                 scheduling: { availableFrom: new Date('2026-12-02T10:00:00+07:00').getTime() },
+                stats: { submitted: 1, totalAssigned: 4 },
             } as any,
             {
                 id: 'hw-archived',
@@ -372,6 +374,9 @@ describe('teacherHomeModel', () => {
             writingGradedCount: 6,
             writingTotalCount: 10,
             writingPendingCount: 4,
+            speakingGradedCount: 3,
+            speakingTotalCount: 4,
+            speakingPendingCount: 1,
             writingActivity: [],
             resultActivity: [
                 { studentId: 'stu-3', timestampMs: new Date('2026-12-16T11:00:00+07:00').getTime() },
@@ -384,7 +389,14 @@ describe('teacherHomeModel', () => {
         });
 
         expect(weekStats.writing).toEqual({ gradedCount: 6, totalCount: 10, pendingCount: 4, percent: 60 });
-        expect(weekStats.homework).toEqual({ assignedInPeriod: 1, activeTotal: 2 });
+        expect(weekStats.speaking).toEqual({ gradedCount: 3, totalCount: 4, pendingCount: 1, percent: 75 });
+        expect(weekStats.homework).toEqual({
+            assignedInPeriod: 1,
+            activeTotal: 2,
+            submittedCount: 4,
+            assignedSlotsCount: 8,
+            submissionPercent: 50,
+        });
         // stu-1 (online) + stu-3 (submitted result Dec 16) = 2 active of 3 enrolled this week
         expect(weekStats.students).toEqual({ activeInPeriod: 2, onlineNow: 1, totalUnique: 3, percent: 67 });
         expect(weekStats.onlineTime.formattedToday).toBe('45m');
@@ -407,7 +419,13 @@ describe('teacherHomeModel', () => {
             monthSeconds: 14_400,
         });
 
-        expect(monthStats.homework).toEqual({ assignedInPeriod: 2, activeTotal: 2 });
+        expect(monthStats.homework).toEqual({
+            assignedInPeriod: 2,
+            activeTotal: 2,
+            submittedCount: 4,
+            assignedSlotsCount: 8,
+            submissionPercent: 50,
+        });
         // All 3 students active in December (stu-2 lastActiveAt Dec 3)
         expect(monthStats.students).toEqual({ activeInPeriod: 3, onlineNow: 1, totalUnique: 3, percent: 100 });
         expect(monthStats.onlineTime.formattedPeriod).toBe('4h');
