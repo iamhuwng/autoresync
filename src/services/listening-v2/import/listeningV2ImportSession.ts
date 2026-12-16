@@ -2,7 +2,13 @@ import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import { extractTextFromFile, inspectPdfTextLayers } from '../../file-extractor/file.extractor';
 import { compileListeningV2ImportAnswers, type ListeningV2ImportAnswerOwner } from './listeningV2ImportAnswerCompiler';
 import { checkListeningV2PartEvidence } from './listeningV2ImportEvidence';
-import { formatSourceTermImportErrors } from './listeningV2ImportFixPrompt';
+import { tryAutoHealListeningV2RawJson } from './listeningV2ImportAutoHeal';
+import {
+  MAX_LISTENING_V2_PART_RETRIES,
+  buildEscalatingRepairRequest,
+  classifyListeningV2PartFailure,
+  type ListeningV2RetryStrategy,
+} from './listeningV2ImportRecovery';
 import { collectListeningV2ImportGroupOwners } from './listeningV2ImportGroupCompiler';
 import { parseListeningV2ImportJson } from './listeningV2ImportParser';
 import {
@@ -51,6 +57,11 @@ export interface ListeningV2ImportPartCheckpoint {
   readonly notes?: readonly string[];
   readonly usage?: ListeningV2ImportUsage;
   readonly source?: 'workers-ai' | 'external-json';
+  readonly retriesUsed?: number;
+  readonly lastRawOutput?: string;
+  readonly lastStrategy?: ListeningV2RetryStrategy;
+  readonly editedSourceRetryUsed?: boolean;
+  readonly autoHealedRepairs?: readonly string[];
 }
 
 export interface ExternalPasteSessionResult {
@@ -277,70 +288,86 @@ export async function extractSingleListeningV2Part(input: {
   readonly answerKeyText?: string;
   readonly onProgress?: (next: ListeningV2ImportPartCheckpoint) => void;
   readonly deps?: ListeningV2ImportExtractDeps;
+  readonly mode?: 'initial' | 'manual-retry' | 'edited-source';
 }): Promise<ListeningV2ImportPartCheckpoint> {
+  const mode = input.mode ?? 'initial';
+  const cp = input.checkpoint;
+  const used = cp.retriesUsed ?? 0;
+  if (mode === 'manual-retry' && used >= MAX_LISTENING_V2_PART_RETRIES) return cp;
+  if (mode === 'edited-source' && cp.editedSourceRetryUsed) return cp;
   const maxRepairs = Math.min(1, Math.max(0, input.deps?.maxRepairAttempts ?? 1));
-  const ledger = input.checkpoint.expectedRange ?? extractQuestionRangeLedger(input.checkpoint.sourceText);
+  const ledger = cp.expectedRange ?? extractQuestionRangeLedger(cp.sourceText);
   const expectedQuestions = ledger ? { start: ledger.start, end: ledger.end } : undefined;
-  const scopedAnswerKey =
-    input.checkpoint.filteredAnswerKey ?? filterAnswerKeyRowsForRange(input.answerKeyText, expectedQuestions ?? null);
+  const scopedAnswerKey = cp.filteredAnswerKey ?? filterAnswerKeyRowsForRange(input.answerKeyText, expectedQuestions ?? null);
+  let attempts = cp.attempts;
+  let totalUsage = cp.usage;
+  let lastRawOutput = cp.lastRawOutput;
+  let lastIssues = cp.issues;
+  let lastCode = cp.errorCode;
+  let lastMessage = cp.errorMessage;
+  let autoHealedRepairs = cp.autoHealedRepairs;
+  const oneShot = mode !== 'initial';
+  const passes = oneShot ? 1 : maxRepairs + 1;
   let repairErrors: readonly string[] | undefined;
   let previousOutput: string | undefined;
-  let attempts = input.checkpoint.attempts;
-  let totalUsage = input.checkpoint.usage;
-
-  for (let pass = 0; pass <= maxRepairs; pass += 1) {
+  if (oneShot) {
+    const strategy: ListeningV2RetryStrategy = mode === 'edited-source' ? 'source-edited' : (cp.lastStrategy === 'targeted-repair' || used >= 1 || classifyListeningV2PartFailure(cp) === 'transient' || classifyListeningV2PartFailure(cp) === 'truncated' ? 'clean-slate-rebuild' : 'targeted-repair');
+    if (mode !== 'edited-source') {
+      const request = buildEscalatingRepairRequest({ partNumber: cp.partNumber, issues: cp.issues ?? [], errorCode: cp.errorCode, errorMessage: cp.errorMessage, expectedQuestions, strategy: strategy === 'targeted-repair' ? 'targeted-repair' : 'clean-slate-rebuild', previousRawOutput: cp.lastRawOutput });
+      repairErrors = request.repairErrors;
+      previousOutput = request.previousOutput;
+    }
     attempts += 1;
-    input.onProgress?.({ ...input.checkpoint, status: pass === 0 ? 'extracting' : 'retrying', attempts, errorCode: undefined, errorMessage: undefined, issues: undefined });
-
-    const res = await requestListeningV2ImportExtract(
-      { partNumber: input.checkpoint.partNumber, sourceText: input.checkpoint.sourceText, answerKeyText: scopedAnswerKey, expectedQuestions, repairErrors, previousOutput },
-      input.deps,
-    );
-
+    input.onProgress?.({ ...cp, status: 'retrying', attempts, retriesUsed: used + (mode === 'manual-retry' ? 1 : 0), lastStrategy: strategy, editedSourceRetryUsed: mode === 'edited-source' ? true : cp.editedSourceRetryUsed });
+    const res = await requestListeningV2ImportExtract({ partNumber: cp.partNumber, sourceText: cp.sourceText, answerKeyText: scopedAnswerKey, expectedQuestions, repairErrors, previousOutput }, input.deps);
+    if (!res.ok) return { ...cp, status: 'failed', attempts, errorCode: res.code, errorMessage: res.message, repairable: false, retriesUsed: mode === 'manual-retry' ? used + 1 : used, lastStrategy: strategy, editedSourceRetryUsed: mode === 'edited-source' ? true : cp.editedSourceRetryUsed };
+    totalUsage = sumUsage(totalUsage, res.usage); lastRawOutput = res.rawText;
+    const rawParsed = parseListeningV2ImportJson(res.rawText);
+    let parsed = rawParsed;
+    if (!rawParsed.ok) {
+      const healed = tryAutoHealListeningV2RawJson(res.rawText);
+      if (healed) {
+        const healedParsed = parseListeningV2ImportJson(healed.healedJson);
+        if (healedParsed.ok) { parsed = healedParsed; autoHealedRepairs = healed.repairs; }
+      }
+    }
+    if (!parsed.ok) return { ...cp, status: 'failed', attempts, errorCode: 'schema_validation_failed', errorMessage: parsed.errors[0]?.message ?? 'AI output failed Listening V2 JSON validation.', repairable: true, issues: parsed.errors, lastRawOutput: res.rawText.trim().slice(0, 24000), retriesUsed: mode === 'manual-retry' ? used + 1 : used, lastStrategy: strategy, editedSourceRetryUsed: mode === 'edited-source' ? true : cp.editedSourceRetryUsed, ...(totalUsage ? { usage: totalUsage } : {}) };
+    const evidence = checkListeningV2PartEvidence({ partNumber: cp.partNumber, compiledPartIr: parsed.data, sourceText: cp.sourceText, expectedRange: expectedQuestions, suppliedAnswerKeyText: scopedAnswerKey ?? input.answerKeyText });
+    if (!evidence.ok) return { ...cp, status: 'failed', attempts, errorCode: evidence.issues[0]?.code ?? 'evidence_check_failed', errorMessage: evidence.issues[0]?.message ?? 'Part evidence check failed.', repairable: true, issues: evidence.issues, warnings: evidence.warnings, lastRawOutput: res.rawText.trim().slice(0, 24000), retriesUsed: mode === 'manual-retry' ? used + 1 : used, lastStrategy: strategy, editedSourceRetryUsed: mode === 'edited-source' ? true : cp.editedSourceRetryUsed, ...(totalUsage ? { usage: totalUsage } : {}) };
+    const { scoped, warnings: scopeWarnings } = scopeAnswerKeyToPart(parsed.data.answerKey, evidence.questionNumbers, cp.partNumber);
+    const preview = previewPartAnswersAndHygiene({ ...parsed.data, answerKey: scoped });
+    return { ...cp, status: 'ready', attempts, ir: preview.ir, questionCount: evidence.questionNumbers.length, questionNumbers: evidence.questionNumbers, missingAnswerCount: preview.missingAnswerCount, answerReviews: preview.answerReviews, warnings: [...scopeWarnings, ...evidence.warnings, ...preview.warnings], notes: parsed.data.notes, ...(totalUsage ? { usage: totalUsage } : {}), errorCode: undefined, errorMessage: undefined, issues: undefined, repairable: false, source: 'workers-ai', retriesUsed: mode === 'manual-retry' ? used + 1 : used, lastStrategy: strategy, editedSourceRetryUsed: mode === 'edited-source' ? true : cp.editedSourceRetryUsed, ...(autoHealedRepairs ? { autoHealedRepairs } : {}) };
+  }
+  for (let pass = 0; pass < passes; pass += 1) {
+    attempts += 1;
+    input.onProgress?.({ ...cp, status: pass === 0 ? 'extracting' : 'retrying', attempts, errorCode: undefined, errorMessage: undefined, issues: undefined, lastStrategy: pass === 0 ? 'initial' : 'targeted-repair', retriesUsed: used + (pass > 0 ? 1 : 0) });
+    const res = await requestListeningV2ImportExtract({ partNumber: cp.partNumber, sourceText: cp.sourceText, answerKeyText: scopedAnswerKey, expectedQuestions, repairErrors, previousOutput }, input.deps);
     if (!res.ok) {
       const canRepair = res.status === 502 && res.code === 'ai_incomplete';
-      if (canRepair && pass < maxRepairs) {
-        previousOutput = undefined;
-        repairErrors = ['Previous response was truncated before completing the JSON. Return ONLY the complete compact lisv2-import-v1 JSON for this Part and omit optional title/notes verbosity.'];
-        continue;
-      }
-      return { ...input.checkpoint, status: 'failed', attempts, errorCode: res.code, errorMessage: res.message, repairable: canRepair, ...(totalUsage ? { usage: totalUsage } : {}) };
+      if (canRepair && pass < maxRepairs) { repairErrors = ['Previous response was truncated before completing the JSON. Return ONLY the complete compact lisv2-import-v1 JSON for this Part and omit optional title/notes verbosity.']; previousOutput = undefined; continue; }
+      return { ...cp, status: 'failed', attempts, errorCode: res.code, errorMessage: res.message, repairable: canRepair, retriesUsed: used + (pass > 0 ? 1 : 0), lastStrategy: pass > 0 ? 'targeted-repair' : 'initial', ...(totalUsage ? { usage: totalUsage } : {}) };
     }
-
-    totalUsage = sumUsage(totalUsage, res.usage);
+    totalUsage = sumUsage(totalUsage, res.usage); lastRawOutput = res.rawText;
     const parsed = parseListeningV2ImportJson(res.rawText);
+    let effective = parsed;
     if (!parsed.ok) {
-      if (pass < maxRepairs) { repairErrors = formatSourceTermImportErrors(parsed.errors); previousOutput = res.rawText; continue; }
-      return { ...input.checkpoint, status: 'failed', attempts, errorCode: 'schema_validation_failed', errorMessage: parsed.errors[0]?.message ?? 'AI output failed Listening V2 JSON validation.', repairable: true, issues: parsed.errors, ...(totalUsage ? { usage: totalUsage } : {}) };
+      const healed = tryAutoHealListeningV2RawJson(res.rawText);
+      if (healed) { const healedParsed = parseListeningV2ImportJson(healed.healedJson); if (healedParsed.ok) { effective = healedParsed; autoHealedRepairs = healed.repairs; } }
     }
-
-    const evidence = checkListeningV2PartEvidence({
-      partNumber: input.checkpoint.partNumber, compiledPartIr: parsed.data,
-      sourceText: input.checkpoint.sourceText, expectedRange: expectedQuestions, suppliedAnswerKeyText: scopedAnswerKey ?? input.answerKeyText,
-    });
-    if (!evidence.ok) {
-      if (pass < maxRepairs) { repairErrors = formatSourceTermImportErrors(evidence.issues); previousOutput = res.rawText; continue; }
-      return { ...input.checkpoint, status: 'failed', attempts, errorCode: evidence.issues[0]?.code ?? 'evidence_check_failed', errorMessage: evidence.issues[0]?.message ?? 'Part evidence check failed.', repairable: true, issues: evidence.issues, warnings: evidence.warnings, ...(totalUsage ? { usage: totalUsage } : {}) };
+    if (!effective.ok) {
+      lastIssues = effective.errors; lastCode = 'schema_validation_failed'; lastMessage = effective.errors[0]?.message ?? 'AI output failed Listening V2 JSON validation.';
+      if (pass < maxRepairs) { const request = buildEscalatingRepairRequest({ partNumber: cp.partNumber, issues: effective.errors, errorCode: lastCode, errorMessage: lastMessage, expectedQuestions, strategy: 'targeted-repair', previousRawOutput: res.rawText }); repairErrors = request.repairErrors; previousOutput = request.previousOutput; continue; }
+      return { ...cp, status: 'failed', attempts, errorCode: lastCode, errorMessage: lastMessage, repairable: true, issues: lastIssues, lastRawOutput: lastRawOutput.trim().slice(0, 24000), retriesUsed: used + (pass > 0 ? 1 : 0), lastStrategy: pass > 0 ? 'targeted-repair' : 'initial', ...(totalUsage ? { usage: totalUsage } : {}) };
     }
-    if (evidence.unboundAnswerKeyNumbers.length > 0 && pass < maxRepairs) {
-      repairErrors = formatSourceTermImportErrors(evidence.warnings.filter((w) => w.code === 'unbound_supplied_answer_key'));
-      previousOutput = res.rawText;
-      continue;
-    }
-
-    const { scoped, warnings: scopeWarnings } = scopeAnswerKeyToPart(parsed.data.answerKey, evidence.questionNumbers, input.checkpoint.partNumber);
-    const preview = previewPartAnswersAndHygiene({ ...parsed.data, answerKey: scoped });
-    return {
-      ...input.checkpoint, status: 'ready', attempts, ir: preview.ir,
-      questionCount: evidence.questionNumbers.length, questionNumbers: evidence.questionNumbers,
-      missingAnswerCount: preview.missingAnswerCount, answerReviews: preview.answerReviews,
-      warnings: [...scopeWarnings, ...evidence.warnings, ...preview.warnings], notes: parsed.data.notes,
-      ...(totalUsage ? { usage: totalUsage } : {}), errorCode: undefined, errorMessage: undefined, issues: undefined, repairable: false, source: 'workers-ai',
-    };
+    const evidence = checkListeningV2PartEvidence({ partNumber: cp.partNumber, compiledPartIr: effective.data, sourceText: cp.sourceText, expectedRange: expectedQuestions, suppliedAnswerKeyText: scopedAnswerKey ?? input.answerKeyText });
+    if (!evidence.ok) { if (pass < maxRepairs) { const request = buildEscalatingRepairRequest({ partNumber: cp.partNumber, issues: evidence.issues, errorCode: evidence.issues[0]?.code, errorMessage: evidence.issues[0]?.message, expectedQuestions, strategy: 'targeted-repair', previousRawOutput: res.rawText }); repairErrors = request.repairErrors; previousOutput = request.previousOutput; continue; } return { ...cp, status: 'failed', attempts, errorCode: evidence.issues[0]?.code ?? 'evidence_check_failed', errorMessage: evidence.issues[0]?.message ?? 'Part evidence check failed.', repairable: true, issues: evidence.issues, warnings: evidence.warnings, lastRawOutput: lastRawOutput.trim().slice(0, 24000), retriesUsed: used + (pass > 0 ? 1 : 0), lastStrategy: pass > 0 ? 'targeted-repair' : 'initial', ...(totalUsage ? { usage: totalUsage } : {}) }; }
+    if (evidence.unboundAnswerKeyNumbers.length > 0 && pass < maxRepairs) { const request = buildEscalatingRepairRequest({ partNumber: cp.partNumber, issues: evidence.warnings.filter((w) => w.code === 'unbound_supplied_answer_key'), errorCode: 'unbound_supplied_answer_key', errorMessage: 'Supplied answer key contains unbound question numbers.', expectedQuestions, strategy: 'targeted-repair', previousRawOutput: res.rawText }); repairErrors = request.repairErrors; previousOutput = request.previousOutput; continue; }
+    const { scoped, warnings: scopeWarnings } = scopeAnswerKeyToPart(effective.data.answerKey, evidence.questionNumbers, cp.partNumber);
+    const preview = previewPartAnswersAndHygiene({ ...effective.data, answerKey: scoped });
+    return { ...cp, status: 'ready', attempts, ir: preview.ir, questionCount: evidence.questionNumbers.length, questionNumbers: evidence.questionNumbers, missingAnswerCount: preview.missingAnswerCount, answerReviews: preview.answerReviews, warnings: [...scopeWarnings, ...evidence.warnings, ...preview.warnings], notes: effective.data.notes, ...(totalUsage ? { usage: totalUsage } : {}), errorCode: undefined, errorMessage: undefined, issues: undefined, repairable: false, source: 'workers-ai', retriesUsed: used + (pass > 0 ? 1 : 0), lastStrategy: pass > 0 ? 'targeted-repair' : 'initial', ...(autoHealedRepairs ? { autoHealedRepairs } : {}) };
   }
-  return { ...input.checkpoint, status: 'failed', attempts, ...(totalUsage ? { usage: totalUsage } : {}) };
+  return { ...cp, status: 'failed', attempts, lastRawOutput: lastRawOutput?.trim().slice(0, 24000), retriesUsed: used + 1, ...(totalUsage ? { usage: totalUsage } : {}) };
 }
-
 export async function runListeningV2SequentialImport(input: {
   readonly checkpoints: readonly ListeningV2ImportPartCheckpoint[];
   readonly answerKeyText?: string;
