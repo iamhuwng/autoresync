@@ -1,10 +1,10 @@
 /**
- * TeacherStatsPanel — Compact Warm-Matte statistics overview for Teacher Home.
- * Interaction and metric-tile mechanics adapted from TavrixUI `@tavrixui/stat-card`,
- * `@tavrixui/usage-meter`, and `@tavrixui/segmented-control` (MIT License, cavaldos/TavrixUI),
- * wired to live writing, homework, class-roster, and foreground desk-time signals.
+ * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock.
+ * Adapted from TavrixUI `@tavrixui/agent-time-split` (recessed bezel frame, interactive
+ * multi-tick precision strip with hover/focus spotlighting, and live pulse tick; MIT License,
+ * cavaldos/TavrixUI), keeping height compact alongside the stacked ruled note deck.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TeacherHomeStats, TeacherStatsPeriod } from './teacherHomeModel';
 
 export interface TeacherStatsPanelProps {
@@ -19,6 +19,10 @@ export interface TeacherStatsPanelProps {
     readonly onOpenClasses: () => void;
 }
 
+type FocusKey = 'writing' | 'homework' | 'students' | 'online';
+type TickTone = 'sage' | 'amber' | 'slate' | 'terra' | 'off';
+
+const TICK_COUNT = 42;
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 
 function prefersReducedMotion(): boolean {
@@ -28,8 +32,7 @@ function prefersReducedMotion(): boolean {
     );
 }
 
-/** Adapted from TavrixUI stat-card `useCount`: smooth ease-out count-up, instant under reduced motion. */
-function useCountUp(target: number, enabled: boolean, durationMs = 540): number {
+function useCountUp(target: number, enabled: boolean, durationMs = 480): number {
     const [display, setDisplay] = useState<number>(() => (enabled ? target : 0));
     const latestRef = useRef(display);
     latestRef.current = display;
@@ -49,9 +52,7 @@ function useCountUp(target: number, enabled: boolean, durationMs = 540): number 
             const t = Math.min(1, (now - start) / durationMs);
             const next = Math.round(from + (target - from) * easeOutQuart(t));
             setDisplay(next);
-            if (t < 1) {
-                rafId = requestAnimationFrame(tick);
-            }
+            if (t < 1) rafId = requestAnimationFrame(tick);
         };
 
         rafId = requestAnimationFrame(tick);
@@ -59,6 +60,35 @@ function useCountUp(target: number, enabled: boolean, durationMs = 540): number 
     }, [target, enabled, durationMs]);
 
     return enabled ? display : 0;
+}
+
+function distributeTicks(weights: readonly number[], totalTicks: number): number[] {
+    const sum = weights.reduce((acc, value) => acc + Math.max(0, value), 0);
+    if (sum <= 0) return weights.map(() => 0);
+
+    const exact = weights.map((value) => (Math.max(0, value) / sum) * totalTicks);
+    const counts = exact.map((value, idx) => (weights[idx] > 0 ? Math.max(1, Math.floor(value)) : 0));
+    let remainder = totalTicks - counts.reduce((acc, value) => acc + value, 0);
+
+    const byFraction = exact
+        .map((value, idx) => ({ frac: value - Math.floor(value), idx }))
+        .sort((a, b) => b.frac - a.frac);
+
+    for (let i = 0; remainder > 0 && i < byFraction.length * 2; i += 1) {
+        const idx = byFraction[i % byFraction.length].idx;
+        if (weights[idx] > 0) {
+            counts[idx] += 1;
+            remainder -= 1;
+        }
+    }
+    while (remainder < 0) {
+        const maxIdx = counts.indexOf(Math.max(...counts));
+        if (maxIdx < 0 || counts[maxIdx] <= 1) break;
+        counts[maxIdx] -= 1;
+        remainder += 1;
+    }
+
+    return counts;
 }
 
 function WritingStatIcon() {
@@ -75,8 +105,7 @@ function HomeworkPeriodIcon({ period }: { readonly period: TeacherStatsPeriod })
         return (
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="2.25" y="3.25" width="11.5" height="10.5" rx="2" />
-                <path d="M5.25 2v2.25M10.75 2v2.25M2.25 6.5h11.5" />
-                <path d="M5.25 9.75h5.5" />
+                <path d="M5.25 2v2.25M10.75 2v2.25M2.25 6.5h11.5M5.25 9.75h5.5" />
             </svg>
         );
     }
@@ -120,6 +149,8 @@ export function TeacherStatsPanel({
     onOpenHomework,
     onOpenClasses,
 }: TeacherStatsPanelProps) {
+    const [focusedKey, setFocusedKey] = useState<FocusKey | null>(null);
+
     const writingReady = writingStatus === 'ready';
     const homeworkReady = homeworkStatus === 'ready';
     const classesReady = classesStatus === 'ready';
@@ -128,40 +159,175 @@ export function TeacherStatsPanel({
     const shownHomework = useCountUp(stats.homework.assignedInPeriod, homeworkReady);
     const shownActiveStudents = useCountUp(stats.students.activeInPeriod, classesReady);
 
-    const writingMeta = (() => {
-        if (writingStatus === 'error') return 'Unavailable';
-        if (!writingReady) return 'Loading…';
-        if (stats.writing.totalCount === 0) return 'No submissions yet';
-        if (stats.writing.pendingCount > 0) {
-            return `${stats.writing.percent}% graded · ${stats.writing.pendingCount} waiting`;
+    const { ticks, liveTickIndex, readoutLead, readoutDetail } = useMemo(() => {
+        if (focusedKey === 'writing') {
+            const lit = writingReady && stats.writing.totalCount > 0
+                ? Math.round((stats.writing.gradedCount / stats.writing.totalCount) * TICK_COUNT)
+                : 0;
+            const waitingLit = writingReady && stats.writing.totalCount > 0
+                ? Math.min(TICK_COUNT - lit, Math.round((stats.writing.pendingCount / stats.writing.totalCount) * TICK_COUNT))
+                : 0;
+            const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) => {
+                if (idx < lit) return 'sage';
+                if (idx < lit + waitingLit) return 'terra';
+                return 'off';
+            });
+            return {
+                ticks: list,
+                liveTickIndex: lit > 0 ? lit - 1 : -1,
+                readoutLead: writingStatus === 'error'
+                    ? 'Writing unavailable'
+                    : `${stats.writing.percent}% writing graded`,
+                readoutDetail: writingReady
+                    ? stats.writing.pendingCount > 0
+                        ? `${stats.writing.pendingCount} waiting review`
+                        : stats.writing.totalCount > 0
+                            ? 'All submissions graded'
+                            : 'No submissions yet'
+                    : writingStatus === 'loading'
+                        ? 'Loading…'
+                        : 'Unavailable',
+            };
         }
-        return `${stats.writing.percent}% graded · All caught up`;
-    })();
 
-    const homeworkMeta = (() => {
-        if (homeworkStatus === 'error') return 'Unavailable';
-        if (!homeworkReady) return 'Loading…';
-        return `${stats.homework.activeTotal} active total`;
-    })();
-
-    const studentsMeta = (() => {
-        if (classesStatus === 'error') return 'Unavailable';
-        if (!classesReady) return 'Loading…';
-        if (stats.students.totalUnique === 0) return 'No enrolled students';
-        if (stats.students.onlineNow > 0) {
-            return `${stats.students.onlineNow} online · ${stats.periodLabel}`;
+        if (focusedKey === 'homework') {
+            const denom = Math.max(stats.homework.activeTotal, stats.homework.assignedInPeriod, 1);
+            const lit = homeworkReady && stats.homework.assignedInPeriod > 0
+                ? Math.max(2, Math.round((stats.homework.assignedInPeriod / denom) * TICK_COUNT))
+                : 0;
+            const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) =>
+                idx < lit ? 'amber' : 'off',
+            );
+            return {
+                ticks: list,
+                liveTickIndex: lit > 0 ? lit - 1 : -1,
+                readoutLead: homeworkStatus === 'error'
+                    ? 'Homework unavailable'
+                    : `${stats.homework.assignedInPeriod} assigned ${stats.periodLabel}`,
+                readoutDetail: homeworkReady
+                    ? `${stats.homework.activeTotal} active total`
+                    : homeworkStatus === 'loading'
+                        ? 'Loading…'
+                        : 'Unavailable',
+            };
         }
-        return `${stats.students.percent}% active ${stats.periodLabel}`;
-    })();
+
+        if (focusedKey === 'students') {
+            const lit = classesReady && stats.students.totalUnique > 0
+                ? Math.round((stats.students.activeInPeriod / stats.students.totalUnique) * TICK_COUNT)
+                : 0;
+            const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) =>
+                idx < lit ? 'slate' : 'off',
+            );
+            return {
+                ticks: list,
+                liveTickIndex: lit > 0 ? lit - 1 : -1,
+                readoutLead: classesStatus === 'error'
+                    ? 'Roster unavailable'
+                    : `${stats.students.percent}% students active`,
+                readoutDetail: classesReady
+                    ? stats.students.onlineNow > 0
+                        ? `${stats.students.onlineNow} online · ${stats.periodLabel}`
+                        : stats.students.totalUnique > 0
+                            ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique} ${stats.periodLabel}`
+                            : 'No enrolled students'
+                    : classesStatus === 'loading'
+                        ? 'Loading…'
+                        : 'Unavailable',
+            };
+        }
+
+        if (focusedKey === 'online') {
+            const denom = Math.max(stats.onlineTime.periodSeconds, 3600);
+            const lit = stats.onlineTime.todaySeconds > 0
+                ? Math.max(2, Math.min(TICK_COUNT, Math.round((stats.onlineTime.todaySeconds / denom) * TICK_COUNT)))
+                : 0;
+            const list: TickTone[] = Array.from({ length: TICK_COUNT }, (_, idx) =>
+                idx < lit ? 'sage' : 'off',
+            );
+            return {
+                ticks: list,
+                liveTickIndex: lit > 0 ? lit - 1 : -1,
+                readoutLead: `${stats.onlineTime.formattedToday} on desk today`,
+                readoutDetail: `${stats.onlineTime.formattedPeriod} ${stats.periodLabel} · this device`,
+            };
+        }
+
+        // Default blended instrument strip across live workspace signals
+        const weights = [
+            writingReady ? stats.writing.gradedCount : 0,
+            writingReady ? stats.writing.pendingCount : 0,
+            homeworkReady ? stats.homework.assignedInPeriod : 0,
+            classesReady ? stats.students.activeInPeriod : 0,
+        ];
+        const tones: TickTone[] = ['sage', 'terra', 'amber', 'slate'];
+        const totalSignal = weights.reduce((acc, v) => acc + v, 0);
+
+        if (totalSignal <= 0) {
+            return {
+                ticks: Array.from({ length: TICK_COUNT }, () => 'off' as TickTone),
+                liveTickIndex: -1,
+                readoutLead: 'Desk pulse ready',
+                readoutDetail: `${stats.homework.activeTotal} active homework`,
+            };
+        }
+
+        const distributed = distributeTicks(weights, TICK_COUNT);
+        const list: TickTone[] = [];
+        distributed.forEach((count, groupIndex) => {
+            for (let i = 0; i < count; i += 1) {
+                list.push(tones[groupIndex]);
+            }
+        });
+
+        const leadParts: string[] = [];
+        if (writingReady && stats.writing.totalCount > 0) {
+            leadParts.push(`${stats.writing.percent}% graded`);
+        }
+        if (classesReady && stats.students.totalUnique > 0) {
+            leadParts.push(
+                stats.students.onlineNow > 0
+                    ? `${stats.students.onlineNow} online`
+                    : `${stats.students.activeInPeriod}/${stats.students.totalUnique} active`,
+            );
+        }
+
+        return {
+            ticks: list,
+            liveTickIndex: list.length - 1,
+            readoutLead: leadParts.join(' · ') || 'Desk pulse',
+            readoutDetail: `${stats.homework.activeTotal} active hw`,
+        };
+    }, [focusedKey, stats, writingReady, writingStatus, homeworkReady, homeworkStatus, classesReady, classesStatus]);
+
+    const shortPeriodTag = period === 'week' ? 'wk' : 'mo';
 
     return (
         <section
-            className="tactile-stats-box"
+            className="tactile-dock"
             aria-label="Teaching statistics"
             data-testid="teacher-stats-panel"
+            onMouseLeave={() => setFocusedKey(null)}
         >
-            <div className="tactile-stats-head">
-                <h2>Statistics</h2>
+            {/* Recessed Matte Bezel Top Rail: Live Online Time + Week/Month Switch */}
+            <div className="tactile-dock-bezel">
+                <div
+                    className="tactile-dock-clock"
+                    data-testid="stat-online-time"
+                    data-active={focusedKey === 'online' || undefined}
+                    onMouseEnter={() => setFocusedKey('online')}
+                    title={`Desk time on this device: ${stats.onlineTime.formattedToday} today, ${stats.onlineTime.formattedPeriod} ${stats.periodLabel}`}
+                >
+                    <span className="tactile-dock-clock-dot" aria-hidden="true" />
+                    <span className="tactile-dock-clock-icon">
+                        <ClockStatIcon />
+                    </span>
+                    <strong className="tactile-dock-clock-val">{stats.onlineTime.formattedToday}</strong>
+                    <span className="tactile-dock-clock-sub">
+                        today · {stats.onlineTime.formattedPeriod} {shortPeriodTag}
+                    </span>
+                </div>
+
                 <div
                     className="tactile-seg-tray"
                     role="group"
@@ -182,124 +348,120 @@ export function TeacherStatsPanel({
                 </div>
             </div>
 
-            <div className="tactile-stats-grid">
-                {/* 1. Graded Writing / All Writing */}
-                <button
-                    type="button"
-                    className="tactile-stat-cell tactile-stat-cell--link"
-                    onClick={onOpenGrading}
-                    data-testid="stat-writing"
-                    aria-label={`Writing graded: ${writingReady ? `${stats.writing.gradedCount} of ${stats.writing.totalCount}` : writingStatus}. Open grading.`}
-                >
-                    <span className="tactile-stat-label">
-                        <span className="tactile-stat-icon tactile-stat-icon--sage">
-                            <WritingStatIcon />
-                        </span>
-                        <span>Writing graded</span>
+            {/* Raised Ivory Telemetry Plate */}
+            <div className="tactile-dock-plate" data-picking={focusedKey !== null || undefined}>
+                <div className="tactile-dock-readout">
+                    <span className="tactile-dock-lead" data-testid="stats-readout-lead">
+                        {readoutLead}
                     </span>
-                    <span className="tactile-stat-value">
-                        {writingStatus === 'loading' ? (
-                            <span className="tactile-stat-skel" aria-hidden="true" />
-                        ) : writingStatus === 'error' ? (
-                            '—'
-                        ) : (
-                            <>
-                                <strong>{shownGraded}</strong>
-                                <span className="tactile-stat-denom">/{stats.writing.totalCount}</span>
-                            </>
-                        )}
-                    </span>
-                    <span className="tactile-stat-meter" aria-hidden="true">
+                    <span className="tactile-dock-detail">{readoutDetail}</span>
+                </div>
+
+                {/* TavrixUI 42-Tick Precision Instrument Strip */}
+                <div className="tactile-dock-strip" aria-hidden="true" data-testid="stats-tick-strip">
+                    {ticks.map((tone, idx) => (
                         <span
-                            className="tactile-stat-meter-fill tactile-stat-meter-fill--sage"
-                            style={{ width: `${writingReady ? stats.writing.percent : 0}%` }}
+                            key={idx}
+                            className={`tactile-dock-tick tactile-dock-tick--${tone}`}
+                            data-live={idx === liveTickIndex || undefined}
                         />
-                    </span>
-                    <span className="tactile-stat-meta">{writingMeta}</span>
-                </button>
+                    ))}
+                </div>
 
-                {/* 2. Homework Assigned (Week / Month) */}
-                <button
-                    type="button"
-                    className="tactile-stat-cell tactile-stat-cell--link"
-                    onClick={onOpenHomework}
-                    data-testid="stat-homework"
-                    aria-label={`Homework assigned ${stats.periodLabel}: ${homeworkReady ? stats.homework.assignedInPeriod : homeworkStatus}. Open homework.`}
-                >
-                    <span className="tactile-stat-label">
-                        <span className="tactile-stat-icon tactile-stat-icon--amber">
-                            <HomeworkPeriodIcon period={period} />
+                {/* 3 Compact Interactive Telemetry Dials */}
+                <div className="tactile-dock-dials">
+                    <button
+                        type="button"
+                        className="tactile-dock-dial"
+                        data-testid="stat-writing"
+                        data-on={focusedKey === 'writing' || undefined}
+                        onMouseEnter={() => setFocusedKey('writing')}
+                        onFocus={() => setFocusedKey('writing')}
+                        onBlur={() => setFocusedKey(null)}
+                        onClick={onOpenGrading}
+                        aria-label={`Writing graded: ${writingReady ? `${stats.writing.gradedCount} of ${stats.writing.totalCount}` : writingStatus}. Open grading.`}
+                    >
+                        <span className="tactile-dock-dial-head">
+                            <span className="tactile-stat-icon tactile-stat-icon--sage">
+                                <WritingStatIcon />
+                            </span>
+                            <span>Writing</span>
                         </span>
-                        <span>Homework</span>
-                    </span>
-                    <span className="tactile-stat-value">
-                        {homeworkStatus === 'loading' ? (
-                            <span className="tactile-stat-skel" aria-hidden="true" />
-                        ) : homeworkStatus === 'error' ? (
-                            '—'
-                        ) : (
-                            <>
-                                <strong>{shownHomework}</strong>
-                                <span className="tactile-stat-unit">{stats.periodLabel}</span>
-                            </>
-                        )}
-                    </span>
-                    <span className="tactile-stat-meta">{homeworkMeta}</span>
-                </button>
+                        <span className="tactile-dock-dial-val">
+                            {writingStatus === 'loading' ? (
+                                <span className="tactile-stat-skel" aria-hidden="true" />
+                            ) : writingStatus === 'error' ? (
+                                '—'
+                            ) : (
+                                <>
+                                    <strong>{shownGraded}</strong>
+                                    <span className="tactile-stat-denom">/{stats.writing.totalCount}</span>
+                                </>
+                            )}
+                        </span>
+                    </button>
 
-                {/* 3. Active Students / Total Students */}
-                <button
-                    type="button"
-                    className="tactile-stat-cell tactile-stat-cell--link"
-                    onClick={onOpenClasses}
-                    data-testid="stat-students"
-                    aria-label={`Active students ${stats.periodLabel}: ${classesReady ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique}` : classesStatus}. Open classes.`}
-                >
-                    <span className="tactile-stat-label">
-                        <span className="tactile-stat-icon tactile-stat-icon--slate">
-                            <StudentsStatIcon />
+                    <button
+                        type="button"
+                        className="tactile-dock-dial"
+                        data-testid="stat-homework"
+                        data-on={focusedKey === 'homework' || undefined}
+                        onMouseEnter={() => setFocusedKey('homework')}
+                        onFocus={() => setFocusedKey('homework')}
+                        onBlur={() => setFocusedKey(null)}
+                        onClick={onOpenHomework}
+                        aria-label={`Homework assigned ${stats.periodLabel}: ${homeworkReady ? stats.homework.assignedInPeriod : homeworkStatus}. Open homework.`}
+                    >
+                        <span className="tactile-dock-dial-head">
+                            <span className="tactile-stat-icon tactile-stat-icon--amber">
+                                <HomeworkPeriodIcon period={period} />
+                            </span>
+                            <span>Homework</span>
                         </span>
-                        <span>Active students</span>
-                    </span>
-                    <span className="tactile-stat-value">
-                        {classesStatus === 'loading' ? (
-                            <span className="tactile-stat-skel" aria-hidden="true" />
-                        ) : classesStatus === 'error' ? (
-                            '—'
-                        ) : (
-                            <>
-                                <strong>{shownActiveStudents}</strong>
-                                <span className="tactile-stat-denom">/{stats.students.totalUnique}</span>
-                            </>
-                        )}
-                    </span>
-                    <span className="tactile-stat-meter" aria-hidden="true">
-                        <span
-                            className="tactile-stat-meter-fill tactile-stat-meter-fill--slate"
-                            style={{ width: `${classesReady ? stats.students.percent : 0}%` }}
-                        />
-                    </span>
-                    <span className="tactile-stat-meta">{studentsMeta}</span>
-                </button>
+                        <span className="tactile-dock-dial-val">
+                            {homeworkStatus === 'loading' ? (
+                                <span className="tactile-stat-skel" aria-hidden="true" />
+                            ) : homeworkStatus === 'error' ? (
+                                '—'
+                            ) : (
+                                <>
+                                    <strong>{shownHomework}</strong>
+                                    <span className="tactile-stat-unit">{stats.periodLabel}</span>
+                                </>
+                            )}
+                        </span>
+                    </button>
 
-                {/* 4. Teacher Foreground Online Time */}
-                <div className="tactile-stat-cell" data-testid="stat-online-time">
-                    <span className="tactile-stat-label">
-                        <span className="tactile-stat-icon tactile-stat-icon--sage">
-                            <ClockStatIcon />
+                    <button
+                        type="button"
+                        className="tactile-dock-dial"
+                        data-testid="stat-students"
+                        data-on={focusedKey === 'students' || undefined}
+                        onMouseEnter={() => setFocusedKey('students')}
+                        onFocus={() => setFocusedKey('students')}
+                        onBlur={() => setFocusedKey(null)}
+                        onClick={onOpenClasses}
+                        aria-label={`Active students ${stats.periodLabel}: ${classesReady ? `${stats.students.activeInPeriod} of ${stats.students.totalUnique}` : classesStatus}. Open classes.`}
+                    >
+                        <span className="tactile-dock-dial-head">
+                            <span className="tactile-stat-icon tactile-stat-icon--slate">
+                                <StudentsStatIcon />
+                            </span>
+                            <span>Students</span>
                         </span>
-                        <span>Your online time</span>
-                    </span>
-                    <span className="tactile-stat-value">
-                        <strong>{stats.onlineTime.formattedToday}</strong>
-                        <span className="tactile-stat-live" aria-label="Active now">
-                            <span className="tactile-stat-live-dot" aria-hidden="true" />
-                            <span>today</span>
+                        <span className="tactile-dock-dial-val">
+                            {classesStatus === 'loading' ? (
+                                <span className="tactile-stat-skel" aria-hidden="true" />
+                            ) : classesStatus === 'error' ? (
+                                '—'
+                            ) : (
+                                <>
+                                    <strong>{shownActiveStudents}</strong>
+                                    <span className="tactile-stat-denom">/{stats.students.totalUnique}</span>
+                                </>
+                            )}
                         </span>
-                    </span>
-                    <span className="tactile-stat-meta">
-                        {stats.onlineTime.formattedPeriod} {stats.periodLabel} · this device
-                    </span>
+                    </button>
                 </div>
             </div>
         </section>

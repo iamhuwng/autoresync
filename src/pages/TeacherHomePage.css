@@ -220,7 +220,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr);
     gap: var(--teacher-gap);
-    align-items: stretch;
+    align-items: start;
     min-inline-size: 0;
 }
 
@@ -973,40 +973,87 @@
 }
 
 /* =========================================================
-   RIGHT BOTTOM: TavrixUI Statistics Panel (@tavrixui/stat-card + usage-meter)
+   RIGHT BOTTOM: Recessed Desk Telemetry Dock (@tavrixui/agent-time-split)
    ========================================================= */
-.tactile-stats-box {
-    flex: 1;
+.tactile-dock {
     display: flex;
     flex-direction: column;
-    background: var(--desk-paper);
-    border: 1px solid var(--desk-border);
-    border-radius: 14px;
-    box-shadow: 0 10px 28px rgba(47, 56, 49, 0.06);
-    overflow: hidden;
+    padding: 4px;
+    border-radius: 16px;
+    background: #ede9df;
+    box-shadow:
+        inset 0 1px 2px rgba(47, 56, 49, 0.09),
+        inset 0 0 0 1px rgba(47, 56, 49, 0.09);
     min-inline-size: 0;
     container: teacher-stats / inline-size;
 }
 
-.tactile-stats-head {
+.tactile-dock-bezel {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 11px 16px;
-    border-block-end: 1px solid var(--desk-border);
-    background: linear-gradient(180deg, #fffefa 0%, #fbf9f3 100%);
+    gap: 8px;
+    padding: 3px 6px 6px 10px;
+    min-inline-size: 0;
 }
 
-/* TavrixUI recessed segmented control tray (@tavrixui/segmented-control) */
+.tactile-dock-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-inline-size: 0;
+    color: var(--desk-muted);
+    font: 500 0.75rem / 1.2 var(--teacher-sans);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+}
+
+.tactile-dock-clock[data-active] {
+    color: var(--desk-heading);
+}
+
+.tactile-dock-clock-dot {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 999px;
+    background: var(--desk-sage);
+    flex-shrink: 0;
+}
+
+.tactile-dock-clock-icon {
+    display: inline-flex;
+    align-items: center;
+    color: var(--desk-sage);
+    flex-shrink: 0;
+}
+
+.tactile-dock-clock-icon svg {
+    inline-size: 14px;
+    block-size: 14px;
+}
+
+.tactile-dock-clock-val {
+    font-weight: 600;
+    color: var(--desk-heading);
+}
+
+.tactile-dock-clock-sub {
+    color: var(--desk-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* TavrixUI recessed segmented micro-switch */
 .tactile-seg-tray {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     padding: 2px;
     border-radius: 8px;
-    background: var(--desk-paper-soft);
-    border: 1px solid var(--desk-border);
+    background: rgba(47, 56, 49, 0.06);
+    flex-shrink: 0;
 }
 
 .tactile-seg-btn {
@@ -1015,8 +1062,8 @@
     border-radius: 6px;
     background: transparent;
     color: var(--desk-muted);
-    padding: 4px 10px;
-    font: 600 0.72rem / 1.1 var(--teacher-sans);
+    padding: 3px 9px;
+    font: 600 0.7rem / 1.15 var(--teacher-sans);
     cursor: pointer;
     white-space: nowrap;
 }
@@ -1028,76 +1075,143 @@
 .tactile-seg-btn.is-active {
     background: var(--desk-paper);
     color: var(--desk-sage-deep);
-    box-shadow: 0 1px 3px rgba(47, 56, 49, 0.1);
+    box-shadow: 0 1px 3px rgba(47, 56, 49, 0.12);
 }
 
-.tactile-stats-grid {
-    flex: 1;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Raised Inner Ivory Instrument Plate */
+.tactile-dock-plate {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 11px 14px 10px;
+    border-radius: 12px;
+    background: var(--desk-paper);
+    box-shadow:
+        0 2px 8px rgba(47, 56, 49, 0.06),
+        0 0 0 1px rgba(47, 56, 49, 0.08);
     min-inline-size: 0;
 }
 
-.tactile-stat-cell {
+.tactile-dock-readout {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    min-inline-size: 0;
+}
+
+.tactile-dock-lead {
+    font: 600 0.78rem / 1.2 var(--teacher-sans);
+    color: var(--desk-heading);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tactile-dock-detail {
+    font: 400 0.72rem / 1.2 var(--teacher-sans);
+    color: var(--desk-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* TavrixUI 42-Tick Precision Segmented Strip */
+.tactile-dock-strip {
+    display: grid;
+    grid-template-columns: repeat(42, minmax(0, 1fr));
+    gap: 2px;
+    block-size: 18px;
+    min-inline-size: 0;
+}
+
+.tactile-dock-tick {
+    position: relative;
+    overflow: hidden;
+    border-radius: 2px;
+    background: rgba(47, 56, 49, 0.09);
+}
+
+.tactile-dock-tick--sage {
+    background: var(--desk-sage);
+}
+
+.tactile-dock-tick--terra {
+    background: rgba(154, 61, 52, 0.72);
+}
+
+.tactile-dock-tick--amber {
+    background: #c28435;
+}
+
+.tactile-dock-tick--slate {
+    background: var(--desk-slate);
+}
+
+/* 3 Horizontal Click-Through Telemetry Dials */
+.tactile-dock-dials {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding-block-start: 6px;
+    border-block-start: 1px solid var(--desk-border);
+    min-inline-size: 0;
+}
+
+.tactile-dock-dial {
     appearance: none;
     border: 0;
+    border-radius: 8px;
     background: transparent;
-    padding: 10px 15px;
+    padding: 5px 8px;
+    margin-inline: -4px;
     text-align: start;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 5px;
+    gap: 3px;
     min-inline-size: 0;
-    border-block-end: 1px solid var(--desk-border);
-    border-inline-end: 1px solid var(--desk-border);
+    cursor: pointer;
     color: var(--desk-ink);
     font: inherit;
 }
 
-.tactile-stat-cell:nth-child(even) {
-    border-inline-end: 0;
+.tactile-dock-dial:hover,
+.tactile-dock-dial[data-on] {
+    background: rgba(230, 240, 228, 0.45);
 }
 
-.tactile-stat-cell:nth-last-child(-n + 2) {
-    border-block-end: 0;
+.tactile-dock-plate[data-picking] .tactile-dock-dial:not([data-on]) {
+    opacity: 0.56;
 }
 
-.tactile-stat-cell--link {
-    cursor: pointer;
-}
-
-.tactile-stat-cell--link:hover {
-    background: rgba(230, 240, 228, 0.34);
-}
-
-.tactile-stat-label {
+.tactile-dock-dial-head {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font: 500 0.76rem / 1.2 var(--teacher-sans);
+    gap: 5px;
+    font: 500 0.72rem / 1.15 var(--teacher-sans);
     color: var(--desk-muted);
     min-inline-size: 0;
 }
 
-.tactile-stat-label > span:last-child {
+.tactile-dock-dial-head > span:last-child {
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .tactile-stat-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 16px;
-    block-size: 16px;
+    inline-size: 14px;
+    block-size: 14px;
     flex-shrink: 0;
 }
 
 .tactile-stat-icon svg {
-    inline-size: 15px;
-    block-size: 15px;
+    inline-size: 14px;
+    block-size: 14px;
 }
 
 .tactile-stat-icon--sage {
@@ -1112,84 +1226,47 @@
     color: var(--desk-slate);
 }
 
-.tactile-stat-value {
+.tactile-dock-dial-val {
     display: inline-flex;
     align-items: baseline;
-    gap: 4px;
+    gap: 2px;
     font-variant-numeric: tabular-nums;
-    min-block-size: 26px;
+    min-block-size: 20px;
 }
 
-.tactile-stat-value strong {
-    font: 600 1.32rem / 1.1 var(--teacher-sans);
-    letter-spacing: -0.025em;
+.tactile-dock-dial-val strong {
+    font: 600 1.06rem / 1.1 var(--teacher-sans);
+    letter-spacing: -0.02em;
     color: var(--desk-heading);
 }
 
 .tactile-stat-denom {
-    font: 500 0.88rem / 1.1 var(--teacher-sans);
+    font: 500 0.76rem / 1.1 var(--teacher-sans);
     color: var(--desk-dim);
 }
 
 .tactile-stat-unit {
-    font: 500 0.74rem / 1.1 var(--teacher-sans);
-    color: var(--desk-muted);
-    margin-inline-start: 2px;
-}
-
-.tactile-stat-meter {
-    display: block;
-    inline-size: 100%;
-    block-size: 4px;
-    border-radius: 999px;
-    background: var(--desk-paper-soft);
-    overflow: hidden;
-}
-
-.tactile-stat-meter-fill {
-    display: block;
-    block-size: 100%;
-    border-radius: inherit;
-}
-
-.tactile-stat-meter-fill--sage {
-    background: var(--desk-sage);
-}
-
-.tactile-stat-meter-fill--slate {
-    background: var(--desk-slate);
-}
-
-.tactile-stat-meta {
-    font: 400 0.72rem / 1.25 var(--teacher-sans);
+    font: 500 0.68rem / 1.1 var(--teacher-sans);
     color: var(--desk-dim);
+    margin-inline-start: 2px;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.tactile-stat-live {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-inline-start: 4px;
-    font: 500 0.72rem / 1 var(--teacher-sans);
-    color: var(--desk-sage);
-}
-
-.tactile-stat-live-dot {
-    inline-size: 6px;
-    block-size: 6px;
-    border-radius: 999px;
-    background: var(--desk-sage);
 }
 
 .tactile-stat-skel {
     display: inline-block;
-    inline-size: 64px;
-    block-size: 20px;
-    border-radius: 5px;
+    inline-size: 46px;
+    block-size: 15px;
+    border-radius: 4px;
     background: var(--desk-paper-soft);
+}
+
+@keyframes tactile-tick-shine {
+    from {
+        background-position: 0 100%;
+    }
+    to {
+        background-position: 0 -100%;
+    }
 }
 
 /* =========================================================
@@ -1451,8 +1528,20 @@
         opacity: 0.9;
     }
 
-    .tactile-stat-meter-fill {
-        transition: width 420ms var(--desk-spring);
+    .tactile-dock-tick {
+        transition: background-color 220ms ease, opacity 180ms ease;
+    }
+
+    .tactile-dock-tick[data-live]::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, transparent, rgba(255, 255, 255, 0.75), transparent) 0 0 / 100% 300%;
+        animation: tactile-tick-shine 1600ms linear infinite;
+    }
+
+    .tactile-dock-dial {
+        transition: opacity 180ms ease, background-color 140ms ease;
     }
 
     .tactile-di-row {
@@ -1544,18 +1633,23 @@
     }
 }
 
-@container teacher-stats (max-width: 340px) {
-    .tactile-stats-grid {
-        grid-template-columns: minmax(0, 1fr);
+@container teacher-stats (max-width: 360px) {
+    .tactile-dock-strip {
+        gap: 1px;
     }
 
-    .tactile-stat-cell {
-        border-inline-end: 0;
-        border-block-end: 1px solid var(--desk-border);
+    .tactile-dock-dials {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2px;
     }
 
-    .tactile-stat-cell:last-child {
-        border-block-end: 0;
+    .tactile-dock-dial {
+        padding: 4px;
+        margin-inline: 0;
+    }
+
+    .tactile-stat-unit {
+        display: none;
     }
 }
 
@@ -1631,7 +1725,7 @@
 
     .desk-note-trigger,
     .tactile-seg-btn,
-    .tactile-stat-cell--link {
+    .tactile-dock-dial {
         min-block-size: 44px;
     }
 
@@ -1651,8 +1745,20 @@
         block-size: 44px;
     }
 
-    .tactile-stat-meter-fill {
-        transition: width 420ms var(--desk-spring);
+    .tactile-dock-tick {
+        transition: background-color 220ms ease, opacity 180ms ease;
+    }
+
+    .tactile-dock-tick[data-live]::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, transparent, rgba(255, 255, 255, 0.75), transparent) 0 0 / 100% 300%;
+        animation: tactile-tick-shine 1600ms linear infinite;
+    }
+
+    .tactile-dock-dial {
+        transition: opacity 180ms ease, background-color 140ms ease;
     }
 
     .tactile-di-row {
@@ -1697,7 +1803,7 @@
     :where(:root[data-input-mode='touch']) .tactile-sf-retry,
     :where(:root[data-input-mode='touch']) .desk-note-trigger,
     :where(:root[data-input-mode='touch']) .tactile-seg-btn,
-    :where(:root[data-input-mode='touch']) .tactile-stat-cell--link {
+    :where(:root[data-input-mode='touch']) .tactile-dock-dial {
         min-block-size: 44px;
     }
 

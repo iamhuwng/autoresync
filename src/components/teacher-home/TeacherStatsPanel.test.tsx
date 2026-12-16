@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe('TeacherStatsPanel', () => {
-    it('renders live metrics, toggles Week/Month period, and navigates on tile clicks', () => {
+    it('renders the 42-tick telemetry dock, spotlights hovered dials, toggles Week/Month, and navigates on click', () => {
         const onPeriodChange = vi.fn();
         const onOpenGrading = vi.fn();
         const onOpenHomework = vi.fn();
@@ -67,11 +67,18 @@ describe('TeacherStatsPanel', () => {
             />,
         );
 
+        expect(screen.getByTestId('stats-tick-strip').querySelectorAll('.tactile-dock-tick')).toHaveLength(42);
         expect(screen.getByTestId('stat-writing').textContent).toContain('8/12');
-        expect(screen.getByTestId('stat-writing').textContent).toContain('67% graded');
         expect(screen.getByTestId('stat-homework').textContent).toContain('1this week');
         expect(screen.getByTestId('stat-students').textContent).toContain('1/2');
         expect(screen.getByTestId('stat-online-time').textContent).toContain('30m');
+
+        // Hovering a dial spotlights its dedicated metric readout
+        fireEvent.mouseEnter(screen.getByTestId('stat-writing'));
+        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('67% writing graded');
+
+        fireEvent.mouseEnter(screen.getByTestId('stat-homework'));
+        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('1 assigned this week');
 
         fireEvent.click(screen.getByRole('button', { name: 'Month' }));
         expect(onPeriodChange).toHaveBeenCalledWith('month');
@@ -86,7 +93,7 @@ describe('TeacherStatsPanel', () => {
         expect(onOpenClasses).toHaveBeenCalledTimes(1);
     });
 
-    it('renders honest unavailable states instead of fake zeros on source errors', () => {
+    it('renders honest unavailable indicators instead of fake zeros on source errors', () => {
         const stats = buildTeacherHomeStats({
             period: 'week',
             todayKey: '2026-12-17',
@@ -117,8 +124,10 @@ describe('TeacherStatsPanel', () => {
         );
 
         expect(screen.getByTestId('stat-writing').textContent).toContain('—');
-        expect(screen.getByTestId('stat-writing').textContent).toContain('Unavailable');
-        expect(screen.getByTestId('stat-homework').textContent).toContain('Unavailable');
-        expect(screen.getByTestId('stat-students').textContent).toContain('Unavailable');
+        expect(screen.getByTestId('stat-homework').textContent).toContain('—');
+        expect(screen.getByTestId('stat-students').textContent).toContain('—');
+
+        fireEvent.mouseEnter(screen.getByTestId('stat-writing'));
+        expect(screen.getByTestId('stats-readout-lead').textContent).toBe('Writing unavailable');
     });
 });
