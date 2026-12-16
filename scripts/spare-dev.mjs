@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { rmSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadSpareDevelopmentEnv, spareFirebaseProject } from './spare-dev-config.mjs';
 import { assertSpareBuildIdentity, createSpareBuildIdentity, spareIdentityFile, spareSourceIdentity } from './spare-preview-identity.mjs';
+import { copyAndRemoveSourcemaps, injectSentryDebugIds, uploadSourcemapsWithSentryCli } from './sentry-sourcemaps.mjs';
 
 export const SPARE_AUTO_PORT_MIN = 5173;
 export const SPARE_AUTO_PORT_MAX = 5182;
@@ -90,11 +93,89 @@ export async function resolveSparePort(portSpec, allocator = allocateFreePort) {
   return Number(portSpec);
 }
 
+export async function finalizeSpareSourcemaps({
+  outDir,
+  saveSourcemapsDir,
+  releaseSha,
+  env = process.env,
+  runCommand,
+} = {}) {
+  if (!outDir) throw new Error('finalizeSpareSourcemaps requires outDir.');
+  const resolvedOutDir = path.resolve(outDir);
+  let injection;
+  try {
+    injection = await injectSentryDebugIds(resolvedOutDir);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/No hidden source maps/iu.test(message)) {
+      throw new Error(`Spare build with LUYENTAP_SPARE_SOURCEMAPS=1 did not emit any hidden source maps (.map) in ${resolvedOutDir}.`);
+    }
+    throw error;
+  }
+
+  const trimmedSaveDir = typeof saveSourcemapsDir === 'string' ? saveSourcemapsDir.trim() : '';
+  const hasUploadCreds = Boolean(
+    env?.SENTRY_AUTH_TOKEN?.trim()
+    && env?.SENTRY_ORG?.trim()
+    && env?.SENTRY_PROJECT?.trim(),
+  );
+  let tempUploadDir = null;
+  const effectiveSaveDir = trimmedSaveDir
+    ? path.resolve(trimmedSaveDir)
+    : (hasUploadCreds ? (tempUploadDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-spare-sourcemaps-'))) : null);
+
+  try {
+    const { removedCount } = await copyAndRemoveSourcemaps({
+      distDir: resolvedOutDir,
+      mapFiles: injection.mapFiles,
+      saveSourcemapsDir: effectiveSaveDir,
+    });
+
+    let uploaded = false;
+    if (hasUploadCreds && effectiveSaveDir) {
+      const result = uploadSourcemapsWithSentryCli({
+        sourcemapsDir: effectiveSaveDir,
+        releaseSha,
+        env,
+        ...(runCommand ? { runCommand } : {}),
+      });
+      uploaded = Boolean(result.uploaded);
+    }
+
+    return {
+      removedCount,
+      injectedCount: injection.injectedCount,
+      savedDir: trimmedSaveDir ? path.resolve(trimmedSaveDir) : null,
+      uploaded,
+    };
+  } finally {
+    if (tempUploadDir) {
+      await rm(tempUploadDir, { recursive: true, force: true });
+    }
+  }
+}
+
+function resolveSpareReleaseSha(repoRoot, source) {
+  const existing = process.env.VITE_RELEASE_SHA?.trim();
+  if (existing) return existing;
+  if (source?.revision) return source.revision;
+  const rev = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', windowsHide: true });
+  return rev.status === 0 ? rev.stdout.trim() : '';
+}
+
 async function main(argv = process.argv.slice(2)) {
   const { operation, portSpec } = parseSpareDevArgs(argv);
   const repoRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
   const resolvedPort = operation === 'build' ? null : await resolveSparePort(portSpec);
-  const env = { ...(await loadSpareDevelopmentEnv()), ...(resolvedPort ? { LUYENTAP_SPARE_PORT: String(resolvedPort) } : {}) };
+  const source = operation === 'build' ? spareSourceIdentity(repoRoot) : null;
+  const releaseSha = resolveSpareReleaseSha(repoRoot, source);
+  const inheritedWithRelease = releaseSha && !process.env.VITE_RELEASE_SHA
+    ? { ...process.env, VITE_RELEASE_SHA: releaseSha }
+    : process.env;
+  const env = {
+    ...(await loadSpareDevelopmentEnv(inheritedWithRelease)),
+    ...(resolvedPort ? { LUYENTAP_SPARE_PORT: String(resolvedPort) } : {}),
+  };
   const vite = fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url));
   const options = operation === 'build'
     ? ['--outDir', 'dist-spare']
@@ -105,12 +186,19 @@ async function main(argv = process.argv.slice(2)) {
     console.log(`[${operation}] Origin: http://localhost:${resolvedPort} | Project: ${spareFirebaseProject} | Worktree: ${repoRoot}`);
   }
   const identityFile = spareIdentityFile(repoRoot);
-  const source = operation === 'build' ? spareSourceIdentity(repoRoot) : null;
   if (source) rmSync(identityFile, { force: true });
   const result = spawnSync(process.execPath, [vite, operation, '--mode', 'spare', '--config', 'scripts/spare-vite.config.mjs', ...options], {
     cwd: repoRoot, env, stdio: 'inherit',
   });
   if (result.error) throw result.error;
+  if (operation === 'build' && result.status === 0 && process.env.LUYENTAP_SPARE_SOURCEMAPS === '1') {
+    await finalizeSpareSourcemaps({
+      outDir: path.join(repoRoot, 'dist-spare'),
+      saveSourcemapsDir: process.env.LUYENTAP_SAVE_SOURCEMAPS_DIR,
+      releaseSha: env.VITE_RELEASE_SHA || releaseSha,
+      env: process.env,
+    });
+  }
   if (source?.clean && result.status === 0) {
     const identity = createSpareBuildIdentity(source, env);
     assertSpareBuildIdentity(identity, spareSourceIdentity(repoRoot));

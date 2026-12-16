@@ -89,6 +89,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@emotion/react": "^11.14.0",
     "@google/generative-ai": "^0.24.1",
+    "@sentry/react": "^11.27.0",
     "@tabler/icons-react": "^3.35.0",
     "@tiptap/extension-bold": "^3.20.0",
     "@tiptap/extension-bullet-list": "^3.20.0",
