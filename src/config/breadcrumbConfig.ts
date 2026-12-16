@@ -29,14 +29,30 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     // Teacher Routes
     // ===========================
 
-    // Root: Lobby (Materials page) - no parent
+    // Menu roots: each top-level teacher menu workspace is its own root (no parent)
     LOBBY: {
         label: 'Materials',
     },
 
-    // Management Group (parent: LOBBY)
+    TEACHER_HOMEWORK: {
+        label: 'Homework',
+    },
+
+    TEACHER_HOMEWORK_DETAIL: {
+        parent: 'TEACHER_HOMEWORK',
+        label: 'Homework Detail',
+    },
+
+    TEACHER_HOMEWORK_STUDENT: {
+        parent: 'TEACHER_HOMEWORK',
+        label: 'Student Homework',
+    },
+
+    TEACHER_GRADING: {
+        label: 'Grading',
+    },
+
     TEACHER_STUDENTS: {
-        parent: 'LOBBY',
         label: 'Students',
     },
 
@@ -49,7 +65,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     },
 
     TEACHER_CLASSES: {
-        parent: 'LOBBY',
         label: 'Classes',
     },
 
@@ -64,7 +79,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     },
 
     TEACHER_COURSES: {
-        parent: 'LOBBY',
         label: 'Courses',
     },
 

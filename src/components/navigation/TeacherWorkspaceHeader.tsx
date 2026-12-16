@@ -42,6 +42,17 @@ function Disclosure({ label, children, trigger, onToggle, className = 'teacher-w
     </>;
 }
 
+export const TEACHER_MENU_ROOT_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>([
+    'TEACHER_HOME',
+    'LOBBY',
+    'TEACHER_HOMEWORK',
+    'TEACHER_GRADING',
+    'TEACHER_CLASSES',
+    'TEACHER_COURSES',
+    'TEACHER_STUDENTS',
+    'ADMIN_USERS',
+]);
+
 function normalizeBreadcrumbLabel(label: string): string {
     return label.trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -51,16 +62,22 @@ function resolveBreadcrumbs(
     pageTitle: string,
     breadcrumbs?: readonly TeacherBreadcrumbItem[],
 ): readonly TeacherBreadcrumbItem[] {
-    let rawTrail: readonly TeacherBreadcrumbItem[];
-    if (breadcrumbs && breadcrumbs.length > 0) {
-        rawTrail = breadcrumbs;
-    } else if (workspaceRoute === 'TEACHER_HOME') {
+    if (!breadcrumbs || breadcrumbs.length === 0) {
         return [];
-    } else {
-        rawTrail = [
-            { label: 'Home', route: 'TEACHER_HOME' },
-            { label: pageTitle },
-        ];
+    }
+
+    if (TEACHER_MENU_ROOT_ROUTES.has(workspaceRoute)) {
+        return [];
+    }
+
+    let rawTrail: readonly TeacherBreadcrumbItem[] = breadcrumbs;
+    if (
+        rawTrail.length >= 2
+        && rawTrail[0]?.route === 'TEACHER_HOME'
+        && rawTrail[1]?.route
+        && TEACHER_MENU_ROOT_ROUTES.has(rawTrail[1].route)
+    ) {
+        rawTrail = rawTrail.slice(1);
     }
 
     const last = rawTrail[rawTrail.length - 1];

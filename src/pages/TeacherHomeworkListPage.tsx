@@ -64,7 +64,6 @@ import {
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherBreadcrumbItem,
     type TeacherBulkDockAction,
     type TeacherOriginState,
 } from '../components/teacher-ui';
@@ -99,11 +98,6 @@ import {
 import './TeacherHomeworkListPage.css';
 
 type HomeworkWorkspaceTab = 'today' | 'all' | 'by_class';
-
-const BREADCRUMBS: readonly TeacherBreadcrumbItem[] = [
-    { label: 'Home', route: 'TEACHER_HOME' },
-    { label: 'Homework' },
-];
 
 export function TeacherHomeworkListPage() {
     const location = useLocation();
@@ -822,7 +816,6 @@ export function TeacherHomeworkListPage() {
             route="TEACHER_HOMEWORK"
             pageTitle="Homework"
             documentTitle="Homework — LuyenTap Teacher"
-            breadcrumbs={BREADCRUMBS}
             onLogout={handleLogout}
             mainClassName={`hw-workspace-main hw-workspace-main--tab-${activeTab}`}
             inspectorOpen={Boolean(inspectedStudent)}

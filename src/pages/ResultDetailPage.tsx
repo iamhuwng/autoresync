@@ -129,7 +129,6 @@ export const ResultDetailPage: React.FC = () => {
     const breadcrumbs = React.useMemo<readonly TeacherBreadcrumbItem[]>(() => {
         if (originState?.originRoute === 'TEACHER_STUDENT_HISTORY') {
             return [
-                { label: 'Home', route: 'TEACHER_HOME' },
                 { label: 'Students', route: 'TEACHER_STUDENTS' },
                 {
                     label: originState.originLabel,
@@ -139,11 +138,42 @@ export const ResultDetailPage: React.FC = () => {
                 { label: pageTitle },
             ];
         }
-        return [
-            { label: 'Home', route: 'TEACHER_HOME' },
-            { label: pageTitle },
-        ];
-    }, [originState, pageTitle]);
+        if (originState?.originRoute === 'TEACHER_HOMEWORK_DETAIL') {
+            return [
+                { label: 'Homework', route: 'TEACHER_HOMEWORK' },
+                {
+                    label: originState.originLabel || 'Homework Detail',
+                    route: 'TEACHER_HOMEWORK_DETAIL',
+                    params: originState.originParams,
+                },
+                { label: pageTitle },
+            ];
+        }
+        if (bookResultAddress?.homeworkId) {
+            return [
+                { label: 'Homework', route: 'TEACHER_HOMEWORK' },
+                {
+                    label: 'Homework Detail',
+                    route: 'TEACHER_HOMEWORK_DETAIL',
+                    params: { homeworkId: bookResultAddress.homeworkId },
+                },
+                { label: pageTitle },
+            ];
+        }
+        if (originState?.originRoute === 'TEACHER_HOMEWORK') {
+            return [
+                { label: 'Homework', route: 'TEACHER_HOMEWORK' },
+                { label: pageTitle },
+            ];
+        }
+        if (originState?.originRoute === 'TEACHER_HOME') {
+            return [
+                { label: 'Home', route: 'TEACHER_HOME' },
+                { label: pageTitle },
+            ];
+        }
+        return [];
+    }, [bookResultAddress?.homeworkId, originState, pageTitle]);
 
     /**
      * Wait for auth to resolve before deciding route behavior

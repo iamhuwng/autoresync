@@ -300,10 +300,6 @@ export function TeacherProfileView({
         pageTitle="Profile & Settings"
         documentTitle="Profile & Settings"
         mainClassName="teacher-profile-main"
-        breadcrumbs={[
-          { label: 'Home', route: 'TEACHER_HOME' },
-          { label: activeTab === 'settings' ? 'Settings' : 'Profile' },
-        ]}
         layoutAttrs={{ 'data-testid': 'profile-teacher-shell' }}
         backLabel={
           originState ? buildOriginBackLabel(originState, 'Home') : undefined

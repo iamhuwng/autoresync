@@ -32,7 +32,6 @@ import {
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherBreadcrumbItem,
     type TeacherMetricItem,
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
@@ -59,11 +58,6 @@ interface PendingLifecycleConfirmation {
     readonly row: ClassLedgerRow;
     readonly action: LifecycleAction;
 }
-
-const BREADCRUMBS: readonly TeacherBreadcrumbItem[] = [
-    { label: 'Home', route: 'TEACHER_HOME' },
-    { label: 'Classes' },
-];
 
 const VALID_TABS: readonly StatusTab[] = ['all', 'active', 'paused', 'archived'];
 const VALID_SORTS: readonly SortOption[] = ['newest', 'pending', 'students', 'name'];
@@ -611,7 +605,6 @@ const TeacherClassesPage: React.FC = () => {
                 route="TEACHER_CLASSES"
                 pageTitle="Classes"
                 documentTitle="Classes — LuyenTap"
-                breadcrumbs={BREADCRUMBS}
                 viewportRef={viewportRef}
                 mainClassName="teacher-classes-page"
                 topContext={

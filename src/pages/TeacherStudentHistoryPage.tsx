@@ -355,7 +355,6 @@ export const TeacherStudentHistoryPage: React.FC = () => {
             pageTitle="Student History"
             documentTitle={`${studentName === 'Student' ? 'Student History' : `${studentName} — Student History`} — LuyenTap`}
             breadcrumbs={[
-                { label: 'Home', route: 'TEACHER_HOME' },
                 { label: 'Students', route: 'TEACHER_STUDENTS' },
                 { label: isReady ? studentName : 'Student History' },
             ]}

@@ -649,7 +649,6 @@ const TeacherClassDetailPage: React.FC = () => {
 
     const breadcrumbs = useMemo<readonly TeacherBreadcrumbItem[]>(
         () => [
-            { label: 'Home', route: 'TEACHER_HOME' },
             { label: 'Classes', route: 'TEACHER_CLASSES' },
             { label: classData?.name || 'Class Detail' },
         ],

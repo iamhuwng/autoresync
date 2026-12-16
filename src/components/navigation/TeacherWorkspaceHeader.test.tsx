@@ -32,7 +32,7 @@ describe('TeacherWorkspaceHeader', () => {
         mockNavigateTo.mockReset();
     });
 
-    it('keeps floating chrome single-row with only persistent controls and moves breadcrumbs into the heading flow', () => {
+    it('keeps floating chrome single-row with only persistent controls and moves breadcrumbs into the heading flow without Home root', () => {
         const title = '[G9] ĐỀ KIỂM TRA GIỮA HỌC KÌ - TEST 3 (No Listening)';
         const { container } = render(
             <TeacherWorkspaceHeader
@@ -43,7 +43,6 @@ describe('TeacherWorkspaceHeader', () => {
                 userEmail="teacher@test.com"
                 onLogout={vi.fn()}
                 breadcrumbs={[
-                    { label: 'Home', route: 'TEACHER_HOME' },
                     { label: 'Homework', route: 'TEACHER_HOMEWORK' },
                     { label: title },
                 ]}
@@ -63,47 +62,98 @@ describe('TeacherWorkspaceHeader', () => {
         expect(heading).toContainElement(breadcrumbNav);
         expect(breadcrumbNav.querySelector('ol.teacher-workspace-breadcrumb-list')).toBeInTheDocument();
 
-        // Redundant final breadcrumb matching pageTitle is omitted; ancestors stay clickable.
+        // Redundant final breadcrumb matching pageTitle is omitted; section root stays clickable without Home.
         const crumbs = within(breadcrumbNav);
-        expect(crumbs.getByRole('button', { name: 'Home' })).toBeInTheDocument();
+        expect(crumbs.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument();
         expect(crumbs.getByRole('button', { name: 'Homework' })).toBeInTheDocument();
         expect(breadcrumbNav).not.toHaveTextContent(title);
         expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     });
 
-    it('omits breadcrumb nav on TEACHER_HOME when no explicit breadcrumbs are passed', () => {
-        render(
-            <TeacherWorkspaceHeader
-                pageTitle="Good morning, Minh."
-                workspaceRoute="TEACHER_HOME"
-                dateLabel="Wednesday, 16 December 2026"
-                userId="teacher-1"
-                userDisplayName="Minh"
-                onLogout={vi.fn()}
-            />,
-        );
+    it('treats every top-level menu page as its own root with no Home breadcrumb', () => {
+        const menuRoots = [
+            ['TEACHER_HOME', 'Good morning, Minh.'],
+            ['LOBBY', 'Materials'],
+            ['TEACHER_HOMEWORK', 'Homework'],
+            ['TEACHER_GRADING', 'Grading'],
+            ['TEACHER_CLASSES', 'Classes'],
+            ['TEACHER_COURSES', 'Courses'],
+            ['TEACHER_STUDENTS', 'Students'],
+        ] as const;
 
-        expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
-        expect(screen.getByRole('heading', { level: 1, name: 'Good morning, Minh.' })).toBeInTheDocument();
+        for (const [route, title] of menuRoots) {
+            const { unmount } = render(
+                <TeacherWorkspaceHeader
+                    pageTitle={title}
+                    workspaceRoute={route}
+                    userId="teacher-1"
+                    userDisplayName="Minh"
+                    onLogout={vi.fn()}
+                />,
+            );
+
+            expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+            expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+            unmount();
+        }
     });
 
-    it('keeps a non-matching final breadcrumb segment and marks it aria-current="page"', () => {
+    it('omits breadcrumbs on menu root pages even if a caller passes a legacy Home trail', () => {
         render(
             <TeacherWorkspaceHeader
-                pageTitle="Grading Queue"
-                workspaceRoute="TEACHER_GRADING"
+                pageTitle="Classes"
+                workspaceRoute="TEACHER_CLASSES"
                 userId="teacher-1"
                 userDisplayName="Minh"
                 onLogout={vi.fn()}
                 breadcrumbs={[
                     { label: 'Home', route: 'TEACHER_HOME' },
-                    { label: 'Grading' },
+                    { label: 'Classes' },
+                ]}
+            />,
+        );
+
+        expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+    });
+
+    it('strips a leading Home root on child pages when the next segment is already a menu root', () => {
+        render(
+            <TeacherWorkspaceHeader
+                pageTitle="Grade 9A"
+                workspaceRoute="TEACHER_CLASS_DETAIL"
+                userId="teacher-1"
+                userDisplayName="Minh"
+                onLogout={vi.fn()}
+                breadcrumbs={[
+                    { label: 'Home', route: 'TEACHER_HOME' },
+                    { label: 'Classes', route: 'TEACHER_CLASSES' },
+                    { label: 'Grade 9A' },
                 ]}
             />,
         );
 
         const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-        const current = crumbs.getByText('Grading');
+        expect(crumbs.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument();
+        expect(crumbs.getByRole('button', { name: 'Classes' })).toBeInTheDocument();
+    });
+
+    it('keeps a non-matching final breadcrumb segment and preserves Home when Home is the genuine parent', () => {
+        render(
+            <TeacherWorkspaceHeader
+                pageTitle="Teaching schedule"
+                workspaceRoute="TEACHER_SCHEDULE"
+                userId="teacher-1"
+                userDisplayName="Minh"
+                onLogout={vi.fn()}
+                breadcrumbs={[
+                    { label: 'Home', route: 'TEACHER_HOME' },
+                    { label: 'Schedule' },
+                ]}
+            />,
+        );
+
+        const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+        const current = crumbs.getByText('Schedule');
         expect(current).toHaveAttribute('aria-current', 'page');
         expect(crumbs.getByRole('button', { name: 'Home' })).not.toHaveAttribute('aria-current');
     });
@@ -122,7 +172,6 @@ describe('TeacherWorkspaceHeader', () => {
                 beforeNavigate={beforeNavigate}
                 onWorkspaceAction={onWorkspaceAction}
                 breadcrumbs={[
-                    { label: 'Home', route: 'TEACHER_HOME' },
                     { label: 'Homework', route: 'TEACHER_HOMEWORK' },
                     { label: 'Test 3' },
                 ]}
@@ -146,25 +195,25 @@ describe('TeacherWorkspaceHeader', () => {
     it('folds intermediate ancestors when 4 or more crumbs remain', () => {
         render(
             <TeacherWorkspaceHeader
-                pageTitle="Attempt 2"
+                pageTitle="Question 4"
                 workspaceRoute="RESULT_DETAIL"
                 userId="teacher-1"
                 userDisplayName="Minh"
                 onLogout={vi.fn()}
                 breadcrumbs={[
-                    { label: 'Home', route: 'TEACHER_HOME' },
                     { label: 'Classes', route: 'TEACHER_CLASSES' },
                     { label: 'Grade 9A', route: 'TEACHER_CLASS_DETAIL', params: { classId: 'c1' } },
                     { label: 'An Nguyen', route: 'TEACHER_STUDENT_HISTORY', params: { studentId: 's1' } },
-                    { label: 'Attempt 2' },
+                    { label: 'Attempt 2', route: 'RESULT_DETAIL', params: { resultId: 'r1' } },
+                    { label: 'Question 4' },
                 ]}
             />,
         );
 
         const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-        expect(crumbs.getByRole('button', { name: 'Home' })).toBeInTheDocument();
+        expect(crumbs.getByRole('button', { name: 'Classes' })).toBeInTheDocument();
         expect(crumbs.getByLabelText('Show intermediate breadcrumbs')).toBeInTheDocument();
-        expect(crumbs.getByRole('button', { name: 'Grade 9A' })).toBeInTheDocument();
         expect(crumbs.getByRole('button', { name: 'An Nguyen' })).toBeInTheDocument();
+        expect(crumbs.getByRole('button', { name: 'Attempt 2' })).toBeInTheDocument();
     });
 });
