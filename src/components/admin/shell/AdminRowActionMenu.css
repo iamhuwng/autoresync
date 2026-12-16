@@ -1,0 +1,242 @@
+/* Inline row quick actions + viewport-aware anchored popover button group. */
+
+.admin-row-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.admin-row-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-block-size: 30px;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 1px solid var(--admin-border-strong, #d7d3c6);
+    background: var(--admin-surface, #fffefa);
+    color: var(--admin-ink, #2f3831);
+    font-family: inherit;
+    font-size: 0.78125rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.admin-row-quick-btn:hover:not(:disabled) {
+    background: var(--admin-subtle, #f3f1ea);
+    border-color: var(--admin-accent, #3f6a58);
+    color: var(--admin-section-ink, #263d31);
+}
+
+.admin-row-quick-btn:focus-visible {
+    outline: 2px solid var(--admin-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.admin-row-quick-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.admin-row-quick-btn--accent {
+    background: var(--admin-accent-soft, #e7f0e4);
+    border-color: var(--admin-accent-border, #c4dac0);
+    color: var(--admin-section-ink, #263d31);
+}
+
+.admin-row-quick-btn--accent:hover:not(:disabled) {
+    background: var(--admin-accent, #3f6a58);
+    border-color: var(--admin-accent, #3f6a58);
+    color: #fffefa;
+}
+
+.admin-row-quick-btn--danger {
+    background: var(--admin-surface, #fffefa);
+    border-color: var(--admin-danger-border, #e5bdb7);
+    color: var(--admin-danger-ink, #9a3d34);
+}
+
+.admin-row-quick-btn--danger:hover:not(:disabled) {
+    background: var(--admin-danger, #f5e2df);
+    border-color: var(--admin-danger-ink, #9a3d34);
+}
+
+.admin-row-menu-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.admin-row-menu-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 30px;
+    block-size: 30px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid var(--admin-border, #e7e3d8);
+    background: var(--admin-surface, #fffefa);
+    color: var(--admin-muted, #63685e);
+    cursor: pointer;
+    transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.admin-row-menu-trigger:hover:not(:disabled),
+.admin-row-menu-trigger[aria-expanded='true'] {
+    background: var(--admin-subtle, #f3f1ea);
+    border-color: var(--admin-accent, #3f6a58);
+    color: var(--admin-ink, #2f3831);
+}
+
+.admin-row-menu-trigger:focus-visible {
+    outline: 2px solid var(--admin-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.admin-row-menu-trigger:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Popover panel — Warm-Matte opaque card */
+.admin-row-popover {
+    min-inline-size: 196px;
+    max-inline-size: min(260px, calc(100vw - 16px));
+    max-block-size: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--admin-border-strong, #d7d3c6);
+    background: var(--admin-surface, #fffefa);
+    box-shadow: 0 12px 30px rgba(47, 56, 49, 0.14), 0 2px 6px rgba(47, 56, 49, 0.06);
+    color: var(--admin-ink, #2f3831);
+    font-family: var(--admin-sans, system-ui, sans-serif);
+}
+
+.admin-row-popover[popover]:is(:popover-open, .\:popover-open) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.admin-row-popover--fallback {
+    position: fixed;
+    z-index: 1200;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.admin-row-popover--fixed[popover] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+}
+
+/* Gate inset/margin reset inside @supports per modern-web-guidance viewport-aware-dropdowns */
+@supports (position-area: block-end) {
+    .admin-row-popover--anchored[popover] {
+        inset: auto;
+        margin: 6px 0 0 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+}
+
+.admin-row-popover__divider {
+    border: 0;
+    border-block-start: 1px solid var(--admin-border-soft, #efece3);
+    margin: 4px 2px;
+}
+
+.admin-row-popover__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    inline-size: 100%;
+    min-block-size: 34px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--admin-ink, #2f3831);
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.admin-row-popover__item:hover:not(:disabled) {
+    background: var(--admin-subtle, #f3f1ea);
+}
+
+.admin-row-popover__item:focus-visible {
+    outline: 2px solid var(--admin-accent, #3f6a58);
+    outline-offset: -2px;
+}
+
+.admin-row-popover__item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.admin-row-popover__item--accent {
+    color: var(--admin-accent, #3f6a58);
+}
+
+.admin-row-popover__item--accent:hover:not(:disabled) {
+    background: var(--admin-accent-soft, #e7f0e4);
+}
+
+.admin-row-popover__item--danger {
+    color: var(--admin-danger-ink, #9a3d34);
+}
+
+.admin-row-popover__item--danger:hover:not(:disabled) {
+    background: var(--admin-danger, #f5e2df);
+}
+
+.admin-row-popover__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+    .admin-row-quick-btn {
+        min-block-size: 40px;
+        padding: 0 11px;
+    }
+
+    .admin-row-menu-trigger {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+    .admin-row-popover__item {
+        min-block-size: 44px;
+    }
+}
+
+:where(:root[data-input-mode='touch']) .admin-row-quick-btn {
+    min-block-size: 44px;
+    padding: 0 12px;
+}
+
+:where(:root[data-input-mode='touch']) .admin-row-menu-trigger {
+    inline-size: 44px;
+    block-size: 44px;
+}
+
+:where(:root[data-input-mode='touch']) .admin-row-popover__item {
+    min-block-size: 44px;
+}

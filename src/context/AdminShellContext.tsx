@@ -200,7 +200,19 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
   const openQuickFinder = useCallback(() => setQuickFinderOpen(true), []);
   const closeQuickFinder = useCallback(() => setQuickFinderOpen(false), []);
   const setBadges = useCallback((partial: Partial<AdminShellBadges>) => {
-    setBadgesState((current) => ({ ...current, ...partial }));
+    setBadgesState((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [key, value] of Object.entries(partial) as Array<
+        [keyof AdminShellBadges, number | undefined]
+      >) {
+        if (typeof value === 'number' && current[key] !== value) {
+          next[key] = value;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
   }, []);
 
   const refreshShellPulse = useCallback(async () => {

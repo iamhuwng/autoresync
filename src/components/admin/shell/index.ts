@@ -14,6 +14,15 @@ export {
     type AdminQuickFinderResultKind,
 } from './AdminQuickFinder';
 export {
+    AdminRowActions,
+    AdminRowQuickButton,
+    AdminRowActionMenu,
+    type AdminRowActionItem,
+    type AdminRowActionsProps,
+    type AdminRowQuickButtonProps,
+    type AdminRowActionMenuProps,
+} from './AdminRowActionMenu';
+export {
     AdminPageHeader,
     AdminUnderlineTabs,
     AdminStatusPill,

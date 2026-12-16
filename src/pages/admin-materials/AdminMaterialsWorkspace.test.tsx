@@ -20,6 +20,7 @@ const mockRestoreReadingV2PassageMaterial = vi.fn();
 const mockArchiveListeningV2MaterialViaWorker = vi.fn();
 const mockRestoreListeningV2PartViaWorker = vi.fn();
 const mockReturnPublicBookToPrivate = vi.fn();
+const mockUpdateBookMetadata = vi.fn();
 
 vi.mock('firebase/database', () => ({
     get: (...args: unknown[]) => mockGet(...args),
@@ -49,11 +50,14 @@ vi.mock('../../services/testStorage', () => ({
 vi.mock('../../services/materialCatalog/materialBooks.service', () => ({
     createMaterialBooksRepository: () => ({
         refreshPublicReadiness: vi.fn().mockResolvedValue(undefined),
+        readBook: vi.fn().mockResolvedValue({ bookId: 'book-1', bookMode: 'materials' }),
+        listBookNodes: vi.fn().mockResolvedValue([]),
     }),
     listPublicBookReviewQueue: (...args: unknown[]) => mockListPublicBookReviewQueue(...args),
     approvePublicBook: (...args: unknown[]) => mockApprovePublicBook(...args),
     rejectPublicBookReview: vi.fn(),
     returnPublicBookToPrivate: (...args: unknown[]) => mockReturnPublicBookToPrivate(...args),
+    updateBookMetadata: (...args: unknown[]) => mockUpdateBookMetadata(...args),
     PublicBookReadinessRefreshError: class PublicBookReadinessRefreshError extends Error {},
 }));
 
@@ -243,6 +247,7 @@ describe('AdminMaterialsWorkspace', () => {
             archivedDerivedPartIds: [],
         });
         mockReturnPublicBookToPrivate.mockResolvedValue({});
+        mockUpdateBookMetadata.mockResolvedValue({});
     });
 
     it('renders multi-family catalog rows, filters by family, and blocks unsafe permanent delete when linked to a course', async () => {
@@ -365,5 +370,56 @@ describe('AdminMaterialsWorkspace', () => {
         expect(screen.getByText(/npm run materials:purge-retired/i)).toBeInTheDocument();
         expect(screen.getByText(/Answer Review/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Create|Launch|Delete/i })).not.toBeInTheDocument();
+    });
+
+    it('supports inline row quick Archive and bulk Archive Selected routed through family lifecycle services', async () => {
+        render(
+            <MemoryRouter initialEntries={['/admin/materials?tab=catalog']}>
+                <AdminMaterialsWorkspace />
+            </MemoryRouter>
+        );
+
+        const passageTitle = await screen.findByText('Cambridge Passage 1');
+        const passageRow = passageTitle.closest('tr')!;
+
+        // 1-click inline Archive on Reading V2 passage routes through archiveReadingV2PassageMaterial
+        fireEvent.click(within(passageRow).getByRole('button', { name: 'Archive Cambridge Passage 1' }));
+        await waitFor(() => {
+            expect(mockArchiveReadingV2PassageMaterial).toHaveBeenCalledTimes(1);
+        });
+
+        // Bulk Archive Selected via TeacherBulkDock
+        fireEvent.click(screen.getByLabelText('Select material Task 2 Opinion Essay'));
+        const bulkDock = screen.getByRole('region', { name: 'Bulk material actions' });
+        fireEvent.click(within(bulkDock).getByRole('button', { name: /Archive Selected \(1\)/i }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Archive 1 material' }));
+
+        await waitFor(() => {
+            expect(mockUpdateTestInFirebase).toHaveBeenCalledWith(
+                'writing-1',
+                expect.objectContaining({ state: 'archived', isPublished: false })
+            );
+        });
+        expect(mockLogAuditEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'STATUS_CHANGE',
+                target: 'material',
+                targetId: 'bulk_archive_materials',
+            }),
+            expect.anything()
+        );
+
+        // Inline Archive on a Book routes through canonical updateBookMetadata (never raw RTDB update)
+        const bookRow = screen.getByText('Grammar Essentials Book').closest('tr')!;
+        fireEvent.click(within(bookRow).getByRole('button', { name: 'Archive Grammar Essentials Book' }));
+        await waitFor(() => {
+            expect(mockUpdateBookMetadata).toHaveBeenCalledWith(
+                'book-1',
+                { status: 'archived' },
+                expect.anything(),
+                expect.objectContaining({ actorRole: 'super_admin' })
+            );
+        });
+        expect(mockUpdate).not.toHaveBeenCalled();
     });
 });

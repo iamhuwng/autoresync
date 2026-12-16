@@ -212,4 +212,41 @@ describe('AdminSessionsPage', () => {
         expect(confirmSpy).not.toHaveBeenCalled();
         confirmSpy.mockRestore();
     });
+
+    it('supports inline quick Extend +24h and bulk Close Selected via TeacherBulkDock', async () => {
+        render(
+            <MemoryRouter initialEntries={['/admin/sessions']}>
+                <AdminSessionsPage />
+            </MemoryRouter>
+        );
+
+        const codeCell = await screen.findByText('LIVE01');
+        const row = codeCell.closest('tr')!;
+
+        // 1-click inline Extend +24h without opening inspector
+        fireEvent.click(
+            within(row).getByRole('button', { name: 'Quick extend session LIVE01 by 24 hours' })
+        );
+        await waitFor(() => {
+            expect(mockExtendSession).toHaveBeenCalledWith('LIVE01', 24);
+        });
+
+        // Bulk Close Selected via TeacherBulkDock
+        fireEvent.click(screen.getByLabelText('Select session LIVE01'));
+        const bulkDock = screen.getByRole('region', { name: 'Bulk session actions' });
+        fireEvent.click(within(bulkDock).getByRole('button', { name: /Close Selected \(1\)/i }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Close 1 session' }));
+
+        await waitFor(() => {
+            expect(mockEndSession).toHaveBeenCalledWith('LIVE01');
+        });
+        expect(mockLogAuditEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'STATUS_CHANGE',
+                target: 'live_session',
+                targetId: 'bulk_selected_closure',
+            }),
+            expect.objectContaining({ userId: 'admin-1' })
+        );
+    });
 });

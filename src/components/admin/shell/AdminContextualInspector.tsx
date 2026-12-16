@@ -1,30 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { IconArrowLeft, IconX } from '@tabler/icons-react';
-import { useScreenSize } from '../../../core/platform/hooks/useScreenSize';
+import { setNativeDialogAutofocus } from '../../assignment/NativeDialog';
 import './AdminContextualInspector.css';
-
-const OVERLAY_MAX_WIDTH_PX = 1119;
-const WORKSPACE_STAGE_SELECTOR = '.admin-workspace-stage';
-const SHELL_VIEWPORT_SELECTOR = '.admin-shell-viewport';
-const FOCUSABLE_SELECTOR = [
-    'a[href]',
-    'button:not([disabled])',
-    'input:not([disabled]):not([type="hidden"])',
-    'select:not([disabled])',
-    'textarea:not([disabled])',
-    '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
-function isVisibleFocusable(el: HTMLElement): boolean {
-    if (el.tabIndex === -1 || el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') {
-        return false;
-    }
-    if (el.closest('[hidden], [inert]')) {
-        return false;
-    }
-    const style = window.getComputedStyle(el);
-    return style.display !== 'none' && style.visibility !== 'hidden';
-}
 
 export interface AdminContextualInspectorProps {
     readonly open: boolean;
@@ -39,15 +16,19 @@ export interface AdminContextualInspectorProps {
 }
 
 /**
- * Responsive contextual right-side inspector for Admin cross-entity workflows:
- * - >= 1120px: push/split column (minmax(360px, 420px)) beside the main sheet (non-modal)
- * - 700px–1119px: right-side slide-over drawer with scrim (modal + focus trap + scroll lock)
- * - < 700px: full-screen sheet with 44px touch targets (modal + focus trap + scroll lock)
- * Supports a history-stack back button above the title when `onBack` is supplied.
- * Yields Escape and Tab whenever a top-layer native `<dialog open>` is active.
+ * Right-side slide-over drawer built on native `<dialog>` (`showModal()` + `closedby="any"`):
+ * - Renders in the browser top layer at every viewport width (never trapped by container queries
+ *   or pushed below tall ledger tables).
+ * - Native Escape, top-layer stacking for nested Tier-1/Tier-2 confirmation dialogs, focus
+ *   containment, and automatic focus restoration to the invoking trigger on close.
+ * - Includes pointerdown/pointerup outside-rect fallback for Safari where `closedby` is absent.
  */
 export const AdminContextualInspector: React.FC<AdminContextualInspectorProps> = ({
     open,
+    ...props
+}) => (open ? <OpenAdminContextualInspector {...props} /> : null);
+
+const OpenAdminContextualInspector: React.FC<Omit<AdminContextualInspectorProps, 'open'>> = ({
     title,
     subtitle,
     backLabel,
@@ -58,151 +39,102 @@ export const AdminContextualInspector: React.FC<AdminContextualInspectorProps> =
     children,
 }) => {
     const titleId = useId();
-    const { width: viewportWidth } = useScreenSize();
-    const [containerWidth, setContainerWidth] = useState<number | null>(null);
-    const hostRef = useRef<HTMLDivElement | null>(null);
-    const panelRef = useRef<HTMLElement | null>(null);
-    const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-    const previousFocusRef = useRef<HTMLElement | null>(null);
+    const dialogRef = useRef<HTMLDialogElement | null>(null);
+    const onCloseRef = useRef(onClose);
+    const closingFromCleanupRef = useRef(false);
+
+    onCloseRef.current = onClose;
+
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+
+        if (!dialog.open) {
+            if (typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            } else {
+                dialog.setAttribute('open', '');
+            }
+        }
+
+        return () => {
+            if (!dialog.open) return;
+            closingFromCleanupRef.current = true;
+            if (typeof dialog.close === 'function') {
+                dialog.close();
+            } else {
+                dialog.removeAttribute('open');
+            }
+            closingFromCleanupRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
-        if (!open) {
-            setContainerWidth(null);
-            return;
-        }
-        const container =
-            hostRef.current?.closest<HTMLElement>(WORKSPACE_STAGE_SELECTOR) ??
-            hostRef.current?.closest<HTMLElement>(SHELL_VIEWPORT_SELECTOR) ??
-            null;
-        if (!container) {
-            setContainerWidth(null);
-            return;
-        }
+        const dialog = dialogRef.current;
+        if (!dialog) return undefined;
 
-        const updateFromContainer = (measuredWidth: number) => {
-            if (measuredWidth > 0) {
-                setContainerWidth(measuredWidth);
-            }
+        const handleClose = () => {
+            if (closingFromCleanupRef.current || !dialog.isConnected || dialog.open) return;
+            onCloseRef.current();
         };
 
-        updateFromContainer(container.getBoundingClientRect().width);
+        dialog.addEventListener('close', handleClose);
 
-        if (typeof ResizeObserver === 'undefined') {
-            return;
-        }
-        const observer = new ResizeObserver((entries) => {
-            const nextWidth = entries[0]?.contentRect?.width ?? container.getBoundingClientRect().width;
-            updateFromContainer(nextWidth);
-        });
-        observer.observe(container);
-        return () => observer.disconnect();
-    }, [open]);
-
-    const effectiveWidth = containerWidth !== null && containerWidth > 0 ? containerWidth : viewportWidth;
-    const isOverlay = effectiveWidth <= OVERLAY_MAX_WIDTH_PX;
-    const isFullScreen = effectiveWidth < 700;
-
-    useEffect(() => {
-        if (!open || !isOverlay) return;
-        const container = hostRef.current?.closest<HTMLElement>(SHELL_VIEWPORT_SELECTOR) ?? null;
-        if (container) {
-            container.setAttribute('data-inspector-scroll-lock', 'true');
+        // Safari fallback for closedby="any": require both pointerdown & pointerup outside dialog rect
+        const supportsClosedBy =
+            typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+        if (supportsClosedBy) {
             return () => {
-                container.removeAttribute('data-inspector-scroll-lock');
+                dialog.removeEventListener('close', handleClose);
             };
         }
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
+
+        let pressedOutside = false;
+        const isOutside = (event: PointerEvent) => {
+            const rect = dialog.getBoundingClientRect();
+            return (
+                event.clientX < rect.left ||
+                event.clientX > rect.right ||
+                event.clientY < rect.top ||
+                event.clientY > rect.bottom
+            );
+        };
+
+        const handlePointerDown = (event: PointerEvent) => {
+            if (!dialog.open) return;
+            pressedOutside = isOutside(event);
+        };
+
+        const handlePointerUp = (event: PointerEvent) => {
+            if (!dialog.open) return;
+            if (pressedOutside && isOutside(event)) {
+                if (typeof dialog.close === 'function') {
+                    dialog.close();
+                } else {
+                    dialog.removeAttribute('open');
+                    onCloseRef.current();
+                }
+            }
+            pressedOutside = false;
+        };
+
+        dialog.addEventListener('pointerdown', handlePointerDown);
+        dialog.addEventListener('pointerup', handlePointerUp);
         return () => {
-            document.body.style.overflow = previousOverflow;
+            dialog.removeEventListener('close', handleClose);
+            dialog.removeEventListener('pointerdown', handlePointerDown);
+            dialog.removeEventListener('pointerup', handlePointerUp);
         };
-    }, [open, isOverlay]);
-
-    useEffect(() => {
-        if (open) {
-            previousFocusRef.current = document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
-            closeButtonRef.current?.focus();
-            return;
-        }
-        if (previousFocusRef.current && previousFocusRef.current.isConnected) {
-            previousFocusRef.current.focus();
-            previousFocusRef.current = null;
-        }
-    }, [open]);
-
-    useEffect(() => {
-        if (!open) return;
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            // Yield Escape and Tab when a top-layer native <dialog> is open.
-            if (document.querySelector('dialog[open]')) {
-                return;
-            }
-
-            if (event.key === 'Escape') {
-                event.stopPropagation();
-                onClose();
-                return;
-            }
-
-            if (event.key === 'Tab' && isOverlay && panelRef.current) {
-                const focusables = Array.from(
-                    panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-                ).filter(isVisibleFocusable);
-
-                if (focusables.length === 0) {
-                    event.preventDefault();
-                    panelRef.current.focus();
-                    return;
-                }
-
-                const first = focusables[0];
-                const last = focusables[focusables.length - 1];
-                const active = document.activeElement as HTMLElement | null;
-
-                if (event.shiftKey) {
-                    if (!active || active === first || !panelRef.current.contains(active)) {
-                        event.preventDefault();
-                        last.focus();
-                    }
-                } else if (!active || active === last || !panelRef.current.contains(active)) {
-                    event.preventDefault();
-                    first.focus();
-                }
-            }
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [open, isOverlay, onClose]);
-
-    if (!open) {
-        return null;
-    }
+    }, []);
 
     return (
-        <div
-            ref={hostRef}
-            className="admin-inspector-host"
-            data-open="true"
-            data-overlay={isOverlay ? 'true' : 'false'}
-            data-fullscreen={isFullScreen ? 'true' : 'false'}
+        <dialog
+            ref={dialogRef}
+            className="admin-inspector-dialog"
+            aria-labelledby={titleId}
+            {...({ closedby: 'any' } as Record<string, string>)}
         >
-            <div
-                className="admin-inspector-scrim"
-                aria-hidden="true"
-                onClick={onClose}
-            />
-            <aside
-                ref={panelRef}
-                className="admin-inspector-panel"
-                role="dialog"
-                aria-modal={isOverlay ? 'true' : 'false'}
-                aria-labelledby={titleId}
-                tabIndex={-1}
-            >
+            <div className="admin-inspector-panel">
                 <header className="admin-inspector-header">
                     <div className="admin-inspector-title-wrap">
                         {onBack && (
@@ -215,13 +147,15 @@ export const AdminContextualInspector: React.FC<AdminContextualInspectorProps> =
                                 <span>{backLabel || 'Back'}</span>
                             </button>
                         )}
-                        <h2 id={titleId} className="admin-inspector-title">{title}</h2>
+                        <h2 id={titleId} className="admin-inspector-title">
+                            {title}
+                        </h2>
                         {subtitle && <p className="admin-inspector-subtitle">{subtitle}</p>}
                     </div>
                     <div className="admin-inspector-header-actions">
                         {headerActions}
                         <button
-                            ref={closeButtonRef}
+                            ref={setNativeDialogAutofocus}
                             type="button"
                             className="admin-inspector-close"
                             aria-label={`Close ${title}`}
@@ -233,7 +167,7 @@ export const AdminContextualInspector: React.FC<AdminContextualInspectorProps> =
                 </header>
                 <div className="admin-inspector-body">{children}</div>
                 {footer && <footer className="admin-inspector-footer">{footer}</footer>}
-            </aside>
-        </div>
+            </div>
+        </dialog>
     );
 };

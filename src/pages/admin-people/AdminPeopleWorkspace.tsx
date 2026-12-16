@@ -1,20 +1,31 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { get, ref } from 'firebase/database';
 import {
+    IconBan,
+    IconCopy,
+    IconEye,
     IconInbox,
     IconMail,
     IconRefresh,
     IconSearch,
+    IconShieldCheck,
     IconTrash,
+    IconUserCheck,
+    IconUserPlus,
     IconUsers,
 } from '@tabler/icons-react';
 import {
+    AdminDangerConfirmDialog,
     AdminLedgerTable,
     AdminPageHeader,
+    AdminRowActionMenu,
+    AdminRowActions,
+    AdminRowQuickButton,
     AdminStateBlock,
     AdminStatusPill,
     AdminUnderlineTabs,
+    type AdminRowActionItem,
     type AdminStatusTone,
     type AdminUnderlineTabItem,
 } from '../../components/admin/shell';
@@ -27,10 +38,15 @@ import { useOptionalAdminShell } from '../../context/AdminShellContext';
 import { useAssignments, useInvitations, useStudentRequests, useUserManagement } from '../../hooks/admin';
 import { useAuth } from '../../hooks/useAuth';
 import { useSecureService } from '../../hooks/useSecureService';
+import { requestDeletion } from '../../services/accountDeletionService';
 import { createAssignment, removeAssignment } from '../../services/assignmentManager';
 import { logAuditEvent } from '../../services/auditService';
 import { database } from '../../services/firebase';
-import type { UserProfile } from '../../services/userService';
+import {
+    updateUserProfileSecure,
+    updateUserRole,
+    type UserProfile,
+} from '../../services/userService';
 import { AdminDeletionsTab } from './AdminDeletionsTab';
 import { AdminPersonInspector } from './AdminPersonInspector';
 import '../../styles/admin-workspace.css';
@@ -73,6 +89,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
     const { user } = useAuth();
     const { authContext } = useSecureService();
     const adminShell = useOptionalAdminShell();
+    const setShellBadges = adminShell?.setBadges;
 
     const activeTab = parseTabParam(searchParams.get('tab'));
     const inspectUid = searchParams.get('inspect');
@@ -81,11 +98,23 @@ export const AdminPeopleWorkspace: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedUids, setSelectedUids] = useState<string[]>([]);
     const [studentIdsByUid, setStudentIdsByUid] = useState<Record<string, string>>({});
+    const loadedStudentIdUidsRef = useRef<Set<string>>(new Set());
     const [pendingDeletionsCount, setPendingDeletionsCount] = useState<number>(0);
 
     const [bulkAssignDialogOpen, setBulkAssignDialogOpen] = useState(false);
     const [bulkTeacherId, setBulkTeacherId] = useState('');
     const [bulkBusy, setBulkBusy] = useState(false);
+
+    // Quick inline row modals (assign, role change, block/unblock, schedule deletion, bulk status)
+    const [quickAssignTarget, setQuickAssignTarget] = useState<UserProfile | null>(null);
+    const [quickRoleTarget, setQuickRoleTarget] = useState<UserProfile | null>(null);
+    const [quickRoleValue, setQuickRoleValue] = useState<UserProfile['role']>('student');
+    const [quickStatusTarget, setQuickStatusTarget] = useState<{
+        readonly targets: readonly UserProfile[];
+        readonly nextStatus: 'active' | 'blocked';
+    } | null>(null);
+    const [quickDeleteTarget, setQuickDeleteTarget] = useState<UserProfile | null>(null);
+    const [quickActionBusy, setQuickActionBusy] = useState(false);
 
     const assignments = useAssignments();
     const userManagement = useUserManagement({
@@ -123,14 +152,15 @@ export const AdminPeopleWorkspace: React.FC = () => {
         void loadAllData();
     }, [loadAllData]);
 
-    // Load student_identifiers/{uid} for visible students cleanly
+    // Load student_identifiers/{uid} (RTDB rule is per-$uid) once per student using a ref guard
     useEffect(() => {
         const studentUids = userManagement.users
-            .filter((u) => u.role === 'student' && !(u.uid in studentIdsByUid))
+            .filter((u) => u.role === 'student' && !loadedStudentIdUidsRef.current.has(u.uid))
             .slice(0, 60)
             .map((u) => u.uid);
 
         if (studentUids.length === 0) return;
+        studentUids.forEach((uid) => loadedStudentIdUidsRef.current.add(uid));
 
         let cancelled = false;
         void Promise.allSettled(
@@ -163,7 +193,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [userManagement.users, studentIdsByUid]);
+    }, [userManagement.users]);
 
     const pendingRequestsCount = useMemo(
         () => studentRequests.requests.filter((r) => r.status === 'pending').length,
@@ -171,10 +201,10 @@ export const AdminPeopleWorkspace: React.FC = () => {
     );
 
     useEffect(() => {
-        adminShell?.setBadges({
+        setShellBadges?.({
             people: pendingRequestsCount + pendingDeletionsCount,
         });
-    }, [adminShell, pendingRequestsCount, pendingDeletionsCount]);
+    }, [setShellBadges, pendingRequestsCount, pendingDeletionsCount]);
 
     const teachers = useMemo(
         () =>
@@ -279,7 +309,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
         try {
             const selectedUsers = directoryUsers.filter((u) => activeSelectedUids.includes(u.uid));
             for (const person of selectedUsers) {
-                if (person.role !== 'student' || person.isSyntheticProbe) {
+                if (
+                    person.role !== 'student' ||
+                    person.isSyntheticProbe ||
+                    person.uid === adminUid
+                ) {
                     skipped += 1;
                     continue;
                 }
@@ -332,7 +366,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
         try {
             const usersByUid = new Map(directoryUsers.map((u) => [u.uid, u]));
             for (const uid of activeSelectedUids) {
-                if (usersByUid.get(uid)?.isSyntheticProbe) {
+                if (uid === currentAdminUid || usersByUid.get(uid)?.isSyntheticProbe) {
                     continue;
                 }
                 const studentLinks = assignments.assignmentsByStudent[uid] || [];
@@ -370,6 +404,171 @@ export const AdminPeopleWorkspace: React.FC = () => {
             }
         } finally {
             setBulkBusy(false);
+        }
+    };
+
+    const currentAdminUid = user?.uid || authContext?.userId || '';
+
+    const handleConfirmQuickStatus = async () => {
+        if (!quickStatusTarget) return;
+        const { targets, nextStatus } = quickStatusTarget;
+        setQuickActionBusy(true);
+        let updated = 0;
+        let skipped = 0;
+        let failed = 0;
+        try {
+            for (const target of targets) {
+                if (target.isSyntheticProbe || target.uid === currentAdminUid) {
+                    skipped += 1;
+                    continue;
+                }
+                if ((target.status === 'blocked' ? 'blocked' : 'active') === nextStatus) {
+                    skipped += 1;
+                    continue;
+                }
+                try {
+                    await updateUserProfileSecure(target.uid, { status: nextStatus }, true);
+                    logAuditEvent(
+                        {
+                            action: 'STATUS_CHANGE',
+                            target: 'user',
+                            targetId: target.uid,
+                            details: {
+                                oldStatus: target.status || 'active',
+                                newStatus: nextStatus,
+                                bulk: targets.length > 1,
+                            },
+                        },
+                        authContext
+                    );
+                    updated += 1;
+                } catch {
+                    failed += 1;
+                }
+            }
+            setQuickStatusTarget(null);
+            setSelectedUids([]);
+            await userManagement.loadUsers();
+
+            const verb = nextStatus === 'blocked' ? 'Blocked' : 'Unblocked';
+            if (failed > 0) {
+                toast.warning(`${verb} ${updated} account(s); ${skipped} skipped, ${failed} failed.`);
+            } else if (updated === 0) {
+                toast.info(`No eligible accounts changed (${skipped} skipped).`);
+            } else {
+                toast.success(
+                    `${verb} ${updated} ${updated === 1 ? 'account' : 'accounts'}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+                );
+            }
+        } finally {
+            setQuickActionBusy(false);
+        }
+    };
+
+    const handleConfirmQuickRole = async () => {
+        if (!quickRoleTarget) return;
+        if (quickRoleTarget.isSyntheticProbe || quickRoleTarget.uid === currentAdminUid) {
+            toast.error('This account role is locked.');
+            setQuickRoleTarget(null);
+            return;
+        }
+        if (quickRoleValue === quickRoleTarget.role) {
+            setQuickRoleTarget(null);
+            return;
+        }
+        setQuickActionBusy(true);
+        try {
+            await updateUserRole(quickRoleTarget.uid, quickRoleValue, authContext);
+            logAuditEvent(
+                {
+                    action: 'ROLE_CHANGE',
+                    target: 'user',
+                    targetId: quickRoleTarget.uid,
+                    details: { oldRole: quickRoleTarget.role, newRole: quickRoleValue },
+                },
+                authContext
+            );
+            toast.success(
+                `Updated role for ${quickRoleTarget.displayName || quickRoleTarget.email} to ${quickRoleValue}.`
+            );
+            setQuickRoleTarget(null);
+            await userManagement.loadUsers();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to update user role.');
+        } finally {
+            setQuickActionBusy(false);
+        }
+    };
+
+    const handleConfirmQuickDelete = async () => {
+        if (!quickDeleteTarget) return;
+        if (quickDeleteTarget.isSyntheticProbe || quickDeleteTarget.uid === currentAdminUid) {
+            toast.error('This account cannot be scheduled for deletion.');
+            setQuickDeleteTarget(null);
+            return;
+        }
+        setQuickActionBusy(true);
+        try {
+            await requestDeletion(quickDeleteTarget.uid, 'Scheduled by administrator');
+            logAuditEvent(
+                {
+                    action: 'UPDATE',
+                    target: 'account_deletion',
+                    targetId: quickDeleteTarget.uid,
+                    details: { status: 'pending', gracePeriodDays: 30 },
+                },
+                authContext
+            );
+            toast.warning(
+                `Scheduled account deletion for ${quickDeleteTarget.email || quickDeleteTarget.uid} (30-day grace period).`
+            );
+            setQuickDeleteTarget(null);
+            await loadAllData();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to schedule deletion.');
+        } finally {
+            setQuickActionBusy(false);
+        }
+    };
+
+    const handleConfirmQuickAssignSingle = async () => {
+        if (!quickAssignTarget || !bulkTeacherId) return;
+        if (!currentAdminUid) {
+            toast.error('Administrator identity is required to assign a teacher.');
+            return;
+        }
+        setBulkBusy(true);
+        try {
+            const result = await createAssignment(quickAssignTarget.uid, bulkTeacherId, currentAdminUid);
+            if (!result.success) {
+                throw new Error(result.error || 'Could not assign teacher.');
+            }
+            logAuditEvent(
+                {
+                    action: 'CREATE',
+                    target: 'assignment',
+                    targetId: result.assignmentId || `${bulkTeacherId}:${quickAssignTarget.uid}`,
+                    details: { studentId: quickAssignTarget.uid, teacherId: bulkTeacherId },
+                },
+                authContext
+            );
+            toast.success(`Assigned teacher to ${quickAssignTarget.displayName || quickAssignTarget.email}.`);
+            setQuickAssignTarget(null);
+            setBulkTeacherId('');
+            await assignments.loadAssignments({ force: true });
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to assign teacher.');
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
+    const handleCopyUserUid = async (uid: string) => {
+        try {
+            await navigator.clipboard.writeText(uid);
+            toast.success('Copied user UID.');
+        } catch {
+            toast.error('Clipboard access is unavailable.');
         }
     };
 
@@ -606,6 +805,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                         <th>Student ID</th>
                                         <th>Teacher Oversight</th>
                                         <th>Status</th>
+                                        <th style={{ textAlign: 'right' }}>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -618,6 +818,42 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                         );
                                         const isChecked = activeSelectedUids.includes(person.uid);
                                         const sid = studentIdsByUid[person.uid];
+                                        const isBlocked = person.status === 'blocked';
+                                        const isLocked = person.isSyntheticProbe === true || person.uid === currentAdminUid;
+
+                                        const rowMenuItems: AdminRowActionItem[] = [
+                                            {
+                                                id: 'inspect',
+                                                label: 'Inspect & Edit',
+                                                icon: <IconEye size={15} stroke={1.85} />,
+                                                onSelect: () => handleOpenInspector(person.uid),
+                                            },
+                                            {
+                                                id: 'role',
+                                                label: 'Change Role',
+                                                icon: <IconShieldCheck size={15} stroke={1.85} />,
+                                                disabled: isLocked,
+                                                onSelect: () => {
+                                                    setQuickRoleTarget(person);
+                                                    setQuickRoleValue(person.role);
+                                                },
+                                            },
+                                            {
+                                                id: 'copy-uid',
+                                                label: 'Copy UID',
+                                                icon: <IconCopy size={15} stroke={1.85} />,
+                                                onSelect: () => void handleCopyUserUid(person.uid),
+                                            },
+                                            {
+                                                id: 'delete',
+                                                label: 'Schedule Deletion',
+                                                icon: <IconTrash size={15} stroke={1.85} />,
+                                                tone: 'danger',
+                                                dividerBefore: true,
+                                                disabled: isLocked,
+                                                onSelect: () => setQuickDeleteTarget(person),
+                                            },
+                                        ];
 
                                         return (
                                             <tr key={person.uid}>
@@ -669,9 +905,46 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                                 </td>
                                                 <td>
                                                     <AdminStatusPill
-                                                        tone={person.status === 'blocked' ? 'danger' : 'healthy'}
-                                                        label={person.status === 'blocked' ? 'Blocked' : 'Active'}
+                                                        tone={isBlocked ? 'danger' : 'healthy'}
+                                                        label={isBlocked ? 'Blocked' : 'Active'}
                                                     />
+                                                </td>
+                                                <td style={{ textAlign: 'right' }}>
+                                                    <AdminRowActions>
+                                                        {person.role === 'student' && !person.isSyntheticProbe && (
+                                                            <AdminRowQuickButton
+                                                                label="Assign"
+                                                                tone="accent"
+                                                                icon={<IconUserPlus size={14} stroke={1.9} aria-hidden="true" />}
+                                                                onClick={() => {
+                                                                    setBulkTeacherId('');
+                                                                    setQuickAssignTarget(person);
+                                                                }}
+                                                            />
+                                                        )}
+                                                        <AdminRowQuickButton
+                                                            label={isBlocked ? 'Unblock' : 'Block'}
+                                                            tone={isBlocked ? 'accent' : 'danger'}
+                                                            icon={
+                                                                isBlocked ? (
+                                                                    <IconUserCheck size={14} stroke={1.9} aria-hidden="true" />
+                                                                ) : (
+                                                                    <IconBan size={14} stroke={1.9} aria-hidden="true" />
+                                                                )
+                                                            }
+                                                            disabled={isLocked}
+                                                            onClick={() =>
+                                                                setQuickStatusTarget({
+                                                                    targets: [person],
+                                                                    nextStatus: isBlocked ? 'active' : 'blocked',
+                                                                })
+                                                            }
+                                                        />
+                                                        <AdminRowActionMenu
+                                                            label={`More actions for ${person.displayName || person.email}`}
+                                                            items={rowMenuItems}
+                                                        />
+                                                    </AdminRowActions>
                                                 </td>
                                             </tr>
                                         );
@@ -697,9 +970,33 @@ export const AdminPeopleWorkspace: React.FC = () => {
                             {
                                 id: 'release-assignment',
                                 label: 'Release Assignment',
-                                tone: 'danger',
                                 disabled: bulkBusy,
                                 onClick: () => void handleBulkReleaseAssignments(),
+                            },
+                            {
+                                id: 'bulk-block',
+                                label: 'Block Selected',
+                                tone: 'danger',
+                                disabled: bulkBusy || quickActionBusy,
+                                onClick: () =>
+                                    setQuickStatusTarget({
+                                        targets: directoryUsers.filter((u) =>
+                                            activeSelectedUids.includes(u.uid)
+                                        ),
+                                        nextStatus: 'blocked',
+                                    }),
+                            },
+                            {
+                                id: 'bulk-unblock',
+                                label: 'Unblock Selected',
+                                disabled: bulkBusy || quickActionBusy,
+                                onClick: () =>
+                                    setQuickStatusTarget({
+                                        targets: directoryUsers.filter((u) =>
+                                            activeSelectedUids.includes(u.uid)
+                                        ),
+                                        nextStatus: 'active',
+                                    }),
                             },
                         ]}
                     />
@@ -747,11 +1044,18 @@ export const AdminPeopleWorkspace: React.FC = () => {
                 onAssignmentsMutated={() => assignments.loadAssignments({ force: true })}
             />
 
-            {/* Bulk Assign Teacher Dialog */}
+            {/* Bulk or Quick Single Assign Teacher Dialog */}
             <NativeDialog
-                opened={bulkAssignDialogOpen}
-                onClose={() => setBulkAssignDialogOpen(false)}
-                title="Assign Teacher"
+                opened={bulkAssignDialogOpen || Boolean(quickAssignTarget)}
+                onClose={() => {
+                    setBulkAssignDialogOpen(false);
+                    setQuickAssignTarget(null);
+                }}
+                title={
+                    quickAssignTarget
+                        ? `Assign Teacher to ${quickAssignTarget.displayName || quickAssignTarget.email}`
+                        : 'Assign Teacher'
+                }
                 size="sm"
                 busy={bulkBusy}
                 footer={
@@ -760,7 +1064,10 @@ export const AdminPeopleWorkspace: React.FC = () => {
                             type="button"
                             className="admin-wm-btn"
                             disabled={bulkBusy}
-                            onClick={() => setBulkAssignDialogOpen(false)}
+                            onClick={() => {
+                                setBulkAssignDialogOpen(false);
+                                setQuickAssignTarget(null);
+                            }}
                         >
                             Cancel
                         </button>
@@ -768,18 +1075,26 @@ export const AdminPeopleWorkspace: React.FC = () => {
                             type="button"
                             className="admin-wm-btn admin-wm-btn--primary"
                             disabled={!bulkTeacherId || bulkBusy}
-                            onClick={() => void handleBulkAssignTeacher()}
+                            onClick={() =>
+                                void (quickAssignTarget
+                                    ? handleConfirmQuickAssignSingle()
+                                    : handleBulkAssignTeacher())
+                            }
                         >
-                            {bulkBusy ? 'Assigning...' : 'Assign Selected'}
+                            {bulkBusy
+                                ? 'Assigning...'
+                                : quickAssignTarget
+                                  ? 'Assign Teacher'
+                                  : 'Assign Selected'}
                         </button>
                     </div>
                 }
             >
                 <div className="admin-wm-stack">
                     <p className="admin-wm-muted" style={{ margin: 0 }}>
-                        Assign a teacher to {activeSelectedUids.length} selected{' '}
-                        {activeSelectedUids.length === 1 ? 'account' : 'accounts'} (non-student
-                        and synthetic probe accounts are skipped).
+                        {quickAssignTarget
+                            ? `Assign a teacher to ${quickAssignTarget.displayName || quickAssignTarget.email}.`
+                            : `Assign a teacher to ${activeSelectedUids.length} selected ${activeSelectedUids.length === 1 ? 'account' : 'accounts'} (non-student and synthetic probe accounts are skipped).`}
                     </p>
                     <div className="admin-wm-field">
                         <label htmlFor="bulk-teacher-select" className="admin-wm-label">
@@ -802,6 +1117,150 @@ export const AdminPeopleWorkspace: React.FC = () => {
                     </div>
                 </div>
             </NativeDialog>
+
+            {/* Quick Change Role Dialog */}
+            <NativeDialog
+                opened={Boolean(quickRoleTarget)}
+                onClose={() => setQuickRoleTarget(null)}
+                title={
+                    quickRoleTarget
+                        ? `Change Role — ${quickRoleTarget.displayName || quickRoleTarget.email}`
+                        : 'Change Role'
+                }
+                size="sm"
+                busy={quickActionBusy}
+                footer={
+                    <div className="admin-wm-group admin-wm-group--end">
+                        <button
+                            type="button"
+                            className="admin-wm-btn"
+                            disabled={quickActionBusy}
+                            onClick={() => setQuickRoleTarget(null)}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            className="admin-wm-btn admin-wm-btn--primary"
+                            disabled={
+                                quickActionBusy ||
+                                !quickRoleTarget ||
+                                quickRoleValue === quickRoleTarget.role
+                            }
+                            onClick={() => void handleConfirmQuickRole()}
+                        >
+                            {quickActionBusy ? 'Updating...' : 'Save Role'}
+                        </button>
+                    </div>
+                }
+            >
+                <div className="admin-wm-stack">
+                    <div className="admin-wm-field">
+                        <label htmlFor="quick-role-select" className="admin-wm-label">
+                            Account Role
+                        </label>
+                        <select
+                            id="quick-role-select"
+                            className="admin-wm-select"
+                            value={quickRoleValue}
+                            onChange={(event) =>
+                                setQuickRoleValue(event.target.value as UserProfile['role'])
+                            }
+                            disabled={quickActionBusy}
+                        >
+                            <option value="student">Student</option>
+                            <option value="teacher">Teacher</option>
+                            <option value="super_admin">Super Admin</option>
+                        </select>
+                    </div>
+                </div>
+            </NativeDialog>
+
+            {/* Quick Single / Bulk Block & Unblock Confirmation */}
+            <AdminDangerConfirmDialog
+                opened={Boolean(quickStatusTarget)}
+                onClose={() => setQuickStatusTarget(null)}
+                onConfirm={handleConfirmQuickStatus}
+                tier="standard"
+                title={
+                    quickStatusTarget?.nextStatus === 'blocked'
+                        ? quickStatusTarget.targets.length > 1
+                            ? `Block ${quickStatusTarget.targets.length} selected accounts`
+                            : `Block ${quickStatusTarget.targets[0]?.email || quickStatusTarget.targets[0]?.uid}`
+                        : (quickStatusTarget?.targets.length ?? 0) > 1
+                          ? `Unblock ${quickStatusTarget?.targets.length} selected accounts`
+                          : `Unblock ${quickStatusTarget?.targets[0]?.email || quickStatusTarget?.targets[0]?.uid}`
+                }
+                description={
+                    quickStatusTarget?.nextStatus === 'blocked'
+                        ? 'Blocks access immediately and records an audit entry for each updated account. Self and synthetic probe accounts are skipped.'
+                        : 'Restores active access and records an audit entry for each updated account.'
+                }
+                impactItems={
+                    quickStatusTarget
+                        ? [
+                              {
+                                  label: 'Selected Accounts',
+                                  value: String(quickStatusTarget.targets.length),
+                                  tone:
+                                      quickStatusTarget.nextStatus === 'blocked'
+                                          ? 'danger'
+                                          : 'success',
+                              },
+                              {
+                                  label: 'Next Status',
+                                  value:
+                                      quickStatusTarget.nextStatus === 'blocked'
+                                          ? 'Blocked'
+                                          : 'Active',
+                                  tone:
+                                      quickStatusTarget.nextStatus === 'blocked'
+                                          ? 'danger'
+                                          : 'success',
+                              },
+                          ]
+                        : undefined
+                }
+                confirmLabel={
+                    quickStatusTarget?.nextStatus === 'blocked'
+                        ? 'Block Account(s)'
+                        : 'Unblock Account(s)'
+                }
+                tone={quickStatusTarget?.nextStatus === 'blocked' ? 'danger' : 'primary'}
+                busy={quickActionBusy}
+                busyMessage="Updating account status..."
+            />
+
+            {/* Quick Row Schedule Deletion Confirmation */}
+            <AdminDangerConfirmDialog
+                opened={Boolean(quickDeleteTarget)}
+                onClose={() => setQuickDeleteTarget(null)}
+                onConfirm={handleConfirmQuickDelete}
+                tier="high-impact"
+                title="Schedule Account Deletion"
+                description="Places this account into the 30-day deletion grace period under deleted_users. Permanent RTDB removal remains a separate Tier-2 action."
+                impactItems={
+                    quickDeleteTarget
+                        ? [
+                              {
+                                  label: 'Account',
+                                  value: quickDeleteTarget.email || quickDeleteTarget.uid,
+                                  tone: 'danger',
+                              },
+                              { label: 'Grace Period', value: '30 days', tone: 'warning' },
+                          ]
+                        : undefined
+                }
+                safetyNotice="You can cancel the scheduled deletion at any time during the 30-day grace window from the Deletions tab."
+                confirmationPhrase={
+                    quickDeleteTarget
+                        ? `SCHEDULE DELETE ${quickDeleteTarget.email || quickDeleteTarget.uid}`
+                        : ''
+                }
+                confirmLabel="Schedule Deletion"
+                busy={quickActionBusy}
+                busyMessage="Scheduling account deletion..."
+            />
         </div>
     );
 };

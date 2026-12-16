@@ -1,29 +1,83 @@
-/* Contextual right-side inspector for Admin Overhaul surfaces.
- * Uses Warm-Matte tokens with self-contained fallbacks. */
+/* Right-side slide-over inspector drawer built on native <dialog>.
+ * Top-layer rendering avoids container-query traps and page scroll-lock layout shift. */
 
-.admin-inspector-host {
-    position: relative;
-    min-inline-size: 0;
-    min-block-size: 0;
-    inline-size: clamp(360px, 32vw, 420px);
-    max-inline-size: 100%;
-    flex-shrink: 0;
+dialog.admin-inspector-dialog {
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    inline-size: min(460px, calc(100vw - 24px));
+    max-inline-size: 100vw;
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    overflow: hidden;
+    color: var(--admin-ink, #2f3831);
 }
 
-.admin-inspector-scrim {
-    display: none;
+dialog.admin-inspector-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.admin-inspector-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.admin-inspector-dialog::backdrop {
+    background: rgba(31, 42, 35, 0.3);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog.admin-inspector-dialog {
+        opacity: 0;
+        transform: translateX(28px);
+        transition:
+            opacity 160ms ease,
+            transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            overlay 180ms ease,
+            display 180ms ease;
+        transition-behavior: allow-discrete;
+    }
+
+    dialog.admin-inspector-dialog[open] {
+        opacity: 1;
+        transform: translateX(0);
+    }
+
+    dialog.admin-inspector-dialog::backdrop {
+        opacity: 0;
+        transition: opacity 160ms ease, overlay 180ms ease, display 180ms ease;
+        transition-behavior: allow-discrete;
+    }
+
+    dialog.admin-inspector-dialog[open]::backdrop {
+        opacity: 1;
+    }
+}
+
+@starting-style {
+    dialog.admin-inspector-dialog[open] {
+        opacity: 0;
+        transform: translateX(28px);
+    }
+
+    dialog.admin-inspector-dialog[open]::backdrop {
+        opacity: 0;
+    }
 }
 
 .admin-inspector-panel {
     display: flex;
     flex-direction: column;
-    min-block-size: 0;
+    inline-size: 100%;
     block-size: 100%;
-    max-block-size: calc(100dvh - var(--admin-topbar-height, 56px) - 40px);
+    min-block-size: 0;
     background: var(--admin-surface, #fffefa);
-    border: 1px solid var(--admin-border, #e7e3d8);
-    border-radius: 14px;
-    box-shadow: 0 8px 26px rgba(56, 74, 59, 0.08), 0 1px 2px rgba(56, 74, 59, 0.04);
+    border-inline-start: 1px solid var(--admin-border, #e7e3d8);
+    border-radius: 14px 0 0 14px;
+    box-shadow: -12px 0 36px rgba(47, 56, 49, 0.14);
     overflow: hidden;
     color: var(--admin-ink, #2f3831);
 }
@@ -129,7 +183,7 @@
 .admin-inspector-body {
     flex: 1 1 auto;
     min-block-size: 0;
-    overflow: auto;
+    overflow-y: auto;
     overscroll-behavior: contain;
     padding: 16px 18px;
 }
@@ -141,88 +195,14 @@
     background: var(--admin-canvas, #faf8f3);
 }
 
-/* Tablet slide-over drawer (700px–1119px) */
-.admin-inspector-host[data-overlay='true'] {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    inline-size: auto;
-    display: flex;
-    justify-content: flex-end;
-}
-
-.admin-inspector-host[data-overlay='true'] .admin-inspector-scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(31, 42, 35, 0.28);
-    backdrop-filter: blur(2px);
-}
-
-.admin-inspector-host[data-overlay='true'] .admin-inspector-panel {
-    position: relative;
-    z-index: 1;
-    inline-size: min(420px, calc(100% - 32px));
-    block-size: 100dvh;
-    max-block-size: 100dvh;
-    border-radius: 14px 0 0 14px;
-    border-inline-end: 0;
-    border-block: 0;
-}
-
-/* Mobile full-screen sheet (< 700px) */
-.admin-inspector-host[data-fullscreen='true'] .admin-inspector-panel {
-    inline-size: 100%;
-    border-radius: 0;
-    border: 0;
-    padding-block-end: env(safe-area-inset-bottom, 0px);
-}
-
-.admin-inspector-host[data-fullscreen='true'] .admin-inspector-close {
-    inline-size: 44px;
-    block-size: 44px;
-}
-
-.admin-inspector-host[data-fullscreen='true'] .admin-inspector-back {
-    min-block-size: 44px;
-    padding-inline: 8px;
-}
-
-@container admin-workspace (max-width: 1119px) {
-    .admin-inspector-host {
-        position: fixed;
-        inset: 0;
-        z-index: 60;
-        inline-size: auto;
-        display: flex;
-        justify-content: flex-end;
-    }
-
-    .admin-inspector-scrim {
-        display: block;
-        position: fixed;
-        inset: 0;
-        background: rgba(31, 42, 35, 0.28);
-        backdrop-filter: blur(2px);
+@media (max-width: 699px) {
+    dialog.admin-inspector-dialog {
+        inline-size: 100vw;
     }
 
     .admin-inspector-panel {
-        position: relative;
-        z-index: 1;
-        inline-size: min(420px, calc(100% - 32px));
-        block-size: 100dvh;
-        max-block-size: 100dvh;
-        border-radius: 14px 0 0 14px;
-        border-inline-end: 0;
-        border-block: 0;
-    }
-}
-
-@container admin-workspace (max-width: 699px) {
-    .admin-inspector-panel {
-        inline-size: 100%;
         border-radius: 0;
-        border: 0;
+        border-inline-start: 0;
         padding-block-end: env(safe-area-inset-bottom, 0px);
     }
 
@@ -237,22 +217,12 @@
     }
 }
 
-@media (max-width: 768px) {
-    .admin-inspector-close {
-        inline-size: 44px;
-        block-size: 44px;
-    }
-
-    .admin-inspector-back {
-        min-block-size: 44px;
-    }
+:where(:root[data-input-mode='touch']) .admin-inspector-close {
+    inline-size: 44px;
+    block-size: 44px;
 }
 
-:where(:root[data-input-mode='touch']) .admin-inspector-close {
-        inline-size: 44px;
-        block-size: 44px;
-    }
-
 :where(:root[data-input-mode='touch']) .admin-inspector-back {
-        min-block-size: 44px;
-    }
+    min-block-size: 44px;
+    padding-inline: 8px;
+}

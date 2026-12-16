@@ -415,4 +415,75 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
         expect(within(inspector).queryByText('Teacher Oversight')).not.toBeInTheDocument();
         expect(within(inspector).queryByText('Add to Class')).not.toBeInTheDocument();
     });
+
+    it('supports inline row quick Block, row overflow popover Change Role modal, and bulk Block Selected skipping probes', async () => {
+        const probeUser: UserProfile = {
+            uid: 'probe-uid-1',
+            email: 'synthetic-probe@hocthem.net',
+            displayName: 'Synthetic Probe',
+            role: 'student',
+            status: 'active',
+            isSyntheticProbe: true,
+            createdAt: 1760000000000,
+        };
+        const selfAdmin: UserProfile = {
+            uid: 'admin-1',
+            email: 'admin@test.com',
+            displayName: 'Current Admin',
+            role: 'super_admin',
+            status: 'active',
+            createdAt: 1758000000000,
+        };
+        mockGetAllUsersSecure.mockResolvedValue([...SAMPLE_USERS, probeUser, selfAdmin]);
+        renderWorkspace('/admin/people');
+
+        // Self-account row overflow locks Change Role and Schedule Deletion
+        const selfLink = await screen.findByRole('button', { name: 'Current Admin' });
+        const selfRow = selfLink.closest('tr')!;
+        fireEvent.click(
+            within(selfRow).getByRole('button', { name: 'More actions for Current Admin' })
+        );
+        expect(await screen.findByRole('button', { name: 'Change Role' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Schedule Deletion' })).toBeDisabled();
+        // Dismiss popover before opening another row's popover
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        const studentLink = await screen.findByRole('button', { name: 'Alice Nguyen' });
+        const studentRow = studentLink.closest('tr')!;
+
+        // 1. Row overflow popover -> Change Role modal
+        fireEvent.click(
+            within(studentRow).getByRole('button', { name: 'More actions for Alice Nguyen' })
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Change Role' }));
+        const roleDialog = await screen.findByRole('dialog');
+        fireEvent.change(within(roleDialog).getByLabelText('Account Role'), {
+            target: { value: 'teacher' },
+        });
+        fireEvent.click(within(roleDialog).getByRole('button', { name: 'Save Role' }));
+        await waitFor(() => {
+            expect(mockUpdateUserRole).toHaveBeenCalledWith('stu-1', 'teacher', expect.anything());
+        });
+
+        // 2. Bulk Block Selected skips synthetic probes while blocking regular accounts
+        fireEvent.click(screen.getByLabelText('Select Alice Nguyen'));
+        fireEvent.click(screen.getByLabelText('Select Synthetic Probe'));
+        const bulkDock = screen.getByRole('region', { name: /Bulk actions/i });
+        fireEvent.click(within(bulkDock).getByRole('button', { name: 'Block Selected' }));
+        const confirmBtn = await screen.findByRole('button', { name: 'Block Account(s)' });
+        fireEvent.click(confirmBtn);
+
+        await waitFor(() => {
+            expect(mockUpdateUserProfileSecure).toHaveBeenCalledWith(
+                'stu-1',
+                expect.objectContaining({ status: 'blocked' }),
+                true
+            );
+        });
+        expect(mockUpdateUserProfileSecure).not.toHaveBeenCalledWith(
+            'probe-uid-1',
+            expect.anything(),
+            expect.anything()
+        );
+    });
 });

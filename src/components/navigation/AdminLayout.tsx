@@ -92,6 +92,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     userRole,
 }) => {
     const adminShell = useOptionalAdminShell();
+    const setShellPageTitle = adminShell?.setPageTitle;
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
     const { isMobile } = useScreenSize();
@@ -103,10 +104,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     const isMobileDrawerActive = !adminShell && isMobile && mobileDrawerOpen;
 
     useEffect(() => {
-        if (adminShell && pageTitle) {
-            adminShell.setPageTitle(pageTitle);
+        if (setShellPageTitle && pageTitle) {
+            setShellPageTitle(pageTitle);
         }
-    }, [adminShell, pageTitle]);
+    }, [setShellPageTitle, pageTitle]);
 
     // Close mobile drawer automatically if viewport widens beyond mobile breakpoint.
     useEffect(() => {
