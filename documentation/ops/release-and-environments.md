@@ -6,29 +6,28 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 
 | Environment | Firebase Project | Hosting / URL | Purpose |
 |---|---|---|---|
-| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service on Firebase Hosting (tiered caching active; Cloudflare Workers Static Assets migration staged on Spare QA) — never target from feature branches or local dev; both origins serve the same Hosting site (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
-| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` · edge preview `https://next.hocthem.net` (`luyentap-web-staging`) | Default `npm.cmd run dev` & `preview:spare` target plus Cloudflare Workers Static Assets spare preview locked to `dist-spare/` (no Spare `luyentap-release.json` and no Spare `r2-backup-worker`) |
+| **Production** | `temp-a1437` | `https://hocthem.net` (`luyentap-web-prod`, Cloudflare Workers Static Assets) · legacy `https://kahut1.web.app` 301-redirects to `https://hocthem.net` | Live service — never target from feature branches or local dev (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
+| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks (no hosted Spare site, no Spare `luyentap-release.json`, and no Spare `r2-backup-worker`) |
 | **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
 
 - **Localhost URL policy:** Always use `http://localhost:<port>/login` (never `127.0.0.1`). Teacher default is `5173`; student default is `5174`; `npm.cmd run dev -- --port auto` selects a free port in the whitelisted `5173–5182` CORS pool supported by `luyentap-qualification-upload-signer`.
 - **Dev Quick Login recovery:** `npm.cmd run spare:sync-from-live --only auth` intentionally strips `passwordHash` and `salt`. After any confirmed Spare sync, run `npm.cmd run spare:provision-dev-accounts` to restore `teacher@test.com` / `student@test.com` credentials and `/users/{uid}` profiles (the helper hard-refuses `temp-a1437`). Never copy R2/B2 media objects during Spare sync.
-- **Spare edge isolation (`next.hocthem.net`):** `luyentap-web-staging` serves only `dist-spare/` bound to `luyentap-pdf-qa-20261021`. Allow `https://next.hocthem.net` ONLY in spare Firebase Auth `authorizedDomains` and spare Workers (`luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`) — never add it to `temp-a1437` or production Workers.
 
 ## 2. Hosting, Workers & Rules Promotion Boundaries
 
-- **Production Hosting:** Publishes exclusively from protected `main` via manual dispatch of `.github/workflows/release-promotion-phase3.yml` (never deploy prod Hosting directly from a feature branch; hotfixes require `scripts/hotfix-prepare.mjs` + `--allow-non-main`).
+- **Production Hosting:** Publishes `dist/` to Cloudflare Workers Static Assets (`luyentap-web-prod` on `https://hocthem.net`, `cloudflare/wrangler.web.jsonc`) exclusively from protected `main` via manual dispatch of `.github/workflows/release-promotion-phase3.yml` (never deploy prod Hosting directly from a feature branch; hotfixes require `scripts/hotfix-prepare.mjs` + `--allow-non-main`). Legacy `https://kahut1.web.app` runs the static 301 redirect config (`firebase.kahut1-redirect.json`).
 - **Cloudflare Workers:** Deploy exclusively via `npm.cmd run deploy:worker -- <service>` (`--list` shows all 8 deployable production and 3 registered spare Workers).
   - **Reconciled Worker inventory (`scripts/deploy-worker.mjs` `WORKER_REGISTRY` + `cloudflare/` configs):**
     - *Core student-journey production Workers (4):* `r2-backup-worker` (Production only), `r2-upload-signer`, `luyentap-book-pdf-prod` (`BOOK_HOMEWORK_ROUTES_ENABLED` & `BOOK_RUNTIME_ROUTES_ENABLED`), `luyentap-notification-command`.
     - *Remaining deployable production Workers (4):* `luyentap-external-notifications`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `thcs-gemma`.
     - *Non-deployable production proxy (1):* **`luyentap-notification-firestore-qa`** (`deployable: false`, external-DO public-entry proxy bound to Production `VITE_HOMEWORK_NOTIFICATION_URL`, `VITE_WRITING_NOTIFICATION_URL`, `VITE_HOMEWORK_RESULT_AUTHORITY_URL`, and `VITE_COURSE_ENROLLMENT_APPROVAL_URL` in `scripts/deploy-live.mjs`) — never overwrite via generic deploys and never send custom `X-Request-Id` HTTP headers to it.
     - *Registered `workers_dev` spare Workers (3):* `luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`.
-    - *Spare static-assets preview Worker (1):* `luyentap-web-staging` (`https://next.hocthem.net`, Cloudflare Workers Static Assets serving `dist-spare/` against `luyentap-pdf-qa-20261021`).
+    - *Production static-assets Hosting Worker (1):* `luyentap-web-prod` (`https://hocthem.net`, `cloudflare/wrangler.web.jsonc`, deployed exclusively via `.github/workflows/release-promotion-phase3.yml`).
     - *Unregistered `workers_dev: false` configs (2):* `luyentap-notification-command-spare` (`cloudflare/wrangler.notifications-spare.jsonc`) and `thcs-gemma-qualification` (`cloudflare/wrangler.thcs-gemma.jsonc` `env.qualification`).
   - **New Durable Object migrations** (`--apply-do-migration <tag>`) establish an irreversible `rollbackFloorVersionId`. Never roll a Worker back past its DO migration floor (for `thcs-gemma` `v1-ai-quota-ledger`, never restore pre-migration versions prior to `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run authenticated `POST /ai/keys/reconcile`).
   - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
 - **Firebase Rules & Indexes:** Deploy via `npm.cmd run deploy:rules -- --only <database|firestore:rules|firestore:indexes>` (enforces protected `origin/main` + zero-skip emulator suite + prior-state drift check + SHA-256 readback).
-- **Secret rotation:** `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN` (read-only Cloudflare Custom API Token) requires manual 90–365 day rotation.
+- **Secret rotation:** `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN` (read-only Cloudflare Custom API Token) and `LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN` (least-privilege deploy token for `luyentap-web-prod`) require manual 90–365 day rotation.
 
 ## 3. External Platform Quotas & Sunsets
 
@@ -44,7 +43,7 @@ External cloud infrastructure, project boundaries, quota limits, and operational
   - Reserve R2 strictly for low-volume dynamic user-uploaded images (`avatars/`, `images/`, `book-covers/`, `announcements/`) in bucket `kahoot-media` via custom domain `https://media.hocthem.net` (keep legacy `https://pub-9785039d4a7e4f76b2446f9fae6b2ca1.r2.dev` enabled until legacy stored links are normalized/migrated), plus scoped private listening audio (`luyentap-listening-audio-private`) and scheduled backups (`r2-backup-worker`).
   - Keep heavy dynamic teacher-uploaded Book PDFs and external audio in OCI Object Storage / Backblaze B2 (`audio.hocthem.net` proxy).
 - **Static asset hosting & quotas (`dist/`):**
-  - Ship all frontend code and repo-shipped UI/3D assets in `dist/` (live on Firebase Hosting for production; Cloudflare Workers Static Assets target, live on Spare QA `https://next.hocthem.net`).
+  - Ship all frontend code and repo-shipped UI/3D assets in `dist/` (served in production on Cloudflare Workers Static Assets via `luyentap-web-prod` at `https://hocthem.net`).
   - Cloudflare Workers Static Assets Free provides unlimited static requests and bandwidth with hard platform limits of **`25 MiB` per file**, `20,000` files per version, and `100` retained versions (keep release footprints within `2,000` files / `256 MiB` total for manifest & readback budgets).
   - Omit `run_worker_first` for static frontend assets so existing assets and `Sec-Fetch-Mode: navigate` SPA routes serve directly from Cloudflare's edge with **`0` Worker compute invocations**.
 - **Caching, immutability & missing-asset `404` invariants:**

@@ -110,7 +110,6 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     'cloudflare/wrangler.ticket87-preview.jsonc',
     'cloudflare/wrangler.notifications-spare.jsonc',
     'cloudflare/wrangler.web.jsonc',
-    'cloudflare/wrangler.web-staging.jsonc',
     'cloudflare/web-static-fallback-worker.js',
   ]) {
     assert.deepEqual(selectHostingDependencyScope([excluded]), {
@@ -237,19 +236,19 @@ test('Hosting dependency validation permits intentional production env updates w
   assert.throws(() => validateHostingDependencies(local, provider), /environment binding differs/u);
 });
 
-test('Hosting dependency validation accepts staged Cloudflare custom domains for hocthem.net and next.hocthem.net while rejecting unknown or misbound domains', () => {
+test('Hosting dependency validation accepts Cloudflare custom domain for hocthem.net while rejecting unknown or misbound domains', () => {
   const { local, provider } = fixture();
   const webProdDomain = { id: 'web-prod-id', hostname: 'hocthem.net', service: 'luyentap-web-prod', environment: 'production', zone_id: '1aae6fb9889672cf695927eb575a5bbe', cert_id: 'cert-2', enabled: true };
-  const webStagingDomain = { id: 'web-staging-id', hostname: 'next.hocthem.net', service: 'luyentap-web-staging', environment: 'production', zone_id: '1aae6fb9889672cf695927eb575a5bbe', cert_id: 'cert-3', enabled: true };
 
-  // Pre-cutover (audio only), Stage 1 (+next), Stage 2 (+hocthem.net), and overlap (+both) all validate cleanly.
-  validateHostingDependencies(local, provider);
-  provider.common.domains.push(webStagingDomain);
+  // Pre-cutover (audio only) and post-cutover (+hocthem.net) both validate cleanly.
   validateHostingDependencies(local, provider);
   provider.common.domains.push(webProdDomain);
   validateHostingDependencies(local, provider);
-  provider.common.domains = [provider.common.domains[0], webProdDomain];
-  validateHostingDependencies(local, provider);
+
+  // Unexpected staging or foreign custom domains are rejected.
+  const unexpectedStaging = structuredClone(provider);
+  unexpectedStaging.common.domains.push({ id: 'web-staging-id', hostname: 'next.hocthem.net', service: 'luyentap-web-staging', environment: 'production', zone_id: '1aae6fb9889672cf695927eb575a5bbe', cert_id: 'cert-3', enabled: true });
+  assert.throws(() => validateHostingDependencies(local, unexpectedStaging), /Hosting custom domains changed/u);
 
   // Wrong service on hocthem.net is rejected.
   const wrongService = structuredClone(provider);

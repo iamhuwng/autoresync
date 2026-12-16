@@ -12,7 +12,6 @@ import {
   assertHostingArtifact,
   parseJsonc,
   validateCloudflareWebConfig,
-  validateCloudflareWebStagingConfig,
   writeHostingManifest,
 } from '../release-evidence.mjs';
 
@@ -95,7 +94,7 @@ function evaluateCloudflareHeaders(rules, pathname) {
   return { headers, duplicateAppends };
 }
 
-test('cloudflare/wrangler.web.jsonc and web-staging.jsonc enforce assets-first fallback config without run_worker_first', () => {
+test('cloudflare/wrangler.web.jsonc enforces assets-first fallback config without run_worker_first', () => {
   const prodConfig = parseJsonc(fs.readFileSync(path.join(repoRoot, 'cloudflare/wrangler.web.jsonc'), 'utf8'));
   validateCloudflareWebConfig(prodConfig);
   assert.equal(prodConfig.main, './web-static-fallback-worker.js');
@@ -130,32 +129,6 @@ test('cloudflare/wrangler.web.jsonc and web-staging.jsonc enforce assets-first f
     const mutated = structuredClone(prodConfig);
     mutate(mutated);
     assert.throws(() => validateCloudflareWebConfig(mutated));
-  }
-
-  const stagingConfig = parseJsonc(fs.readFileSync(path.join(repoRoot, 'cloudflare/wrangler.web-staging.jsonc'), 'utf8'));
-  validateCloudflareWebStagingConfig(stagingConfig);
-  assert.equal(stagingConfig.name, 'luyentap-web-staging');
-  assert.equal(stagingConfig.account_id, prodConfig.account_id);
-  assert.equal(stagingConfig.main, './web-static-fallback-worker.js');
-  assert.equal(stagingConfig.assets.binding, 'ASSETS');
-  assert.equal(stagingConfig.assets.run_worker_first, undefined);
-  assert.equal(stagingConfig.assets.directory, '../dist-spare');
-  assert.equal(stagingConfig.assets.html_handling, 'none');
-  assert.equal(stagingConfig.assets.not_found_handling, 'single-page-application');
-  assert.equal(stagingConfig.workers_dev, false);
-  assert.equal(stagingConfig.preview_urls, false);
-  assert.deepEqual(stagingConfig.routes, [{ pattern: 'next.hocthem.net', custom_domain: true }]);
-
-  // Staging must strictly refuse production dist/ or hocthem.net routing.
-  for (const mutate of [
-    cfg => { cfg.assets.directory = '../dist'; },
-    cfg => { cfg.routes = [{ pattern: 'hocthem.net', custom_domain: true }]; },
-    cfg => { cfg.assets.run_worker_first = true; },
-    cfg => { delete cfg.main; },
-  ]) {
-    const mutated = structuredClone(stagingConfig);
-    mutate(mutated);
-    assert.throws(() => validateCloudflareWebStagingConfig(mutated));
   }
 });
 
@@ -215,9 +188,8 @@ test('public/_headers enforces detached Cache-Control overrides, recursive /asse
   }
   assert.doesNotMatch(source, /plant-cell\.png/u, 'public/_headers must not retain stale rules for deleted plant-cell.png');
 
-  // Tier 4: Release manifest, spare preview identity, and 404.html are strictly no-store.
+  // Tier 4: Release manifest and 404.html are strictly no-store.
   expectPolicy('/.well-known/luyentap-release.json', 'no-store');
-  expectPolicy('/__spare-preview-identity.json', 'no-store');
   expectPolicy('/404.html', 'no-store');
 });
 

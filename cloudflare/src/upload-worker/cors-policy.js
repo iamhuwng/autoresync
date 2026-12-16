@@ -67,7 +67,6 @@ export const parseSpareAllowedLocalhostOrigins = (env) => {
 const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
 const SPARE_HOSTED_ORIGINS = new Set([
   'https://luyentap-pdf-qa-20261021.web.app',
-  'https://next.hocthem.net',
 ]);
 
 const isSpareEnvironment = (env) => (
@@ -89,10 +88,6 @@ export const isApprovedOrigin = (origin, env) => {
 
 export const isApprovedProductionAppOrigin = (origin) => (
   typeof origin === 'string' && PRODUCTION_APP_ORIGINS.has(origin)
-);
-
-export const isApprovedSpareHostedOrigin = (origin) => (
-  typeof origin === 'string' && SPARE_HOSTED_ORIGINS.has(origin)
 );
 
 export const isApprovedLocalAppOrigin = (origin, env) => (

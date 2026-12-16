@@ -35,9 +35,9 @@ export const sharedHomeworkInputs = Object.freeze([
   'src/types/readingV2Taxonomy.ts',
 ]);
 const rules = [
-  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|firebase\.kahut1-redirect\.json|\.firebaserc|cloudflare\/(?:wrangler\.web(?:-staging)?\.jsonc|web-static-fallback-worker\.js)|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
+  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|firebase\.kahut1-redirect\.json|\.firebaserc|cloudflare\/(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
   ['firebase-rules', p => /^(database\.rules\.json|firestore\.rules|firestore\.indexes\.json|functions\/|scripts\/(?:import-live-firebase|local-firebase)\.mjs)/.test(p)],
-  ['worker', p => /^(?:cloudflare\/(?!(?:wrangler\.web(?:-staging)?\.jsonc|web-static-fallback-worker\.js)$)|scripts\/local-book-source-worker\.mjs)/.test(p)],
+  ['worker', p => /^(?:cloudflare\/(?!(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)$)|scripts\/local-book-source-worker\.mjs)/.test(p)],
   ['backup-worker', p => /^r2-backup-worker\//u.test(p) || sharedHomeworkInputs.includes(p)],
   ['migrations', p => !/^documentation\//u.test(p) && /(^|\/)(migrations?\/|[^/]*(?:migrate|backfill|reconciliation)[^/]*\.(?:mjs|ts|js)$)/iu.test(p)],
   // The local launcher generates a disposable Worker config; its filename does

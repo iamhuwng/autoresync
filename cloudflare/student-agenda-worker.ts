@@ -11,9 +11,9 @@ export { StudentAgendaObject } from './student-agenda-object.ts';
 
 const MAX_BODY_BYTES = 32_768;
 
-const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
-
-const LOCALHOST_ALLOWED_ORIGINS = [
+const DEFAULT_ALLOWED_ORIGINS = new Set<string>([
+  'https://kahut1.web.app',
+  'https://hocthem.net',
   'http://localhost:5173',
   'http://localhost:5174',
   'http://localhost:5175',
@@ -24,15 +24,7 @@ const LOCALHOST_ALLOWED_ORIGINS = [
   'http://localhost:5180',
   'http://localhost:5181',
   'http://localhost:5182',
-] as const;
-
-const DEFAULT_PRODUCTION_ALLOWED_ORIGINS = new Set<string>([
-  'https://kahut1.web.app',
-  'https://hocthem.net',
-  ...LOCALHOST_ALLOWED_ORIGINS,
 ]);
-
-const DEFAULT_SPARE_ALLOWED_ORIGINS = new Set<string>(LOCALHOST_ALLOWED_ORIGINS);
 
 const ALLOWED_METHODS = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
 const ALLOWED_HEADERS = 'Authorization, Content-Type';
@@ -51,11 +43,7 @@ export interface StudentAgendaWorkerDeps {
 }
 
 function getAllowedOrigins(env: StudentAgendaEnv): Set<string> {
-  const origins = new Set(
-    env.FIREBASE_PROJECT_ID === SPARE_FIREBASE_PROJECT_ID
-      ? DEFAULT_SPARE_ALLOWED_ORIGINS
-      : DEFAULT_PRODUCTION_ALLOWED_ORIGINS,
-  );
+  const origins = new Set(DEFAULT_ALLOWED_ORIGINS);
   if (typeof env.STUDENT_AGENDA_ALLOWED_ORIGINS === 'string') {
     for (const entry of env.STUDENT_AGENDA_ALLOWED_ORIGINS.split(',')) {
       const trimmed = entry.trim();

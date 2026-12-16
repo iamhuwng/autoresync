@@ -96,34 +96,4 @@ describe('schedule boundary',()=>{
    const {etag}=await store.snapshot('a');
    expect(await store.put('teacher_schedules/events/a',{},etag)).toBe(false);
  });
- it('enforces strict spare vs production CORS isolation for next.hocthem.net', async () => {
-   const spareWorker = createTeacherScheduleWorker({
-     FIREBASE_PROJECT_ID: 'luyentap-pdf-qa-20261021',
-     FIREBASE_DB_URL: 'https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app',
-     TEACHER_SCHEDULE_ALLOWED_ORIGINS: 'https://luyentap-pdf-qa-20261021.web.app,https://next.hocthem.net',
-   } as TeacherScheduleWorkerEnv);
-   const prodWorker = createTeacherScheduleWorker({
-     FIREBASE_PROJECT_ID: 'temp-a1437',
-     FIREBASE_DB_URL: 'https://temp-a1437-default-rtdb.firebaseio.com',
-   } as TeacherScheduleWorkerEnv);
-
-   for (const origin of ['https://next.hocthem.net', 'https://luyentap-pdf-qa-20261021.web.app']) {
-     const sparePreflight = await spareWorker.fetch(new Request('https://test/schedule', { method: 'OPTIONS', headers: { Origin: origin } }));
-     expect(sparePreflight.status).toBe(204);
-     expect(sparePreflight.headers.get('Access-Control-Allow-Origin')).toBe(origin);
-
-     const prodPreflight = await prodWorker.fetch(new Request('https://test/schedule', { method: 'OPTIONS', headers: { Origin: origin } }));
-     expect(prodPreflight.status).toBe(403);
-     expect(prodPreflight.headers.get('Access-Control-Allow-Origin')).toBeNull();
-   }
-   for (const origin of ['https://hocthem.net', 'https://kahut1.web.app']) {
-     const sparePreflight = await spareWorker.fetch(new Request('https://test/schedule', { method: 'OPTIONS', headers: { Origin: origin } }));
-     expect(sparePreflight.status).toBe(403);
-     expect(sparePreflight.headers.get('Access-Control-Allow-Origin')).toBeNull();
-
-     const prodPreflight = await prodWorker.fetch(new Request('https://test/schedule', { method: 'OPTIONS', headers: { Origin: origin } }));
-     expect(prodPreflight.status).toBe(204);
-     expect(prodPreflight.headers.get('Access-Control-Allow-Origin')).toBe(origin);
-   }
- });
 });

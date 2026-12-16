@@ -10,54 +10,7 @@ import { buildRoute } from '../src/constants/routes.ts';
 
 export interface TeacherScheduleWorkerEnv extends ScheduleEnv {
   SCHEDULE_STORE?: ScheduleStore;
-  TEACHER_SCHEDULE_ALLOWED_ORIGINS?: string;
   verifyTeacherToken?: (token:string)=>Promise<{uid:string} | null>;
-}
-
-const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
-const LOCALHOST_ALLOWED_ORIGINS = [
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'http://localhost:5175',
-  'http://localhost:5176',
-  'http://localhost:5177',
-  'http://localhost:5178',
-  'http://localhost:5179',
-  'http://localhost:5180',
-  'http://localhost:5181',
-  'http://localhost:5182',
-] as const;
-const DEFAULT_PRODUCTION_ALLOWED_ORIGINS = new Set<string>([
-  'https://kahut1.web.app',
-  'https://hocthem.net',
-  ...LOCALHOST_ALLOWED_ORIGINS,
-]);
-const DEFAULT_SPARE_ALLOWED_ORIGINS = new Set<string>(LOCALHOST_ALLOWED_ORIGINS);
-
-function getAllowedOrigins(env: TeacherScheduleWorkerEnv): Set<string> {
-  const origins = new Set(
-    env.FIREBASE_PROJECT_ID === SPARE_FIREBASE_PROJECT_ID
-      ? DEFAULT_SPARE_ALLOWED_ORIGINS
-      : DEFAULT_PRODUCTION_ALLOWED_ORIGINS,
-  );
-  if (typeof env.TEACHER_SCHEDULE_ALLOWED_ORIGINS === 'string') {
-    for (const entry of env.TEACHER_SCHEDULE_ALLOWED_ORIGINS.split(',')) {
-      const trimmed = entry.trim();
-      if (trimmed) origins.add(trimmed);
-    }
-  }
-  return origins;
-}
-
-function applyCorsHeaders(response: Response, origin: string | null, allowedOrigins: Set<string>): Response {
-  response.headers.set('Vary', 'Origin');
-  response.headers.set('Cache-Control', 'no-store');
-  if (origin && allowedOrigins.has(origin)) {
-    response.headers.set('Access-Control-Allow-Origin', origin);
-    response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, OPTIONS');
-  }
-  return response;
 }
 const verifier = createFirebaseVerifier();
 const json = (data:unknown,status=200) => Response.json(data,{status});
@@ -257,13 +210,12 @@ async function handle(request:Request,env:TeacherScheduleWorkerEnv) {
 
 export function createTeacherScheduleWorker(env:TeacherScheduleWorkerEnv) {
   return {async fetch(request:Request) {
-    const origin=request.headers.get('Origin');
-    const allowedOrigins=getAllowedOrigins(env);
-    if (origin && !allowedOrigins.has(origin)) {
-      return applyCorsHeaders(error(403,'ORIGIN_DENIED','Origin is not allowed.'),null,allowedOrigins);
-    }
     const response=request.method==='OPTIONS'?new Response(null,{status:204}):await handle(request,env).catch(()=>error(503,'UNAVAILABLE','Could not sync the schedule. Please retry.'));
-    return applyCorsHeaders(response,origin,allowedOrigins);
+    response.headers.set('Access-Control-Allow-Origin','*');
+    response.headers.set('Access-Control-Allow-Headers','Authorization, Content-Type');
+    response.headers.set('Access-Control-Allow-Methods','GET, POST, PATCH, PUT, OPTIONS');
+    response.headers.set('Cache-Control','no-store');
+    return response;
   }};
 }
 export default {

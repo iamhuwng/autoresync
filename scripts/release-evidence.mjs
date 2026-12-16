@@ -3,19 +3,14 @@ import { lstat, readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CLOUDFLARE_ACCOUNT_ID, readCloudflareToken, WEB_HOSTING_WORKER_NAME, WEB_STAGING_WORKER_NAME } from './release-provider-readback.mjs';
+import { CLOUDFLARE_ACCOUNT_ID, readCloudflareToken, WEB_HOSTING_WORKER_NAME } from './release-provider-readback.mjs';
 import { providerErrorDetails, readProviderJson } from './release-provider-diagnostics.mjs';
 
 export const PRODUCTION_HOSTING_ORIGIN = 'https://hocthem.net';
-export const STAGING_HOSTING_ORIGIN = 'https://next.hocthem.net';
 export const HOSTING_WORKER_NAME = WEB_HOSTING_WORKER_NAME;
-export const HOSTING_STAGING_WORKER_NAME = WEB_STAGING_WORKER_NAME;
 export const HOSTING_WRANGLER_CONFIG = 'cloudflare/wrangler.web.jsonc';
-export const HOSTING_STAGING_WRANGLER_CONFIG = 'cloudflare/wrangler.web-staging.jsonc';
 export const HOSTING_FALLBACK_WORKER_MAIN = './web-static-fallback-worker.js';
 export const HOSTING_CONTROL_FILES = Object.freeze(new Set(['_headers']));
-const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
-const spareIdentityPath = '/__spare-preview-identity.json';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const origin = PRODUCTION_HOSTING_ORIGIN;
@@ -80,47 +75,6 @@ export function validateCloudflareWebConfig(config) {
   const routes = Array.isArray(config.routes) ? config.routes : [];
   if (routes.length !== 1 || routes[0]?.pattern !== 'hocthem.net' || routes[0]?.custom_domain !== true) {
     throw new Error(`${HOSTING_WRANGLER_CONFIG} must bind custom domain hocthem.net.`);
-  }
-  return config;
-}
-
-export function validateCloudflareWebStagingConfig(config) {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must be a JSON object.`);
-  }
-  if (config.name !== HOSTING_STAGING_WORKER_NAME) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} name must be ${HOSTING_STAGING_WORKER_NAME}.`);
-  }
-  if (config.account_id !== CLOUDFLARE_ACCOUNT_ID) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} account_id must be ${CLOUDFLARE_ACCOUNT_ID}.`);
-  }
-  if (config.main !== HOSTING_FALLBACK_WORKER_MAIN) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} main must be ${HOSTING_FALLBACK_WORKER_MAIN} to prevent immutable cache poisoning on missing assets.`);
-  }
-  if (config.workers_dev !== false || config.preview_urls !== false) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must set workers_dev: false and preview_urls: false.`);
-  }
-  if (!config.assets || typeof config.assets !== 'object') {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must configure assets.`);
-  }
-  if (config.assets.directory !== '../dist-spare') {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must map assets.directory strictly to ../dist-spare so staging never serves production dist/.`);
-  }
-  if (config.assets.binding !== 'ASSETS') {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must bind assets.binding to ASSETS.`);
-  }
-  if (config.assets.run_worker_first !== undefined) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must omit assets.run_worker_first to keep static assets and browser navigations free and unlimited.`);
-  }
-  if (config.assets.not_found_handling !== 'single-page-application') {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must set assets.not_found_handling to single-page-application.`);
-  }
-  if (config.assets.html_handling !== 'none') {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must set assets.html_handling to none.`);
-  }
-  const routes = Array.isArray(config.routes) ? config.routes : [];
-  if (routes.length !== 1 || routes[0]?.pattern !== 'next.hocthem.net' || routes[0]?.custom_domain !== true) {
-    throw new Error(`${HOSTING_STAGING_WRANGLER_CONFIG} must bind custom domain next.hocthem.net.`);
   }
   return config;
 }
@@ -339,71 +293,6 @@ export async function readQualificationHostingBuild({ cwd, origin, fetchImpl = f
   const result = await readProductionBuild({ cwd, buildOrigin: origin, fetchImpl });
   return { origin, observedAt: new Date().toISOString(), revision: result.revision, tree: result.tree,
     manifestSha256: result.manifestSha256 };
-}
-
-export async function readStagingHostingBuild({ cwd, origin = STAGING_HOSTING_ORIGIN, fetchImpl = fetch }) {
-  if (origin !== STAGING_HOSTING_ORIGIN) throw new Error(`Staging Hosting readback requires exact origin ${STAGING_HOSTING_ORIGIN}.`);
-  const expectedIdentityBytes = await readFile(path.join(cwd, 'dist-spare', spareIdentityPath.slice(1)));
-  const expectedIndexBytes = await readFile(path.join(cwd, 'dist-spare', 'index.html'));
-  let expectedIdentity;
-  try {
-    expectedIdentity = JSON.parse(expectedIdentityBytes.toString('utf8'));
-  } catch {
-    throw new Error('Local dist-spare/__spare-preview-identity.json is not valid JSON.');
-  }
-  if (!expectedIdentity || expectedIdentity.clean !== true
-    || expectedIdentity.firebaseProject === 'temp-a1437'
-    || expectedIdentity.firebaseProject !== SPARE_FIREBASE_PROJECT_ID
-    || !/^[a-f0-9]{40}$/u.test(expectedIdentity.revision || '')
-    || !/^[a-f0-9]{40}$/u.test(expectedIdentity.tree || '')
-    || !uuidPattern.test(expectedIdentity.buildId || '')
-    || !digestPattern.test(expectedIdentity.environmentSha256 || '')) {
-    throw new Error('Local dist-spare identity must be a clean spare build targeting luyentap-pdf-qa-20261021.');
-  }
-  const get = async pathname => {
-    const response = await fetchImpl(`${origin}${pathname}`, {
-      method: 'GET',
-      redirect: 'error',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new Error(`Staging Hosting readback unavailable for ${pathname} (HTTP ${response.status}).`);
-    if (response.redirected || (response.url && new URL(response.url).origin !== origin)) {
-      throw new Error(`Staging Hosting readback was redirected or served from an unexpected origin for ${pathname}.`);
-    }
-    return Buffer.from(await response.arrayBuffer());
-  };
-  const servedIdentityBytes = await get(spareIdentityPath);
-  let servedIdentity;
-  try {
-    servedIdentity = JSON.parse(servedIdentityBytes.toString('utf8'));
-  } catch {
-    throw new Error('Served staging spare identity is not valid JSON.');
-  }
-  if (servedIdentity?.firebaseProject === 'temp-a1437' || servedIdentity?.firebaseProject !== SPARE_FIREBASE_PROJECT_ID) {
-    throw new Error('Staging Hosting served a non-spare Firebase project identity.');
-  }
-  if (hash(servedIdentityBytes) !== hash(expectedIdentityBytes)) {
-    throw new Error('Served staging spare identity differs from local dist-spare/__spare-preview-identity.json.');
-  }
-  const expectedIndexSha256 = hash(expectedIndexBytes);
-  if (hash(await get('/index.html')) !== expectedIndexSha256) {
-    throw new Error('Staging Hosting /index.html differs from local dist-spare/index.html.');
-  }
-  if (hash(await get('/')) !== expectedIndexSha256) {
-    throw new Error('Staging Hosting / home page differs from local dist-spare/index.html.');
-  }
-  return {
-    scope: 'staging-hosting-build',
-    origin,
-    observedAt: new Date().toISOString(),
-    firebaseProject: expectedIdentity.firebaseProject,
-    revision: expectedIdentity.revision,
-    tree: expectedIdentity.tree,
-    buildId: expectedIdentity.buildId,
-    identitySha256: hash(expectedIdentityBytes),
-    indexSha256: expectedIndexSha256,
-  };
 }
 
 // Only fixed production HTTPS resources are trusted for production observation.

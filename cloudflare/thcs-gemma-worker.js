@@ -6,35 +6,21 @@ const MAX_BODY_BYTES = 180_000;
 const AI_METHODS = 'GET, POST, PATCH, DELETE';
 const AI_HEADERS = new Set(['authorization', 'content-type']);
 
-const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
-const SPARE_QUALIFICATION_LOCALHOST_PORTS = '5173-5182';
-
-function corsEnvFor(env) {
-  if (env?.FIREBASE_PROJECT_ID === SPARE_FIREBASE_PROJECT_ID && env?.AI_LISTENING_ONLY === 'true') {
-    return {
-      ...env,
-      SPARE_ALLOWED_LOCALHOST_PORTS: env.SPARE_ALLOWED_LOCALHOST_PORTS || SPARE_QUALIFICATION_LOCALHOST_PORTS,
-    };
-  }
-  return env;
-}
-
-function aiCorsHeaders(request, env) {
-  const headers = corsResponseHeaders(request, corsEnvFor(env));
+function aiCorsHeaders(request) {
+  const headers = corsResponseHeaders(request);
   if (headers['Access-Control-Allow-Origin']) headers['Access-Control-Allow-Methods'] = AI_METHODS;
   return headers;
 }
 
-function aiPreflight(request, env) {
-  const corsEnv = corsEnvFor(env);
-  const rejected = rejectDisallowedActualOrigin(request, corsEnv);
+function aiPreflight(request) {
+  const rejected = rejectDisallowedActualOrigin(request);
   if (rejected) return rejected;
   const method = request.headers.get('Access-Control-Request-Method')?.toUpperCase();
   const requestedHeaders = (request.headers.get('Access-Control-Request-Headers') ?? '')
     .split(',').map((header) => header.trim().toLowerCase()).filter(Boolean);
   if (!AI_METHODS.split(', ').includes(method)) return new Response(null, { status: 405 });
   if (requestedHeaders.some((header) => !AI_HEADERS.has(header))) return new Response(null, { status: 403 });
-  return new Response(null, { status: 204, headers: aiCorsHeaders(request, env) });
+  return new Response(null, { status: 204, headers: aiCorsHeaders(request) });
 }
 
 function shellErrorResponse(json, path, legacyError, aiRunError, status) {
@@ -48,12 +34,11 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
-      const corsEnv = corsEnvFor(env);
-      if (request.method === 'OPTIONS') return path.startsWith('/ai/') ? aiPreflight(request, env) : handleCorsPreflight(request, corsEnv);
-      const rejectedOrigin = rejectDisallowedActualOrigin(request, corsEnv);
+      if (request.method === 'OPTIONS') return path.startsWith('/ai/') ? aiPreflight(request) : handleCorsPreflight(request);
+      const rejectedOrigin = rejectDisallowedActualOrigin(request);
       if (rejectedOrigin) return rejectedOrigin;
 
-      const baseCors = path.startsWith('/ai/') ? aiCorsHeaders(request, env) : corsResponseHeaders(request, corsEnv);
+      const baseCors = path.startsWith('/ai/') ? aiCorsHeaders(request) : corsResponseHeaders(request);
       const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...baseCors };
       const json = (body, status = 200) => Response.json(body, { status, headers });
       if ((path !== '/thcs/gemma' || request.method !== 'POST') && !path.startsWith('/ai/')) {
@@ -105,7 +90,7 @@ export function createThcsGemmaWorker({ firebaseVerifier = createFirebaseVerifie
       if (path.startsWith('/ai/')) {
         const result = await handleAiGatewayRequest(request, env, auth, profile, { taskRegistry });
         const responseHeaders = new Headers(result.headers);
-        for (const [key, value] of Object.entries(aiCorsHeaders(request, env))) responseHeaders.set(key, value);
+        for (const [key, value] of Object.entries(aiCorsHeaders(request))) responseHeaders.set(key, value);
         return new Response(result.body, { status: result.status, headers: responseHeaders });
       }
       if (!env.AI) return json({ error: 'ai_unavailable' }, 503);

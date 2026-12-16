@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { assess, classifyPaths, collectSourceState, compatibilityReviewBindingsMatch, directProviderImportFiles, gatewayTaskFindings, gatewayTaskRequirements, hostingImpactPaths, main, STATUS } from '../release-check.mjs';
 import { prepareHotfix } from '../hotfix-prepare.mjs';
-import { isObserved, observeHosting, parseHostingDeploymentEvidence, readLocalProductionBuild, readStagingHostingBuild, writeHostingManifest } from '../release-evidence.mjs';
+import { isObserved, observeHosting, parseHostingDeploymentEvidence, readLocalProductionBuild, writeHostingManifest } from '../release-evidence.mjs';
 import { selectHostingDependencyScope } from '../release-hosting-dependencies.mjs';
 
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding:'utf8', windowsHide:true }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -29,7 +29,7 @@ const fixture = async () => { const cwd = await mkdtemp(path.join(os.tmpdir(),'r
 
 test('classifies known service paths conservatively', () => {
   assert.deepEqual(classifyPaths(['src/App.jsx','cloudflare/worker.ts','database.rules.json']), ['firebase-rules','hosting','worker']);
-  assert.deepEqual(classifyPaths(['cloudflare/wrangler.web.jsonc', 'cloudflare/wrangler.web-staging.jsonc', 'cloudflare/web-static-fallback-worker.js', 'public/_headers', 'firebase.kahut1-redirect.json']), ['hosting']);
+  assert.deepEqual(classifyPaths(['cloudflare/wrangler.web.jsonc', 'cloudflare/web-static-fallback-worker.js', 'public/_headers', 'firebase.kahut1-redirect.json']), ['hosting']);
 });
 test('maps changed AI callers to their named gateway tasks', () => assert.deepEqual(
   gatewayTaskRequirements([
@@ -425,50 +425,6 @@ test('localhost production-build readback checks served bytes without creating p
   assert.equal(isObserved(result), false);
   await assert.rejects(observeHosting({ originOverride: localOrigin }), /restricted to localhost acceptance/u);
   await assert.rejects(readLocalProductionBuild({ cwd, localOrigin: 'https://hocthem.net' }), /requires an http:\/\/localhost/u);
-  await assert.rejects(readStagingHostingBuild({ cwd, origin: 'https://hocthem.net' }), /requires exact origin https:\/\/next\.hocthem\.net/u);
-  const spareIndex = '<!doctype html><title>Spare staging</title>';
-  const spareIdentity = {
-    worktree: cwd,
-    revision: manifest.revision,
-    tree: manifest.tree,
-    clean: true,
-    buildId: '44444444-4444-4444-8444-444444444444',
-    environmentSha256: 'c'.repeat(64),
-    firebaseProject: 'luyentap-pdf-qa-20261021',
-    workerOrigin: 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev',
-    publicMediaOrigin: 'https://pub-5cdccfd403e74446a08888b417cac680.r2.dev',
-  };
-  const spareIdentityJson = `${JSON.stringify(spareIdentity)}\n`;
-  await mkdir(path.join(cwd, 'dist-spare'), { recursive: true });
-  await writeFile(path.join(cwd, 'dist-spare', 'index.html'), spareIndex);
-  await writeFile(path.join(cwd, 'dist-spare', '__spare-preview-identity.json'), spareIdentityJson);
-  const staging = await readStagingHostingBuild({
-    cwd,
-    fetchImpl: async url => new Response(
-      {
-        'https://next.hocthem.net/__spare-preview-identity.json': spareIdentityJson,
-        'https://next.hocthem.net/': spareIndex,
-        'https://next.hocthem.net/index.html': spareIndex,
-      }[url],
-      { status: 200 },
-    ),
-  });
-  assert.equal(staging.scope, 'staging-hosting-build');
-  assert.equal(staging.firebaseProject, 'luyentap-pdf-qa-20261021');
-  assert.equal(staging.identitySha256, digest(spareIdentityJson));
-  assert.equal(staging.indexSha256, digest(spareIndex));
-  assert.equal(isObserved(staging), false);
-  await assert.rejects(readStagingHostingBuild({
-    cwd,
-    fetchImpl: async url => new Response(
-      {
-        'https://next.hocthem.net/__spare-preview-identity.json': JSON.stringify({ ...spareIdentity, firebaseProject: 'temp-a1437' }),
-        'https://next.hocthem.net/': spareIndex,
-        'https://next.hocthem.net/index.html': spareIndex,
-      }[url],
-      { status: 200 },
-    ),
-  }), /non-spare Firebase project identity/u);
 
   servedHome = '<!doctype html><title>Unexpected home</title>';
   await assert.rejects(readLocalProductionBuild({ cwd, localOrigin }), /home page differs/u);

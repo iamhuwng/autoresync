@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { collectSourceState, hostingImpactPaths, sharedHomeworkInputs } from './release-check.mjs';
 import { HOSTING_WRANGLER_CONFIG, isObserved, parseJsonc, validateCloudflareWebConfig } from './release-evidence.mjs';
-import { assertWorkerAbsent, WorkerAlreadyExistsError, readCloudflareToken, canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID, WEB_HOSTING_WORKER_NAME, WEB_STAGING_WORKER_NAME } from './release-provider-readback.mjs';
+import { assertWorkerAbsent, WorkerAlreadyExistsError, readCloudflareToken, canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID, WEB_HOSTING_WORKER_NAME } from './release-provider-readback.mjs';
 
 const observations = new WeakSet();
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -32,7 +32,7 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
-      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web(?:-staging)?)\.jsonc$/u.test(file)
+      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web)\.jsonc$/u.test(file)
       && !/^cloudflare\/web-static-fallback-worker\.js$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)
       && !/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)
@@ -113,13 +113,6 @@ const OPTIONAL_CLOUDFLARE_CUSTOM_DOMAINS = Object.freeze([
   Object.freeze({
     hostname: 'hocthem.net',
     service: WEB_HOSTING_WORKER_NAME,
-    environment: 'production',
-    zone_id: CLOUDFLARE_ZONE_ID,
-    enabled: true,
-  }),
-  Object.freeze({
-    hostname: 'next.hocthem.net',
-    service: WEB_STAGING_WORKER_NAME,
     environment: 'production',
     zone_id: CLOUDFLARE_ZONE_ID,
     enabled: true,
