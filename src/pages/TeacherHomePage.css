@@ -1317,7 +1317,7 @@
     background: var(--desk-paper-soft);
 }
 
-/* Companion Hardware AI Connection Tick Box */
+/* Companion AI Connection Tick Box (PLACEHOLDER until BYO AI M1 #489 adds owner-aware accessState & Settings deep-link) */
 .tactile-ai-box {
     appearance: none;
     border: 0;

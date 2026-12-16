@@ -68,7 +68,7 @@ describe('TeacherStatsPanel', () => {
                 speakingStatus="ready"
                 homeworkStatus="ready"
                 classesStatus="ready"
-                aiConnection={{ status: 'connected', cooldownSeconds: null, reason: null, refresh: onRefreshAi }}
+                aiConnection={{ isPlaceholder: true, status: 'connected', cooldownSeconds: null, reason: null, refresh: onRefreshAi }}
                 onOpenGrading={onOpenGrading}
                 onOpenSpeaking={onOpenSpeaking}
                 onOpenHomework={onOpenHomework}
@@ -83,12 +83,13 @@ describe('TeacherStatsPanel', () => {
         expect(screen.getByTestId('stat-students').textContent).toContain('1/2');
         expect(screen.getByTestId('stat-online-time').textContent).toContain('30m');
 
-        // Companion AI tick box
+        // Companion AI tick box (placeholder until BYO AI M1 #489)
         const aiBox = screen.getByTestId('stat-ai-status');
+        expect(aiBox.getAttribute('data-placeholder')).toBe('true');
         expect(aiBox.getAttribute('data-status')).toBe('connected');
         expect(aiBox.textContent).toContain('AI STATUS');
         expect(aiBox.textContent).toContain('Connected');
-        expect(aiBox.textContent).toContain('Gateway live');
+        expect(aiBox.textContent).toContain('Platform default');
         fireEvent.click(aiBox);
         expect(onRefreshAi).toHaveBeenCalledTimes(1);
 
@@ -140,7 +141,7 @@ describe('TeacherStatsPanel', () => {
                 speakingStatus="error"
                 homeworkStatus="error"
                 classesStatus="error"
-                aiConnection={{ status: 'offline', cooldownSeconds: 18, reason: 'Offline', refresh: vi.fn() }}
+                aiConnection={{ isPlaceholder: true, status: 'offline', cooldownSeconds: 18, reason: 'Offline', refresh: vi.fn() }}
                 onOpenGrading={vi.fn()}
                 onOpenSpeaking={vi.fn()}
                 onOpenHomework={vi.fn()}

@@ -232,7 +232,22 @@ export function useTeacherRecentResults(teacherId: string, requestSeq: number): 
     return state;
 }
 
-export interface AiConnectionState {
+/**
+ * PLACEHOLDER — Transitional AI status contract for Teacher Home before BYO AI M1 (#489).
+ *
+ * Today, platform AI is always enabled by default for every teacher, and `ai-status.service.ts`
+ * only reports global gateway availability (`available`, `inconclusive`, `shortestCooldownRemaining`).
+ *
+ * TODO(#489 / BYO AI M1 — branch `feat/byo-ai-m1`): Replace this placeholder hook with the
+ * owner-aware `useAIStatus()` contract once BYO AI lands:
+ * - Consume `accessState` (`'active_byo' | 'active_platform' | 'locked' | 'byo_error' | 'maintenance'`),
+ *   `provider`, `model`, and `reasonCode`.
+ * - Reflect non-default / locked teacher access and BYO provider errors instead of assuming
+ *   always-on platform AI.
+ * - Route clicks on `'locked'` / `'byo_error'` directly to Teacher Settings -> External AI.
+ */
+export interface PlaceholderAiConnectionState {
+    readonly isPlaceholder: true;
     readonly status: 'checking' | 'connected' | 'unverified' | 'offline';
     readonly cooldownSeconds: number | null;
     readonly reason: string | null;
@@ -242,7 +257,7 @@ export interface AiConnectionState {
 const NOOP_UNSUBSCRIBE = () => {};
 const IDLE_AI_SNAPSHOT: AIStatusSnapshot = { loaded: false, details: null };
 
-export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
+export function usePlaceholderAiConnectionStatus(enabled: boolean): PlaceholderAiConnectionState {
     const snap = useSyncExternalStore(
         enabled ? subscribeAIStatus : () => NOOP_UNSUBSCRIBE,
         enabled ? getAIStatusSnapshot : () => IDLE_AI_SNAPSHOT,
@@ -256,6 +271,7 @@ export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
 
     if (!enabled || !snap.loaded || !snap.details) {
         return {
+            isPlaceholder: true,
             status: 'checking',
             cooldownSeconds: null,
             reason: null,
@@ -265,6 +281,7 @@ export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
 
     if (snap.details.inconclusive) {
         return {
+            isPlaceholder: true,
             status: 'unverified',
             cooldownSeconds: null,
             reason: snap.details.reason ?? 'AI availability could not be verified.',
@@ -274,6 +291,7 @@ export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
 
     if (snap.details.available) {
         return {
+            isPlaceholder: true,
             status: 'connected',
             cooldownSeconds: null,
             reason: null,
@@ -289,6 +307,7 @@ export function useAiConnectionStatus(enabled: boolean): AiConnectionState {
             : null;
 
     return {
+        isPlaceholder: true,
         status: 'offline',
         cooldownSeconds: cooldown,
         reason: snap.details.reason ?? 'AI service is temporarily unavailable.',

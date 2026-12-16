@@ -48,7 +48,7 @@ import {
     type TeacherStatsPeriod,
 } from '../components/teacher-home/teacherHomeModel';
 import {
-    useAiConnectionStatus,
+    usePlaceholderAiConnectionStatus,
     usePendingClassJoinRequests,
     useTeacherDeskOnlineTime,
     useTeacherRecentResults,
@@ -98,7 +98,8 @@ function TeacherHomeContent() {
     const drafts = useTeacherDrafts({ userId: user?.uid ?? '', enabled: Boolean(user?.uid), scope: 'thcs-writing' });
     const recentResults = useTeacherRecentResults(user?.uid ?? '', resultsRequest);
     const deskOnlineTime = useTeacherDeskOnlineTime(user?.uid ?? '', todayKey);
-    const aiConnection = useAiConnectionStatus(Boolean(user?.uid));
+    // PLACEHOLDER (#489 / BYO AI M1): Platform AI is currently always on by default; swap to owner-aware `useAIStatus()` once BYO AI merges.
+    const aiConnection = usePlaceholderAiConnectionStatus(Boolean(user?.uid));
     const pendingJoinRequests = usePendingClassJoinRequests(
         user?.uid ?? '',
         classes.status,

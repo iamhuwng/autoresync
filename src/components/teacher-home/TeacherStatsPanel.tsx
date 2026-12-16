@@ -2,12 +2,16 @@
  * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock + companion AI tick box.
  * Left dock adapted from TavrixUI `@tavrixui/agent-time-split` (recessed stone bezel, 36-tick
  * interactive precision strip, 4 click-through telemetry dials: Writing, Speaking, Homework +
- * submission %, and Students). Right companion tile displays live AI gateway connectivity as
- * a tactile checkable tick box wired to `ai-status.service.ts`.
+ * submission %, and Students).
+ *
+ * Right companion tile is a PLACEHOLDER until BYO AI M1 (#489 / `feat/byo-ai-m1`) merges:
+ * platform AI is currently always on by default, so this tile only reflects the global gateway
+ * ping from `ai-status.service.ts` and will be swapped to owner-aware BYO `accessState`
+ * (`active_byo` / `active_platform` / `locked` / `byo_error` / `maintenance`) + Settings deep-link.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TeacherHomeStats, TeacherStatsPeriod } from './teacherHomeModel';
-import type { AiConnectionState } from './useTeacherHomeData';
+import type { PlaceholderAiConnectionState } from './useTeacherHomeData';
 
 export interface TeacherStatsPanelProps {
     readonly stats: TeacherHomeStats;
@@ -17,7 +21,8 @@ export interface TeacherStatsPanelProps {
     readonly speakingStatus: 'loading' | 'ready' | 'error';
     readonly homeworkStatus: 'loading' | 'ready' | 'error';
     readonly classesStatus: 'loading' | 'ready' | 'error';
-    readonly aiConnection: AiConnectionState;
+    /** PLACEHOLDER until BYO AI M1 (#489) introduces owner-aware `useAIStatus()`. */
+    readonly aiConnection: PlaceholderAiConnectionState;
     readonly onOpenGrading: () => void;
     readonly onOpenSpeaking: () => void;
     readonly onOpenHomework: () => void;
@@ -152,7 +157,8 @@ function ClockStatIcon() {
     );
 }
 
-function AiTickGlyph({ status }: { readonly status: AiConnectionState['status'] }) {
+// PLACEHOLDER glyph set for current always-on platform AI; BYO AI M1 (#489) will add locked/byo_error states.
+function AiTickGlyph({ status }: { readonly status: PlaceholderAiConnectionState['status'] }) {
     if (status === 'connected') {
         return (
             <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -382,6 +388,7 @@ export function TeacherStatsPanel({
 
     const shortPeriodTag = period === 'week' ? 'wk' : 'mo';
 
+    // PLACEHOLDER copy for current always-on platform AI before BYO AI M1 (#489) lands.
     const aiTitle =
         aiConnection.status === 'connected'
             ? 'Connected'
@@ -393,7 +400,7 @@ export function TeacherStatsPanel({
 
     const aiSub =
         aiConnection.status === 'connected'
-            ? 'Gateway live'
+            ? 'Platform default'
             : aiConnection.status === 'offline'
                 ? aiConnection.cooldownSeconds
                     ? `Retry ${aiConnection.cooldownSeconds}s`
@@ -596,14 +603,16 @@ export function TeacherStatsPanel({
                 </div>
             </section>
 
-            {/* Tactile Companion AI Connection Tick Box */}
+            {/* PLACEHOLDER (#489 / BYO AI M1): Platform AI is always on by default today.
+                Replace with owner-aware `useAIStatus()` (`accessState`, `provider`, Settings -> External AI link) once BYO AI merges. */}
             <button
                 type="button"
                 className="tactile-ai-box"
+                data-placeholder="true"
                 data-status={aiConnection.status}
                 data-testid="stat-ai-status"
                 onClick={aiConnection.refresh}
-                title={aiConnection.reason ?? 'Click to re-check AI gateway connection'}
+                title={aiConnection.reason ?? 'Platform AI is currently on by default. Click to re-check gateway status.'}
                 aria-label={`AI status: ${aiTitle}, ${aiSub}. Click to refresh status.`}
             >
                 <span className="tactile-ai-eyebrow">AI STATUS</span>
