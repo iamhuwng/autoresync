@@ -6,8 +6,8 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 
 | Environment | Firebase Project | Hosting / URL | Purpose |
 |---|---|---|---|
-| **Production** | `temp-a1437` | `https://kahut1.web.app` | Live service — never target from feature branches or local dev |
-| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks |
+| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service — never target from feature branches or local dev; both origins serve the same Hosting site (record canonical synthetic probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
+| **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks (no hosted Spare site, no Spare `luyentap-release.json`, and no Spare `r2-backup-worker`) |
 | **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
 
 - **Localhost URL policy:** Always use `http://localhost:<port>/login` (never `127.0.0.1`). Teacher default is `5173`; student default is `5174`; `npm.cmd run dev -- --port auto` selects a free port in the whitelisted `5173–5182` CORS pool supported by `luyentap-qualification-upload-signer`.
@@ -16,8 +16,13 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 ## 2. Hosting, Workers & Rules Promotion Boundaries
 
 - **Production Hosting:** Publishes exclusively from protected `main` via manual dispatch of `.github/workflows/release-promotion-phase3.yml` (never deploy prod Hosting directly from a feature branch; hotfixes require `scripts/hotfix-prepare.mjs` + `--allow-non-main`).
-- **Cloudflare Workers:** Deploy exclusively via `npm.cmd run deploy:worker -- <service>` (`--list` shows all 8 production and 3 spare Workers).
-  - **`luyentap-notification-firestore-qa` is `deployable: false`** (external-DO public-entry proxy) — never overwrite via generic deploys.
+- **Cloudflare Workers:** Deploy exclusively via `npm.cmd run deploy:worker -- <service>` (`--list` shows all 8 deployable production and 3 registered spare Workers).
+  - **Reconciled Worker inventory (`scripts/deploy-worker.mjs` `WORKER_REGISTRY` + `cloudflare/` configs):**
+    - *Core student-journey production Workers (4):* `r2-backup-worker` (Production only), `r2-upload-signer`, `luyentap-book-pdf-prod` (`BOOK_HOMEWORK_ROUTES_ENABLED` & `BOOK_RUNTIME_ROUTES_ENABLED`), `luyentap-notification-command`.
+    - *Remaining deployable production Workers (4):* `luyentap-external-notifications`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `thcs-gemma`.
+    - *Non-deployable production proxy (1):* **`luyentap-notification-firestore-qa`** (`deployable: false`, external-DO public-entry proxy bound to Production `VITE_HOMEWORK_NOTIFICATION_URL`, `VITE_WRITING_NOTIFICATION_URL`, `VITE_HOMEWORK_RESULT_AUTHORITY_URL`, and `VITE_COURSE_ENROLLMENT_APPROVAL_URL` in `scripts/deploy-live.mjs`) — never overwrite via generic deploys and never send custom `X-Request-Id` HTTP headers to it.
+    - *Registered `workers_dev` spare Workers (3):* `luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`.
+    - *Unregistered `workers_dev: false` configs (2):* `luyentap-notification-command-spare` (`cloudflare/wrangler.notifications-spare.jsonc`) and `thcs-gemma-qualification` (`cloudflare/wrangler.thcs-gemma.jsonc` `env.qualification`).
   - **New Durable Object migrations** (`--apply-do-migration <tag>`) establish an irreversible `rollbackFloorVersionId`. Never roll a Worker back past its DO migration floor (for `thcs-gemma` `v1-ai-quota-ledger`, never restore pre-migration versions prior to `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run authenticated `POST /ai/keys/reconcile`).
   - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
 - **Firebase Rules & Indexes:** Deploy via `npm.cmd run deploy:rules -- --only <database|firestore:rules|firestore:indexes>` (enforces protected `origin/main` + zero-skip emulator suite + prior-state drift check + SHA-256 readback).

@@ -5,6 +5,8 @@ import { useAuth } from '../../hooks/useAuth';
 import * as firebaseAuth from 'firebase/auth';
 import * as firebaseDatabase from 'firebase/database';
 
+import * as auditService from '../../services/auditService';
+
 // Mock Firebase modules
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: vi.fn(),
@@ -20,7 +22,7 @@ vi.mock('firebase/auth', () => ({
 }));
 vi.mock('firebase/database');
 vi.mock('../../services/auditService', () => ({
-  logSecurityEvent: { login: vi.fn(), logout: vi.fn() },
+  logSecurityEvent: { login: vi.fn(), logout: vi.fn(), roleChange: vi.fn() },
 }));
 const mockFirebaseCore = vi.hoisted((): Record<string, unknown> => ({
   auth: {},
@@ -33,7 +35,7 @@ vi.mock('../../services/firebaseCore', () => mockFirebaseCore);
 
 // Test component to access auth context
 const TestComponent = () => {
-  const { user, profile, loading, login, loginWithEmail, loginWithStudentId, registerWithEmail, sendPasswordReset, setupStudentCredentials, completeGoogleRegistration, logout } = useAuth();
+  const { user, profile, loading, login, loginWithEmail, loginWithStudentId, registerWithEmail, sendPasswordReset, setupStudentCredentials, completeGoogleRegistration, logout, switchRole } = useAuth();
   
   return (
     <div>
@@ -48,6 +50,7 @@ const TestComponent = () => {
       <button onClick={() => sendPasswordReset('student@test.com')} data-testid="reset-btn">Reset password</button>
       <button onClick={() => setupStudentCredentials({ studentId: 'DIFFERENT-ID', password: 'password123', firstName: 'QA', familyName: 'Student' }).catch(() => {})} data-testid="setup-btn">Set up credentials</button>
       <button onClick={() => completeGoogleRegistration({ studentId: 'google-7', password: 'password123', firstName: 'Google', familyName: 'Student' }).catch(() => {})} data-testid="google-complete-btn">Complete Google registration</button>
+      <button onClick={() => switchRole('teacher')} data-testid="switch-role-teacher-btn">Switch role</button>
       <button onClick={logout} data-testid="logout-btn">Logout</button>
     </div>
   );
@@ -841,5 +844,120 @@ describe('AuthContext', () => {
     await act(async () => screen.getByTestId('register-btn').click());
     expect(mockFetch).toHaveBeenCalledWith('https://student-auth.example/auth/student/register', expect.any(Object));
     expect(mockSignInWithCustomToken).toHaveBeenCalledWith({}, 'reg-token');
+  });
+
+  it('logs login security audit without passing email for regular users', async () => {
+    const mockUser = {
+      uid: 'regular-student-uid',
+      emailVerified: true,
+      email: 'student@test.com',
+      displayName: 'Regular Student',
+      photoURL: null,
+    };
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: mockUser });
+    mockGet.mockResolvedValue({
+      exists: () => true,
+      val: () => ({ uid: mockUser.uid, email: mockUser.email, role: 'student', status: 'active' }),
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('ready'));
+
+    await act(async () => screen.getByTestId('email-login-btn').click());
+
+    await waitFor(() => {
+      expect(auditService.logSecurityEvent.login).toHaveBeenCalledTimes(1);
+    });
+    expect(auditService.logSecurityEvent.login).toHaveBeenCalledWith('regular-student-uid', 'student');
+    expect(vi.mocked(auditService.logSecurityEvent.login).mock.calls[0]).toHaveLength(2);
+  });
+
+  it('suppresses login and logout security audit events for synthetic probe accounts', async () => {
+    const probeUser = {
+      uid: 'synthetic-probe-uid',
+      emailVerified: true,
+      email: 'probe@synthetic.test',
+      displayName: 'Synthetic Probe',
+      photoURL: null,
+    };
+    const probeProfile = {
+      uid: probeUser.uid,
+      email: probeUser.email,
+      role: 'teacher',
+      status: 'active',
+      isSyntheticProbe: true,
+    };
+
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: probeUser });
+    mockGet.mockResolvedValue({
+      exists: () => true,
+      val: () => probeProfile,
+    });
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(probeUser);
+      return vi.fn();
+    });
+    mockOnValue.mockImplementation((_ref, callback) => {
+      callback({ exists: () => true, val: () => probeProfile });
+      return vi.fn();
+    });
+    mockSignOut.mockResolvedValue(undefined);
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('teacher'));
+
+    await act(async () => screen.getByTestId('email-login-btn').click());
+    await act(async () => screen.getByTestId('logout-btn').click());
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(auditService.logSecurityEvent.login).not.toHaveBeenCalled();
+    expect(auditService.logSecurityEvent.logout).not.toHaveBeenCalled();
+  });
+
+  it('passes a normalized SecurityAuthContext to logSecurityEvent.roleChange on switchRole', async () => {
+    const adminUser = {
+      uid: 'super-admin-uid',
+      emailVerified: true,
+      email: 'admin@school.test',
+      displayName: 'Super Admin',
+      photoURL: null,
+    };
+    const adminProfile = {
+      uid: adminUser.uid,
+      email: adminUser.email,
+      role: 'super_admin',
+      status: 'active',
+    };
+
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(adminUser);
+      return vi.fn();
+    });
+    mockOnValue.mockImplementation((_ref, callback) => {
+      callback({ exists: () => true, val: () => adminProfile });
+      return vi.fn();
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('super_admin'));
+
+    await act(async () => screen.getByTestId('switch-role-teacher-btn').click());
+
+    await waitFor(() => {
+      expect(auditService.logSecurityEvent.roleChange).toHaveBeenCalledTimes(1);
+    });
+    expect(auditService.logSecurityEvent.roleChange).toHaveBeenCalledWith(
+      {
+        userId: 'super-admin-uid',
+        userRole: 'teacher',
+        activeRole: 'teacher',
+        roles: ['super_admin', 'teacher', 'student'],
+        isActive: true,
+      },
+      'super-admin-uid',
+      'super_admin',
+      'teacher',
+    );
   });
 });

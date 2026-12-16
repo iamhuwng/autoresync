@@ -51,6 +51,7 @@ const CONFIG = {
         'src/__tests__/security/prd0058-media-asset-rules.emulator.test.ts',
         'src/__tests__/security/prd0062RetiredDataQuarantineFirebaseRules.emulator.test.ts',
         'src/__tests__/security/retired-material-rules.emulator.test.ts',
+        'src/__tests__/security/observabilityPhase0ARules.emulator.test.ts',
     ],
     requiredTestPaths: [
         'src/__tests__/security/prd0062RetiredDataQuarantineFirebaseRules.emulator.test.ts',

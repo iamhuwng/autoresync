@@ -1,19 +1,46 @@
-// @ts-nocheck
 /**
- * ReportingService - Core singleton for production error reporting and event tracking.
- * PRD-0037: Production Reporting & Observability System
+ * ReportingService - Core singleton for production error reporting.
+ * PRD-0037 / Phase 0A Privacy & Redaction Hardening
  *
  * The reporting system must never throw errors that affect the host application.
  */
 
+import type { Analytics } from 'firebase/analytics';
 import type { Auth, User } from 'firebase/auth';
 import type { Database } from 'firebase/database';
 import { resolveFeatureFromRoute, validateFeatureId } from '../config/featureRegistry';
-import { getBreadcrumbs } from '../hooks/useBreadcrumbs';
+import { getBreadcrumbs, type BreadcrumbEntry } from '../hooks/useBreadcrumbs';
+import {
+  parameterizeRoutePath,
+  redactBreadcrumbTarget,
+  redactTelemetryObject,
+  redactTelemetryString,
+} from './telemetryRedaction';
 
-interface QueuedEvent {
-  type: 'error' | 'event';
-  data: Record<string, unknown>;
+export const LEGACY_DIAGNOSTIC_STORAGE_KEY = 'diagnostic_logs';
+
+export const ALLOWED_ERROR_RECORD_KEYS = [
+  'id',
+  'timestamp',
+  'feature',
+  'severity',
+  'message',
+  'stack',
+  'page',
+  'userId',
+  'userRole',
+  'browser',
+  'screenSize',
+  'isBoundary',
+  'contextData',
+  'breadcrumbs',
+  'componentStack',
+  'duplicateCount',
+] as const;
+
+interface QueuedErrorEvent {
+  type: 'error';
+  data: ErrorRecord;
   databasePath?: string;
 }
 
@@ -26,14 +53,12 @@ interface ErrorRecord {
   stack: string;
   page: string;
   userId: string;
-  userName: string;
   userRole: string;
   browser: string;
   screenSize: string;
   isBoundary: boolean;
   contextData: Record<string, unknown>;
-  breadcrumbs: unknown[];
-  diagnosticUrl: string | null;
+  breadcrumbs: BreadcrumbEntry[];
   componentStack: string | null;
   duplicateCount: number;
 }
@@ -51,7 +76,6 @@ interface ReportingConfig {
 interface RateLimitEntry {
   count: number;
   firstId: string;
-  firstRtdbPath: string;
   resetTimer: ReturnType<typeof setTimeout>;
 }
 
@@ -63,6 +87,10 @@ async function loadReportingRuntime() {
     import('./firebase'),
   ]);
 
+  const analytics = 'analytics' in firebaseModule
+    ? ((firebaseModule as { analytics?: Analytics | null }).analytics ?? null)
+    : null;
+
   return {
     onAuthStateChanged: authModule.onAuthStateChanged,
     onValue: databaseModule.onValue,
@@ -71,7 +99,7 @@ async function loadReportingRuntime() {
     set: databaseModule.set,
     update: databaseModule.update,
     logEvent: analyticsModule.logEvent,
-    analytics: firebaseModule.analytics,
+    analytics,
   };
 }
 
@@ -111,6 +139,84 @@ const sanitizeFirebaseValue = (value: unknown): unknown => {
   return value;
 };
 
+const sanitizeBreadcrumbsForRecord = (entries: unknown): BreadcrumbEntry[] => {
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+
+  const sanitized: BreadcrumbEntry[] = [];
+  for (const raw of entries.slice(-10)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Partial<BreadcrumbEntry>;
+    const type: BreadcrumbEntry['type'] =
+      item.type === 'navigation' || item.type === 'click' || item.type === 'submit'
+        ? item.type
+        : 'click';
+
+    sanitized.push({
+      type,
+      target: redactBreadcrumbTarget(type, typeof item.target === 'string' ? item.target : ''),
+      timestamp: typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Date.now(),
+      timeSincePageLoad:
+        typeof item.timeSincePageLoad === 'number' && Number.isFinite(item.timeSincePageLoad)
+          ? Math.max(0, item.timeSincePageLoad)
+          : 0,
+    });
+  }
+
+  return sanitized;
+};
+
+const buildAllowlistedErrorRecord = (
+  record: ErrorRecord,
+  knownNames: ReadonlyArray<string | null | undefined>,
+): ErrorRecord => {
+  const redactionOpts = { knownNames };
+  const safeSeverity: ErrorRecord['severity'] =
+    record.severity === 'crash' || record.severity === 'error' || record.severity === 'warning'
+      ? record.severity
+      : 'error';
+
+  const safeComponentStack =
+    typeof record.componentStack === 'string' && record.componentStack.length > 0
+      ? redactTelemetryString(record.componentStack, { ...redactionOpts, maxLength: 8000 })
+      : null;
+
+  return {
+    id: String(record.id || '').slice(0, 128),
+    timestamp: Number.isFinite(record.timestamp) ? record.timestamp : Date.now(),
+    feature: redactTelemetryString(String(record.feature || 'unregistered'), {
+      ...redactionOpts,
+      maxLength: 100,
+    }) || 'unregistered',
+    severity: safeSeverity,
+    message: redactTelemetryString(String(record.message || 'Unknown error'), {
+      ...redactionOpts,
+      maxLength: 1000,
+    }) || 'Unknown error',
+    stack: redactTelemetryString(String(record.stack || ''), {
+      ...redactionOpts,
+      maxLength: 8000,
+    }),
+    page: parameterizeRoutePath(String(record.page || '/'), 300),
+    userId: String(record.userId || 'pre-auth').slice(0, 128),
+    userRole: String(record.userRole || 'unknown').slice(0, 40),
+    browser: redactTelemetryString(String(record.browser || 'unknown'), {
+      ...redactionOpts,
+      maxLength: 120,
+    }),
+    screenSize: String(record.screenSize || 'unknown').slice(0, 40),
+    isBoundary: Boolean(record.isBoundary),
+    contextData: redactTelemetryObject(record.contextData, redactionOpts),
+    breadcrumbs: sanitizeBreadcrumbsForRecord(record.breadcrumbs),
+    componentStack: safeComponentStack,
+    duplicateCount:
+      Number.isSafeInteger(record.duplicateCount) && record.duplicateCount >= 1
+        ? record.duplicateCount
+        : 1,
+  };
+};
+
 export class ReportingService {
   private static instance: ReportingService;
 
@@ -127,19 +233,12 @@ export class ReportingService {
   private authUnsubscribe: (() => void) | null = null;
   private roleUnsubscribe: (() => void) | null = null;
   private modeUnsubscribe: (() => void) | null = null;
-  private categoriesUnsubscribe: (() => void) | null = null;
   private beforeUnloadHandler: (() => void) | null = null;
 
-  private eventQueue: QueuedEvent[] = [];
+  private eventQueue: QueuedErrorEvent[] = [];
   private _flushIntervalId: ReturnType<typeof setInterval> | null = null;
 
-  private currentMode: 'full' | 'errors-only' | 'off' = 'full';
-  private categories: ReportingConfig['categories'] = {
-    errors: true,
-    events: true,
-    performance: true,
-    diagnostics: true,
-  };
+  private currentMode: 'full' | 'errors-only' | 'off' = 'errors-only';
 
   private circuitState: 'closed' | 'open' | 'half-open' = 'closed';
   private failureCount = 0;
@@ -147,12 +246,10 @@ export class ReportingService {
   private static readonly CIRCUIT_COOLDOWN_MS = 5 * 60 * 1000;
 
   private rateLimitMap: Map<string, RateLimitEntry> = new Map();
-  private persistedErrorPaths: Set<string> = new Set();
 
   private sessionEventCount = 0;
   private static readonly SESSION_QUOTA = 500;
   private quotaWarned = false;
-  private canarySent = false;
 
   private constructor() {}
 
@@ -183,57 +280,56 @@ export class ReportingService {
     return this.runtimePromise;
   }
 
-  private findQueuedErrorEvent(errorId: string): QueuedEvent | undefined {
-    return this.eventQueue.find(
-      (event) => event.type === 'error' && event.data.id === errorId
-    );
+  private getKnownUserNames(): string[] {
+    const displayName = this.currentUser?.displayName?.trim();
+    return displayName ? [displayName] : [];
+  }
+
+  private getAuthenticatedUid(): string | null {
+    if (this.currentUserRole === 'guest') {
+      return null;
+    }
+    if (this.auth !== null) {
+      if (!this.currentUser || !this.auth.currentUser) {
+        return null;
+      }
+      const uid = this.currentUser.uid || this.auth.currentUser.uid;
+      return uid && uid !== 'guest' ? uid : null;
+    }
+    const uid = this.currentUser?.uid || null;
+    return uid && uid !== 'guest' ? uid : null;
   }
 
   private hasAuthenticatedRtdbSession(): boolean {
-    if (this.currentUserRole === 'guest') {
-      return false;
+    return this.getAuthenticatedUid() !== null;
+  }
+
+  private findQueuedErrorEvent(errorId: string): QueuedErrorEvent | undefined {
+    return this.eventQueue.find(
+      (event) => event.type === 'error' && event.data.id === errorId,
+    );
+  }
+
+  private patchQueuedErrorDuplicateCount(errorId: string, duplicateCount: number): void {
+    const pendingEvent = this.findQueuedErrorEvent(errorId);
+    if (pendingEvent) {
+      pendingEvent.data.duplicateCount = duplicateCount;
     }
-    if (this.auth !== null) {
-      return Boolean(this.currentUser && this.auth.currentUser);
-    }
-    if (this.isInitialized) {
-      return Boolean(this.currentUser);
-    }
-    return true;
   }
 
   private detachConfigListeners(): void {
     this.modeUnsubscribe?.();
     this.modeUnsubscribe = null;
-    this.categoriesUnsubscribe?.();
-    this.categoriesUnsubscribe = null;
   }
 
-  private syncErrorRecord(
-    errorId: string,
-    recordPath: string | undefined,
-    patch: Partial<ErrorRecord>
-  ): void {
-    const pendingEvent = this.findQueuedErrorEvent(errorId);
-
-    if (pendingEvent) {
-      Object.assign(pendingEvent.data, patch);
-      return;
+  private clearLegacyDiagnosticStorage(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(LEGACY_DIAGNOSTIC_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage restrictions (e.g. private browsing / quota restrictions)
     }
-
-    if (
-      !this.runtime
-      || !this.database
-      || !recordPath
-      || !this.persistedErrorPaths.has(recordPath)
-      || !this.hasAuthenticatedRtdbSession()
-    ) {
-      return;
-    }
-
-    this.runtime.update(this.runtime.ref(this.database, recordPath), patch).catch((error) => {
-      console.warn('[ReportingService] Error record update failed:', error);
-    });
   }
 
   initCore(): void {
@@ -242,6 +338,7 @@ export class ReportingService {
         return;
       }
 
+      this.clearLegacyDiagnosticStorage();
       this.setupGlobalErrorHandlers();
 
       if (typeof window !== 'undefined') {
@@ -297,7 +394,7 @@ export class ReportingService {
           },
           () => {
             this.currentUserRole = 'unknown';
-          }
+          },
         );
 
         const modeRef = runtime.ref(database, '/reports/config/mode');
@@ -311,26 +408,13 @@ export class ReportingService {
               if (value === 'off' && previousMode !== 'off') {
                 this.eventQueue = [];
               }
+            } else {
+              this.currentMode = 'errors-only';
             }
           },
-          () => {}
-        );
-
-        const categoriesRef = runtime.ref(database, '/reports/config/categories');
-        this.categoriesUnsubscribe = runtime.onValue(
-          categoriesRef,
-          (snapshot) => {
-            const value = snapshot.val();
-            if (value && typeof value === 'object') {
-              this.categories = {
-                errors: value.errors !== false,
-                events: value.events !== false,
-                performance: value.performance !== false,
-                diagnostics: value.diagnostics !== false,
-              };
-            }
+          () => {
+            this.currentMode = 'errors-only';
           },
-          () => {}
         );
       };
 
@@ -343,15 +427,10 @@ export class ReportingService {
 
           if (user) {
             attachAuthenticatedListeners(user);
-
-            if (!this.canarySent) {
-              this.canarySent = true;
-              void this.sendCanaryEvent();
-            }
-
             this.flush();
           } else {
             this.currentUserRole = 'unknown';
+            this.currentMode = 'errors-only';
           }
         } catch (e) {
           console.warn('[ReportingService] Auth state handler error:', e);
@@ -376,6 +455,8 @@ export class ReportingService {
 
   private setupGlobalErrorHandlers(): void {
     try {
+      if (typeof window === 'undefined') return;
+
       const previousOnError = window.onerror;
       window.onerror = (message, source, lineno, colno, error) => {
         try {
@@ -403,7 +484,7 @@ export class ReportingService {
         } catch (handlerError) {
           console.warn(
             '[ReportingService] unhandledrejection handler error:',
-            handlerError
+            handlerError,
           );
         }
       });
@@ -412,46 +493,29 @@ export class ReportingService {
     }
   }
 
-  private async sendCanaryEvent(): Promise<void> {
-    try {
-      if (!this.runtime || !this.database || !this.hasAuthenticatedRtdbSession()) return;
-
-      const todayDate = new Date().toISOString().split('T')[0];
-      const canaryRef = this.runtime.ref(
-        this.database,
-        `/reports/events/${todayDate}/canary_${Date.now()}`
-      );
-
-      await this.runtime.set(canaryRef, {
-        type: 'canary',
-        timestamp: Date.now(),
-        message: 'Reporting pipeline active',
-      });
-
-      console.log('[ReportingService] Pipeline verified');
-    } catch (e) {
-      console.warn('[ReportingService] Canary failed - pipeline not operational:', e);
-      this.circuitState = 'open';
-      this.circuitOpenedAt = Date.now();
-    }
-  }
-
   reportError(error: Error, context?: Record<string, unknown>): void {
     try {
       if (this.currentMode === 'off') return;
-      if (!this.categories.errors) return;
 
       const userId = this.currentUser?.uid || 'pre-auth';
-      if (userId === 'guest') {
+      if (userId === 'guest' || this.currentUserRole === 'guest') {
         console.warn('[ReportingService] Skipping error report for guest user');
         return;
       }
 
-      const contextData = this.extractContextData(context);
+      const rawPathname = typeof window === 'undefined' ? '/' : window.location.pathname;
+      const parameterizedPage = parameterizeRoutePath(rawPathname, 300);
+      const knownNames = this.getKnownUserNames();
+      const contextData = this.extractContextData(context, knownNames);
       const severity: 'crash' | 'error' | 'warning' =
         context?.isBoundary ? 'crash' : 'error';
 
-      const signature = `${error.message}::${window.location.pathname}`;
+      const redactedMessage = redactTelemetryString(error.message || 'Unknown error', {
+        knownNames,
+        maxLength: 1000,
+      });
+
+      const signature = `${redactedMessage}::${parameterizedPage}`;
       const rateLimitEntry = this.rateLimitMap.get(signature);
 
       const errorId =
@@ -473,33 +537,36 @@ export class ReportingService {
       if (rateLimitEntry) {
         rateLimitEntry.count += 1;
         if (rateLimitEntry.count >= 5) {
-          this.syncErrorRecord(rateLimitEntry.firstId, rateLimitEntry.firstRtdbPath, {
-            duplicateCount: rateLimitEntry.count,
-          });
+          this.patchQueuedErrorDuplicateCount(rateLimitEntry.firstId, rateLimitEntry.count);
           return;
         }
       }
 
-      const errorRecord: ErrorRecord = {
-        id: errorId,
-        timestamp: Date.now(),
-        feature: resolveFeatureFromRoute(window.location.pathname) || 'unregistered',
-        severity,
-        message: (error.message || 'Unknown error').substring(0, 500),
-        stack: (error.stack || '').substring(0, 2000),
-        page: window.location.pathname,
-        userId,
-        userName: this.currentUser?.displayName || 'Pre-authentication',
-        userRole: this.currentUserRole,
-        browser: navigator.userAgent.substring(0, 200),
-        screenSize: `${window.innerWidth}x${window.innerHeight}`,
-        isBoundary: Boolean(context?.isBoundary),
-        contextData,
-        breadcrumbs: getBreadcrumbs(),
-        diagnosticUrl: null,
-        componentStack: (context?.componentStack as string) || null,
-        duplicateCount: 1,
-      };
+      const errorRecord = buildAllowlistedErrorRecord(
+        {
+          id: errorId,
+          timestamp: Date.now(),
+          feature: resolveFeatureFromRoute(rawPathname) || 'unregistered',
+          severity,
+          message: redactedMessage,
+          stack: error.stack || '',
+          page: parameterizedPage,
+          userId,
+          userRole: this.currentUserRole,
+          browser: typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent,
+          screenSize:
+            typeof window === 'undefined'
+              ? 'unknown'
+              : `${window.innerWidth}x${window.innerHeight}`,
+          isBoundary: Boolean(context?.isBoundary),
+          contextData,
+          breadcrumbs: getBreadcrumbs(),
+          componentStack:
+            typeof context?.componentStack === 'string' ? context.componentStack : null,
+          duplicateCount: 1,
+        },
+        knownNames,
+      );
 
       if (!rateLimitEntry) {
         const resetTimer = setTimeout(() => {
@@ -509,20 +576,15 @@ export class ReportingService {
         this.rateLimitMap.set(signature, {
           count: 1,
           firstId: errorId,
-          firstRtdbPath: errorRecordPath || '',
           resetTimer,
         });
       }
 
       this.enqueue({
         type: 'error',
-        data: errorRecord as unknown as Record<string, unknown>,
+        data: errorRecord,
         databasePath: errorRecordPath,
       });
-
-      if (severity === 'crash' || severity === 'error') {
-        this.uploadDiagnosticBundle(errorRecord, errorRecordPath);
-      }
     } catch (e) {
       console.warn('[ReportingService] reportError internal error:', e);
     }
@@ -530,50 +592,56 @@ export class ReportingService {
 
   reportNotificationFailure(input: NotificationFailureReport): void {
     try {
-      if (this.currentMode === 'off' || !this.categories.errors) return;
+      if (this.currentMode === 'off') return;
       const userId = this.currentUser?.uid || 'pre-auth';
-      if (userId === 'guest') return;
+      if (userId === 'guest' || this.currentUserRole === 'guest') return;
 
-      const feature = String(input.feature).slice(0, 80);
-      const action = String(input.action).slice(0, 80);
+      const knownNames = this.getKnownUserNames();
+      const feature = redactTelemetryString(String(input.feature), { knownNames, maxLength: 80 });
+      const action = redactTelemetryString(String(input.action), { knownNames, maxLength: 80 });
       const code = String(input.code || 'notification_delivery_failed')
-        .replace(/[^A-Za-z0-9_.:-]/gu, '_').slice(0, 80);
+        .replace(/[^A-Za-z0-9_.:-]/gu, '_')
+        .slice(0, 80);
       const message = `notification_failure:${feature}:${action}:${code}`;
-      const pathname = typeof window === 'undefined' ? '/unknown' : window.location.pathname;
-      const signature = `${message}::${pathname}`;
+      const rawPathname = typeof window === 'undefined' ? '/unknown' : window.location.pathname;
+      const parameterizedPage = parameterizeRoutePath(rawPathname, 300);
+      const signature = `${message}::${parameterizedPage}`;
       const existing = this.rateLimitMap.get(signature);
       if (existing) {
         existing.count += 1;
         if (existing.count >= 5) {
-          this.syncErrorRecord(existing.firstId, existing.firstRtdbPath, {
-            duplicateCount: existing.count,
-          });
+          this.patchQueuedErrorDuplicateCount(existing.firstId, existing.count);
           return;
         }
       }
 
-      const count = (value: number): number => Number.isSafeInteger(value) && value >= 0
-        ? Math.min(value, 1_000_000)
-        : 0;
-      const contextData = {
-        eventId: String(input.eventId).slice(0, 220),
-        action,
-        route: input.route,
-        status: input.status,
-        code,
-        occurredAt: Number.isSafeInteger(input.occurredAt) ? input.occurredAt : 0,
-        attemptedAt: Number.isSafeInteger(input.attemptedAt) ? input.attemptedAt : Date.now(),
-        recipientCount: count(input.recipientCount),
-        delivered: count(input.delivered),
-        failed: count(input.failed),
-        unknown: count(input.unknown),
-        unattempted: count(input.unattempted),
-      };
+      const count = (value: number): number =>
+        Number.isSafeInteger(value) && value >= 0 ? Math.min(value, 1_000_000) : 0;
+
+      const contextData = redactTelemetryObject(
+        {
+          eventId: String(input.eventId).slice(0, 220),
+          action,
+          route: input.route,
+          status: input.status,
+          code,
+          occurredAt: Number.isSafeInteger(input.occurredAt) ? input.occurredAt : 0,
+          attemptedAt: Number.isSafeInteger(input.attemptedAt) ? input.attemptedAt : Date.now(),
+          recipientCount: count(input.recipientCount),
+          delivered: count(input.delivered),
+          failed: count(input.failed),
+          unknown: count(input.unknown),
+          unattempted: count(input.unattempted),
+        },
+        { knownNames },
+      );
+
       if (new TextEncoder().encode(JSON.stringify(contextData)).byteLength > 1024) return;
 
-      const errorId = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : Date.now().toString(36) + Math.random().toString(36).substring(2);
+      const errorId =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : Date.now().toString(36) + Math.random().toString(36).substring(2);
       const todayDate = new Date().toISOString().split('T')[0];
       const pathPrefix = `/reports/errors/${todayDate}`;
       let errorRecordPath: string | undefined;
@@ -586,34 +654,38 @@ export class ReportingService {
         this.rateLimitMap.set(signature, {
           count: 1,
           firstId: errorId,
-          firstRtdbPath: errorRecordPath || '',
           resetTimer: setTimeout(() => this.rateLimitMap.delete(signature), 60000),
         });
       }
 
-      const errorRecord: ErrorRecord = {
-        id: errorId,
-        timestamp: Date.now(),
-        feature,
-        severity: 'warning',
-        message: message.slice(0, 500),
-        stack: '',
-        page: pathname,
-        userId,
-        userName: this.currentUser?.displayName || 'Pre-authentication',
-        userRole: this.currentUserRole,
-        browser: typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent.substring(0, 200),
-        screenSize: typeof window === 'undefined' ? 'unknown' : `${window.innerWidth}x${window.innerHeight}`,
-        isBoundary: false,
-        contextData,
-        breadcrumbs: [],
-        diagnosticUrl: null,
-        componentStack: null,
-        duplicateCount: 1,
-      };
+      const errorRecord = buildAllowlistedErrorRecord(
+        {
+          id: errorId,
+          timestamp: Date.now(),
+          feature,
+          severity: 'warning',
+          message: message.slice(0, 1000),
+          stack: '',
+          page: parameterizedPage,
+          userId,
+          userRole: this.currentUserRole,
+          browser: typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent,
+          screenSize:
+            typeof window === 'undefined'
+              ? 'unknown'
+              : `${window.innerWidth}x${window.innerHeight}`,
+          isBoundary: false,
+          contextData,
+          breadcrumbs: [],
+          componentStack: null,
+          duplicateCount: 1,
+        },
+        knownNames,
+      );
+
       this.enqueue({
         type: 'error',
-        data: errorRecord as unknown as Record<string, unknown>,
+        data: errorRecord,
         databasePath: errorRecordPath,
       });
     } catch (e) {
@@ -621,59 +693,33 @@ export class ReportingService {
     }
   }
 
+  /**
+   * Browser action events are intentionally not queued or written to RTDB `/reports/events`.
+   * Preserved as a safe no-op boundary for existing callers while validating feature IDs in dev.
+   */
   trackAction(
     feature: string,
-    action: string,
-    metadata?: Record<string, unknown>
+    _action: string,
+    _metadata?: Record<string, unknown>,
   ): void {
     try {
-      if (this.currentMode !== 'full') return;
-      if (!this.categories.events) return;
-
       if (import.meta.env.DEV && feature !== 'unregistered') {
         validateFeatureId(feature);
       }
-
-      this.enqueue({
-        type: 'event',
-        data: {
-          type: 'action',
-          feature,
-          action,
-          metadata: metadata || {},
-          timestamp: Date.now(),
-          page: window.location.pathname,
-          userId: this.currentUser?.uid || 'pre-auth',
-          userName: this.currentUser?.displayName || 'Pre-authentication',
-          userRole: this.currentUserRole,
-        },
-      });
     } catch (e) {
       console.warn('[ReportingService] trackAction internal error:', e);
     }
   }
 
-  trackPageView(feature: string, page: string): void {
+  /**
+   * Browser page views are intentionally not queued or written to RTDB `/reports/events`.
+   * Navigation breadcrumbs remain in-memory only via `useBreadcrumbs`.
+   */
+  trackPageView(feature: string, _page: string): void {
     try {
-      if (this.currentMode !== 'full') return;
-      if (!this.categories.events) return;
-
       if (import.meta.env.DEV && feature !== 'unregistered') {
         validateFeatureId(feature);
       }
-
-      this.enqueue({
-        type: 'event',
-        data: {
-          type: 'pageView',
-          feature,
-          page,
-          timestamp: Date.now(),
-          userId: this.currentUser?.uid || 'pre-auth',
-          userName: this.currentUser?.displayName || 'Pre-authentication',
-          userRole: this.currentUserRole,
-        },
-      });
     } catch (e) {
       console.warn('[ReportingService] trackPageView internal error:', e);
     }
@@ -683,17 +729,22 @@ export class ReportingService {
     try {
       return {
         mode: this.currentMode,
-        categories: { ...this.categories },
+        categories: {
+          errors: this.currentMode !== 'off',
+          events: false,
+          performance: false,
+          diagnostics: false,
+        },
       };
     } catch (e) {
       console.warn('[ReportingService] getConfig internal error:', e);
       return {
-        mode: 'full',
+        mode: 'errors-only',
         categories: {
           errors: true,
-          events: true,
-          performance: true,
-          diagnostics: true,
+          events: false,
+          performance: false,
+          diagnostics: false,
         },
       };
     }
@@ -714,26 +765,22 @@ export class ReportingService {
     }
   }
 
-  private enqueue(event: QueuedEvent): void {
+  private enqueue(event: QueuedErrorEvent): void {
     try {
       this.sessionEventCount += 1;
 
       if (this.sessionEventCount > ReportingService.SESSION_QUOTA) {
-        if (event.type !== 'error') {
-          if (!this.quotaWarned) {
-            console.warn(
-              '[ReportingService] Session quota reached (500 events) - only errors will be reported'
-            );
-            this.quotaWarned = true;
-          }
-          return;
+        if (!this.quotaWarned) {
+          console.warn(
+            '[ReportingService] Session quota reached (500 events) - continuing error reporting only',
+          );
+          this.quotaWarned = true;
         }
       }
 
       this.eventQueue.push(event);
       if (this.eventQueue.length > 100) {
-        const dropIndex = this.eventQueue.findIndex((queued) => queued.type !== 'error');
-        this.eventQueue.splice(dropIndex >= 0 ? dropIndex : 0, 1);
+        this.eventQueue.shift();
       }
 
       if (this.eventQueue.length >= 10) {
@@ -761,7 +808,15 @@ export class ReportingService {
         return;
       }
 
-      if (!this.hasAuthenticatedRtdbSession()) {
+      const authenticatedUid = this.getAuthenticatedUid();
+      if (!authenticatedUid) {
+        // Drop any pre-auth / unauthenticated error records so they cannot reject an atomic batch.
+        this.eventQueue = this.eventQueue.filter(
+          (event) =>
+            event.type === 'error'
+            && Boolean(event.data.userId)
+            && event.data.userId !== 'pre-auth',
+        );
         return;
       }
 
@@ -779,16 +834,27 @@ export class ReportingService {
       }
 
       const todayDate = new Date().toISOString().split('T')[0];
+      const knownNames = this.getKnownUserNames();
       const updates: Record<string, unknown> = {};
+      const flushedEvents: QueuedErrorEvent[] = [];
 
       for (const event of events) {
-        const pathPrefix =
-          event.type === 'error'
-            ? `/reports/errors/${todayDate}`
-            : `/reports/events/${todayDate}`;
+        // Never write anything other than /reports/errors/*
+        if (event.type !== 'error') {
+          continue;
+        }
 
+        const record = event.data;
+        if (!record.userId || record.userId === 'pre-auth') {
+          record.userId = authenticatedUid;
+        } else if (record.userId !== authenticatedUid) {
+          // Drop stale records owned by a different UID so atomic update satisfies userId === auth.uid
+          continue;
+        }
+
+        const pathPrefix = `/reports/errors/${todayDate}`;
         let databasePath = event.databasePath;
-        if (!databasePath) {
+        if (!databasePath || !databasePath.startsWith('/reports/errors/')) {
           const pushKey = this.runtime.push(this.runtime.ref(this.database, pathPrefix)).key;
           if (!pushKey) {
             continue;
@@ -797,26 +863,22 @@ export class ReportingService {
           event.databasePath = databasePath;
         }
 
-        updates[databasePath] = sanitizeFirebaseValue(event.data);
+        const sanitizedRecord = buildAllowlistedErrorRecord(record, knownNames);
+        updates[databasePath] = sanitizeFirebaseValue(sanitizedRecord);
+        flushedEvents.push({ ...event, data: sanitizedRecord });
       }
 
       if (Object.keys(updates).length === 0) return;
 
       this.runtime.update(this.runtime.ref(this.database), updates)
         .then(() => {
-          for (const event of events) {
-            if (event.type === 'error' && event.databasePath) {
-              this.persistedErrorPaths.add(event.databasePath);
-            }
-          }
-
           if (this.circuitState === 'half-open') {
             this.circuitState = 'closed';
             this.failureCount = 0;
             console.log('[ReportingService] Circuit breaker CLOSED - writes resumed');
           }
 
-          this.sendAnalyticsEvents(events);
+          this.sendAnalyticsEvents(flushedEvents);
         })
         .catch((err: unknown) => {
           console.warn('[ReportingService] RTDB flush failed:', err);
@@ -829,18 +891,18 @@ export class ReportingService {
             this.circuitState = 'open';
             this.circuitOpenedAt = Date.now();
             console.warn(
-              '[ReportingService] Circuit breaker OPEN - pausing for 5 minutes'
+              '[ReportingService] Circuit breaker OPEN - pausing for 5 minutes',
             );
           }
 
-          this.sendAnalyticsOnly(events);
+          this.sendAnalyticsOnly(flushedEvents);
         });
     } catch (e) {
       console.warn('[ReportingService] flush internal error:', e);
     }
   }
 
-  private sendAnalyticsEvents(events: QueuedEvent[]): void {
+  private sendAnalyticsEvents(events: QueuedErrorEvent[]): void {
     try {
       if (this.currentMode === 'off' || !this.runtime?.analytics) return;
 
@@ -852,16 +914,6 @@ export class ReportingService {
               severity: String(event.data.severity || ''),
               error_code: String(event.data.message || '').substring(0, 40),
             });
-          } else if (event.data.type === 'pageView') {
-            this.runtime.logEvent(this.runtime.analytics, 'screen_view', {
-              firebase_screen: String(event.data.page || ''),
-              firebase_screen_class: String(event.data.feature || ''),
-            });
-          } else if (event.data.type === 'action') {
-            this.runtime.logEvent(this.runtime.analytics, 'feature_used', {
-              feature: String(event.data.feature || ''),
-              action: String(event.data.action || ''),
-            });
           }
         } catch {
           // Analytics failures should never block anything.
@@ -872,7 +924,7 @@ export class ReportingService {
     }
   }
 
-  private sendAnalyticsOnly(events: QueuedEvent[]): void {
+  private sendAnalyticsOnly(events: QueuedErrorEvent[]): void {
     try {
       if (events.length > 0) {
         this.sendAnalyticsEvents(events);
@@ -883,10 +935,11 @@ export class ReportingService {
   }
 
   private extractContextData(
-    userContext?: Record<string, unknown>
+    userContext: Record<string, unknown> | undefined,
+    knownNames: ReadonlyArray<string | null | undefined>,
   ): Record<string, unknown> {
     try {
-      const pathname = window.location.pathname;
+      const pathname = typeof window === 'undefined' ? '/' : window.location.pathname;
       const urlParams: Record<string, string> = {};
 
       const paramPatterns: [RegExp, string][] = [
@@ -908,95 +961,18 @@ export class ReportingService {
         }
       }
 
-      const searchParams: Record<string, string> = {};
-      const search = new URLSearchParams(window.location.search);
-      search.forEach((value, key) => {
-        searchParams[key] = value;
-      });
-
-      return {
+      const rawContext: Record<string, unknown> = {
         ...urlParams,
         ...(userContext || {}),
-        routeParams: { ...urlParams },
-        searchParams,
       };
-    } catch {
-      return { ...(userContext || {}) };
-    }
-  }
 
-  private uploadDiagnosticBundle(
-    errorRecord: ErrorRecord,
-    recordPath?: string
-  ): void {
-    try {
-      if (!this.categories.diagnostics) return;
-
-      const workerUrl = import.meta.env.VITE_BACKUP_WORKER_URL;
-      const diagnosticToken = import.meta.env.VITE_DIAGNOSTIC_TOKEN;
-
-      if (!workerUrl || !diagnosticToken) {
-        if (import.meta.env.DEV) {
-          console.warn(
-            '[ReportingService] Diagnostic upload skipped - missing VITE_BACKUP_WORKER_URL or VITE_DIAGNOSTIC_TOKEN'
-          );
-        }
-        return;
+      if (Object.keys(urlParams).length > 0) {
+        rawContext.routeParams = { ...urlParams };
       }
 
-      void import('../utils/diagnosticLogger')
-        .then(({ getDiagnosticLogger }) => getDiagnosticLogger()?.getLogs() || [])
-        .catch(() => [])
-        .then(async (diagnosticLogs) => {
-          const bundle = {
-            errorId: errorRecord.id,
-            timestamp: errorRecord.timestamp,
-            error: {
-              message: errorRecord.message,
-              stack: errorRecord.stack,
-              componentStack: errorRecord.componentStack,
-            },
-            user: {
-              id: errorRecord.userId,
-              name: errorRecord.userName,
-              role: errorRecord.userRole,
-            },
-            environment: {
-              browser: errorRecord.browser,
-              screenSize: errorRecord.screenSize,
-              page: errorRecord.page,
-              buildVersion: import.meta.env.VITE_BUILD_VERSION || 'unknown',
-            },
-            breadcrumbs: errorRecord.breadcrumbs,
-            diagnosticLogs,
-          };
-
-          const response = await fetch(`${workerUrl}/api/diagnostic`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${diagnosticToken}`,
-            },
-            body: JSON.stringify(bundle),
-          });
-
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-          }
-
-          const result = await response.json();
-          return typeof result.url === 'string' ? result.url : null;
-        })
-        .then((diagnosticUrl) => {
-          if (diagnosticUrl) {
-            this.syncErrorRecord(errorRecord.id, recordPath, { diagnosticUrl });
-          }
-        })
-        .catch((e: unknown) => {
-          console.warn('[ReportingService] Diagnostic upload failed:', e);
-        });
-    } catch (e) {
-      console.warn('[ReportingService] uploadDiagnosticBundle error:', e);
+      return redactTelemetryObject(rawContext, { knownNames });
+    } catch {
+      return redactTelemetryObject(userContext || {}, { knownNames });
     }
   }
 }

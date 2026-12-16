@@ -425,7 +425,9 @@ export function AuthProvider({ children }) {
       void ensureStudentIdIfMissing(authUser, loginSession);
     }
 
-    logSecurityEventAsync('login', authUser.uid, userData.role || 'student', authUser.email || userData.email);
+    if (userData?.isSyntheticProbe !== true) {
+      logSecurityEventAsync('login', authUser.uid, userData.role || 'student');
+    }
     return result;
   }, [ensureStudentIdIfMissing]);
 
@@ -568,7 +570,7 @@ export function AuthProvider({ children }) {
       activeAuthUidRef.current = null;
 
       // Log logout event before signing out (Task 6.9)
-      if (user?.uid && profile?.role) {
+      if (user?.uid && profile?.role && profile?.isSyntheticProbe !== true) {
         logSecurityEventAsync('logout', user.uid, profile.role, 'manual');
       }
 
@@ -629,6 +631,22 @@ export function AuthProvider({ children }) {
   }, [profile]);
 
   /**
+   * Get the effective role (Task 7.0)
+   * Returns activeRole if set and valid, otherwise falls back to profile.role
+   */
+  const getEffectiveRole = useCallback(() => {
+    if (!profile) return null;
+
+    // If activeRole is set and is valid for this user, use it
+    if (activeRole && getAvailableRoles().includes(activeRole)) {
+      return activeRole;
+    }
+
+    // Fall back to primary role
+    return profile.role;
+  }, [profile, activeRole, getAvailableRoles]);
+
+  /**
    * Switch to a different role (Task 7.3)
    * Only allowed if the role is in the user's available roles list
    */
@@ -644,6 +662,8 @@ export function AuthProvider({ children }) {
       throw new Error(`Role '${newRole}' is not available for this user`);
     }
 
+    const previousRole = getEffectiveRole();
+
     // Task 7.4: Store in sessionStorage for persistence
     try {
       sessionStorage.setItem('kahoot_active_role', newRole);
@@ -654,33 +674,24 @@ export function AuthProvider({ children }) {
 
     setActiveRoleState(newRole);
 
-    // Task 7.9: Log role switch event
+    // Task 7.9: Log role switch event with normalized SecurityAuthContext
+    const actorUserId = user?.uid || profile.uid;
     logSecurityEventAsync(
       'roleChange',
-      { uid: profile.uid, role: getEffectiveRole() },
-      profile.uid,
-      getEffectiveRole(),
+      {
+        userId: actorUserId,
+        userRole: newRole,
+        activeRole: newRole,
+        roles: availableRoles,
+        isActive: profile.status === 'active',
+      },
+      actorUserId,
+      previousRole,
       newRole
     );
 
-    console.log(`[Security] User switched role from ${getEffectiveRole()} to ${newRole}`);
-  }, [profile, getAvailableRoles]);
-
-  /**
-   * Get the effective role (Task 7.0)
-   * Returns activeRole if set and valid, otherwise falls back to profile.role
-   */
-  const getEffectiveRole = useCallback(() => {
-    if (!profile) return null;
-
-    // If activeRole is set and is valid for this user, use it
-    if (activeRole && getAvailableRoles().includes(activeRole)) {
-      return activeRole;
-    }
-
-    // Fall back to primary role
-    return profile.role;
-  }, [profile, activeRole, getAvailableRoles]);
+    console.log(`[Security] User switched role from ${previousRole} to ${newRole}`);
+  }, [profile, user, getAvailableRoles, getEffectiveRole]);
 
   // Task 7.11: Handle edge case when user's role list changes while session is active
   useEffect(() => {

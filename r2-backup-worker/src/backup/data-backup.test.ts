@@ -553,4 +553,113 @@ describe('data backup RTDB step', () => {
     expect(result.inventory.pdfBodyReads).toBe(0);
     expect(result.inventory.pdfBodyWrites).toBe(0);
   });
+
+  it('selectively backs up only reports/config and reports/result_visibility without fetching full reports or telemetry nodes', async () => {
+    const requestedPaths: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === '' && url.searchParams.get('shallow') === 'true') {
+        return json({
+          users: true,
+          reports: true,
+        });
+      }
+
+      requestedPaths.push(path);
+      if (path === 'reports' || path === 'reports/errors' || path === 'reports/events' || path === 'reports/synthetic_status') {
+        throw new Error(`Forbidden reports fetch: ${path}`);
+      }
+      if (path === 'reports/config') {
+        return json({
+          mode: 'errors-only',
+          categories: { errors: true, events: false },
+        });
+      }
+      if (path === 'reports/result_visibility') {
+        return json({
+          'evt-1': { resultId: 'res-1', reason: 'hidden_by_policy' },
+        });
+      }
+      if (path === 'users') {
+        return json({ 'teacher-1': { role: 'teacher' } });
+      }
+      return json({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const r2 = new FakeR2Client();
+    const tracker = new StatusTracker('backup');
+    tracker.setR2Client(r2 as never);
+
+    await executeStep1_RTDB({
+      FIREBASE_DB_URL: 'https://db.example.test',
+      GOOGLE_SA_KEY: '{}',
+    } as WorkerEnv, r2 as never, 'manual', tracker);
+
+    const savedData = await r2.getObjectAsJson<Record<string, unknown>>(`steps/${tracker.state.id}/rtdb.json`);
+    const savedMeta = await r2.getObjectAsJson<{
+      entityCounts: { rtdb: Record<string, number> };
+    }>(`steps/${tracker.state.id}/meta.json`);
+
+    expect(requestedPaths).toContain('reports/config');
+    expect(requestedPaths).toContain('reports/result_visibility');
+    expect(requestedPaths).not.toContain('reports');
+    expect(requestedPaths).not.toContain('reports/errors');
+    expect(requestedPaths).not.toContain('reports/events');
+    expect(requestedPaths).not.toContain('reports/synthetic_status');
+
+    expect(savedData?.reports).toEqual({
+      config: {
+        mode: 'errors-only',
+        categories: { errors: true, events: false },
+      },
+      result_visibility: {
+        'evt-1': { resultId: 'res-1', reason: 'hidden_by_policy' },
+      },
+    });
+    expect(savedMeta?.entityCounts.rtdb.reports).toBe(2);
+  });
+
+  it('omits absent selective reports children so null entries are not written to backup', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === '' && url.searchParams.get('shallow') === 'true') {
+        return json({ reports: true });
+      }
+      if (path === 'reports') {
+        throw new Error('Must never fetch full /reports.json');
+      }
+      if (path === 'reports/config') {
+        return json({ mode: 'off' });
+      }
+      if (path === 'reports/result_visibility') {
+        return json(null);
+      }
+      return json({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const r2 = new FakeR2Client();
+    const tracker = new StatusTracker('backup');
+    tracker.setR2Client(r2 as never);
+
+    await executeStep1_RTDB({
+      FIREBASE_DB_URL: 'https://db.example.test',
+      GOOGLE_SA_KEY: '{}',
+    } as WorkerEnv, r2 as never, 'manual', tracker);
+
+    const savedData = await r2.getObjectAsJson<Record<string, unknown>>(`steps/${tracker.state.id}/rtdb.json`);
+    const savedMeta = await r2.getObjectAsJson<{
+      entityCounts: { rtdb: Record<string, number> };
+    }>(`steps/${tracker.state.id}/meta.json`);
+
+    expect(savedData?.reports).toEqual({
+      config: { mode: 'off' },
+    });
+    expect(savedMeta?.entityCounts.rtdb.reports).toBe(1);
+  });
 });

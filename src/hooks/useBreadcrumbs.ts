@@ -1,16 +1,20 @@
 /**
  * Breadcrumb Tracker — Captures last 10 user actions for debugging context
- * PRD-0037: Production Reporting & Observability System (FR-15, FR-16, FR-17, FR-18)
+ * PRD-0037 / Phase 0A Privacy & Redaction Hardening
  *
  * This is NOT a React hook — it's a plain TypeScript module.
  * Filename kept as useBreadcrumbs.ts for consistency with the PRD naming.
  *
- * Exports:
- * - initBreadcrumbs(): Set up delegated event listeners on document.body
- * - addBreadcrumb(type, target): Add a breadcrumb entry
- * - addNavigationBreadcrumb(url): Record a navigation event
- * - getBreadcrumbs(): Get a copy of the current breadcrumb buffer
+ * Privacy invariants:
+ * - Navigation breadcrumbs emit parameterized route templates only (no query/hash/IDs/PII)
+ * - Click & submit breadcrumbs emit element role and `data-testid` only (never raw DOM text)
+ * - Direct `addBreadcrumb` calls scrub emails, tokens, query strings, and freeform DOM text
  */
+
+import {
+  extractSafeElementDescriptor,
+  redactBreadcrumbTarget,
+} from '../services/telemetryRedaction';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -39,34 +43,28 @@ export function initBreadcrumbs(): void {
   isInitialized = true;
   lastPageLoadTime = Date.now();
 
-  // Delegated click listener on document.body
+  // Delegated click listener on document.body — emits role + data-testid ONLY (never raw DOM text)
   document.body.addEventListener('click', (event) => {
     try {
-      const target = event.target as HTMLElement;
-      if (!target) return;
+      const target = event.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
 
-      // Check if the clicked element or its ancestor is a button, link, or has data-track
-      const trackable = target.closest('button, a, [data-track]');
+      const trackable = target.closest('button, a, [role], [data-testid]');
       if (!trackable) return;
 
-      // Extract text: prefer data-track attribute, fallback to textContent
-      const trackAttr = trackable.getAttribute('data-track');
-      const text = trackAttr || trackable.textContent?.trim()?.substring(0, 80) || 'unknown';
-
-      addBreadcrumb('click', text);
+      addBreadcrumb('click', extractSafeElementDescriptor(trackable));
     } catch {
       // Silently fail — breadcrumbs are non-critical
     }
   });
 
-  // Delegated submit listener on document.body
+  // Delegated submit listener on document.body — emits form role + data-testid ONLY
   document.body.addEventListener('submit', (event) => {
     try {
-      const form = event.target as HTMLFormElement;
+      const form = event.target as HTMLFormElement | null;
       if (!form || form.tagName !== 'FORM') return;
 
-      const formName = form.getAttribute('name') || form.getAttribute('id') || 'unnamed-form';
-      addBreadcrumb('submit', formName);
+      addBreadcrumb('submit', extractSafeElementDescriptor(form));
     } catch {
       // Silently fail
     }
@@ -74,12 +72,13 @@ export function initBreadcrumbs(): void {
 }
 
 /**
- * Add a breadcrumb entry to the circular buffer.
+ * Add a sanitized breadcrumb entry to the circular buffer.
  */
 export function addBreadcrumb(type: BreadcrumbEntry['type'], target: string): void {
+  const safeTarget = redactBreadcrumbTarget(type, target);
   const entry: BreadcrumbEntry = {
     type,
-    target,
+    target: safeTarget,
     timestamp: Date.now(),
     timeSincePageLoad: Date.now() - lastPageLoadTime,
   };
@@ -93,7 +92,7 @@ export function addBreadcrumb(type: BreadcrumbEntry['type'], target: string): vo
 }
 
 /**
- * Record a navigation event and reset page load timer.
+ * Record a navigation event using a parameterized route template and reset page load timer.
  */
 export function addNavigationBreadcrumb(url: string): void {
   addBreadcrumb('navigation', url);

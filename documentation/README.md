@@ -11,5 +11,6 @@ Only irreducible non-lintable design taste, domain traps, ADRs, and external ops
 | [`GLOSSARY.md`](../GLOSSARY.md) | Canonical product language (notifications, student workspace, retirement/review) |
 | [`documentation/rules/traps-and-invariants.md`](rules/traps-and-invariants.md) | Non-lintable domain traps & retired-material purge boundary |
 | [`documentation/ops/release-and-environments.md`](ops/release-and-environments.md) | External Firebase/Cloudflare boundaries, Spare QA, quotas, DO rollback floor, and remote-state proof |
+| [`documentation/ops/observability-and-privacy.md`](ops/observability-and-privacy.md) | Telemetry data classes, redaction, vendor retention, runtime kill switch, `AdminReportsPage` semantics, and Decree 13 sign-off gate |
 | [`.agents/skills/release-safety/SKILL.md`](../.agents/skills/release-safety/SKILL.md) | Executable Hosting, Worker, Rules, and Spare release/rollback commands |
 | [`.agents/skills/imamanager/SKILL.md`](../.agents/skills/imamanager/SKILL.md) | Multi-slice implementation orchestration & independent review skill |

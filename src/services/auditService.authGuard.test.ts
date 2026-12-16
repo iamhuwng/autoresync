@@ -71,4 +71,86 @@ describe('auditService auth-state guard', () => {
     expect('omitted' in payload.details).toBe(false);
     expect('activeRole' in payload.details).toBe(false);
   });
+
+  it('omits email from logSecurityEvent.login and strips forbidden PII keys defensively from audit details', async () => {
+    logSecurityEvent.login('teacher-1', 'teacher');
+    logAuditEvent(
+      {
+        action: 'UPDATE',
+        target: 'user',
+        targetId: 'student-9',
+        details: {
+          email: 'student9@school.edu',
+          userName: 'Student Nine',
+          studentName: 'Student Nine',
+          nested: {
+            email: 'nested@school.edu',
+            studentName: 'Nested Student',
+            keptFlag: true,
+          },
+          reason: 'manual_sync',
+        },
+      },
+      teacherContext,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockPush).toHaveBeenCalledTimes(2);
+
+    const loginPayload = mockPush.mock.calls[0]?.[1] as {
+      action: string;
+      userId: string;
+      userRole: string;
+      details: Record<string, unknown>;
+    };
+    expect(loginPayload.action).toBe('LOGIN');
+    expect(loginPayload.userId).toBe('teacher-1');
+    expect(loginPayload.userRole).toBe('teacher');
+    expect('email' in loginPayload.details).toBe(false);
+    expect(loginPayload.details).toEqual({ activeRole: 'teacher' });
+
+    const updatePayload = mockPush.mock.calls[1]?.[1] as { details: Record<string, unknown> };
+    expect('email' in updatePayload.details).toBe(false);
+    expect('userName' in updatePayload.details).toBe(false);
+    expect('studentName' in updatePayload.details).toBe(false);
+    expect(updatePayload.details).toEqual({
+      reason: 'manual_sync',
+      activeRole: 'teacher',
+      nested: { keptFlag: true },
+    });
+  });
+
+  it('records normalized userId, userRole, activeRole, and changedBy for logSecurityEvent.roleChange', async () => {
+    const switchedContext: SecurityAuthContext = {
+      userId: 'admin-1',
+      userRole: 'teacher',
+      activeRole: 'teacher',
+      roles: ['super_admin', 'teacher', 'student'],
+      isActive: true,
+    };
+
+    logSecurityEvent.roleChange(switchedContext, 'admin-1', 'super_admin', 'teacher');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    const payload = mockPush.mock.calls[0]?.[1] as {
+      action: string;
+      userId: string;
+      userRole: string;
+      details: Record<string, unknown>;
+    };
+    expect(payload).toMatchObject({
+      action: 'ROLE_CHANGE',
+      userId: 'admin-1',
+      userRole: 'teacher',
+      details: {
+        oldRole: 'super_admin',
+        newRole: 'teacher',
+        changedBy: 'admin-1',
+        activeRole: 'teacher',
+      },
+    });
+  });
 });

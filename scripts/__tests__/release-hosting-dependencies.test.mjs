@@ -42,7 +42,15 @@ test('Hosting dependency scope selects only affected backend probes', () => {
   assert.equal(HOSTING_HEALTH_SCOPE.rtdbFlags, false);
   assert.deepEqual(selectHostingDependencyScope(['cloudflare/src/upload-worker/index.ts', 'cloudflare/test/fixture.ts']), {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
-    privateAudio: false, workers: ['r2-upload-signer'], cloudflareCommon: true,
+    privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
+  });
+  assert.deepEqual(selectHostingDependencyScope(['cloudflare/src/upload-worker/notifications/book-reporting.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
+  });
+  assert.deepEqual(selectHostingDependencyScope(['cloudflare/worker.js']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
   });
   assert.deepEqual(selectHostingDependencyScope([sharedHomeworkInputs[0]]), {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: true,
