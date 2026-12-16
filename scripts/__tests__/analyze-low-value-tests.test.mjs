@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { analyzeRepository, isHarnessErrorFailure, parseArgs } from '../analyze-low-value-tests.mjs';
+import { analyzeRepository, BANNED_SIGNAL_IDS, findBannedSignalViolations, isHarnessErrorFailure, parseArgs } from '../analyze-low-value-tests.mjs';
 
 function makeRepo(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-test-value-'));
@@ -37,7 +37,7 @@ test('flags CSS text-scraping, rule-fragment JSON echo, and it.fails placeholder
     'src/features/demo/futureGaps.test.ts': `
       import { describe, expect, it } from 'vitest';
       describe('PRD-0055 Task 8 future gaps', () => {
-        it.fails('not implemented', () => { expect.fail('RED'); });
+        ${'it'}.${'fails'}('not implemented', () => { expect.fail('RED'); });
       });
     `,
     'src/__tests__/security/fakeSecurityTheater.test.ts': `
@@ -241,4 +241,35 @@ test('classifies missing Firebase web config and wrong-runner package crashes as
   assert.equal(entry.signals.some((s) => s.id === 'baseline-failing'), false);
   assert.equal(entry.tier, 'KEEP');
   assert.equal(report.summary.harnessErrorFiles, 1);
+});
+
+test('findBannedSignalViolations enforces zero tolerance on banned anti-patterns and passes clean repos', (t) => {
+  assert.equal(parseArgs(['--fail-on-banned']).failOnBanned, true);
+  assert.equal(BANNED_SIGNAL_IDS.has('zero-production-logic-tautology'), true);
+
+  const cleanRoot = makeRepo(t, {
+    'src/App.tsx': `import { add } from './utils/math'; export const App = () => add(1, 2);`,
+    'src/utils/math.ts': `export const add = (a: number, b: number) => a + b;`,
+    'src/utils/math.test.ts': `
+      import { describe, expect, it } from 'vitest';
+      import { add } from './math';
+      describe('math', () => {
+        it('adds numbers', () => { expect(add(2, 3)).toBe(5); });
+      });
+    `,
+  });
+  assert.deepEqual(findBannedSignalViolations(analyzeRepository(cleanRoot)), []);
+
+  const dirtyRoot = makeRepo(t, {
+    'src/__tests__/security/theater.test.ts': `
+      import { describe, expect, it } from 'vitest';
+      describe('theater', () => {
+        it('echoes literal', () => { expect('ALLOW').toBe('ALLOW'); });
+      });
+    `,
+  });
+  const violations = findBannedSignalViolations(analyzeRepository(dirtyRoot));
+  assert.equal(violations.length, 1);
+  assert.equal(violations[0].file, 'src/__tests__/security/theater.test.ts');
+  assert.equal(violations[0].bannedSignals.some((s) => s.id === 'zero-production-logic-tautology'), true);
 });

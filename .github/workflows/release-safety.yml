@@ -88,7 +88,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Test shared guardrail implementations
-        run: node --test scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs scripts/__tests__/check-doc-links.test.mjs scripts/__tests__/check-doc-hygiene.test.mjs scripts/__tests__/eslint-plugin-luyentap.test.mjs scripts/__tests__/repo-policy-guardrails.test.mjs
+        run: node --test scripts/__tests__/analyze-low-value-tests.test.mjs scripts/__tests__/check-assessment-unification-guardrails.test.mjs scripts/__tests__/check-prd0062-activity-coverage.test.mjs scripts/__tests__/check-teacher-legacy-residue.test.mjs scripts/__tests__/check-doc-links.test.mjs scripts/__tests__/check-doc-hygiene.test.mjs scripts/__tests__/eslint-plugin-luyentap.test.mjs scripts/__tests__/repo-policy-guardrails.test.mjs
       - name: Enforce shared guards against the complete event diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -112,6 +112,7 @@ jobs:
           node scripts/check-teacher-legacy-residue.mjs
           node scripts/check-doc-links.mjs
           node scripts/check-doc-hygiene.mjs
+          node scripts/analyze-low-value-tests.mjs --fail-on-banned
       - name: Verify shared authoring, practice and homework app paths
         env:
           APP_TEST_FILES: >-
