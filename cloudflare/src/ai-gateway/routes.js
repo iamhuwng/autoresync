@@ -50,18 +50,21 @@ function getLedgerStub(env) {
 
 async function readBoundedJson(request, maxBytes = MAX_REQUEST_BYTES) {
   const contentLength = request.headers.get('Content-Length');
-  if (contentLength !== null && Number(contentLength) > maxBytes) {
-    return { status: 'too_large', bytes: Number(contentLength) };
+  const claimedBytes = contentLength !== null && Number.isFinite(Number(contentLength))
+    ? Number(contentLength)
+    : 0;
+  if (claimedBytes > maxBytes) {
+    return { status: 'too_large', bytes: claimedBytes, claimedBytes };
   }
   const raw = await request.text();
   const bytes = new TextEncoder().encode(raw).byteLength;
   if (bytes > maxBytes) {
-    return { status: 'too_large', bytes };
+    return { status: 'too_large', bytes, claimedBytes };
   }
   try {
-    return { status: 'ok', value: JSON.parse(raw), bytes };
+    return { status: 'ok', value: JSON.parse(raw), bytes, claimedBytes };
   } catch {
-    return { status: 'invalid_json', bytes };
+    return { status: 'invalid_json', bytes, claimedBytes };
   }
 }
 
@@ -328,8 +331,9 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
   if (parsedBody.status === 'too_large') {
     return aiRunError('too_large', 413);
   }
+  const effectiveBytes = Math.max(parsedBody.bytes, parsedBody.claimedBytes);
   if (parsedBody.status !== 'ok' || !parsedBody.value || typeof parsedBody.value !== 'object' || Array.isArray(parsedBody.value)) {
-    if (parsedBody.bytes > INBOUND_MAX_BYTES) {
+    if (effectiveBytes > INBOUND_MAX_BYTES) {
       return aiRunError('too_large', 413);
     }
     return aiRunError('invalid_request', 400);
@@ -337,12 +341,12 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
 
   const body = parsedBody.value;
   if (typeof body.taskId !== 'string' || !body.taskId.trim()) {
-    if (parsedBody.bytes > INBOUND_MAX_BYTES) {
+    if (effectiveBytes > INBOUND_MAX_BYTES) {
       return aiRunError('too_large', 413);
     }
     return aiRunError('invalid_request', 400);
   }
-  if (body.taskId !== 'listening.pdf_ocr' && parsedBody.bytes > INBOUND_MAX_BYTES) {
+  if (body.taskId !== 'listening.pdf_ocr' && effectiveBytes > INBOUND_MAX_BYTES) {
     return aiRunError('too_large', 413);
   }
   if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((item) => typeof item !== 'string'))) {
