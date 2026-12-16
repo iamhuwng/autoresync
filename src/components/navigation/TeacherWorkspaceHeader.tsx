@@ -42,21 +42,37 @@ function Disclosure({ label, children, trigger, onToggle, className = 'teacher-w
     </>;
 }
 
+function normalizeBreadcrumbLabel(label: string): string {
+    return label.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 function resolveBreadcrumbs(
     workspaceRoute: RouteName,
     pageTitle: string,
     breadcrumbs?: readonly TeacherBreadcrumbItem[],
 ): readonly TeacherBreadcrumbItem[] {
+    let rawTrail: readonly TeacherBreadcrumbItem[];
     if (breadcrumbs && breadcrumbs.length > 0) {
-        return breadcrumbs;
+        rawTrail = breadcrumbs;
+    } else if (workspaceRoute === 'TEACHER_HOME') {
+        return [];
+    } else {
+        rawTrail = [
+            { label: 'Home', route: 'TEACHER_HOME' },
+            { label: pageTitle },
+        ];
     }
-    if (workspaceRoute === 'TEACHER_HOME') {
-        return [{ label: 'Home' }];
+
+    const last = rawTrail[rawTrail.length - 1];
+    if (
+        last
+        && !last.route
+        && normalizeBreadcrumbLabel(last.label) === normalizeBreadcrumbLabel(pageTitle)
+    ) {
+        return rawTrail.slice(0, -1);
     }
-    return [
-        { label: 'Home', route: 'TEACHER_HOME' },
-        { label: pageTitle },
-    ];
+
+    return rawTrail;
 }
 
 export function TeacherWorkspaceHeader({
@@ -149,19 +165,18 @@ export function TeacherWorkspaceHeader({
 
     const trail = resolveBreadcrumbs(workspaceRoute, pageTitle, breadcrumbs);
     const shouldFoldTrail = trail.length >= 4;
-    const firstCrumb = trail[0];
+    const firstCrumb = trail[0] ?? null;
     const middleCrumbs = shouldFoldTrail ? trail.slice(1, -2) : trail.slice(1, -1);
     const penultimateCrumb = shouldFoldTrail ? trail[trail.length - 2] : null;
     const lastCrumb = trail.length > 1 ? trail[trail.length - 1] : null;
 
-    const renderCrumb = (crumb: TeacherBreadcrumbItem, key: string, isCurrent = false) => {
+    const renderCrumb = (crumb: TeacherBreadcrumbItem, isLast = false) => {
+        const isCurrent = isLast && !crumb.route;
         if (isCurrent || !crumb.route) {
             return (
                 <span
-                    key={key}
                     className="teacher-workspace-breadcrumb-current"
                     aria-current={isCurrent ? 'page' : undefined}
-                    title={crumb.label}
                 >
                     {crumb.label}
                 </span>
@@ -169,10 +184,8 @@ export function TeacherWorkspaceHeader({
         }
         return (
             <button
-                key={key}
                 type="button"
                 className="teacher-workspace-breadcrumb-link"
-                title={crumb.label}
                 onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
             >
                 {crumb.label}
@@ -192,6 +205,49 @@ export function TeacherWorkspaceHeader({
             </div>
         )}
         <div className="teacher-workspace-heading">
+            {firstCrumb && (
+                <nav className="teacher-workspace-breadcrumb" aria-label="Breadcrumb">
+                    <ol className="teacher-workspace-breadcrumb-list">
+                        <li>{renderCrumb(firstCrumb, trail.length === 1)}</li>
+                        {shouldFoldTrail ? (
+                            <>
+                                <li>
+                                    <Disclosure
+                                        label="Show intermediate breadcrumbs"
+                                        className="teacher-workspace-breadcrumb-more"
+                                        trigger={<IconDots size={13} aria-hidden="true" />}
+                                        onToggle={() => {}}
+                                    >
+                                        {middleCrumbs.map((crumb, idx) => (
+                                            crumb.route ? (
+                                                <button
+                                                    key={`mid-${idx}`}
+                                                    type="button"
+                                                    onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
+                                                >
+                                                    {crumb.label}
+                                                </button>
+                                            ) : (
+                                                <span key={`mid-${idx}`} className="teacher-workspace-panel-label">{crumb.label}</span>
+                                            )
+                                        ))}
+                                    </Disclosure>
+                                </li>
+                                {penultimateCrumb && (
+                                    <li>{renderCrumb(penultimateCrumb, false)}</li>
+                                )}
+                            </>
+                        ) : (
+                            middleCrumbs.map((crumb, idx) => (
+                                <li key={`mid-${idx}`}>{renderCrumb(crumb, false)}</li>
+                            ))
+                        )}
+                        {lastCrumb && (
+                            <li>{renderCrumb(lastCrumb, true)}</li>
+                        )}
+                    </ol>
+                </nav>
+            )}
             <h1>{pageTitle}</h1>
             {dateLabel && <p className="teacher-workspace-date">{dateLabel}</p>}
         </div>
@@ -244,53 +300,6 @@ export function TeacherWorkspaceHeader({
                     </Disclosure>
                 </div>
             </div>
-            <nav className="teacher-workspace-breadcrumb" aria-label="Breadcrumb">
-                {renderCrumb(firstCrumb, 'crumb-0', trail.length === 1)}
-                {shouldFoldTrail ? (
-                    <>
-                        <span aria-hidden="true">›</span>
-                        <Disclosure
-                            label="Show intermediate breadcrumbs"
-                            className="teacher-workspace-breadcrumb-more"
-                            trigger={<IconDots size={13} aria-hidden="true" />}
-                            onToggle={() => {}}
-                        >
-                            {middleCrumbs.map((crumb, idx) => (
-                                crumb.route ? (
-                                    <button
-                                        key={`mid-${idx}`}
-                                        type="button"
-                                        onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
-                                    >
-                                        {crumb.label}
-                                    </button>
-                                ) : (
-                                    <span key={`mid-${idx}`} className="teacher-workspace-panel-label">{crumb.label}</span>
-                                )
-                            ))}
-                        </Disclosure>
-                        {penultimateCrumb && (
-                            <>
-                                <span aria-hidden="true">›</span>
-                                {renderCrumb(penultimateCrumb, 'crumb-penultimate', false)}
-                            </>
-                        )}
-                    </>
-                ) : (
-                    middleCrumbs.map((crumb, idx) => (
-                        <span key={`mid-wrap-${idx}`} className="teacher-workspace-breadcrumb-segment">
-                            <span aria-hidden="true">›</span>
-                            {renderCrumb(crumb, `mid-${idx}`, false)}
-                        </span>
-                    ))
-                )}
-                {lastCrumb && (
-                    <>
-                        <span aria-hidden="true">›</span>
-                        {renderCrumb(lastCrumb, 'crumb-last', true)}
-                    </>
-                )}
-            </nav>
         </div>
     </header>;
 }

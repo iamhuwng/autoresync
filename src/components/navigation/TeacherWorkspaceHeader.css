@@ -1,12 +1,12 @@
 .teacher-workspace-header {
-    --teacher-side-reserve: 260px;
+    --teacher-side-reserve: 288px;
     position: relative;
     z-index: 35;
     inline-size: 100%;
     max-inline-size: none;
     margin: 0;
     padding: var(--teacher-top-clearance) max(var(--teacher-page-inline), calc((100cqi - 1300px) / 2 + var(--teacher-page-inline))) 0;
-    min-block-size: calc(var(--teacher-top-clearance) + 76px);
+    min-block-size: calc(var(--teacher-top-clearance) + 64px);
     color: var(--teacher-ink);
     font: inherit;
     display: grid;
@@ -47,7 +47,7 @@
     letter-spacing: -0.012em;
     color: var(--teacher-heading);
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 .teacher-workspace-date {
@@ -62,16 +62,16 @@
     inset-block-start: var(--teacher-top-clearance);
     inset-inline-end: max(var(--teacher-page-inline), calc((100cqi - 1300px) / 2 + var(--teacher-page-inline)));
     z-index: 40;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-inline-size: min(290px, calc(100cqi - 2 * var(--teacher-page-inline)));
-    background: rgba(255, 254, 250, 0.9);
+    display: inline-flex;
+    align-items: center;
+    inline-size: fit-content;
+    max-inline-size: calc(100cqi - 2 * var(--teacher-page-inline));
+    background: rgba(255, 254, 250, 0.92);
     backdrop-filter: blur(16px) saturate(135%);
     border-width: 1px;
     border-style: solid;
     border-color: var(--teacher-border);
-    border-radius: 16px;
+    border-radius: 14px;
     box-shadow: 0 6px 24px rgba(56, 74, 59, 0.07), 0 1px 2px rgba(56, 74, 59, 0.035), inset 0 1px 0 rgba(255, 255, 255, 0.95);
     padding: 5px 6px;
     --notification-bell-container-position: static;
@@ -83,10 +83,9 @@
 }
 
 .teacher-workspace-controls {
-    display: flex;
+    display: inline-flex;
     gap: 2px;
     align-items: center;
-    justify-content: flex-end;
     min-inline-size: 0;
 }
 
@@ -106,6 +105,7 @@
     font: 400 var(--teacher-body-size)/1.45 var(--teacher-sans);
     cursor: pointer;
     list-style: none;
+    transition: background-color 140ms ease-out, color 140ms ease-out, scale 140ms ease-out;
 }
 
 .teacher-workspace-disclosure summary::-webkit-details-marker {
@@ -114,7 +114,12 @@
 
 .teacher-workspace-icon:hover,
 .teacher-workspace-disclosure summary:hover {
-    background: rgba(56, 74, 59, 0.045);
+    background: rgba(56, 74, 59, 0.055);
+}
+
+.teacher-workspace-icon:active,
+.teacher-workspace-disclosure summary:active {
+    scale: 0.96;
 }
 
 .teacher-workspace-split {
@@ -126,69 +131,108 @@
 }
 
 .teacher-workspace-breadcrumb {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    border-block-start: 1px solid var(--teacher-border-soft);
-    min-block-size: 25px;
-    padding: 4px 6px 2px;
+    max-inline-size: 100%;
     color: var(--teacher-muted);
     font-size: var(--teacher-meta-size);
-    line-height: 1.45;
-    min-inline-size: 0;
+    line-height: 1.4;
 }
 
-.teacher-workspace-breadcrumb-segment {
+.teacher-workspace-breadcrumb-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 2px 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.teacher-workspace-breadcrumb-list > li {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-inline-size: 0;
+    max-inline-size: 100%;
+}
+
+.teacher-workspace-breadcrumb-list > li + li::before {
+    content: "›";
+    content: "›" / "";
+    color: var(--teacher-dim);
+    font-size: 1.05em;
+    line-height: 1;
+    user-select: none;
 }
 
 .teacher-workspace-breadcrumb-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 24px;
+    min-inline-size: 24px;
+    padding: 2px 5px;
     border: 0;
-    padding: 0;
+    border-radius: 6px;
     background: transparent;
     color: inherit;
     font: inherit;
     cursor: pointer;
-    white-space: nowrap;
-    max-inline-size: 112px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-align: center;
+    overflow-wrap: break-word;
+    transition: background-color 140ms ease-out, color 140ms ease-out, scale 140ms ease-out;
 }
 
 .teacher-workspace-breadcrumb-link:hover {
+    background: rgba(63, 106, 88, 0.07);
+    color: var(--teacher-accent);
     text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+}
+
+.teacher-workspace-breadcrumb-link:active {
+    scale: 0.97;
+}
+
+.teacher-workspace-breadcrumb-link:focus-visible,
+.teacher-workspace-breadcrumb-more:focus-visible {
+    position: relative;
+    z-index: 1;
 }
 
 .teacher-workspace-breadcrumb-current {
-    white-space: nowrap;
-    max-inline-size: 136px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 24px;
+    padding: 2px 4px;
     color: var(--teacher-ink);
     font-weight: 500;
+    overflow-wrap: break-word;
 }
 
 .teacher-workspace-breadcrumb-more {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-inline-size: 22px;
-    min-block-size: 22px;
-    padding: 0 4px;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    padding: 0 5px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     color: var(--teacher-muted);
     cursor: pointer;
+    transition: background-color 140ms ease-out, color 140ms ease-out, scale 140ms ease-out;
 }
 
 .teacher-workspace-breadcrumb-more:hover {
     background: rgba(56, 74, 59, 0.07);
     color: var(--teacher-ink);
+}
+
+.teacher-workspace-breadcrumb-more:active {
+    scale: 0.95;
 }
 
 .teacher-workspace-avatar {
@@ -218,7 +262,7 @@
 }
 
 .teacher-workspace-name {
-    max-inline-size: 108px;
+    max-inline-size: 96px;
     overflow: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -246,7 +290,26 @@
         margin: 8px 0 0;
         position-area: block-end span-inline-start;
         position-try-fallbacks: flip-block, flip-inline;
+        transform-origin: top right;
     }
+}
+
+.teacher-workspace-panel:is(:popover-open, .\:popover-open) {
+    animation: teacher-panel-fade 140ms ease-out both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .teacher-workspace-panel:is(:popover-open, .\:popover-open) {
+        animation: teacher-panel-grow 180ms ease-out both, teacher-panel-fade 140ms ease-out both;
+    }
+}
+
+@keyframes teacher-panel-grow {
+    from { scale: 0.96; }
+}
+
+@keyframes teacher-panel-fade {
+    from { opacity: 0; }
 }
 
 .teacher-workspace-panel button {
@@ -348,38 +411,34 @@
     }
 }
 
-/* Unified Tablet Portrait (<= 860px): left search + right floating box on row 1, centered heading on row 2 */
+/* Unified Tablet Portrait (<= 860px): left search + right floating pill on row 1, centered heading on row 2 */
 @container teacher-workspace (max-width: 860px) {
     .teacher-workspace-header {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(78px, auto) auto;
+        grid-template-rows: minmax(52px, auto) auto;
         gap: 12px;
     }
 
     .teacher-workspace-search {
         grid-column: 1;
         grid-row: 1;
-        max-inline-size: min(240px, calc(100cqi - 220px));
+        max-inline-size: min(240px, calc(100cqi - 2 * var(--teacher-page-inline) - 184px));
     }
 
     .teacher-workspace-heading {
         grid-column: 1;
         grid-row: 2;
     }
-
-    .teacher-workspace-floating {
-        max-inline-size: min(240px, calc(100cqi - 2 * var(--teacher-page-inline)));
-    }
 }
 
-/* Phone (<= 699px): full-width top control bar (row 1), full-width search (row 2), centered heading (row 3) */
+/* Phone (<= 699px): right-aligned compact floating pill (row 1), full-width search (row 2), centered heading (row 3) */
 @container teacher-workspace (max-width: 699px) {
     .teacher-workspace-header {
-        grid-template-rows: 94px auto auto;
+        grid-template-rows: 58px auto auto;
     }
 
     .teacher-workspace-header:not(:has(.teacher-workspace-search)) {
-        grid-template-rows: 94px auto;
+        grid-template-rows: 58px auto;
     }
 
     .teacher-workspace-search {
@@ -408,31 +467,26 @@
     }
 
     .teacher-workspace-floating {
-        inset-inline: var(--teacher-page-inline);
-        max-inline-size: none;
+        inset-inline-start: auto;
+        inset-inline-end: var(--teacher-page-inline);
+        inline-size: fit-content;
+        max-inline-size: calc(100cqi - 2 * var(--teacher-page-inline));
         --notification-bell-container-position: static;
         --notification-bell-panel-top: calc(100% + 8px);
         --notification-bell-panel-width: min(340px, calc(100cqi - 2 * var(--teacher-page-inline)));
-        --notification-bell-panel-max-height: calc(100dvh - var(--teacher-top-clearance) - 96px);
+        --notification-bell-panel-max-height: calc(100dvh - var(--teacher-top-clearance) - 72px);
         --notification-bell-panel-overflow: auto;
     }
 
-    .teacher-workspace-breadcrumb {
-        flex-wrap: nowrap;
-        overflow: hidden;
-        justify-content: center;
-        gap: 4px;
-        padding: 2px 4px 1px;
+    .teacher-workspace-breadcrumb-list {
+        gap: 2px 4px;
     }
 
-    .teacher-workspace-breadcrumb-link {
-        display: inline-block;
-        line-height: 26px;
-        max-inline-size: 72px;
-    }
-
-    .teacher-workspace-breadcrumb-current {
-        max-inline-size: 96px;
+    .teacher-workspace-breadcrumb-link,
+    .teacher-workspace-breadcrumb-more {
+        min-block-size: 44px;
+        min-inline-size: 44px;
+        padding-inline: 6px;
     }
 }
 
@@ -446,7 +500,7 @@
 @container teacher-workspace (max-height: 559px) and (min-width: 861px) {
     .teacher-workspace-header {
         --teacher-side-reserve: 176px;
-        min-block-size: calc(var(--teacher-top-clearance) + 70px);
+        min-block-size: calc(var(--teacher-top-clearance) + 58px);
         align-items: center;
     }
 
@@ -459,7 +513,7 @@
 @container teacher-workspace (max-width: 699px) and (max-height: 699px) {
     .teacher-workspace-header[data-workspace-route="TEACHER_HOME"] {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 92px auto;
+        grid-template-rows: 58px auto;
         gap: 8px;
     }
 
@@ -475,17 +529,51 @@
 /* Scroll-collapse: locked open while search input is focused, search popover is open, or any disclosure/dialog is open */
 .teacher-workspace-header[data-collapsed="true"]:not(:has([data-search-open="true"])) .teacher-workspace-floating:not(:focus-within):not(:has(:popover-open, [role="dialog"], details[open])) {
     inset-inline-start: auto;
-    inline-size: auto;
+    inline-size: fit-content;
     border-radius: 13px;
     padding: 3px;
 }
 
-.teacher-workspace-header[data-collapsed="true"]:not(:has([data-search-open="true"])) .teacher-workspace-floating:not(:focus-within):not(:has(:popover-open, [role="dialog"], details[open])) :is(.teacher-workspace-secondary, .teacher-workspace-split, .teacher-workspace-breadcrumb) {
+.teacher-workspace-header[data-collapsed="true"]:not(:has([data-search-open="true"])) .teacher-workspace-floating:not(:focus-within):not(:has(:popover-open, [role="dialog"], details[open])) :is(.teacher-workspace-secondary, .teacher-workspace-split) {
     display: none;
 }
 
 @media (pointer: coarse) {
     .teacher-workspace-panel button {
         min-block-size: 44px;
+    }
+
+    .teacher-workspace-breadcrumb-link,
+    .teacher-workspace-breadcrumb-more {
+        min-block-size: 44px;
+        min-inline-size: 44px;
+    }
+
+    @container teacher-workspace (min-width: 700px) and (max-width: 860px) {
+        .teacher-workspace-header {
+            grid-template-rows: minmax(58px, auto) auto;
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .teacher-workspace-icon,
+    .teacher-workspace-disclosure summary,
+    .teacher-workspace-breadcrumb-link,
+    .teacher-workspace-breadcrumb-more {
+        transition: none;
+    }
+
+    .teacher-workspace-icon:active,
+    .teacher-workspace-disclosure summary:active,
+    .teacher-workspace-breadcrumb-link:active,
+    .teacher-workspace-breadcrumb-more:active {
+        scale: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .teacher-workspace-breadcrumb-current[aria-current="page"] {
+        text-decoration: underline;
     }
 }

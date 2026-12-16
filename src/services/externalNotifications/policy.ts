@@ -223,7 +223,10 @@ export function resolveNotificationPlan(
     let send24hReminder = merged.send24hReminder;
     let reminderDisabledReason: ResolvedNotificationPlan['reminderDisabledReason'];
 
-    if (effectiveDeliveryMode === 'none') {
+    if (input.eventKind === 'homework_updated') {
+        send24hReminder = false;
+        reminderDisabledReason = undefined;
+    } else if (effectiveDeliveryMode === 'none') {
         send24hReminder = false;
         reminderDisabledReason = 'delivery_mode_none';
     } else if (!merged.send24hReminder) {

@@ -713,4 +713,41 @@ describe('useStudentDataAccessCheck', () => {
         expect(result.current.allowed).toBe(true);
         expect(mockValidateOwnership).not.toHaveBeenCalled();
     });
+
+    it('ignores stale out-of-order ownership check results when resourceOwnerId changes rapidly', async () => {
+        const authContext = createMockAuthContext('student', 'user-123');
+        mockUseSecureService.mockReturnValue(
+            createMockSecureServiceResult(authContext, false)
+        );
+
+        let resolveFirst!: (value: { allowed: boolean; reason?: string }) => void;
+        let resolveSecond!: (value: { allowed: boolean; reason?: string }) => void;
+        mockValidateOwnership
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+
+        const { result, rerender } = renderHook(
+            ({ ownerId }) => useOwnershipCheck('result', ownerId),
+            { initialProps: { ownerId: 'owner-A' } },
+        );
+
+        // Switch quickly to owner-B while owner-A is still pending
+        rerender({ ownerId: 'owner-B' });
+
+        // owner-B resolves first (denied)
+        await act(async () => {
+            resolveSecond({ allowed: false, reason: 'ownership' });
+        });
+        await waitFor(() => {
+            expect(result.current.loading).toBe(false);
+        });
+        expect(result.current.allowed).toBe(false);
+
+        // Late-arriving owner-A (allowed) MUST NOT overwrite owner-B's authorization decision
+        await act(async () => {
+            resolveFirst({ allowed: true });
+        });
+        expect(result.current.allowed).toBe(false);
+        expect(result.current.denialReason).toBe('not_owner');
+    });
 });

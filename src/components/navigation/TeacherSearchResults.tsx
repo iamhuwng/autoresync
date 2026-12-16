@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
@@ -28,6 +28,48 @@ export const EMPTY_SEARCH_FILTERS: TeacherSearchFilterSelection = {
   types: [],
   sources: [],
 };
+
+const normalizeFold = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+
+export function highlightSearchMatch(text: string, query?: string): ReactNode {
+  const trimmed = query?.trim();
+  if (!trimmed || !text) return text;
+  const normQuery = normalizeFold(trimmed);
+  if (!normQuery) return text;
+
+  let normText = '';
+  const map: { start: number; end: number }[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const folded = normalizeFold(ch);
+    if (!folded) {
+      if (map.length > 0) map[map.length - 1].end = i + 1;
+      continue;
+    }
+    for (let j = 0; j < folded.length; j += 1) {
+      normText += folded[j];
+      map.push({ start: i, end: i + 1 });
+    }
+  }
+
+  const matchIdx = normText.indexOf(normQuery);
+  if (matchIdx === -1) return text;
+  const start = map[matchIdx]?.start ?? 0;
+  const end = map[matchIdx + normQuery.length - 1]?.end ?? text.length;
+
+  return (
+    <>
+      {start > 0 ? text.slice(0, start) : null}
+      <mark>{text.slice(start, end)}</mark>
+      {end < text.length ? text.slice(end) : null}
+    </>
+  );
+}
 
 export function searchRowKey(row: Pick<TeacherSearchResult, 'kind' | 'id'>): string {
   return `${row.kind}:${row.id}`;
@@ -72,14 +114,29 @@ export function useSearchResults(query: string, kind: Kind, filters?: TeacherSea
   }, [uid, primaryRole, activeRole, isActive, authLoading, attempt]);
   const pending = authLoading || (uid && (snapshot?.uid !== uid || snapshot?.attempt !== attempt));
   const index = uid && !pending ? current : undefined;
-  const results = useMemo(() => {
+  const sourceFiltered = useMemo(() => {
     const ranked = rankTeacherSearchResults(index?.results ?? [], query, filters ? 'All' : kind);
-    if (!filters) return ranked;
-    return ranked.filter(row =>
-      (!filters.types.length || filters.types.includes(row.kind))
-      && (!filters.sources.length || filters.sources.includes(row.group)),
-    );
+    if (!filters || !filters.sources.length) return ranked;
+    return ranked.filter(row => filters.sources.includes(row.group));
   }, [index, query, kind, filters]);
+  const typeCounts = useMemo(() => {
+    const counts: Record<Kind, number> = {
+      All: sourceFiltered.length,
+      Materials: 0,
+      Homework: 0,
+      Classes: 0,
+      Courses: 0,
+      Students: 0,
+    };
+    for (const row of sourceFiltered) {
+      counts[row.kind] += 1;
+    }
+    return counts;
+  }, [sourceFiltered]);
+  const results = useMemo(() => {
+    if (!filters || !filters.types.length) return sourceFiltered;
+    return sourceFiltered.filter(row => filters.types.includes(row.kind));
+  }, [sourceFiltered, filters]);
   const denied = index?.deniedSources ?? [];
   const failed = index?.unavailableSources.filter(source => !denied.includes(source)) ?? [];
   const warning = pending ? '' : !uid ? 'Search requires an active teacher account.' : !index ? 'Search could not load.' :
@@ -89,6 +146,7 @@ export function useSearchResults(query: string, kind: Kind, filters?: TeacherSea
     results.length + (results.length === 1 ? ' match' : ' matches') + (warning ? ' available' : '');
   return {
     results,
+    typeCounts,
     count,
     trackAction,
     pending,
@@ -105,6 +163,8 @@ export function SearchRows({
   rowIdPrefix,
   listboxId,
   onHoverRow,
+  query,
+  onReset,
 }: {
   search: ReturnType<typeof useSearchResults>;
   limit: number;
@@ -113,11 +173,14 @@ export function SearchRows({
   rowIdPrefix?: string;
   listboxId?: string;
   onHoverRow?: (rowKey: string) => void;
+  query?: string;
+  onReset?: () => void;
 }) {
   const { results, pending, warning, retry } = search;
   const quick = limit === 5;
   const { groups, shownCount } = useMemo(() => groupDisplayedSearchRows(results, limit), [results, limit]);
   const useListbox = quick && Boolean(listboxId);
+  const trimmedQuery = query?.trim();
 
   return (
     <div
@@ -139,7 +202,21 @@ export function SearchRows({
         </div>
       )}
       {!pending && !warning && !shownCount && (
-        <p className="teacher-search-empty">No matches. Try a different name, code or filter.</p>
+        quick ? (
+          <div className="teacher-search-empty-state">
+            <p className="teacher-search-empty-title">
+              {trimmedQuery ? `No matches for "${trimmedQuery}"` : 'No matches'}
+            </p>
+            <p className="teacher-search-empty-sub">Try a different name, code, or filter.</p>
+            {onReset && (
+              <button type="button" className="teacher-search-empty-reset" onClick={onReset}>
+                Reset search
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="teacher-search-empty">No matches. Try a different name, code or filter.</p>
+        )
       )}
       {groups.map(({ group, rows }) => (
         <section
@@ -173,8 +250,8 @@ export function SearchRows({
                   >
                     <b data-kind={row.kind.toLowerCase()}>{row.kind}</b>
                     <div>
-                      <strong>{row.title}</strong>
-                      {row.context && <span>{row.context}</span>}
+                      <strong>{quick ? highlightSearchMatch(row.title, trimmedQuery) : row.title}</strong>
+                      {row.context && <span>{quick ? highlightSearchMatch(row.context, trimmedQuery) : row.context}</span>}
                     </div>
                     {row.public && group === 'Your work' && <em>Public</em>}
                   </button>

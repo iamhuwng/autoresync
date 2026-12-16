@@ -49,6 +49,7 @@ export const AUTHORIZED_PLACEHOLDERS = [
     'homeworkTitle',
     'dueDate',
     'homeworkLink',
+    'changeSummary',
 ] as const;
 
 export type AuthorizedPlaceholder = (typeof AUTHORIZED_PLACEHOLDERS)[number];
@@ -94,6 +95,14 @@ export const DEFAULT_HOMEWORK_TEMPLATES: Readonly<
         individual:
             'Reminder: "{{homeworkTitle}}" is due tomorrow ({{dueDate}}). Open in LuyenTap: {{homeworkLink}}',
     },
+    homework_updated: {
+        group_class:
+            'Homework updated for {{className}}: "{{homeworkTitle}}" Changes: {{changeSummary}}. Open in LuyenTap: {{homeworkLink}}',
+        group_saved:
+            'Homework updated for {{groupName}}: "{{homeworkTitle}}" Changes: {{changeSummary}}. Open in LuyenTap: {{homeworkLink}}',
+        individual:
+            'Homework update: "{{homeworkTitle}}" Changes: {{changeSummary}}. Open in LuyenTap: {{homeworkLink}}',
+    },
 };
 
 export interface TemplateValues {
@@ -102,6 +111,7 @@ export interface TemplateValues {
     readonly homeworkTitle?: string;
     readonly dueDate?: string;
     readonly homeworkLink?: string;
+    readonly changeSummary?: string;
 }
 
 export interface RenderedTemplateResult {
@@ -123,6 +133,10 @@ function escapeRichPlaceholderValue(value: string): string {
 function sanitizePlaceholderValue(value: string | undefined): string {
     if (!value) return '';
     return value.replace(UNSAFE_CONTROL_CHARS, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+function sanitizeChangeSummary(value: string | undefined): string {
+    return sanitizePlaceholderValue(value).slice(0, 280).trim();
 }
 
 function normalizeOrigin(origin: string): string {
@@ -229,10 +243,11 @@ export function renderNotificationTemplate(
         homeworkTitle: sanitizePlaceholderValue(input.values.homeworkTitle),
         dueDate: sanitizePlaceholderValue(input.values.dueDate),
         homeworkLink: sanitizePlaceholderValue(input.values.homeworkLink),
+        changeSummary: sanitizeChangeSummary(input.values.changeSummary),
     };
 
     const isRichTemplate = hasZaloRichMarkup(rawTemplate);
-    const substitutedMarkup = rawTemplate
+    let substitutedMarkup = rawTemplate
         .replace(PLACEHOLDER_PATTERN, (match, rawKey: string) => {
             const key = rawKey.trim();
             if (!AUTHORIZED_PLACEHOLDER_SET.has(key)) {
@@ -246,6 +261,9 @@ export function renderNotificationTemplate(
             return isRichTemplate ? escapeRichPlaceholderValue(value) : value;
         })
         .replace(UNSAFE_CONTROL_CHARS, ' ');
+    if (!sanitizedValues.changeSummary) {
+        substitutedMarkup = substitutedMarkup.replace(/\s+Changes:\s*\./gu, '.');
+    }
 
     const compiled = compileZaloRichText(substitutedMarkup);
     const rendered = compiled.text;

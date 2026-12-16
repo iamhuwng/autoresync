@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, type RouteObject } from 'react-router-dom';
+import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
@@ -92,6 +92,11 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
   await Promise.resolve(target.preload?.()).catch(() => {});
 }
 
+function RouteErrorBoundary({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  return <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>;
+}
+
 function asTeacherPage(
   children: React.ReactNode,
   featureName?: FeatureId,
@@ -99,9 +104,9 @@ function asTeacherPage(
 ) {
   return (
     <PrivateRoute allowedRoles={allowedRoles}>
-      <ErrorBoundary>
+      <RouteErrorBoundary>
         {withTrackedRoute(children, featureName)}
-      </ErrorBoundary>
+      </RouteErrorBoundary>
     </PrivateRoute>
   );
 }

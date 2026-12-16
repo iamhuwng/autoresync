@@ -187,7 +187,9 @@ export function useTeacherReadingPassages({ ownerId, active, enabled, searchTerm
   }, [readingQueryKey]);
 
   return {
-    readingPassageScope, readingPassageRows, readingPassageLoading, readingPassageError,
+    readingPassageScope, readingPassageRows,
+    readingPassageLoading: readingPassageLoading || (active && enabled && Boolean(ownerId) && lastReadingBaseKey.current !== readingQueryKey),
+    readingPassageError: lastReadingBaseKey.current === readingQueryKey ? readingPassageError : null,
     readingHasMore, readingHasLoadedMore, readingLoadingMore, readingQueryKey,
     setReadingPassageScope, setReadingPassageRows,
     refreshReadingPassages: () => setReadingListVersion((version) => version + 1),
@@ -377,7 +379,10 @@ export function useTeacherBooks({ ownerId, active, enabled, searchTerm, activeTe
   }, [bookQueryKey]);
 
   return {
-    bookScope, bookRows, bookLoading, bookError, bookHasMore, bookHasLoadedMore, bookLoadingMore, bookQueryKey,
+    bookScope, bookRows,
+    bookLoading: bookLoading || (active && enabled && Boolean(ownerId) && lastBookBaseKey.current !== bookQueryKey),
+    bookError: lastBookBaseKey.current === bookQueryKey ? bookError : null,
+    bookHasMore, bookHasLoadedMore, bookLoadingMore, bookQueryKey,
     setBookScope, setBookRows,
     collapseBookToFirstPage,
     loadMoreBook: () => {

@@ -137,7 +137,10 @@ export function useListeningPartsData(ownerId: string, scope: ListeningPartScope
     setCursor(first.cursor);
   }, [scope, testTypeId]);
 
-  return { rows, setRows, archivedRows, setArchivedRows, cursor, loading, failed, hasLoadedMore, reload, collapseToFirstPage };
+  const requestMatchesView = request.scope === scope && request.testTypeId === testTypeId;
+  return { rows, setRows, archivedRows, setArchivedRows, cursor,
+    loading: loading || !requestMatchesView,
+    failed: requestMatchesView && !loading && failed, hasLoadedMore, reload, collapseToFirstPage };
 }
 
 function useListeningPartBulkActions(params: {

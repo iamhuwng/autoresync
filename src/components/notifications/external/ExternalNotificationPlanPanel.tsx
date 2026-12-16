@@ -3,6 +3,7 @@ import {
   externalNotificationClient,
   type ExternalDeliveryMode,
   type HomeworkFlowKind,
+  type HomeworkNotificationEventKind,
   type NotificationAudienceInput,
   type ReadinessReport,
   type ResolvedNotificationPlan,
@@ -18,6 +19,11 @@ export interface ExternalNotificationPlanPanelProps {
   readonly teacherId: string;
   readonly audience: NotificationAudienceInput | null;
   readonly homeworkFlow: HomeworkFlowKind;
+  readonly eventKind?: HomeworkNotificationEventKind;
+  readonly defaultDeliveryMode?: ExternalDeliveryMode;
+  readonly panelTitle?: string;
+  readonly changeSummary?: string;
+  readonly disabled?: boolean;
   readonly homeworkTitle: string;
   readonly dueAt?: number | string | null;
   readonly finalDueAt?: number | string | null;
@@ -76,7 +82,9 @@ function resolveStatusIndicator(params: {
 
 function DeliveryOptionsControls({
   plan,
+  eventKind,
   homeworkFlow,
+  disabled = false,
   emailFallbackConfigured,
   automatedRemindersConfigured,
   onEmailFallbackChange,
@@ -84,7 +92,9 @@ function DeliveryOptionsControls({
   onSend24hReminderChange,
 }: {
   readonly plan: ResolvedNotificationPlan;
+  readonly eventKind?: HomeworkNotificationEventKind;
   readonly homeworkFlow: HomeworkFlowKind;
+  readonly disabled?: boolean;
   readonly emailFallbackConfigured: boolean;
   readonly automatedRemindersConfigured: boolean;
   readonly onEmailFallbackChange: (enabled: boolean) => void;
@@ -104,10 +114,11 @@ function DeliveryOptionsControls({
 
   return (
     <div className="ext-notif-tray__checks">
-      <label className="ext-notif-sd-check">
+      <label className={`ext-notif-sd-check${disabled ? ' is-disabled' : ''}`}>
         <input
           type="checkbox"
           checked={plan.sendOnAssignment}
+          disabled={disabled}
           onChange={(event) => {
             const next = event.currentTarget.checked;
             onSendOnAssignmentChange(next);
@@ -118,17 +129,17 @@ function DeliveryOptionsControls({
             });
           }}
         />
-        <span>Send notification when assigned</span>
+        <span>{eventKind === 'homework_updated' ? 'Notify recipients when saved' : 'Send notification when assigned'}</span>
       </label>
 
-      <label
+      {eventKind !== 'homework_updated' ? <label
         className={`ext-notif-sd-check${reminderAutoDisabled ? ' is-disabled' : ''}`}
         title={reminderDisabledMsg ?? undefined}
       >
         <input
           type="checkbox"
           checked={automatedRemindersConfigured && plan.send24hReminder}
-          disabled={reminderAutoDisabled}
+          disabled={disabled || reminderAutoDisabled}
           onChange={(event) => {
             const next = event.currentTarget.checked;
             onSend24hReminderChange(next);
@@ -144,17 +155,17 @@ function DeliveryOptionsControls({
             ? 'Send 24-hour deadline reminder'
             : 'Send 24-hour deadline reminder (not enabled yet)'}
         </span>
-      </label>
+      </label> : null}
 
       {showsEmailFallback ? (
         <label
-          className={`ext-notif-sd-check${!emailFallbackConfigured ? ' is-disabled' : ''}`}
+          className={`ext-notif-sd-check${disabled || !emailFallbackConfigured ? ' is-disabled' : ''}`}
           title={!emailFallbackConfigured ? 'Email fallback delivery is not configured in production yet.' : undefined}
         >
           <input
             type="checkbox"
             checked={emailFallbackConfigured && plan.emailFallbackEnabled}
-            disabled={!emailFallbackConfigured}
+            disabled={disabled || !emailFallbackConfigured}
             onChange={(event) => {
               const next = event.currentTarget.checked;
               onEmailFallbackChange(next);
@@ -175,12 +186,15 @@ function DeliveryOptionsControls({
 function DeliveryModeSegmented({
   plan,
   homeworkFlow,
+  disabled: allDisabled = false,
   onChange,
 }: {
   readonly plan: ResolvedNotificationPlan;
   readonly homeworkFlow: HomeworkFlowKind;
+  readonly disabled?: boolean;
   readonly onChange: (mode: ExternalDeliveryMode) => void;
 }) {
+  const groupName = useId();
   const groupDisallowed =
     plan.audience.kind === 'students' || plan.savedGroupDetached || plan.privacyClass === 'private_only';
   return (
@@ -190,7 +204,7 @@ function DeliveryModeSegmented({
       aria-label="External delivery mode"
     >
       {DELIVERY_MODE_OPTIONS.map((option) => {
-        const disabled = groupDisallowed && (option.value === 'group' || option.value === 'both');
+        const disabled = allDisabled || (groupDisallowed && (option.value === 'group' || option.value === 'both'));
         const checked = plan.effectiveDeliveryMode === option.value;
         return (
           <label
@@ -199,7 +213,7 @@ function DeliveryModeSegmented({
           >
             <input
               type="radio"
-              name={`ext-notif-mode-${homeworkFlow}`}
+              name={`ext-notif-mode-${homeworkFlow}-${groupName}`}
               value={option.value}
               checked={checked}
               disabled={disabled}
@@ -215,9 +229,11 @@ function DeliveryModeSegmented({
 
 function UnavailablePlanPanel({
   message,
+  panelTitle,
   tone = 'muted',
 }: {
   readonly message: string;
+  readonly panelTitle?: string;
   readonly tone?: 'muted' | 'attention';
 }) {
   const [open, setOpen] = useState(tone === 'attention');
@@ -232,7 +248,7 @@ function UnavailablePlanPanel({
           aria-controls={bodyId}
           onClick={() => setOpen(!open)}
         >
-          <span className="hw-sd-opt__title">Notifications</span>
+          <span className="hw-sd-opt__title">{panelTitle ?? 'Notifications'}</span>
         </button>
         <div className="ext-notif-bar__right">
           <span
@@ -269,6 +285,8 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
     teacherId: props.teacherId,
     audience: props.audience,
     homeworkFlow: props.homeworkFlow,
+    eventKind: props.eventKind,
+    defaultDeliveryMode: props.defaultDeliveryMode,
     dueAt: props.dueAt,
     finalDueAt: props.finalDueAt,
     scheduledAvailableFrom: props.scheduledAvailableFrom,
@@ -280,6 +298,7 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
     return (
       <UnavailablePlanPanel
         tone="attention"
+        panelTitle={props.panelTitle}
         message="Course-level targets are not supported for external homework notifications. Target a class, saved student group, or individual students."
       />
     );
@@ -287,6 +306,7 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
   if (!props.audience || !state.plan) {
     return (
       <UnavailablePlanPanel
+        panelTitle={props.panelTitle}
         message="Select a class or student to configure Zalo and email fallback notifications."
       />
     );
@@ -353,7 +373,7 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
           aria-controls={bodyId}
           onClick={handleToggleOpen}
         >
-          <span className="hw-sd-opt__title">Notifications</span>
+          <span className="hw-sd-opt__title">{props.panelTitle ?? 'Notifications'}</span>
         </button>
 
         <div className="ext-notif-bar__right">
@@ -373,6 +393,7 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
           <DeliveryModeSegmented
             plan={plan}
             homeworkFlow={props.homeworkFlow}
+            disabled={props.disabled}
             onChange={(deliveryMode) => {
               state.updateDeliveryMode(deliveryMode);
               trackAction('externalNotificationModeChanged', {
@@ -401,7 +422,9 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
               <div className="ext-notif-tray__options-row">
                 <DeliveryOptionsControls
                   plan={plan}
+                  eventKind={props.eventKind}
                   homeworkFlow={props.homeworkFlow}
+                  disabled={props.disabled}
                   emailFallbackConfigured={state.emailFallbackConfigured}
                   automatedRemindersConfigured={state.automatedRemindersConfigured}
                   onEmailFallbackChange={state.updateEmailFallback}
@@ -418,6 +441,7 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
                     homeworkTitle={props.homeworkTitle}
                     customTemplate={plan.customTemplate}
                     onCustomTemplateChange={state.updateCustomTemplate}
+                    changeSummary={props.changeSummary}
                     onTemplateEdited={() =>
                       trackAction('externalNotificationTemplateEdited', {
                         homeworkFlow: props.homeworkFlow,
@@ -446,7 +470,9 @@ function ExternalNotificationPlanPanelInner(props: ExternalNotificationPlanPanel
           ) : (
             <div className="ext-notif-tray__options-row">
               <p className="ext-notif-muted">
-                External Zalo/email notifications will be skipped; the homework assignment will still be saved normally.
+                {props.eventKind === 'homework_updated'
+                  ? 'No update notification will be sent until you select a delivery mode.'
+                  : 'External Zalo/email notifications will be skipped; the homework assignment will still be saved normally.'}
               </p>
             </div>
           )}

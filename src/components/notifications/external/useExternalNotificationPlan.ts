@@ -7,6 +7,7 @@ import {
   type ClientGroupEntityKind,
   type ClientReadinessRequest,
   type HomeworkFlowKind,
+  type HomeworkNotificationEventKind,
   type NotificationAudience,
   type NotificationAudienceInput,
   type NotificationPlanOverride,
@@ -20,6 +21,8 @@ export interface UseExternalNotificationPlanInput {
   readonly teacherId: string;
   readonly audience: NotificationAudienceInput | null;
   readonly homeworkFlow: HomeworkFlowKind;
+  readonly eventKind?: HomeworkNotificationEventKind;
+  readonly defaultDeliveryMode?: NotificationPreference['deliveryMode'];
   readonly dueAt?: number | string | null;
   readonly finalDueAt?: number | string | null;
   readonly scheduledAvailableFrom?: number;
@@ -201,9 +204,12 @@ export function useExternalNotificationPlan(input: UseExternalNotificationPlanIn
     ...(audience?.kind === 'students' ? DEFAULT_INDIVIDUAL_PREFERENCE : DEFAULT_CLASS_OR_GROUP_PREFERENCE),
     ...defaults.preference,
     ...choices.overrides,
+    ...(input.eventKind === 'homework_updated' && choices.overrides.deliveryMode === undefined
+      ? { deliveryMode: input.defaultDeliveryMode ?? 'none' }
+      : {}),
   };
   const context = {
-    eventKind: 'homework_assigned' as const,
+    eventKind: input.eventKind ?? 'homework_assigned',
     homeworkFlow: input.homeworkFlow,
     dueAt: input.dueAt,
     finalDueAt: input.finalDueAt,

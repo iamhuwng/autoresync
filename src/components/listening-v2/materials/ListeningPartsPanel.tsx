@@ -217,11 +217,11 @@ function ListeningPartsStatusView({
   scope: ListeningPartScope;
   onRetry: () => void;
 }) {
+  if (!isEmpty) return null;
+  if (loading) return <TeacherStateBlock variant="loading" title="Loading Listening Parts..." />;
   if (failed) {
     return <TeacherStateBlock variant="error" title="Could not load Listening Parts." actionLabel="Retry" onAction={onRetry} />;
   }
-  if (!isEmpty) return null;
-  if (loading) return <TeacherStateBlock variant="loading" title="Loading Listening Parts..." />;
   return (
     <TeacherStateBlock
       variant="empty"

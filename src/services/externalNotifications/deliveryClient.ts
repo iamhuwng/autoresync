@@ -109,6 +109,7 @@ export function createDeliveryClient({ isEnabled, safeIsRestoring, requestJson }
                         ? { finalDueAt: request.plan.effectiveDeadlineAt }
                         : { dueAt: request.plan.effectiveDeadlineAt }),
                     scheduledAvailableFrom: request.plan.scheduledAvailableFrom,
+                    ...(request.runType ? { runType: request.runType } : {}),
                     templateValues: request.templateValues,
                 },
             );
