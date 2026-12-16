@@ -54,3 +54,14 @@ test('prefer-with-restore-guard blocks manual isRestoreInProgress usage in new f
   assert.equal(lint("import { withRestoreGuard } from './restoreGuard';", 'prefer-with-restore-guard', 'src/services/newWriteHelper.ts').length, 0);
   assert.equal(lint('export async function f() { return isRestoreInProgress(); }', 'prefer-with-restore-guard', 'src/services/restoreGuard.ts').length, 0);
 });
+
+test('no-aliased-import-meta blocks aliasing/destructuring/passing bare import.meta while allowing direct property access', () => {
+  assert.equal(lint('const meta = import.meta; export const e = meta.env;', 'no-aliased-import-meta').length, 1);
+  assert.equal(lint('const meta = import.meta as ImportMeta & { env?: Record<string, string> }; export const e = meta.env;', 'no-aliased-import-meta').length, 1);
+  assert.equal(lint('const { env } = import.meta; export { env };', 'no-aliased-import-meta').length, 1);
+  assert.equal(lint('export const read = () => inspect(import.meta);', 'no-aliased-import-meta').length, 1);
+
+  assert.equal(lint('export const dsn = import.meta.env.VITE_SENTRY_DSN;', 'no-aliased-import-meta').length, 0);
+  assert.equal(lint('export const url = new URL("./worker.js", import.meta.url);', 'no-aliased-import-meta').length, 0);
+  assert.equal(lint('export const v = (import.meta as { env?: Record<string, string> }).env?.VITE_FOO;', 'no-aliased-import-meta').length, 0);
+});

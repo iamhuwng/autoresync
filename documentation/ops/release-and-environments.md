@@ -6,7 +6,7 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 
 | Environment | Firebase Project | Hosting / URL | Purpose |
 |---|---|---|---|
-| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service — never target from feature branches or local dev; both origins serve the same Hosting site (record canonical synthetic probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
+| **Production** | `temp-a1437` | `https://kahut1.web.app` · custom domain `https://hocthem.net` | Live service — never target from feature branches or local dev; both origins serve the same Hosting site (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
 | **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks (no hosted Spare site, no Spare `luyentap-release.json`, and no Spare `r2-backup-worker`) |
 | **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
 

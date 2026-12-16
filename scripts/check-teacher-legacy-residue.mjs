@@ -266,5 +266,5 @@ if (isCliEntry) {
         }
         process.exit(1);
     }
-    console.log(`[teacher-legacy-residue] OK: ${files.length} migrated teacher workspace file(s) clean.`);
+    console.log(`[teacher-legacy-residue] OK: ${files.length} migrated teacher/admin workspace file(s) clean.`);
 }

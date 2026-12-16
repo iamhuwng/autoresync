@@ -7,7 +7,7 @@ Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`
 - **Calm academic precision:** Text-led, scan-friendly, restrained surfaces for sustained teaching and study. Never build marketing heroes, decorative KPI cards, shimmer effects, hover-lift spectacle, or toy-app styling.
 - **Self-evident UI (no orientation prose):** Explanatory page subtitles, helper paragraphs, or descriptions teaching users what a page or control is are banned. Communicate purpose through layout hierarchy, concise data labels, and standard affordances. Empty/error/unavailable states report actual state, not UI tutorials.
 - **Honest outcome announcements:** Use `toast` from `src/components/modern/ToastNotification.tsx` (`role="status"` polite for success/info/warning; `role="alert"` assertive for failures; bottom-right rectangular card, `<= 8px` radius, close button labeled `Dismiss announcement`). Message wording must match real storage/permission outcomes—never say "deleted" when archiving, hiding, soft-removing, or removing a reference, and never leave state-changing actions silent.
-- **No stub controls (`PR-4`):** Hide or gate unsupported capabilities (`agendaAvailable`, `remindersEnabled`, etc.) instead of rendering nonfunctional buttons.
+- **No stub controls:** Hide or gate unsupported capabilities (`agendaAvailable`, `remindersEnabled`, etc.) instead of rendering nonfunctional buttons.
 - **Never color-only status:** Always pair status color fills with explicit text labels or icons.
 
 ## Student Workspace (`.student-view-root`)
@@ -33,14 +33,21 @@ Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`
 **Style:** Warm-Matte Operational Workspace (`src/styles/teacher-workspace.css`, `src/components/teacher-ui/`).
 
 - **Palette, typography & density:** Luminous warm canvas `#FAF8F3`, matte sheets `#FFFEFA`, Forest Sage `#3F6A58`, regular-weight (`font-weight: 400`) Botanical Charcoal Georgia headings `#384A3B`, `tabular-nums` sans, and natural `75%` desktop density (`zoom: 1`, zero CSS `zoom:`). Prefer domain-true tactile metaphors (calendars, fanning decks, hairline ledgers, pocket folders) over uniform card-and-pill grids.
-- **Shell boundary:** `TeacherHeader` / `TeacherWorkspaceHeader` stays flush with the top viewport edge—page padding, max-width, and content gutters live strictly inside `main`, never around the header.
+- **Shell boundary & breadcrumbs:** `TeacherHeader` / `TeacherWorkspaceHeader` stays flush with the top viewport edge—page padding, max-width, and content gutters live strictly inside `main`, never around the header. Each primary menu page is its own breadcrumb root.
 - **4 Page Archetypes (`TeacherPageArchetypes.tsx`):** `OperationalHubLayout` (Home), `WorkspaceLedgerLayout` (Catalogs/Rosters/Queues/Schedule/Search), `RecordDetailLayout` (Entity Details/History/Profile/Full Report), `FocusedStudioLayout` (Full-bleed Reading V2, Listening V2, THCS, Writing studios).
 - **Dialogs & chrome:** Use `NativeDialog` (`<dialog>`) and opaque matte sheets—zero glass cards (`variant="glass"`, restrict frosted blur strictly to floating chrome), zero CSS `zoom:`, zero emoji navigation icons (use Tabler Icons). Locked Live Delivery routes (`/sessions`, `/teacher-test/:sessionCode`) stay outside the overhaul shell; post-session result routes (`/teacher-test-results/:sessionCode`, `/teacher/results`) belong inside it.
 - **Reading V2 Studio:** Authoring accent `#0F766E` stays scoped strictly to Reading V2 authoring surfaces.
 
+## Admin Workspace (`AdminShellRoute`)
+
+**Style:** Warm-Matte Operational Workspace (`src/styles/admin-workspace.css`, `src/components/admin/shell/`, `src/config/adminCapabilityRegistry.ts`), sharing the Teacher Warm-Matte tokens and `check:teacher-legacy` guardrails.
+
+- **8 explicit `super_admin` workspaces:** `Overview`, `People`, `Academics`, `Materials`, `Sessions`, `Health`, `Backups`, and `Settings` (every route explicitly registered in `routeSecurity.ts`, `featureRegistry.ts`, and `adminCapabilityRegistry.ts`—never `/admin/*` wildcards).
+- **Row actions, bulk docks & inspector:** Use native `<dialog>` slide-over inspectors (`AdminContextualInspector`), inline row quick actions paired with viewport-aware `...` menus (`AdminRowActionMenu`), and `TeacherBulkDock` for multi-select operations.
+
 ## Responsive & Overlay Craft
 
 - **Zero geometry defects:** `0px` horizontal overflow and `0px` floating-box collision across `1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`, `375×812`, and `320×812`.
-- **Touch targets:** Every interactive control meets `>= 44×44px` on mobile/touch viewports.
+- **Touch targets & input mode:** Every interactive control meets `>= 44×44px` on mobile/touch viewports. Never use spoofable `@media (hover: ...)` or `(pointer: ...)` CSS queries (`repo-policy-guardrails.test.mjs` bans them); use `@media (max-width: ...)` and `:where(:root[data-input-mode='touch'])` driven by `useDocumentInputMode`.
 - **Overlays & popovers:** Anchor desktop popovers to trigger `getBoundingClientRect()` with `max-height: calc(100dvh - ...)` scrollable body; filter CSS-hidden elements out of Tab/Shift+Tab traps; bind global `Escape` with focus return to trigger; blur focus before applying `inert`; close parent overlays before opening sibling panels.
 - **No nested cards:** Prefer tonal grouping, rows, and quiet separators over nested bordered card stacks.

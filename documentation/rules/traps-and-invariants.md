@@ -12,6 +12,8 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Hot values in intervals (`useRef`):** Never place frequently mutating state (`answers`, `currentQuestion`, `timeElapsed`) in a `useEffect` dependency array that registers `setInterval`/`setTimeout`—every keystroke tears down and resets the timer (`src/hooks/solo/useSoloAutoSave.ts`). Mirror hot values into refs and depend only on stable IDs.
 - **Resolve intermediate `'pending'`/`'loading'` states on every branch:** Every `'pending'`/`'loading'` state must explicitly resolve even on the empty/null branch (`savedProgress === null -> 'fresh'`), or gated hooks stay permanently disabled (`src/pages/StudentPracticePage.tsx`).
 - **Post-hydration effects & repeat intents:** Trigger post-hydration effects from React state (never silent `useRef` mutations); pass `force: true` on same-URL intent handoffs and preserve `returnContext`.
+- **Context setter referential stability:** Shell context state setters called from child `useEffect`s (such as `AdminShellContext.setBadges`) must return the existing state reference (`changed ? next : current`) when values are unchanged, or child effects enter an infinite render-loop freeze.
+- **Sentry v11 `traceLifecycle: 'static'`:** `@sentry/react@11+` defaults `traceLifecycle` to `'stream'`, which silently ignores `beforeSendTransaction` PII scrubbing and mode gating unless `traceLifecycle: 'static'` is set in `src/services/sentryClient.ts`.
 
 ## 3. Database, Restore Guard & RTDB Security Traps
 
