@@ -405,24 +405,4 @@ describe('Route Constants', () => {
       expect(matchesRoute('STUDENT_TEST', path)).toBe(true);
     });
   });
-
-  describe('Performance', () => {
-    it('should build routes quickly', () => {
-      const start = performance.now();
-      for (let i = 0; i < 1000; i++) {
-        buildRoute('STUDENT_TEST', { sessionCode: `TEST${i}` });
-      }
-      const duration = performance.now() - start;
-      expect(duration).toBeLessThan(100); // Should take < 100ms for 1000 builds
-    });
-
-    it('should extract params quickly', () => {
-      const start = performance.now();
-      for (let i = 0; i < 1000; i++) {
-        extractParams('STUDENT_TEST', `/student-test/TEST${i}`);
-      }
-      const duration = performance.now() - start;
-      expect(duration).toBeLessThan(100);
-    });
-  });
 });

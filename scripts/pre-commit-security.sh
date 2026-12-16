@@ -48,8 +48,8 @@ if [ "$SECURITY_COUNT" -gt 0 ]; then
 elif [ "$SERVICE_COUNT" -gt 0 ] || [ "$HOOK_COUNT" -gt 0 ]; then
     echo "📦 Service/Hook files changed. Running quick security validation..."
     
-    # Run a subset of security tests (faster)
-    npx vitest run src/__tests__/security/ownership.test.ts --reporter=dot 2>/dev/null
+    # Run a subset of real security tests (faster)
+    npx vitest run src/services/securityMiddleware.test.ts src/hooks/useOwnershipCheck.test.ts --reporter=dot 2>/dev/null
     
     if [ $? -ne 0 ]; then
         echo "⚠️  Quick security validation failed. Running full suite..."

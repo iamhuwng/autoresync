@@ -232,7 +232,7 @@ describe('Material Catalog Firebase rule contract', () => {
     expect(bookRule['.validate']).toContain("newData.hasChildren(['bookId', 'ownerId', 'title', 'testTypeIds', 'visibility', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])");
     expect(bookRule['.validate']).not.toContain("newData.hasChildren(['bookId', 'ownerId', 'title', 'authors'");
     expect(bookRule['.validate']).toContain('draft-empty');
-    expect(bookRule['.validate']).toContain('public-library-published');
+    expect(bookRule['.validate']).toContain("newData.child('visibility').val() === 'public'");
   });
 
   it('gates Book nodes to Book owners/super_admin and validates required node shape', () => {
@@ -454,8 +454,8 @@ describe('Material Catalog Firebase rule contract', () => {
     allRows.forEach((row) => {
       safeFields.forEach((field) => expect(row[field]).toBeDefined());
       expect(row.bookMode['.validate']).toContain("newData.val() === 'pdf'");
-      expect(row.bookVisibility['.validate']).toContain("newData.val() === 'public-library-published'");
-      expect(row.bookVisibility['.validate']).toContain("newData.val() === 'public-library-rejected'");
+      expect(row.bookVisibility['.validate']).toContain("newData.val() === 'private'");
+      expect(row.bookVisibility['.validate']).toContain("newData.val() === 'public'");
       expect(row.authors.$index['.validate']).toBe('newData.isString()');
       expect(row.brokenRefReasons.$index['.validate']).toBe('newData.isString()');
       expect(row.gradeLevel['.validate']).toBe('newData.isNumber() && newData.val() >= 0');

@@ -32,6 +32,8 @@ const mockOrderByChild = vi.fn((field: string) => ({ orderByChild: field }));
 const mockEqualTo = vi.fn((value: any) => ({ equalTo: value }));
 
 vi.mock('firebase/database', () => ({
+    getDatabase: () => ({}),
+    connectDatabaseEmulator: vi.fn(),
     ref: (db: any, path: string) => mockRef(db, path),
     set: (ref: any, value: any) => mockSet(ref, value),
     get: (ref: any) => mockGet(ref),
@@ -44,10 +46,20 @@ vi.mock('firebase/database', () => ({
     serverTimestamp: () => 1234567890,
 }));
 
-vi.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { uid: 'admin-1' } }) }));
+vi.mock('firebase/auth', () => ({
+    getAuth: () => ({ currentUser: { uid: 'admin-1' } }),
+    GoogleAuthProvider: vi.fn(),
+    connectAuthEmulator: vi.fn(),
+}));
 
 vi.mock('./firebase', () => ({
     database: {},
+}));
+
+vi.mock('./firebaseCore', () => ({
+    database: {},
+    auth: { currentUser: { uid: 'admin-1' } },
+    googleProvider: {},
 }));
 
 vi.mock('./userService', () => ({

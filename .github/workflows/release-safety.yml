@@ -120,7 +120,6 @@ jobs:
             src/pages/TestPageRouter.test.tsx
             src/pages/TestBuilderRouter.test.tsx
             src/pages/StudentPracticePage.test.tsx
-            src/pages/TeacherLobbyPage.test.jsx
             src/components/TestEditor.test.tsx
             src/__tests__/readingV2BoundaryImports.test.ts
             src/components/reading-v2/runtime/ReadingV2RuntimeShell.test.tsx

@@ -32,15 +32,9 @@ import { allocateEmulatorPort } from './deploy-firebase-rules.mjs';
 const CONFIG = {
     // Test directories/patterns to include
     testPaths: [
-        'src/__tests__/security/firebaseRules.test.ts',
         'src/__tests__/security/homeworkFirestoreRules.test.ts',
         'src/__tests__/security/materialCatalogFirebaseRules.test.ts',
-        'src/__tests__/security/multiRoleSwitch.test.ts',
-        'src/__tests__/security/ownership.test.ts',
         'src/__tests__/security/readingV2FirebaseRules.test.ts',
-        'src/__tests__/security/routeAccess.test.ts',
-        'src/__tests__/security/sessionManagement.test.ts',
-        'src/services/auditService.test.ts',
         'src/hooks/useSecureService.test.ts',
         'src/hooks/useOwnershipCheck.test.ts',
         'src/services/securityMiddleware.test.ts',

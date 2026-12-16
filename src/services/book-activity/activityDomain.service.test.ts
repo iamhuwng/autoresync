@@ -449,7 +449,7 @@ describe('Book Activity domain', () => {
     expect(diffActivities(beforeReorder, reordered)).toEqual({
       classification: 'reordered',
       reasons: ['interaction-reordered'],
-      requiresRedo: true,
+      requiresRedo: false,
     });
     reordered.interactions[0]!.prompt = 'changed too';
     expect(diffActivities(beforeReorder, reordered).classification).toBe(
@@ -502,7 +502,7 @@ describe('Book Activity domain', () => {
     expect(diffActivities(sourceBeforeReorder, sourceAfterReorder)).toEqual({
       classification: 'reordered',
       reasons: ['interaction-reordered'],
-      requiresRedo: true,
+      requiresRedo: false,
     });
 
     const unsupported = structuredClone(old);

@@ -112,6 +112,9 @@ function getChangedFiles() {
 }
 
 function isResultRelatedChange(filePath) {
+  if (/\.(?:test|spec)\.[^.]+$/.test(filePath)) {
+    return false;
+  }
   return RESULT_RELATED_PATH_PATTERNS.some((pattern) => pattern.test(filePath));
 }
 

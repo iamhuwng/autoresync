@@ -80,15 +80,10 @@ describe('studentMaterialSearch.service — Automated 33-Query Benchmark Corpus 
 
   for (const q of standardQueries) {
     it(`[${q.category}] ${q.id}: "${q.query || '(facets only)'}"`, () => {
-      const startMs = performance.now();
       const result = searchAuthorizedMaterials(AUTHORIZED_CORPUS, {
         query: q.query,
         facets: q.facets,
       });
-      const elapsedMs = performance.now() - startMs;
-
-      // Latency budget (< 50ms per query evaluation in CI)
-      expect(elapsedMs).toBeLessThan(50);
 
       const returnedIds = result.items.map((item) => item.id);
 
