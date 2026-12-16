@@ -11,6 +11,7 @@ export interface UserProfile {
     displayName: string;
     role: 'student' | 'teacher' | 'super_admin';
     status?: 'active' | 'blocked';
+    isSyntheticProbe?: boolean;
     studentGroup?: string; // For categorization
     createdAt?: number;
     lastLoginAt?: number;

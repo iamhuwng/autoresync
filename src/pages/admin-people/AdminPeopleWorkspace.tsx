@@ -279,7 +279,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
         try {
             const selectedUsers = directoryUsers.filter((u) => activeSelectedUids.includes(u.uid));
             for (const person of selectedUsers) {
-                if (person.role !== 'student') {
+                if (person.role !== 'student' || person.isSyntheticProbe) {
                     skipped += 1;
                     continue;
                 }
@@ -330,7 +330,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
         let released = 0;
         let failed = 0;
         try {
+            const usersByUid = new Map(directoryUsers.map((u) => [u.uid, u]));
             for (const uid of activeSelectedUids) {
+                if (usersByUid.get(uid)?.isSyntheticProbe) {
+                    continue;
+                }
                 const studentLinks = assignments.assignmentsByStudent[uid] || [];
                 for (const link of studentLinks) {
                     const result = await removeAssignment(link.id, 'Bulk release by administrator');
@@ -636,10 +640,18 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                                     <div className="admin-wm-dim">{person.email}</div>
                                                 </td>
                                                 <td>
-                                                    <AdminStatusPill
-                                                        tone={roleMeta.tone}
-                                                        label={roleMeta.label}
-                                                    />
+                                                    <div className="admin-wm-group" style={{ gap: '6px' }}>
+                                                        <AdminStatusPill
+                                                            tone={roleMeta.tone}
+                                                            label={roleMeta.label}
+                                                        />
+                                                        {person.isSyntheticProbe && (
+                                                            <AdminStatusPill
+                                                                tone="info"
+                                                                label="Synthetic Probe"
+                                                            />
+                                                        )}
+                                                    </div>
                                                 </td>
                                                 <td className="admin-tabular-nums">
                                                     {sid ? <code>{sid}</code> : <span className="admin-wm-dim">—</span>}
@@ -767,7 +779,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
                     <p className="admin-wm-muted" style={{ margin: 0 }}>
                         Assign a teacher to {activeSelectedUids.length} selected{' '}
                         {activeSelectedUids.length === 1 ? 'account' : 'accounts'} (non-student
-                        accounts are skipped).
+                        and synthetic probe accounts are skipped).
                     </p>
                     <div className="admin-wm-field">
                         <label htmlFor="bulk-teacher-select" className="admin-wm-label">

@@ -52,6 +52,9 @@ export async function requestDeletion(
         }
 
         const userData = userSnapshot.val();
+        if (userData?.isSyntheticProbe === true) {
+            throw new Error('Synthetic probe accounts cannot be scheduled for deletion.');
+        }
         const now = Date.now();
         const scheduledDeletionAt = now + GRACE_PERIOD_MS;
 
@@ -159,9 +162,15 @@ const executeHardDeleteAtomically = async (
         throw new Error('Administrators cannot hard-delete their own account.');
     }
 
-    // Collect individual test_results_by_student child keys so each write hits
-    // the `$resultId/.write` rule rather than an unpermitted parent deletion.
-    const resultsSnapshot = await get(ref(database, `test_results_by_student/${userId}`));
+    // Guard managed observability synthetic probe accounts and collect individual
+    // test_results_by_student child keys so each write hits `$resultId/.write`.
+    const [probeFlagSnapshot, resultsSnapshot] = await Promise.all([
+        get(ref(database, `users/${userId}/isSyntheticProbe`)),
+        get(ref(database, `test_results_by_student/${userId}`)),
+    ]);
+    if (probeFlagSnapshot.exists() && probeFlagSnapshot.val() === true) {
+        throw new Error('Synthetic probe accounts cannot be hard-deleted.');
+    }
     const updates: Record<string, unknown> = {
         [`users/${userId}`]: null,
         [`academic_records/${userId}`]: null,

@@ -215,6 +215,35 @@ describe('Account Deletion Service', () => {
                 .rejects.toThrow(/restore is in progress/i);
             expect(update).not.toHaveBeenCalled();
         });
+
+        it('should block requestDeletion and hardDelete for managed synthetic probe accounts', async () => {
+            (get as any).mockResolvedValueOnce({
+                exists: () => true,
+                val: () => ({
+                    email: 'synthetic-probe@hocthem.net',
+                    displayName: 'Synthetic Probe',
+                    isSyntheticProbe: true,
+                }),
+            });
+
+            await expect(requestDeletion('probe-1', 'accidental'))
+                .rejects.toThrow('Synthetic probe accounts cannot be scheduled for deletion.');
+            expect(update).not.toHaveBeenCalled();
+
+            (get as any)
+                .mockResolvedValueOnce({
+                    exists: () => true,
+                    val: () => true,
+                })
+                .mockResolvedValueOnce({
+                    exists: () => false,
+                    val: () => null,
+                });
+
+            await expect(hardDelete('probe-1', 'admin-1'))
+                .rejects.toThrow('Synthetic probe accounts cannot be hard-deleted.');
+            expect(update).not.toHaveBeenCalled();
+        });
     });
 
     describe('getDeletedUsers', () => {
