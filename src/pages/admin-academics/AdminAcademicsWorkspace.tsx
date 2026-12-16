@@ -5,9 +5,12 @@ import {
     IconArchive,
     IconArchiveOff,
     IconBook2,
+    IconCopy,
+    IconEye,
     IconRefresh,
     IconSearch,
     IconTrash,
+    IconUser,
     IconUserPlus,
     IconUsersGroup,
 } from '@tabler/icons-react';
@@ -32,13 +35,18 @@ import {
     AdminDangerConfirmDialog,
     AdminLedgerTable,
     AdminPageHeader,
+    AdminRowActionMenu,
+    AdminRowActions,
+    AdminRowQuickButton,
     AdminStateBlock,
     AdminStatusPill,
     AdminUnderlineTabs,
     type AdminDangerImpactItem,
+    type AdminRowActionItem,
     type AdminStatusTone,
 } from '../../components/admin/shell';
 import { AdminEnrollmentModal } from '../../components/admin/AdminEnrollmentModal';
+import { TeacherBulkDock } from '../../components/teacher-ui/TeacherBulkDock';
 import { toast } from '../../components/modern/ToastNotification';
 import '../../components/admin/admin-warm-matte.css';
 
@@ -61,8 +69,11 @@ interface AdminClassRow {
 
 type ConfirmActionState =
     | { readonly kind: 'soft-delete-class'; readonly item: AdminClassRow }
+    | { readonly kind: 'bulk-soft-delete-classes'; readonly items: readonly AdminClassRow[] }
     | { readonly kind: 'archive-course'; readonly item: Course }
     | { readonly kind: 'restore-course'; readonly item: Course }
+    | { readonly kind: 'bulk-archive-courses'; readonly items: readonly Course[] }
+    | { readonly kind: 'bulk-restore-courses'; readonly items: readonly Course[] }
     | { readonly kind: 'hard-delete-course'; readonly item: Course };
 
 export interface AdminAcademicsWorkspaceProps {
@@ -287,6 +298,8 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
     const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
     const [actionBusy, setActionBusy] = useState(false);
     const [enrollCourse, setEnrollCourse] = useState<Course | null>(null);
+    const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
+    const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -396,6 +409,17 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
         [navigate]
     );
 
+    const handleCopyCode = useCallback(async (code: string, label: string) => {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(code);
+            }
+            toast.success(`${label} copied.`);
+        } catch {
+            toast.error(`Could not copy ${label.toLowerCase()}.`);
+        }
+    }, []);
+
     const filteredClasses = useMemo(() => {
         const query = classSearch.trim().toLowerCase();
         return classes.filter((item) => {
@@ -474,6 +498,88 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
         return courses.find((course) => course.id === inspectId) ?? null;
     }, [activeTab, courses, inspectId]);
 
+    useEffect(() => {
+        const validIds = new Set(classes.map((item) => item.id));
+        setSelectedClassIds((prev) =>
+            prev.some((id) => !validIds.has(id)) ? prev.filter((id) => validIds.has(id)) : prev
+        );
+    }, [classes]);
+
+    useEffect(() => {
+        const validIds = new Set(courses.map((course) => course.id));
+        setSelectedCourseIds((prev) =>
+            prev.some((id) => !validIds.has(id)) ? prev.filter((id) => validIds.has(id)) : prev
+        );
+    }, [courses]);
+
+    const selectedClassIdSet = useMemo(() => new Set(selectedClassIds), [selectedClassIds]);
+    const selectedCourseIdSet = useMemo(() => new Set(selectedCourseIds), [selectedCourseIds]);
+
+    const selectedClasses = useMemo(
+        () => classes.filter((item) => selectedClassIdSet.has(item.id)),
+        [classes, selectedClassIdSet]
+    );
+    const selectedActiveClasses = useMemo(
+        () => selectedClasses.filter((item) => item.status !== 'deleted'),
+        [selectedClasses]
+    );
+
+    const selectedCourses = useMemo(
+        () => courses.filter((course) => selectedCourseIdSet.has(course.id)),
+        [courses, selectedCourseIdSet]
+    );
+    const selectedArchivableCourses = useMemo(
+        () => selectedCourses.filter((course) => !course.archivedAt),
+        [selectedCourses]
+    );
+    const selectedRestorableCourses = useMemo(
+        () => selectedCourses.filter((course) => Boolean(course.archivedAt)),
+        [selectedCourses]
+    );
+
+    const allFilteredClassesSelected =
+        filteredClasses.length > 0 &&
+        filteredClasses.every((item) => selectedClassIdSet.has(item.id));
+    const allFilteredCoursesSelected =
+        filteredCourses.length > 0 &&
+        filteredCourses.every((course) => selectedCourseIdSet.has(course.id));
+
+    const toggleClassSelection = useCallback((classId: string) => {
+        setSelectedClassIds((prev) =>
+            prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId]
+        );
+    }, []);
+
+    const toggleSelectAllClasses = useCallback(() => {
+        setSelectedClassIds((prev) => {
+            const visibleIds = filteredClasses.map((item) => item.id);
+            const allSelected = visibleIds.length > 0 && visibleIds.every((id) => prev.includes(id));
+            if (allSelected) {
+                const visibleSet = new Set(visibleIds);
+                return prev.filter((id) => !visibleSet.has(id));
+            }
+            return Array.from(new Set([...prev, ...visibleIds]));
+        });
+    }, [filteredClasses]);
+
+    const toggleCourseSelection = useCallback((courseId: string) => {
+        setSelectedCourseIds((prev) =>
+            prev.includes(courseId) ? prev.filter((id) => id !== courseId) : [...prev, courseId]
+        );
+    }, []);
+
+    const toggleSelectAllCourses = useCallback(() => {
+        setSelectedCourseIds((prev) => {
+            const visibleIds = filteredCourses.map((course) => course.id);
+            const allSelected = visibleIds.length > 0 && visibleIds.every((id) => prev.includes(id));
+            if (allSelected) {
+                const visibleSet = new Set(visibleIds);
+                return prev.filter((id) => !visibleSet.has(id));
+            }
+            return Array.from(new Set([...prev, ...visibleIds]));
+        });
+    }, [filteredCourses]);
+
     const handleConfirmAction = useCallback(async () => {
         if (!confirmAction) return;
         setActionBusy(true);
@@ -502,6 +608,165 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                 toast.success(`Class "${target.name}" was soft-deleted.`);
                 setConfirmAction(null);
                 updateRouteState('classes', null);
+                await loadData();
+                return;
+            }
+
+            if (confirmAction.kind === 'bulk-soft-delete-classes') {
+                const targets = confirmAction.items.filter((item) => item.status !== 'deleted');
+                const skippedCount = confirmAction.items.length - targets.length;
+                const results = await Promise.allSettled(
+                    targets.map((item) => guardedDeleteClass(item.id))
+                );
+                let deletedCount = 0;
+                let failedCount = 0;
+                for (const result of results) {
+                    if (result.status === 'fulfilled' && result.value) {
+                        deletedCount += 1;
+                    } else {
+                        failedCount += 1;
+                    }
+                }
+                logAuditEvent(
+                    {
+                        action: 'DELETE',
+                        target: 'class',
+                        targetId: 'bulk_soft_delete',
+                        details: {
+                            operation: 'bulk_soft_delete_classes',
+                            requestedCount: confirmAction.items.length,
+                            deletedCount,
+                            skippedCount,
+                            failedCount,
+                            classIds: targets.map((item) => item.id),
+                        },
+                    },
+                    authContextRef.current
+                );
+                if (deletedCount > 0 && failedCount === 0) {
+                    toast.success(
+                        `Soft-deleted ${deletedCount} ${deletedCount === 1 ? 'class' : 'classes'}${
+                            skippedCount > 0 ? ` (${skippedCount} already deleted skipped)` : ''
+                        }.`
+                    );
+                } else if (deletedCount > 0) {
+                    toast.warning(
+                        `Soft-deleted ${deletedCount} class(es); ${failedCount} failed${
+                            skippedCount > 0 ? `, ${skippedCount} skipped` : ''
+                        }.`
+                    );
+                } else {
+                    toast.error('Could not soft-delete selected classes.');
+                }
+                setSelectedClassIds([]);
+                setConfirmAction(null);
+                if (inspectedClass && targets.some((item) => item.id === inspectedClass.id)) {
+                    updateRouteState('classes', null);
+                }
+                await loadData();
+                return;
+            }
+
+            if (confirmAction.kind === 'bulk-archive-courses') {
+                const targets = confirmAction.items.filter((course) => !course.archivedAt);
+                const skippedCount = confirmAction.items.length - targets.length;
+                const results = await Promise.allSettled(
+                    targets.map((course) => archiveCourse(course.id))
+                );
+                let archivedCount = 0;
+                let failedCount = 0;
+                for (const result of results) {
+                    if (result.status === 'fulfilled' && result.value.success) {
+                        archivedCount += 1;
+                    } else {
+                        failedCount += 1;
+                    }
+                }
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'course',
+                        targetId: 'bulk_archive',
+                        details: {
+                            operation: 'bulk_archive_courses',
+                            requestedCount: confirmAction.items.length,
+                            archivedCount,
+                            skippedCount,
+                            failedCount,
+                            courseIds: targets.map((course) => course.id),
+                        },
+                    },
+                    authContextRef.current
+                );
+                if (archivedCount > 0 && failedCount === 0) {
+                    toast.success(
+                        `Archived ${archivedCount} ${archivedCount === 1 ? 'course' : 'courses'}${
+                            skippedCount > 0 ? ` (${skippedCount} already archived skipped)` : ''
+                        }.`
+                    );
+                } else if (archivedCount > 0) {
+                    toast.warning(
+                        `Archived ${archivedCount} course(s); ${failedCount} failed${
+                            skippedCount > 0 ? `, ${skippedCount} skipped` : ''
+                        }.`
+                    );
+                } else {
+                    toast.error('Could not archive selected courses.');
+                }
+                setSelectedCourseIds([]);
+                setConfirmAction(null);
+                await loadData();
+                return;
+            }
+
+            if (confirmAction.kind === 'bulk-restore-courses') {
+                const targets = confirmAction.items.filter((course) => Boolean(course.archivedAt));
+                const skippedCount = confirmAction.items.length - targets.length;
+                const results = await Promise.allSettled(
+                    targets.map((course) => restoreCourse(course.id))
+                );
+                let restoredCount = 0;
+                let failedCount = 0;
+                for (const result of results) {
+                    if (result.status === 'fulfilled' && result.value.success) {
+                        restoredCount += 1;
+                    } else {
+                        failedCount += 1;
+                    }
+                }
+                logAuditEvent(
+                    {
+                        action: 'STATUS_CHANGE',
+                        target: 'course',
+                        targetId: 'bulk_restore',
+                        details: {
+                            operation: 'bulk_restore_courses',
+                            requestedCount: confirmAction.items.length,
+                            restoredCount,
+                            skippedCount,
+                            failedCount,
+                            courseIds: targets.map((course) => course.id),
+                        },
+                    },
+                    authContextRef.current
+                );
+                if (restoredCount > 0 && failedCount === 0) {
+                    toast.success(
+                        `Restored ${restoredCount} ${restoredCount === 1 ? 'course' : 'courses'}${
+                            skippedCount > 0 ? ` (${skippedCount} already active skipped)` : ''
+                        }.`
+                    );
+                } else if (restoredCount > 0) {
+                    toast.warning(
+                        `Restored ${restoredCount} course(s); ${failedCount} failed${
+                            skippedCount > 0 ? `, ${skippedCount} skipped` : ''
+                        }.`
+                    );
+                } else {
+                    toast.error('Could not restore selected courses.');
+                }
+                setSelectedCourseIds([]);
+                setConfirmAction(null);
                 await loadData();
                 return;
             }
@@ -589,7 +854,7 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
         } finally {
             setActionBusy(false);
         }
-    }, [confirmAction, enrollmentCounts, loadData, moduleCounts, updateRouteState]);
+    }, [confirmAction, enrollmentCounts, inspectedClass, loadData, moduleCounts, updateRouteState]);
 
     const dialogConfig = useMemo(() => {
         if (!confirmAction) return null;
@@ -622,6 +887,93 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                 impactItems,
                 safetyNotice: 'Audit log entry recorded and guarded by restore-in-progress protection.',
                 confirmLabel: 'Soft-delete class',
+                confirmationPhrase: undefined,
+            };
+        }
+
+        if (confirmAction.kind === 'bulk-soft-delete-classes') {
+            const eligible = confirmAction.items.filter((item) => item.status !== 'deleted');
+            const totalStudents = eligible.reduce((sum, item) => sum + item.activeStudentCount, 0);
+            return {
+                tier: 'standard' as const,
+                tone: 'danger' as const,
+                title: `Soft-delete ${eligible.length} ${eligible.length === 1 ? 'class' : 'classes'}`,
+                description: (
+                    <p style={{ margin: 0 }}>
+                        Marks {eligible.length} selected {eligible.length === 1 ? 'class' : 'classes'} as deleted and removes them from active rosters while retaining completed Academic Results.
+                    </p>
+                ),
+                impactItems: [
+                    {
+                        label: 'Classes to soft-delete',
+                        value: String(eligible.length),
+                        tone: 'danger' as const,
+                    },
+                    {
+                        label: 'Active students impacted',
+                        value: String(totalStudents),
+                        tone: totalStudents > 0 ? ('warning' as const) : ('neutral' as const),
+                    },
+                ] satisfies AdminDangerImpactItem[],
+                safetyNotice: 'Audit log entry recorded and guarded by restore-in-progress protection.',
+                confirmLabel: `Soft-delete ${eligible.length} ${eligible.length === 1 ? 'class' : 'classes'}`,
+                confirmationPhrase: undefined,
+            };
+        }
+
+        if (confirmAction.kind === 'bulk-archive-courses') {
+            const eligible = confirmAction.items.filter((course) => !course.archivedAt);
+            const totalEnrollments = eligible.reduce(
+                (sum, course) => sum + (enrollmentCounts.get(course.id) ?? 0),
+                0
+            );
+            return {
+                tier: 'standard' as const,
+                tone: 'warning' as const,
+                title: `Archive ${eligible.length} ${eligible.length === 1 ? 'course' : 'courses'}`,
+                description: (
+                    <p style={{ margin: 0 }}>
+                        Moves {eligible.length} active {eligible.length === 1 ? 'course' : 'courses'} to archived status while preserving all completed student Academic Results.
+                    </p>
+                ),
+                impactItems: [
+                    {
+                        label: 'Courses to archive',
+                        value: String(eligible.length),
+                        tone: 'warning' as const,
+                    },
+                    {
+                        label: 'Active enrollments',
+                        value: String(totalEnrollments),
+                        tone: totalEnrollments > 0 ? ('warning' as const) : ('neutral' as const),
+                    },
+                ] satisfies AdminDangerImpactItem[],
+                safetyNotice: 'Archived courses can be restored before permanent deletion.',
+                confirmLabel: `Archive ${eligible.length} ${eligible.length === 1 ? 'course' : 'courses'}`,
+                confirmationPhrase: undefined,
+            };
+        }
+
+        if (confirmAction.kind === 'bulk-restore-courses') {
+            const eligible = confirmAction.items.filter((course) => Boolean(course.archivedAt));
+            return {
+                tier: 'standard' as const,
+                tone: 'primary' as const,
+                title: `Restore ${eligible.length} ${eligible.length === 1 ? 'course' : 'courses'}`,
+                description: (
+                    <p style={{ margin: 0 }}>
+                        Returns {eligible.length} archived {eligible.length === 1 ? 'course' : 'courses'} to active status and clears any scheduled deletion windows.
+                    </p>
+                ),
+                impactItems: [
+                    {
+                        label: 'Courses to restore',
+                        value: String(eligible.length),
+                        tone: 'neutral' as const,
+                    },
+                ] satisfies AdminDangerImpactItem[],
+                safetyNotice: undefined,
+                confirmLabel: `Restore ${eligible.length} ${eligible.length === 1 ? 'course' : 'courses'}`,
                 confirmationPhrase: undefined,
             };
         }
@@ -727,7 +1079,11 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
             <AdminUnderlineTabs<AcademicsTab>
                 ariaLabel="Classes and Courses views"
                 activeId={activeTab}
-                onChange={(nextTab) => updateRouteState(nextTab, null)}
+                onChange={(nextTab) => {
+                    setSelectedClassIds([]);
+                    setSelectedCourseIds([]);
+                    updateRouteState(nextTab, null);
+                }}
                 items={[
                     {
                         id: 'classes',
@@ -808,11 +1164,22 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                             <table>
                                 <thead>
                                     <tr>
+                                        <th scope="col" style={{ width: '40px' }}>
+                                            <input
+                                                type="checkbox"
+                                                aria-label="Select all visible classes"
+                                                checked={allFilteredClassesSelected}
+                                                onChange={toggleSelectAllClasses}
+                                            />
+                                        </th>
                                         <th scope="col">Class</th>
                                         <th scope="col">Owner</th>
                                         <th scope="col">Status</th>
                                         <th scope="col">Roster</th>
                                         <th scope="col">Linked Course</th>
+                                        <th scope="col" style={{ textAlign: 'right' }}>
+                                            Actions
+                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -821,6 +1188,76 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                             ? coursesById.get(item.linkedCourseId)
                                             : null;
                                         const isSelected = inspectedClass?.id === item.id;
+                                        const isChecked = selectedClassIdSet.has(item.id);
+                                        const menuItems: AdminRowActionItem[] = [
+                                            {
+                                                id: 'inspect',
+                                                label: 'Inspect Details',
+                                                icon: <IconEye size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () => updateRouteState('classes', item.id),
+                                            },
+                                            ...(linkedCourse
+                                                ? [
+                                                      {
+                                                          id: 'enroll',
+                                                          label: 'Enroll in Linked Course',
+                                                          icon: (
+                                                              <IconUserPlus
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          onSelect: () => setEnrollCourse(linkedCourse),
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                id: 'copy-code',
+                                                label: 'Copy Class Code',
+                                                icon: <IconCopy size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () =>
+                                                    void handleCopyCode(item.classCode, 'Class code'),
+                                            },
+                                            ...(item.ownerId
+                                                ? [
+                                                      {
+                                                          id: 'owner',
+                                                          label: 'View Owner',
+                                                          icon: (
+                                                              <IconUser
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          onSelect: () => openOwnerProfile(item.ownerId),
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...(item.status !== 'deleted'
+                                                ? [
+                                                      {
+                                                          id: 'soft-delete',
+                                                          label: 'Soft-Delete Class',
+                                                          icon: (
+                                                              <IconTrash
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          tone: 'danger' as const,
+                                                          dividerBefore: true,
+                                                          onSelect: () =>
+                                                              setConfirmAction({
+                                                                  kind: 'soft-delete-class',
+                                                                  item,
+                                                              }),
+                                                      },
+                                                  ]
+                                                : []),
+                                        ];
                                         return (
                                             <tr
                                                 key={item.id}
@@ -835,9 +1272,23 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                                 }}
                                                 style={{
                                                     cursor: 'pointer',
-                                                    background: isSelected ? 'var(--admin-accent-soft)' : undefined,
+                                                    background:
+                                                        isSelected || isChecked
+                                                            ? 'var(--admin-accent-soft)'
+                                                            : undefined,
                                                 }}
                                             >
+                                                <td
+                                                    onClick={(event) => event.stopPropagation()}
+                                                    onKeyDown={(event) => event.stopPropagation()}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Select class ${item.name}`}
+                                                        checked={isChecked}
+                                                        onChange={() => toggleClassSelection(item.id)}
+                                                    />
+                                                </td>
                                                 <td>
                                                     <div style={{ fontWeight: 600 }}>{item.name}</div>
                                                     <div className="admin-wm-dim admin-tabular-nums">
@@ -858,6 +1309,66 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                                         : ''}
                                                 </td>
                                                 <td>{linkedCourse ? linkedCourse.name : 'Unlinked'}</td>
+                                                <td>
+                                                    <AdminRowActions>
+                                                        {linkedCourse ? (
+                                                            <AdminRowQuickButton
+                                                                label="Enroll"
+                                                                ariaLabel={`Enroll student in linked course for ${item.name}`}
+                                                                icon={
+                                                                    <IconUserPlus
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                tone="accent"
+                                                                onClick={() => setEnrollCourse(linkedCourse)}
+                                                            />
+                                                        ) : null}
+                                                        {item.status !== 'deleted' ? (
+                                                            <AdminRowQuickButton
+                                                                label="Soft-Delete"
+                                                                ariaLabel={`Soft-delete class ${item.name}`}
+                                                                icon={
+                                                                    <IconTrash
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                tone="danger"
+                                                                disabled={actionBusy}
+                                                                onClick={() =>
+                                                                    setConfirmAction({
+                                                                        kind: 'soft-delete-class',
+                                                                        item,
+                                                                    })
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <AdminRowQuickButton
+                                                                label="Inspect"
+                                                                ariaLabel={`Inspect class ${item.name}`}
+                                                                icon={
+                                                                    <IconEye
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                onClick={() =>
+                                                                    updateRouteState('classes', item.id)
+                                                                }
+                                                            />
+                                                        )}
+                                                        <AdminRowActionMenu
+                                                            label={`More actions for ${item.name}`}
+                                                            items={menuItems}
+                                                            disabled={actionBusy}
+                                                        />
+                                                    </AdminRowActions>
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -865,6 +1376,27 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                             </table>
                         </AdminLedgerTable>
                     )}
+
+                    <TeacherBulkDock
+                        selectedCount={selectedClasses.length}
+                        itemLabelSingular="class"
+                        itemLabelPlural="classes"
+                        ariaLabel="Bulk class actions"
+                        onClear={() => setSelectedClassIds([])}
+                        actions={[
+                            {
+                                id: 'bulk-soft-delete-classes',
+                                label: `Soft-Delete Selected (${selectedActiveClasses.length})`,
+                                tone: 'danger',
+                                disabled: actionBusy || selectedActiveClasses.length === 0,
+                                onClick: () =>
+                                    setConfirmAction({
+                                        kind: 'bulk-soft-delete-classes',
+                                        items: selectedClasses,
+                                    }),
+                            },
+                        ]}
+                    />
                 </section>
             ) : (
                 <section className="admin-wm-stack" aria-label="Courses ledger">
@@ -940,11 +1472,22 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                             <table>
                                 <thead>
                                     <tr>
+                                        <th scope="col" style={{ width: '40px' }}>
+                                            <input
+                                                type="checkbox"
+                                                aria-label="Select all visible courses"
+                                                checked={allFilteredCoursesSelected}
+                                                onChange={toggleSelectAllCourses}
+                                            />
+                                        </th>
                                         <th scope="col">Course</th>
                                         <th scope="col">Owner</th>
                                         <th scope="col">Type &amp; Visibility</th>
                                         <th scope="col">Enrollments</th>
                                         <th scope="col">Status</th>
+                                        <th scope="col" style={{ textAlign: 'right' }}>
+                                            Actions
+                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -952,6 +1495,66 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                         const activeEnrollments = enrollmentCounts.get(course.id) ?? 0;
                                         const isArchived = Boolean(course.archivedAt);
                                         const isSelected = inspectedCourse?.id === course.id;
+                                        const isChecked = selectedCourseIdSet.has(course.id);
+                                        const menuItems: AdminRowActionItem[] = [
+                                            {
+                                                id: 'inspect',
+                                                label: 'Inspect Details',
+                                                icon: <IconEye size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () => updateRouteState('courses', course.id),
+                                            },
+                                            {
+                                                id: 'enroll',
+                                                label: 'Enroll Student',
+                                                icon: (
+                                                    <IconUserPlus
+                                                        size={14}
+                                                        stroke={1.8}
+                                                        aria-hidden="true"
+                                                    />
+                                                ),
+                                                onSelect: () => setEnrollCourse(course),
+                                            },
+                                            {
+                                                id: 'copy-code',
+                                                label: 'Copy Course Code',
+                                                icon: <IconCopy size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () =>
+                                                    void handleCopyCode(
+                                                        course.code || course.id,
+                                                        'Course code'
+                                                    ),
+                                            },
+                                            ...(course.ownerId
+                                                ? [
+                                                      {
+                                                          id: 'owner',
+                                                          label: 'View Owner',
+                                                          icon: (
+                                                              <IconUser
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          onSelect: () =>
+                                                              openOwnerProfile(course.ownerId),
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                id: 'hard-delete',
+                                                label: 'Permanent Hard Delete',
+                                                icon: <IconTrash size={14} stroke={1.8} aria-hidden="true" />,
+                                                tone: 'danger',
+                                                dividerBefore: true,
+                                                onSelect: () =>
+                                                    setConfirmAction({
+                                                        kind: 'hard-delete-course',
+                                                        item: course,
+                                                    }),
+                                            },
+                                        ];
                                         return (
                                             <tr
                                                 key={course.id}
@@ -966,9 +1569,23 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                                 }}
                                                 style={{
                                                     cursor: 'pointer',
-                                                    background: isSelected ? 'var(--admin-accent-soft)' : undefined,
+                                                    background:
+                                                        isSelected || isChecked
+                                                            ? 'var(--admin-accent-soft)'
+                                                            : undefined,
                                                 }}
                                             >
+                                                <td
+                                                    onClick={(event) => event.stopPropagation()}
+                                                    onKeyDown={(event) => event.stopPropagation()}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Select course ${course.name}`}
+                                                        checked={isChecked}
+                                                        onChange={() => toggleCourseSelection(course.id)}
+                                                    />
+                                                </td>
                                                 <td>
                                                     <div style={{ fontWeight: 600 }}>{course.name}</div>
                                                     <div className="admin-wm-dim admin-tabular-nums">
@@ -990,6 +1607,67 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                                         label={isArchived ? 'Archived' : 'Active'}
                                                     />
                                                 </td>
+                                                <td>
+                                                    <AdminRowActions>
+                                                        <AdminRowQuickButton
+                                                            label="Enroll"
+                                                            ariaLabel={`Enroll student in ${course.name}`}
+                                                            icon={
+                                                                <IconUserPlus
+                                                                    size={14}
+                                                                    stroke={1.8}
+                                                                    aria-hidden="true"
+                                                                />
+                                                            }
+                                                            tone="accent"
+                                                            onClick={() => setEnrollCourse(course)}
+                                                        />
+                                                        {isArchived ? (
+                                                            <AdminRowQuickButton
+                                                                label="Restore"
+                                                                ariaLabel={`Restore course ${course.name}`}
+                                                                icon={
+                                                                    <IconArchiveOff
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                disabled={actionBusy}
+                                                                onClick={() =>
+                                                                    setConfirmAction({
+                                                                        kind: 'restore-course',
+                                                                        item: course,
+                                                                    })
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <AdminRowQuickButton
+                                                                label="Archive"
+                                                                ariaLabel={`Archive course ${course.name}`}
+                                                                icon={
+                                                                    <IconArchive
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                disabled={actionBusy}
+                                                                onClick={() =>
+                                                                    setConfirmAction({
+                                                                        kind: 'archive-course',
+                                                                        item: course,
+                                                                    })
+                                                                }
+                                                            />
+                                                        )}
+                                                        <AdminRowActionMenu
+                                                            label={`More actions for ${course.name}`}
+                                                            items={menuItems}
+                                                            disabled={actionBusy}
+                                                        />
+                                                    </AdminRowActions>
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -997,6 +1675,38 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                             </table>
                         </AdminLedgerTable>
                     )}
+
+                    <TeacherBulkDock
+                        selectedCount={selectedCourses.length}
+                        itemLabelSingular="course"
+                        itemLabelPlural="courses"
+                        ariaLabel="Bulk course actions"
+                        onClear={() => setSelectedCourseIds([])}
+                        actions={[
+                            {
+                                id: 'bulk-archive-courses',
+                                label: `Archive Selected (${selectedArchivableCourses.length})`,
+                                tone: 'default',
+                                disabled: actionBusy || selectedArchivableCourses.length === 0,
+                                onClick: () =>
+                                    setConfirmAction({
+                                        kind: 'bulk-archive-courses',
+                                        items: selectedCourses,
+                                    }),
+                            },
+                            {
+                                id: 'bulk-restore-courses',
+                                label: `Restore Selected (${selectedRestorableCourses.length})`,
+                                tone: 'primary',
+                                disabled: actionBusy || selectedRestorableCourses.length === 0,
+                                onClick: () =>
+                                    setConfirmAction({
+                                        kind: 'bulk-restore-courses',
+                                        items: selectedCourses,
+                                    }),
+                            },
+                        ]}
+                    />
                 </section>
             )}
 

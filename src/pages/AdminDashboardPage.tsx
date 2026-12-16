@@ -8,6 +8,8 @@ import {
     IconCheck,
     IconClipboardCheck,
     IconDatabase,
+    IconEye,
+    IconPlayerStop,
     IconRefresh,
     IconShieldExclamation,
     IconX,
@@ -16,8 +18,12 @@ import {
     AdminContextualInspector,
     AdminLedgerTable,
     AdminPageHeader,
+    AdminRowActionMenu,
+    AdminRowActions,
+    AdminRowQuickButton,
     AdminStateBlock,
     AdminStatusPill,
+    type AdminRowActionItem,
     type AdminStatusTone,
 } from '../components/admin/shell';
 import { toast } from '../components/modern/ToastNotification';
@@ -32,7 +38,13 @@ import {
     getAllAssignmentRequests,
 } from '../services/assignmentManager';
 import { getRecentAuditLogs, logAuditEvent } from '../services/auditService';
-import { getPendingTypeRequests } from '../services/courseTypeService';
+import {
+    approveCourseType,
+    getPendingTypeRequests,
+    rejectCourseType,
+} from '../services/courseTypeService';
+// @ts-ignore - sessionManager.js does not declare TypeScript types
+import { endSession } from '../services/sessionManager.js';
 import { database } from '../services/firebase';
 import type { AssignmentRequest } from '../types/assignment.types';
 import type { AuditLogEntry } from '../types/security.types';
@@ -154,6 +166,7 @@ function isSessionLive(session: Record<string, unknown>): boolean {
 export const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
     const adminShell = useOptionalAdminShell();
+    const setShellBadges = adminShell?.setBadges;
     const { user } = useAuth();
     const { authContext } = useSecureService();
 
@@ -419,13 +432,13 @@ export const AdminDashboardPage: React.FC = () => {
         setLastUpdatedAt(Date.now());
         setLoading(false);
 
-        adminShell?.setBadges({
+        setShellBadges?.({
             operations: nextQueue.length,
             people: nextCounts.studentRequests + nextCounts.pendingDeletions,
             materials: nextCounts.bookReviews + nextCounts.courseTypeRequests,
             sessions: nextCounts.activeSessions + nextCounts.expiredUnclosedSessions,
         });
-    }, [adminShell]);
+    }, [setShellBadges]);
 
     useEffect(() => {
         void loadDashboard();
@@ -532,6 +545,76 @@ export const AdminDashboardPage: React.FC = () => {
             await loadDashboard();
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Failed to cancel deletion.');
+        } finally {
+            setTriageBusy(false);
+        }
+    };
+
+    const handleApproveCourseTypeRequest = async (item: ActionQueueItem) => {
+        setTriageBusy(true);
+        try {
+            await approveCourseType(item.rawId);
+            logAuditEvent(
+                {
+                    action: 'STATUS_CHANGE',
+                    target: 'course_type_request',
+                    targetId: item.rawId,
+                    details: { decision: 'approve', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.success(`Approved course type "${item.title}".`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to approve course type.');
+        } finally {
+            setTriageBusy(false);
+        }
+    };
+
+    const handleRejectCourseTypeRequest = async (item: ActionQueueItem) => {
+        setTriageBusy(true);
+        try {
+            await rejectCourseType(item.rawId);
+            logAuditEvent(
+                {
+                    action: 'STATUS_CHANGE',
+                    target: 'course_type_request',
+                    targetId: item.rawId,
+                    details: { decision: 'reject', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.info(`Rejected course type "${item.title}".`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to reject course type.');
+        } finally {
+            setTriageBusy(false);
+        }
+    };
+
+    const handleCloseExpiredSession = async (item: ActionQueueItem) => {
+        const sessionCode = item.metadata.Code || item.rawId;
+        setTriageBusy(true);
+        try {
+            await endSession(sessionCode);
+            logAuditEvent(
+                {
+                    action: 'STATUS_CHANGE',
+                    target: 'live_session',
+                    targetId: sessionCode,
+                    details: { operation: 'close_expired_session', source: 'operations_hub' },
+                },
+                authContext
+            );
+            toast.success(`Closed expired session ${sessionCode}.`);
+            setSelectedItem(null);
+            await loadDashboard();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Failed to close session.');
         } finally {
             setTriageBusy(false);
         }
@@ -795,14 +878,89 @@ export const AdminDashboardPage: React.FC = () => {
                                         <td className="admin-tabular-nums">
                                             {formatIctTimestamp(item.timestamp)}
                                         </td>
-                                        <td>
-                                            <button
-                                                type="button"
-                                                className="admin-wm-btn admin-wm-btn--sm"
-                                                onClick={() => setSelectedItem(item)}
-                                            >
-                                                Inspect
-                                            </button>
+                                        <td style={{ textAlign: 'right' }}>
+                                            <AdminRowActions>
+                                                {item.category === 'student_request' && (
+                                                    <>
+                                                        <AdminRowQuickButton
+                                                            label="Approve"
+                                                            tone="accent"
+                                                            icon={<IconCheck size={14} stroke={2} aria-hidden="true" />}
+                                                            disabled={triageBusy}
+                                                            onClick={() => void handleApproveStudentRequest(item)}
+                                                        />
+                                                        <AdminRowQuickButton
+                                                            label="Deny"
+                                                            tone="danger"
+                                                            icon={<IconX size={14} stroke={2} aria-hidden="true" />}
+                                                            disabled={triageBusy}
+                                                            onClick={() => void handleDenyStudentRequest(item)}
+                                                        />
+                                                    </>
+                                                )}
+                                                {item.category === 'course_type' && (
+                                                    <>
+                                                        <AdminRowQuickButton
+                                                            label="Approve"
+                                                            tone="accent"
+                                                            icon={<IconCheck size={14} stroke={2} aria-hidden="true" />}
+                                                            disabled={triageBusy}
+                                                            onClick={() => void handleApproveCourseTypeRequest(item)}
+                                                        />
+                                                        <AdminRowQuickButton
+                                                            label="Reject"
+                                                            tone="danger"
+                                                            icon={<IconX size={14} stroke={2} aria-hidden="true" />}
+                                                            disabled={triageBusy}
+                                                            onClick={() => void handleRejectCourseTypeRequest(item)}
+                                                        />
+                                                    </>
+                                                )}
+                                                {item.category === 'session' && (
+                                                    <AdminRowQuickButton
+                                                        label="Close"
+                                                        tone="danger"
+                                                        icon={<IconPlayerStop size={14} stroke={2} aria-hidden="true" />}
+                                                        disabled={triageBusy}
+                                                        onClick={() => void handleCloseExpiredSession(item)}
+                                                    />
+                                                )}
+                                                {item.category === 'deletion' && (
+                                                    <AdminRowQuickButton
+                                                        label="Cancel Deletion"
+                                                        tone="accent"
+                                                        disabled={triageBusy}
+                                                        onClick={() => void handleCancelScheduledDeletion(item)}
+                                                    />
+                                                )}
+                                                {(item.category === 'book_review' || item.category === 'visibility') && (
+                                                    <AdminRowQuickButton
+                                                        label="Inspect"
+                                                        tone="accent"
+                                                        icon={<IconEye size={14} stroke={1.9} aria-hidden="true" />}
+                                                        onClick={() => setSelectedItem(item)}
+                                                    />
+                                                )}
+                                                <AdminRowActionMenu
+                                                    label={`More actions for ${item.title}`}
+                                                    items={(
+                                                        [
+                                                            {
+                                                                id: 'inspect',
+                                                                label: 'Inspect details',
+                                                                icon: <IconEye size={15} stroke={1.85} />,
+                                                                onSelect: () => setSelectedItem(item),
+                                                            },
+                                                            {
+                                                                id: 'open-workspace',
+                                                                label: 'Open workspace',
+                                                                icon: <IconArrowRight size={15} stroke={1.85} />,
+                                                                onSelect: () => navigate(item.targetRoute),
+                                                            },
+                                                        ] satisfies AdminRowActionItem[]
+                                                    )}
+                                                />
+                                            </AdminRowActions>
                                         </td>
                                     </tr>
                                 ))}

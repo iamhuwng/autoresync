@@ -236,4 +236,42 @@ describe('AdminAcademicsWorkspace', () => {
             expect.objectContaining({ userId: 'admin-1' })
         );
     });
+
+    it('opens enrollment modal from a course row inline button and runs audited bulk Archive Selected from TeacherBulkDock', async () => {
+        mockArchiveCourse.mockResolvedValue({ success: true });
+
+        render(
+            <MemoryRouter initialEntries={['/admin/academics?tab=courses']}>
+                <AdminAcademicsWorkspace defaultTab="courses" />
+            </MemoryRouter>
+        );
+
+        const courseTitle = await screen.findByText('IELTS Mastery');
+        const courseRow = courseTitle.closest('tr')!;
+
+        // 1-click inline Enroll button opens modal directly without opening inspector
+        fireEvent.click(
+            within(courseRow).getByRole('button', { name: 'Enroll student in IELTS Mastery' })
+        );
+        expect(await screen.findByTestId('mock-enrollment-modal')).toBeInTheDocument();
+
+        // Bulk Archive Selected via TeacherBulkDock
+        fireEvent.click(screen.getByLabelText('Select course IELTS Mastery'));
+        const bulkDock = screen.getByRole('region', { name: 'Bulk course actions' });
+        fireEvent.click(within(bulkDock).getByRole('button', { name: /Archive Selected \(1\)/i }));
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Archive 1 course' }));
+
+        await waitFor(() => {
+            expect(mockArchiveCourse).toHaveBeenCalledWith('course-1');
+        });
+        expect(mockLogAuditEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'STATUS_CHANGE',
+                target: 'course',
+                targetId: 'bulk_archive',
+            }),
+            expect.objectContaining({ userId: 'admin-1' })
+        );
+    });
 });

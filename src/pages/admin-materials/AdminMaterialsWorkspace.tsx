@@ -19,6 +19,7 @@ import {
     IconShieldLock,
     IconTag,
     IconTrash,
+    IconUser,
 } from '@tabler/icons-react';
 import { database } from '../../services/firebase';
 import { getAllUsersSecure } from '../../services/userService';
@@ -36,7 +37,9 @@ import {
     createMaterialBooksRepository,
     listPublicBookReviewQueue,
     returnPublicBookToPrivate,
+    updateBookMetadata,
 } from '../../services/materialCatalog/materialBooks.service';
+import { deriveMaterialBookStatus } from '../../services/materialCatalog/bookValidation.service';
 import {
     archiveReadingV2PassageMaterial,
     restoreReadingV2PassageMaterial,
@@ -69,15 +72,21 @@ import {
     AdminDangerConfirmDialog,
     AdminLedgerTable,
     AdminPageHeader,
+    AdminRowActionMenu,
+    AdminRowActions,
+    AdminRowQuickButton,
     AdminStateBlock,
     AdminStatusPill,
     AdminUnderlineTabs,
+    type AdminDangerImpactItem,
+    type AdminRowActionItem,
     type AdminStatusTone,
 } from '../../components/admin/shell';
 import { PublicBookReviewPanel } from '../../components/admin/PublicBookReviewPanel';
 import { TestTypeAdminPanel } from '../../components/admin/TestTypeAdminPanel';
 import { CourseTypesPanel } from '../../components/admin/CourseTypesPanel';
 import { AdminTagManager } from '../../components/admin/AdminTagManager';
+import { TeacherBulkDock } from '../../components/teacher-ui/TeacherBulkDock';
 import { toast } from '../../components/modern/ToastNotification';
 import '../../components/admin/admin-warm-matte.css';
 
@@ -389,6 +398,12 @@ export const AdminMaterialsWorkspace: React.FC = () => {
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [mutating, setMutating] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<CatalogMaterialRow | null>(null);
+    const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
+    const [bulkConfirm, setBulkConfirm] = useState<{
+        readonly action: 'archive' | 'restore';
+        readonly targets: readonly CatalogMaterialRow[];
+        readonly skippedCount: number;
+    } | null>(null);
 
     const testTypeRepository = useMemo(
         () =>
@@ -758,6 +773,61 @@ export const AdminMaterialsWorkspace: React.FC = () => {
           0
         : 0;
 
+    useEffect(() => {
+        const validIds = new Set(catalogRows.map((row) => row.id));
+        setSelectedMaterialIds((prev) =>
+            prev.some((id) => !validIds.has(id)) ? prev.filter((id) => validIds.has(id)) : prev
+        );
+    }, [catalogRows]);
+
+    const selectedMaterialIdSet = useMemo(() => new Set(selectedMaterialIds), [selectedMaterialIds]);
+    const selectedMaterials = useMemo(
+        () => catalogRows.filter((row) => selectedMaterialIdSet.has(row.id)),
+        [catalogRows, selectedMaterialIdSet]
+    );
+
+    const selectedArchivableMaterials = useMemo(
+        () =>
+            selectedMaterials.filter((row) => {
+                const deps = dependencyCounts.get(row.rawId) ?? dependencyCounts.get(row.id) ?? 0;
+                return getMaterialLifecycleCapabilities(row, deps).canArchive;
+            }),
+        [dependencyCounts, selectedMaterials]
+    );
+
+    const selectedRestorableMaterials = useMemo(
+        () =>
+            selectedMaterials.filter((row) => {
+                const deps = dependencyCounts.get(row.rawId) ?? dependencyCounts.get(row.id) ?? 0;
+                return getMaterialLifecycleCapabilities(row, deps).canRestore;
+            }),
+        [dependencyCounts, selectedMaterials]
+    );
+
+    const allFilteredCatalogSelected =
+        filteredCatalog.length > 0 &&
+        filteredCatalog.every((row) => selectedMaterialIdSet.has(row.id));
+
+    const toggleMaterialSelection = useCallback((materialId: string) => {
+        setSelectedMaterialIds((prev) =>
+            prev.includes(materialId)
+                ? prev.filter((id) => id !== materialId)
+                : [...prev, materialId]
+        );
+    }, []);
+
+    const toggleSelectAllCatalog = useCallback(() => {
+        setSelectedMaterialIds((prev) => {
+            const visibleIds = filteredCatalog.map((row) => row.id);
+            const allSelected = visibleIds.length > 0 && visibleIds.every((id) => prev.includes(id));
+            if (allSelected) {
+                const visibleSet = new Set(visibleIds);
+                return prev.filter((id) => !visibleSet.has(id));
+            }
+            return Array.from(new Set([...prev, ...visibleIds]));
+        });
+    }, [filteredCatalog]);
+
     const retiredCountsByFamily = useMemo(() => {
         const counts: Record<RetiredFamilyLabel, number> = {
             Quiz: 0,
@@ -786,6 +856,133 @@ export const AdminMaterialsWorkspace: React.FC = () => {
         }
     };
 
+    const executeMaterialLifecycleChange = async (
+        material: CatalogMaterialRow,
+        nextVisibility: MaterialVisibilityBucket,
+        actorUserId: string
+    ) => {
+        if (material.sourceCollection === 'tests') {
+            const testUpdateResult = await updateTestInFirebase(material.rawId, {
+                isPublic: nextVisibility === 'public',
+                isPublished: nextVisibility !== 'archived',
+                state: nextVisibility === 'archived' ? 'archived' : 'active',
+            } as Partial<TestData>);
+            if (testUpdateResult && testUpdateResult.success === false) {
+                throw new Error(testUpdateResult.error || 'Could not update test visibility.');
+            }
+        } else if (material.sourceCollection === 'reading_v2') {
+            if (material.materialKind !== 'reading-passage') {
+                throw new Error(
+                    'Composed Reading V2 full tests must transition through the revision-guarded authoring pipeline.'
+                );
+            }
+            const readingV2Repo = {
+                read: async (path: string) => {
+                    const snapshot = await get(ref(database, path));
+                    return snapshot.val();
+                },
+                update: async (updates: Record<string, unknown | null>) => {
+                    await updateDb(ref(database), updates);
+                },
+            };
+            const passageInput = {
+                materialId: material.rawId,
+                ownerId: material.ownerId,
+                title: material.title,
+                visibility: material.visibility === 'public' ? 'public' : 'private',
+                materialKind: 'reading-passage' as const,
+                testTypeIds: material.testTypeIds ?? [],
+                sourceFullTestId: material.sourceFullTestId,
+                updatedAt:
+                    material.rawUpdatedAt || new Date(material.updatedAt || Date.now()).toISOString(),
+                currentVersionId: material.publishedSnapshotVersionId,
+                publishedSnapshotVersionId: material.publishedSnapshotVersionId,
+                questionCount: material.questionCount,
+                materialRevision: material.materialRevision,
+            };
+            const correlationId = `admin-materials:${Date.now()}:${material.rawId}`;
+            if (nextVisibility === 'archived') {
+                await archiveReadingV2PassageMaterial({
+                    actorUserId,
+                    actorRole: 'super_admin',
+                    passage: passageInput,
+                    repository: readingV2Repo,
+                    correlationId,
+                    sourceFeatureId: 'admin_panel',
+                    sourceRoute: ROUTES.ADMIN_MATERIALS,
+                });
+            } else if (material.visibility === 'archived') {
+                await restoreReadingV2PassageMaterial({
+                    actorUserId,
+                    actorRole: 'super_admin',
+                    passage: passageInput,
+                    repository: readingV2Repo,
+                    restoreVisibility: nextVisibility === 'public' ? 'public' : 'private',
+                    correlationId,
+                    sourceFeatureId: 'admin_panel',
+                    sourceRoute: ROUTES.ADMIN_MATERIALS,
+                });
+            } else {
+                throw new Error(
+                    'Reading V2 visibility transitions require revision-guarded publication.'
+                );
+            }
+        } else if (material.sourceCollection === 'listening_v2') {
+            if (nextVisibility === 'archived') {
+                await archiveListeningV2MaterialViaWorker({ materialId: material.rawId });
+            } else if (
+                material.visibility === 'archived' &&
+                material.materialKind === 'listening-v2-part'
+            ) {
+                await restoreListeningV2PartViaWorker({
+                    materialId: material.rawId,
+                    visibility: nextVisibility === 'public' ? 'public' : 'private',
+                });
+            } else {
+                throw new Error(
+                    'This Listening V2 transition must be performed via the Listening V2 authoring pipeline.'
+                );
+            }
+        } else if (material.sourceCollection === 'books') {
+            if (material.visibility === 'public' && nextVisibility === 'private') {
+                await returnPublicBookToPrivate(
+                    material.rawId,
+                    'Returned to private by super_admin from Materials workspace.',
+                    materialBooksRepository,
+                    bookReviewContext
+                );
+            } else if (nextVisibility === 'archived') {
+                await updateBookMetadata(
+                    material.rawId,
+                    { status: 'archived' },
+                    materialBooksRepository,
+                    bookReviewContext
+                );
+            } else if (material.visibility === 'archived') {
+                const [currentBook, bookNodes] = await Promise.all([
+                    materialBooksRepository.readBook(material.rawId),
+                    materialBooksRepository.listBookNodes(material.rawId),
+                ]);
+                const restoredStatus =
+                    currentBook?.bookMode === 'pdf'
+                        ? currentBook.setupActivations && currentBook.setupActivations.length > 0
+                            ? 'ready'
+                            : 'draft-in-progress'
+                        : deriveMaterialBookStatus(bookNodes, false);
+                await updateBookMetadata(
+                    material.rawId,
+                    { status: restoredStatus, visibility: 'private' },
+                    materialBooksRepository,
+                    bookReviewContext
+                );
+            } else {
+                throw new Error(
+                    'Publishing a book to the public library requires approval in the Book Reviews tab.'
+                );
+            }
+        }
+    };
+
     const handleToggleArchiveOrVisibility = async (
         material: CatalogMaterialRow,
         nextVisibility: MaterialVisibilityBucket
@@ -793,119 +990,7 @@ export const AdminMaterialsWorkspace: React.FC = () => {
         const actorUserId = user?.uid || authContext?.userId || '';
         setMutating(true);
         try {
-            if (material.sourceCollection === 'tests') {
-                const testUpdateResult = await updateTestInFirebase(material.rawId, {
-                    isPublic: nextVisibility === 'public',
-                    isPublished: nextVisibility !== 'archived',
-                    state: nextVisibility === 'archived' ? 'archived' : 'active',
-                } as Partial<TestData>);
-                if (testUpdateResult && testUpdateResult.success === false) {
-                    throw new Error(testUpdateResult.error || 'Could not update test visibility.');
-                }
-            } else if (material.sourceCollection === 'reading_v2') {
-                if (material.materialKind !== 'reading-passage') {
-                    throw new Error(
-                        'Composed Reading V2 full tests must transition through the revision-guarded authoring pipeline.'
-                    );
-                }
-                const readingV2Repo = {
-                    read: async (path: string) => {
-                        const snapshot = await get(ref(database, path));
-                        return snapshot.val();
-                    },
-                    update: async (updates: Record<string, unknown | null>) => {
-                        await updateDb(ref(database), updates);
-                    },
-                };
-                const passageInput = {
-                    materialId: material.rawId,
-                    ownerId: material.ownerId,
-                    title: material.title,
-                    visibility: material.visibility === 'public' ? 'public' : 'private',
-                    materialKind: 'reading-passage' as const,
-                    testTypeIds: material.testTypeIds ?? [],
-                    sourceFullTestId: material.sourceFullTestId,
-                    updatedAt: material.rawUpdatedAt || new Date(material.updatedAt || Date.now()).toISOString(),
-                    currentVersionId: material.publishedSnapshotVersionId,
-                    publishedSnapshotVersionId: material.publishedSnapshotVersionId,
-                    questionCount: material.questionCount,
-                    materialRevision: material.materialRevision,
-                };
-                const correlationId = `admin-materials:${Date.now()}`;
-                if (nextVisibility === 'archived') {
-                    await archiveReadingV2PassageMaterial({
-                        actorUserId,
-                        actorRole: 'super_admin',
-                        passage: passageInput,
-                        repository: readingV2Repo,
-                        correlationId,
-                        sourceFeatureId: 'admin_panel',
-                        sourceRoute: ROUTES.ADMIN_MATERIALS,
-                    });
-                } else if (material.visibility === 'archived') {
-                    await restoreReadingV2PassageMaterial({
-                        actorUserId,
-                        actorRole: 'super_admin',
-                        passage: passageInput,
-                        repository: readingV2Repo,
-                        restoreVisibility: nextVisibility === 'public' ? 'public' : 'private',
-                        correlationId,
-                        sourceFeatureId: 'admin_panel',
-                        sourceRoute: ROUTES.ADMIN_MATERIALS,
-                    });
-                } else {
-                    throw new Error(
-                        'Reading V2 visibility transitions require revision-guarded publication.'
-                    );
-                }
-            } else if (material.sourceCollection === 'listening_v2') {
-                if (nextVisibility === 'archived') {
-                    await archiveListeningV2MaterialViaWorker({ materialId: material.rawId });
-                } else if (
-                    material.visibility === 'archived' &&
-                    material.materialKind === 'listening-v2-part'
-                ) {
-                    await restoreListeningV2PartViaWorker({
-                        materialId: material.rawId,
-                        visibility: nextVisibility === 'public' ? 'public' : 'private',
-                    });
-                } else {
-                    throw new Error(
-                        'This Listening V2 transition must be performed via the Listening V2 authoring pipeline.'
-                    );
-                }
-            } else if (material.sourceCollection === 'books') {
-                if (material.visibility === 'public' && nextVisibility === 'private') {
-                    await returnPublicBookToPrivate(
-                        material.rawId,
-                        'Returned to private by super_admin from Materials workspace.',
-                        materialBooksRepository,
-                        bookReviewContext
-                    );
-                } else if (nextVisibility === 'archived' || material.visibility === 'archived') {
-                    const nowIso = new Date().toISOString();
-                    const summaryPath = `material_catalog/material_summary_indexes/v1/by_id/${material.rawId}`;
-                    const summarySnap = await get(ref(database, summaryPath));
-                    const updates: Record<string, unknown> = {
-                        [`${material.rtdbPath}/status`]:
-                            nextVisibility === 'archived' ? 'archived' : 'ready',
-                        [`${material.rtdbPath}/visibility`]: 'private',
-                        [`${material.rtdbPath}/updatedAt`]: nowIso,
-                        [`${material.rtdbPath}/updatedBy`]: actorUserId || 'super_admin',
-                    };
-                    if (summarySnap.exists()) {
-                        updates[`${summaryPath}/lifecycleState`] =
-                            nextVisibility === 'archived' ? 'archived' : 'active';
-                        updates[`${summaryPath}/visibility`] = 'private';
-                        updates[`${summaryPath}/updatedAt`] = nowIso;
-                    }
-                    await updateDb(ref(database), updates);
-                } else {
-                    throw new Error(
-                        'Publishing a book to the public library requires approval in the Book Reviews tab.'
-                    );
-                }
-            }
+            await executeMaterialLifecycleChange(material, nextVisibility, actorUserId);
 
             logAuditEvent(
                 {
@@ -932,6 +1017,74 @@ export const AdminMaterialsWorkspace: React.FC = () => {
             await loadCatalogAndGovernance();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Could not update material visibility.');
+        } finally {
+            setMutating(false);
+        }
+    };
+
+    const handleConfirmBulkMaterialLifecycle = async () => {
+        if (!bulkConfirm) return;
+        const actorUserId = user?.uid || authContext?.userId || '';
+        const nextVisibility: MaterialVisibilityBucket =
+            bulkConfirm.action === 'archive' ? 'archived' : 'private';
+        setMutating(true);
+        try {
+            const results = await Promise.allSettled(
+                bulkConfirm.targets.map((row) =>
+                    executeMaterialLifecycleChange(row, nextVisibility, actorUserId)
+                )
+            );
+            const appliedCount = results.filter((res) => res.status === 'fulfilled').length;
+            const failedCount = results.length - appliedCount;
+
+            logAuditEvent(
+                {
+                    action: 'STATUS_CHANGE',
+                    target: 'material',
+                    targetId:
+                        bulkConfirm.action === 'archive'
+                            ? 'bulk_archive_materials'
+                            : 'bulk_restore_materials',
+                    details: {
+                        operation:
+                            bulkConfirm.action === 'archive'
+                                ? 'bulk_archive_materials'
+                                : 'bulk_restore_materials',
+                        requestedCount: bulkConfirm.targets.length + bulkConfirm.skippedCount,
+                        appliedCount,
+                        skippedCount: bulkConfirm.skippedCount,
+                        failedCount,
+                        materialIds: bulkConfirm.targets.map((row) => row.rawId),
+                    },
+                },
+                authContextRef.current
+            );
+
+            const verb = bulkConfirm.action === 'archive' ? 'Archived' : 'Restored';
+            if (appliedCount > 0 && failedCount === 0) {
+                toast.success(
+                    `${verb} ${appliedCount} ${appliedCount === 1 ? 'material' : 'materials'}${
+                        bulkConfirm.skippedCount > 0
+                            ? ` (${bulkConfirm.skippedCount} ineligible skipped)`
+                            : ''
+                    }.`
+                );
+            } else if (appliedCount > 0) {
+                toast.warning(
+                    `${verb} ${appliedCount} material(s); ${failedCount} failed${
+                        bulkConfirm.skippedCount > 0
+                            ? `, ${bulkConfirm.skippedCount} skipped`
+                            : ''
+                    }.`
+                );
+            } else {
+                toast.error(`Could not ${bulkConfirm.action} selected materials.`);
+            }
+            setSelectedMaterialIds([]);
+            setBulkConfirm(null);
+            await loadCatalogAndGovernance();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Bulk material action failed.');
         } finally {
             setMutating(false);
         }
@@ -1045,7 +1198,10 @@ export const AdminMaterialsWorkspace: React.FC = () => {
             <AdminUnderlineTabs<MaterialsTab>
                 ariaLabel="Materials and Reviews views"
                 activeId={activeTab}
-                onChange={(nextTab) => updateRouteState(nextTab, null)}
+                onChange={(nextTab) => {
+                    setSelectedMaterialIds([]);
+                    updateRouteState(nextTab, null);
+                }}
                 items={[
                     {
                         id: 'catalog',
@@ -1155,16 +1311,104 @@ export const AdminMaterialsWorkspace: React.FC = () => {
                             <table>
                                 <thead>
                                     <tr>
+                                        <th scope="col" style={{ width: '40px' }}>
+                                            <input
+                                                type="checkbox"
+                                                aria-label="Select all visible materials"
+                                                checked={allFilteredCatalogSelected}
+                                                onChange={toggleSelectAllCatalog}
+                                            />
+                                        </th>
                                         <th scope="col">Material</th>
                                         <th scope="col">Family</th>
                                         <th scope="col">Owner</th>
                                         <th scope="col">Visibility</th>
                                         <th scope="col">Updated (ICT)</th>
+                                        <th scope="col" style={{ textAlign: 'right' }}>
+                                            Actions
+                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {filteredCatalog.map((row) => {
                                         const isSelected = inspectedMaterial?.id === row.id;
+                                        const isChecked = selectedMaterialIdSet.has(row.id);
+                                        const rowDeps =
+                                            dependencyCounts.get(row.rawId) ??
+                                            dependencyCounts.get(row.id) ??
+                                            0;
+                                        const caps = getMaterialLifecycleCapabilities(row, rowDeps);
+                                        const menuItems: AdminRowActionItem[] = [
+                                            {
+                                                id: 'inspect',
+                                                label: 'Inspect Details',
+                                                icon: <IconEye size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () => updateRouteState('catalog', row.id),
+                                            },
+                                            ...(caps.canToggleVisibility
+                                                ? [
+                                                      {
+                                                          id: 'toggle-visibility',
+                                                          label:
+                                                              row.visibility === 'public'
+                                                                  ? row.sourceCollection === 'books'
+                                                                      ? 'Return to Private'
+                                                                      : 'Make Private'
+                                                                  : 'Make Public',
+                                                          icon: (
+                                                              <IconEye
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          onSelect: () =>
+                                                              void handleToggleArchiveOrVisibility(
+                                                                  row,
+                                                                  row.visibility === 'public'
+                                                                      ? 'private'
+                                                                      : 'public'
+                                                              ),
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                id: 'copy-id',
+                                                label: 'Copy Material ID',
+                                                icon: <IconCopy size={14} stroke={1.8} aria-hidden="true" />,
+                                                onSelect: () => void handleCopyId(row.rawId),
+                                            },
+                                            ...(row.ownerId
+                                                ? [
+                                                      {
+                                                          id: 'owner',
+                                                          label: 'View Owner',
+                                                          icon: (
+                                                              <IconUser
+                                                                  size={14}
+                                                                  stroke={1.8}
+                                                                  aria-hidden="true"
+                                                              />
+                                                          ),
+                                                          onSelect: () =>
+                                                              navigate(
+                                                                  `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(
+                                                                      row.ownerId
+                                                                  )}`
+                                                              ),
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                id: 'delete',
+                                                label: 'Delete Permanently',
+                                                icon: <IconTrash size={14} stroke={1.8} aria-hidden="true" />,
+                                                tone: 'danger',
+                                                dividerBefore: true,
+                                                disabled: !caps.canPermanentDelete,
+                                                onSelect: () => setDeleteTarget(row),
+                                            },
+                                        ];
                                         return (
                                             <tr
                                                 key={row.id}
@@ -1179,11 +1423,23 @@ export const AdminMaterialsWorkspace: React.FC = () => {
                                                 }}
                                                 style={{
                                                     cursor: 'pointer',
-                                                    background: isSelected
-                                                        ? 'var(--admin-accent-soft)'
-                                                        : undefined,
+                                                    background:
+                                                        isSelected || isChecked
+                                                            ? 'var(--admin-accent-soft)'
+                                                            : undefined,
                                                 }}
                                             >
+                                                <td
+                                                    onClick={(event) => event.stopPropagation()}
+                                                    onKeyDown={(event) => event.stopPropagation()}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Select material ${row.title}`}
+                                                        checked={isChecked}
+                                                        onChange={() => toggleMaterialSelection(row.id)}
+                                                    />
+                                                </td>
                                                 <td>
                                                     <div style={{ fontWeight: 600 }}>{row.title}</div>
                                                     <div className="admin-wm-dim admin-tabular-nums">
@@ -1206,6 +1462,72 @@ export const AdminMaterialsWorkspace: React.FC = () => {
                                                 <td className="admin-tabular-nums">
                                                     {formatIctTimestamp(row.updatedAt)}
                                                 </td>
+                                                <td>
+                                                    <AdminRowActions>
+                                                        {row.visibility !== 'archived' &&
+                                                        caps.canArchive ? (
+                                                            <AdminRowQuickButton
+                                                                label="Archive"
+                                                                ariaLabel={`Archive ${row.title}`}
+                                                                icon={
+                                                                    <IconArchive
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                disabled={mutating}
+                                                                onClick={() =>
+                                                                    void handleToggleArchiveOrVisibility(
+                                                                        row,
+                                                                        'archived'
+                                                                    )
+                                                                }
+                                                            />
+                                                        ) : row.visibility === 'archived' &&
+                                                          caps.canRestore ? (
+                                                            <AdminRowQuickButton
+                                                                label="Restore"
+                                                                ariaLabel={`Restore ${row.title}`}
+                                                                icon={
+                                                                    <IconEye
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                tone="accent"
+                                                                disabled={mutating}
+                                                                onClick={() =>
+                                                                    void handleToggleArchiveOrVisibility(
+                                                                        row,
+                                                                        'private'
+                                                                    )
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <AdminRowQuickButton
+                                                                label="Inspect"
+                                                                ariaLabel={`Inspect ${row.title}`}
+                                                                icon={
+                                                                    <IconEye
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                onClick={() =>
+                                                                    updateRouteState('catalog', row.id)
+                                                                }
+                                                            />
+                                                        )}
+                                                        <AdminRowActionMenu
+                                                            label={`More actions for ${row.title}`}
+                                                            items={menuItems}
+                                                            disabled={mutating}
+                                                        />
+                                                    </AdminRowActions>
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -1213,6 +1535,44 @@ export const AdminMaterialsWorkspace: React.FC = () => {
                             </table>
                         </AdminLedgerTable>
                     )}
+
+                    <TeacherBulkDock
+                        selectedCount={selectedMaterials.length}
+                        itemLabelSingular="material"
+                        itemLabelPlural="materials"
+                        ariaLabel="Bulk material actions"
+                        onClear={() => setSelectedMaterialIds([])}
+                        actions={[
+                            {
+                                id: 'bulk-archive-materials',
+                                label: `Archive Selected (${selectedArchivableMaterials.length})`,
+                                tone: 'default',
+                                disabled: mutating || selectedArchivableMaterials.length === 0,
+                                onClick: () =>
+                                    setBulkConfirm({
+                                        action: 'archive',
+                                        targets: selectedArchivableMaterials,
+                                        skippedCount:
+                                            selectedMaterials.length -
+                                            selectedArchivableMaterials.length,
+                                    }),
+                            },
+                            {
+                                id: 'bulk-restore-materials',
+                                label: `Restore Selected (${selectedRestorableMaterials.length})`,
+                                tone: 'primary',
+                                disabled: mutating || selectedRestorableMaterials.length === 0,
+                                onClick: () =>
+                                    setBulkConfirm({
+                                        action: 'restore',
+                                        targets: selectedRestorableMaterials,
+                                        skippedCount:
+                                            selectedMaterials.length -
+                                            selectedRestorableMaterials.length,
+                                    }),
+                            },
+                        ]}
+                    />
                 </section>
             )}
 
@@ -1611,6 +1971,65 @@ export const AdminMaterialsWorkspace: React.FC = () => {
                 }
                 confirmationPhrase={deleteTarget ? `DELETE ${deleteTarget.rawId}` : undefined}
                 confirmLabel="Delete permanently"
+                busy={mutating}
+            />
+
+            <AdminDangerConfirmDialog
+                opened={Boolean(bulkConfirm)}
+                onClose={() => {
+                    if (!mutating) setBulkConfirm(null);
+                }}
+                onConfirm={() => {
+                    void handleConfirmBulkMaterialLifecycle();
+                }}
+                tier="standard"
+                tone={bulkConfirm?.action === 'archive' ? 'warning' : 'primary'}
+                title={
+                    bulkConfirm?.action === 'archive'
+                        ? `Archive ${bulkConfirm.targets.length} ${
+                              bulkConfirm.targets.length === 1 ? 'material' : 'materials'
+                          }`
+                        : `Restore ${bulkConfirm?.targets.length ?? 0} ${
+                              bulkConfirm?.targets.length === 1 ? 'material' : 'materials'
+                          } to private`
+                }
+                description={
+                    <p style={{ margin: 0 }}>
+                        {bulkConfirm?.action === 'archive'
+                            ? 'Routes each eligible material through its family lifecycle service (Reading V2 passage archive, Listening V2 Worker, Book status, or legacy tests) while retaining completed Academic Results.'
+                            : 'Restores each eligible archived material to private visibility via its family lifecycle service.'}
+                    </p>
+                }
+                impactItems={
+                    bulkConfirm
+                        ? ([
+                              {
+                                  label: 'Eligible materials',
+                                  value: String(bulkConfirm.targets.length),
+                                  tone: bulkConfirm.action === 'archive' ? 'warning' : 'neutral',
+                              },
+                              ...(bulkConfirm.skippedCount > 0
+                                  ? [
+                                        {
+                                            label: 'Ineligible skipped',
+                                            value: String(bulkConfirm.skippedCount),
+                                            tone: 'neutral' as const,
+                                        },
+                                    ]
+                                  : []),
+                          ] satisfies AdminDangerImpactItem[])
+                        : undefined
+                }
+                safetyNotice="Composed full tests or families without direct restore remain untouched."
+                confirmLabel={
+                    bulkConfirm?.action === 'archive'
+                        ? `Archive ${bulkConfirm.targets.length} ${
+                              bulkConfirm.targets.length === 1 ? 'material' : 'materials'
+                          }`
+                        : `Restore ${bulkConfirm?.targets.length ?? 0} ${
+                              bulkConfirm?.targets.length === 1 ? 'material' : 'materials'
+                          }`
+                }
                 busy={mutating}
             />
         </div>

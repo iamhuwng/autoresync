@@ -303,4 +303,19 @@ describe('AdminDashboardPage (Operations Hub)', () => {
         expect(currentLocation).toBe('/admin/sessions');
         expect(currentLocation).not.toBe('/sessions');
     });
+
+    it('approves a student request in one click directly from the Operations Action Queue row without opening the inspector', async () => {
+        renderDashboard(createShellContext());
+
+        const rowTitle = await screen.findByText('student.a@test.com');
+        const row = rowTitle.closest('tr');
+        expect(row).not.toBeNull();
+
+        fireEvent.click(within(row as HTMLElement).getByRole('button', { name: /Approve/i }));
+
+        await waitFor(() => {
+            expect(mockApproveStudentRequest).toHaveBeenCalledWith('req-1', 'admin-1');
+        });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
 });

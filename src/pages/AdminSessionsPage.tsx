@@ -5,11 +5,14 @@ import {
     IconAlertTriangle,
     IconCircleCheck,
     IconClockPlus,
+    IconCopy,
+    IconEye,
     IconPlayerPlay,
     IconPlayerStop,
     IconRefresh,
     IconSearch,
     IconTrash,
+    IconUser,
 } from '@tabler/icons-react';
 import { database } from '../services/firebase';
 import { useAuth } from '../hooks/useAuth';
@@ -41,12 +44,17 @@ import {
     AdminDangerConfirmDialog,
     AdminLedgerTable,
     AdminPageHeader,
+    AdminRowActionMenu,
+    AdminRowActions,
+    AdminRowQuickButton,
     AdminStateBlock,
     AdminStatusPill,
     AdminUnderlineTabs,
     type AdminDangerImpactItem,
+    type AdminRowActionItem,
     type AdminStatusTone,
 } from '../components/admin/shell';
+import { TeacherBulkDock } from '../components/teacher-ui/TeacherBulkDock';
 import { toast } from '../components/modern/ToastNotification';
 import '../components/admin/admin-warm-matte.css';
 
@@ -75,6 +83,7 @@ interface PlayerBreakdown {
 
 type SessionConfirmState =
     | { readonly kind: 'bulk-close-expired'; readonly targets: readonly SessionRow[] }
+    | { readonly kind: 'bulk-close-selected'; readonly targets: readonly SessionRow[] }
     | { readonly kind: 'close-single'; readonly session: SessionRow }
     | { readonly kind: 'delete-single'; readonly session: SessionRow };
 
@@ -217,6 +226,7 @@ const AdminSessionsPage: React.FC = () => {
 
     const [confirmState, setConfirmState] = useState<SessionConfirmState | null>(null);
     const [actionBusy, setActionBusy] = useState(false);
+    const [selectedSessionCodes, setSelectedSessionCodes] = useState<string[]>([]);
 
     useEffect(() => {
         let active = true;
@@ -353,6 +363,62 @@ const AdminSessionsPage: React.FC = () => {
         return sessions.find((session) => session.sessionCode === inspectCode) ?? null;
     }, [inspectCode, sessions]);
 
+    const supportsBulkSelection = activeTab === 'active' || activeTab === 'expired';
+
+    useEffect(() => {
+        const validCodes = new Set(visibleSessions.map((session) => session.sessionCode));
+        setSelectedSessionCodes((prev) =>
+            prev.some((code) => !validCodes.has(code))
+                ? prev.filter((code) => validCodes.has(code))
+                : prev
+        );
+    }, [visibleSessions]);
+
+    const selectedSessionCodeSet = useMemo(
+        () => new Set(selectedSessionCodes),
+        [selectedSessionCodes]
+    );
+    const selectedSessions = useMemo(
+        () => visibleSessions.filter((session) => selectedSessionCodeSet.has(session.sessionCode)),
+        [selectedSessionCodeSet, visibleSessions]
+    );
+    const allVisibleSessionsSelected =
+        supportsBulkSelection &&
+        visibleSessions.length > 0 &&
+        visibleSessions.every((session) => selectedSessionCodeSet.has(session.sessionCode));
+
+    const toggleSessionSelection = useCallback((sessionCode: string) => {
+        setSelectedSessionCodes((prev) =>
+            prev.includes(sessionCode)
+                ? prev.filter((code) => code !== sessionCode)
+                : [...prev, sessionCode]
+        );
+    }, []);
+
+    const toggleSelectAllSessions = useCallback(() => {
+        setSelectedSessionCodes((prev) => {
+            const visibleCodes = visibleSessions.map((session) => session.sessionCode);
+            const allSelected =
+                visibleCodes.length > 0 && visibleCodes.every((code) => prev.includes(code));
+            if (allSelected) {
+                const visibleSet = new Set(visibleCodes);
+                return prev.filter((code) => !visibleSet.has(code));
+            }
+            return Array.from(new Set([...prev, ...visibleCodes]));
+        });
+    }, [visibleSessions]);
+
+    const handleCopySessionCode = useCallback(async (sessionCode: string) => {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(sessionCode);
+            }
+            toast.success(`Copied session code ${sessionCode}.`);
+        } catch {
+            toast.error('Could not copy session code.');
+        }
+    }, []);
+
     const updateRouteState = useCallback(
         (nextTab: SessionsTab, nextInspect?: string | null) => {
             const next = new URLSearchParams(searchParams);
@@ -406,11 +472,62 @@ const AdminSessionsPage: React.FC = () => {
         }
     };
 
+    const handleBulkExtendSelected = async () => {
+        if (selectedSessions.length === 0) return;
+        setActionBusy(true);
+        try {
+            const results = await Promise.allSettled(
+                selectedSessions.map((session) => extendSession(session.sessionCode, 24))
+            );
+            const extendedCount = results.filter((res) => res.status === 'fulfilled').length;
+            const failedCount = results.length - extendedCount;
+
+            logAuditEvent(
+                {
+                    action: 'UPDATE',
+                    target: 'live_session',
+                    targetId: 'bulk_extend_sessions',
+                    details: {
+                        operation: 'bulk_extend_sessions',
+                        additionalHours: 24,
+                        requestedCount: selectedSessions.length,
+                        extendedCount,
+                        failedCount,
+                        sessionCodes: selectedSessions.map((s) => s.sessionCode),
+                    },
+                },
+                authContextRef.current
+            );
+
+            if (failedCount === 0) {
+                toast.success(
+                    `Extended ${extendedCount} ${extendedCount === 1 ? 'session' : 'sessions'} by 24 hours.`
+                );
+            } else if (extendedCount > 0) {
+                toast.warning(
+                    `Extended ${extendedCount} session(s); ${failedCount} could not be extended.`
+                );
+            } else {
+                toast.error('Could not extend selected sessions.');
+            }
+            setSelectedSessionCodes([]);
+            setRefreshKey((prev) => prev + 1);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Could not extend selected sessions.');
+        } finally {
+            setActionBusy(false);
+        }
+    };
+
     const handleConfirmAction = async () => {
         if (!confirmState) return;
         setActionBusy(true);
         try {
-            if (confirmState.kind === 'bulk-close-expired') {
+            if (
+                confirmState.kind === 'bulk-close-expired' ||
+                confirmState.kind === 'bulk-close-selected'
+            ) {
+                const isExpiredBulk = confirmState.kind === 'bulk-close-expired';
                 const targets = confirmState.targets;
                 const results = await Promise.allSettled(
                     targets.map((session) => endSession(session.sessionCode))
@@ -422,9 +539,13 @@ const AdminSessionsPage: React.FC = () => {
                     {
                         action: 'STATUS_CHANGE',
                         target: 'live_session',
-                        targetId: 'bulk_expired_closure',
+                        targetId: isExpiredBulk
+                            ? 'bulk_expired_closure'
+                            : 'bulk_selected_closure',
                         details: {
-                            operation: 'bulk_close_expired_sessions',
+                            operation: isExpiredBulk
+                                ? 'bulk_close_expired_sessions'
+                                : 'bulk_close_selected_sessions',
                             requestedCount: targets.length,
                             closedCount,
                             failedCount,
@@ -434,17 +555,19 @@ const AdminSessionsPage: React.FC = () => {
                     authContextRef.current
                 );
 
+                const descriptor = isExpiredBulk ? 'expired ' : '';
                 if (failedCount === 0) {
                     toast.success(
-                        `Closed ${closedCount} expired ${closedCount === 1 ? 'session' : 'sessions'}.`
+                        `Closed ${closedCount} ${descriptor}${closedCount === 1 ? 'session' : 'sessions'}.`
                     );
                 } else if (closedCount > 0) {
                     toast.warning(
-                        `Closed ${closedCount} expired session(s); ${failedCount} could not be closed.`
+                        `Closed ${closedCount} ${descriptor}session(s); ${failedCount} could not be closed.`
                     );
                 } else {
-                    toast.error('Could not close expired sessions.');
+                    toast.error(`Could not close ${descriptor || 'selected '}sessions.`);
                 }
+                setSelectedSessionCodes([]);
                 setConfirmState(null);
                 setRefreshKey((prev) => prev + 1);
                 return;
@@ -522,6 +645,41 @@ const AdminSessionsPage: React.FC = () => {
                 impactItems,
                 safetyNotice: 'Audit log entry recorded for bulk session closure.',
                 confirmLabel: 'Close all expired',
+                confirmationPhrase: undefined,
+            };
+        }
+
+        if (confirmState.kind === 'bulk-close-selected') {
+            const count = confirmState.targets.length;
+            const totalParticipants = confirmState.targets.reduce(
+                (sum, session) => sum + computePlayerBreakdown(session).total,
+                0
+            );
+            return {
+                tier: 'standard' as const,
+                tone: 'warning' as const,
+                title: `Close ${count} selected ${count === 1 ? 'session' : 'sessions'}`,
+                description: (
+                    <p style={{ margin: 0 }}>
+                        Performs normal Session Closure for {count} selected{' '}
+                        {count === 1 ? 'session' : 'sessions'} while retaining all completed
+                        Academic Results.
+                    </p>
+                ),
+                impactItems: [
+                    {
+                        label: 'Selected sessions',
+                        value: String(count),
+                        tone: 'warning' as const,
+                    },
+                    {
+                        label: 'Participants across rooms',
+                        value: String(totalParticipants),
+                        tone: totalParticipants > 0 ? ('warning' as const) : ('neutral' as const),
+                    },
+                ] satisfies AdminDangerImpactItem[],
+                safetyNotice: 'Students will no longer be able to join closed session codes.',
+                confirmLabel: `Close ${count} ${count === 1 ? 'session' : 'sessions'}`,
                 confirmationPhrase: undefined,
             };
         }
@@ -650,7 +808,10 @@ const AdminSessionsPage: React.FC = () => {
                 <AdminUnderlineTabs<SessionsTab>
                     ariaLabel="Live sessions status views"
                     activeId={activeTab}
-                    onChange={(nextTab) => updateRouteState(nextTab, null)}
+                    onChange={(nextTab) => {
+                        setSelectedSessionCodes([]);
+                        updateRouteState(nextTab, null);
+                    }}
                     items={[
                         {
                             id: 'active',
@@ -708,12 +869,25 @@ const AdminSessionsPage: React.FC = () => {
                         <table>
                             <thead>
                                 <tr>
+                                    {supportsBulkSelection && (
+                                        <th scope="col" style={{ width: '40px' }}>
+                                            <input
+                                                type="checkbox"
+                                                aria-label="Select all visible sessions"
+                                                checked={allVisibleSessionsSelected}
+                                                onChange={toggleSelectAllSessions}
+                                            />
+                                        </th>
+                                    )}
                                     <th scope="col">Session Code</th>
                                     <th scope="col">Material</th>
                                     <th scope="col">Host</th>
                                     <th scope="col">Derived Status</th>
                                     <th scope="col">Participants</th>
                                     <th scope="col">Expires (ICT)</th>
+                                    <th scope="col" style={{ textAlign: 'right' }}>
+                                        Actions
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -727,6 +901,62 @@ const AdminSessionsPage: React.FC = () => {
                                     const hostId = resolveSessionHostId(session);
                                     const isSelected =
                                         inspectedSession?.sessionCode === session.sessionCode;
+                                    const isChecked = selectedSessionCodeSet.has(
+                                        session.sessionCode
+                                    );
+                                    const isCompleted =
+                                        derivedStatus === 'completed' ||
+                                        derivedStatus === 'results';
+
+                                    const menuItems: AdminRowActionItem[] = [
+                                        {
+                                            id: 'inspect',
+                                            label: 'Inspect Details',
+                                            icon: <IconEye size={14} stroke={1.8} aria-hidden="true" />,
+                                            onSelect: () =>
+                                                updateRouteState(activeTab, session.sessionCode),
+                                        },
+                                        {
+                                            id: 'copy-code',
+                                            label: 'Copy Session Code',
+                                            icon: <IconCopy size={14} stroke={1.8} aria-hidden="true" />,
+                                            onSelect: () =>
+                                                void handleCopySessionCode(session.sessionCode),
+                                        },
+                                        ...(hostId
+                                            ? [
+                                                  {
+                                                      id: 'host',
+                                                      label: 'View Host',
+                                                      icon: (
+                                                          <IconUser
+                                                              size={14}
+                                                              stroke={1.8}
+                                                              aria-hidden="true"
+                                                          />
+                                                      ),
+                                                      onSelect: () =>
+                                                          navigate(
+                                                              `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(
+                                                                  hostId
+                                                              )}`
+                                                          ),
+                                                  },
+                                              ]
+                                            : []),
+                                        {
+                                            id: 'delete',
+                                            label: 'Delete Record',
+                                            icon: <IconTrash size={14} stroke={1.8} aria-hidden="true" />,
+                                            tone: 'danger',
+                                            dividerBefore: true,
+                                            onSelect: () =>
+                                                setConfirmState({
+                                                    kind: 'delete-single',
+                                                    session,
+                                                }),
+                                        },
+                                    ];
 
                                     return (
                                         <tr
@@ -747,11 +977,29 @@ const AdminSessionsPage: React.FC = () => {
                                             }}
                                             style={{
                                                 cursor: 'pointer',
-                                                background: isSelected
-                                                    ? 'var(--admin-accent-soft)'
-                                                    : undefined,
+                                                background:
+                                                    isSelected || isChecked
+                                                        ? 'var(--admin-accent-soft)'
+                                                        : undefined,
                                             }}
                                         >
+                                            {supportsBulkSelection && (
+                                                <td
+                                                    onClick={(event) => event.stopPropagation()}
+                                                    onKeyDown={(event) => event.stopPropagation()}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Select session ${session.sessionCode}`}
+                                                        checked={isChecked}
+                                                        onChange={() =>
+                                                            toggleSessionSelection(
+                                                                session.sessionCode
+                                                            )
+                                                        }
+                                                    />
+                                                </td>
+                                            )}
                                             <td
                                                 className="admin-tabular-nums"
                                                 style={{ fontWeight: 700 }}
@@ -775,12 +1023,112 @@ const AdminSessionsPage: React.FC = () => {
                                             <td className="admin-tabular-nums">
                                                 {formatIctTimestamp(session.expiresAt)}
                                             </td>
+                                            <td>
+                                                <AdminRowActions>
+                                                    {!isCompleted ? (
+                                                        <>
+                                                            <AdminRowQuickButton
+                                                                label="Extend +24h"
+                                                                ariaLabel={`Quick extend session ${session.sessionCode} by 24 hours`}
+                                                                icon={
+                                                                    <IconClockPlus
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                tone="accent"
+                                                                disabled={actionBusy}
+                                                                onClick={() =>
+                                                                    void handleExtendSession(
+                                                                        session
+                                                                    )
+                                                                }
+                                                            />
+                                                            <AdminRowQuickButton
+                                                                label="Close"
+                                                                ariaLabel={`Quick close session ${session.sessionCode}`}
+                                                                icon={
+                                                                    <IconPlayerStop
+                                                                        size={14}
+                                                                        stroke={1.8}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                }
+                                                                tone="danger"
+                                                                disabled={actionBusy}
+                                                                onClick={() =>
+                                                                    setConfirmState({
+                                                                        kind: 'close-single',
+                                                                        session,
+                                                                    })
+                                                                }
+                                                            />
+                                                        </>
+                                                    ) : (
+                                                        <AdminRowQuickButton
+                                                            label="Inspect"
+                                                            ariaLabel={`Inspect session ${session.sessionCode}`}
+                                                            icon={
+                                                                <IconEye
+                                                                    size={14}
+                                                                    stroke={1.8}
+                                                                    aria-hidden="true"
+                                                                />
+                                                            }
+                                                            onClick={() =>
+                                                                updateRouteState(
+                                                                    activeTab,
+                                                                    session.sessionCode
+                                                                )
+                                                            }
+                                                        />
+                                                    )}
+                                                    <AdminRowActionMenu
+                                                        label={`More actions for session ${session.sessionCode}`}
+                                                        items={menuItems}
+                                                        disabled={actionBusy}
+                                                    />
+                                                </AdminRowActions>
+                                            </td>
                                         </tr>
                                     );
                                 })}
                             </tbody>
                         </table>
                     </AdminLedgerTable>
+                )}
+
+                {supportsBulkSelection && (
+                    <TeacherBulkDock
+                        selectedCount={selectedSessions.length}
+                        itemLabelSingular="session"
+                        itemLabelPlural="sessions"
+                        ariaLabel="Bulk session actions"
+                        onClear={() => setSelectedSessionCodes([])}
+                        actions={[
+                            {
+                                id: 'bulk-extend-sessions',
+                                label: `Extend Selected (+24h)`,
+                                tone: 'primary',
+                                disabled: actionBusy || selectedSessions.length === 0,
+                                onClick: () => {
+                                    void handleBulkExtendSelected();
+                                },
+                            },
+                            {
+                                id: 'bulk-close-sessions',
+                                label: `Close Selected (${selectedSessions.length})`,
+                                tone: 'danger',
+                                disabled: actionBusy || selectedSessions.length === 0,
+                                onClick: () =>
+                                    setConfirmState({
+                                        kind: 'bulk-close-selected',
+                                        targets: selectedSessions,
+                                    }),
+                            },
+                        ]}
+                    />
                 )}
 
                 <AdminContextualInspector

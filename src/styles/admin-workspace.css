@@ -99,8 +99,11 @@
 .admin-shell-rail {
     grid-column: 1;
     grid-row: 1 / -1;
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 30;
     inline-size: var(--admin-rail-width);
-    min-block-size: 100dvh;
+    block-size: 100dvh;
     background: var(--admin-surface);
     border-inline-end: 1px solid var(--admin-border);
     display: flex;
