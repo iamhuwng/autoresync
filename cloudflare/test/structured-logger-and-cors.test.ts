@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+// @ts-ignore Raw JSONC Wrangler config imported for deployment variable-cap verification.
+import qualificationWranglerRaw from '../wrangler.qualification.jsonc?raw';
 import {
   documentCorsPreflight,
   handleCorsPreflight,
@@ -340,5 +342,120 @@ describe('Cloudflare shared structured logger & Book router correlation', () => 
     });
     expect(errors[0]).not.toContain('student@school.edu');
     expect(errors[0]).not.toContain('raw-teacher-uid-777');
+  });
+
+  it('infers qualification service name from Spare FIREBASE_PROJECT_ID when WORKER_SERVICE_NAME is omitted and stays within the 64-variable Workers Free cap', async () => {
+    const qualificationWrangler = JSON.parse(
+      qualificationWranglerRaw
+        .replace(/\/\*[\s\S]*?\*\//gu, '')
+        .replace(/^\s*\/\/.*$/gmu, ''),
+    ) as {
+      vars?: Record<string, unknown>;
+      secrets?: { required?: readonly string[] };
+    };
+    const vars = qualificationWrangler.vars ?? {};
+    const requiredSecrets = qualificationWrangler.secrets?.required ?? [];
+    expect(vars.WORKER_SERVICE_NAME).toBeUndefined();
+    expect(vars.FIREBASE_PROJECT_ID).toBe('luyentap-pdf-qa-20261021');
+    const totalWorkerVariables = Object.keys(vars).length + requiredSecrets.length;
+    expect(totalWorkerVariables).toBeLessThanOrEqual(64);
+
+    const logs: string[] = [];
+    const logSink = {
+      log: (line: string) => logs.push(line),
+      error: (line: string) => logs.push(line),
+    };
+    const routeDescriptor: CanonicalBookRouteDescriptor = {
+      id: 'book.delivery.qualification-service-test',
+      methods: ['GET'],
+      pathTemplate: '/book-delivery/qualification-check/:bookId',
+      owner: '#465',
+      domain: 'delivery',
+      handler: 'bookDelivery.qualificationCheck',
+      firebaseAuth: 'firebase-id-token',
+      rateClass: 'book-control',
+      gateEnv: 'BOOK_DELIVERY_READ_ROUTES_ENABLED',
+      gateDefault: 'disabled',
+      requestBodyBytes: 0,
+      responseLimitBytes: 1024,
+      source: 'contributor',
+    };
+    const verifier: FirebaseVerifier = {
+      verifyAuthorizationHeader: vi.fn(async () => ({ valid: true, uid: 'spare-teacher-uid-1' })),
+    };
+    const router = createBookRouter({
+      manifest: [routeDescriptor],
+      handlers: {
+        'bookDelivery.qualificationCheck': async () => ({ body: { ok: true } }),
+      },
+      firebaseVerifier: verifier,
+      logSink,
+    });
+
+    const spareEnv = {
+      ...vars,
+      BOOK_ROUTE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+    };
+    const spareRes = await router(
+      new Request('https://luyentap-qualification-upload-signer.test/book-delivery/qualification-check/book-1', {
+        method: 'GET',
+        headers: {
+          Origin: 'https://luyentap-pdf-qa-20261021.web.app',
+          Authorization: 'Bearer test-jwt',
+          'X-Request-Id': 'req-spare-service-1',
+        },
+      }),
+      spareEnv,
+    );
+    expect(spareRes?.status).toBe(200);
+    expect(logs).toHaveLength(1);
+    const spareLog = JSON.parse(logs[0]!);
+    expect(spareLog).toMatchObject({
+      service: 'luyentap-qualification-upload-signer',
+      environment: 'spare',
+      requestId: 'req-spare-service-1',
+      action: 'book.delivery.qualification-service-test',
+      outcome: 'success',
+      status: 200,
+    });
+
+    const prodDefaultRes = await router(
+      new Request('https://luyentap-book-pdf-prod.test/book-delivery/qualification-check/book-1', {
+        method: 'GET',
+        headers: {
+          Origin: PROD_ORIGIN,
+          Authorization: 'Bearer test-jwt',
+          'X-Request-Id': 'req-prod-default-service-1',
+        },
+      }),
+      {
+        FIREBASE_PROJECT_ID: 'temp-a1437',
+        BOOK_DELIVERY_READ_ROUTES_ENABLED: 'enabled',
+        BOOK_ROUTE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      },
+    );
+    expect(prodDefaultRes?.status).toBe(200);
+    expect(logs).toHaveLength(2);
+    expect(JSON.parse(logs[1]!).service).toBe('luyentap-book-pdf-prod');
+
+    const explicitRes = await router(
+      new Request('https://luyentap-book-pdf-prod.test/book-delivery/qualification-check/book-1', {
+        method: 'GET',
+        headers: {
+          Origin: PROD_ORIGIN,
+          Authorization: 'Bearer test-jwt',
+          'X-Request-Id': 'req-explicit-service-1',
+        },
+      }),
+      {
+        FIREBASE_PROJECT_ID: 'temp-a1437',
+        WORKER_SERVICE_NAME: 'r2-upload-signer',
+        BOOK_DELIVERY_READ_ROUTES_ENABLED: 'enabled',
+        BOOK_ROUTE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      },
+    );
+    expect(explicitRes?.status).toBe(200);
+    expect(logs).toHaveLength(3);
+    expect(JSON.parse(logs[2]!).service).toBe('r2-upload-signer');
   });
 });

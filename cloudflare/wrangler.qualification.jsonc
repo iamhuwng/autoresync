@@ -52,7 +52,6 @@
     { "tag": "v4-prd0062-prd0062b-retirement" }
   ],
   "vars": {
-    "WORKER_SERVICE_NAME": "luyentap-qualification-upload-signer",
     "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
     "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app",
     "PUBLIC_URL": "https://pub-5cdccfd403e74446a08888b417cac680.r2.dev",
