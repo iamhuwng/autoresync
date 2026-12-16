@@ -144,8 +144,16 @@ let userContext: UserContextState = {
 };
 
 function readImportMetaEnv(): SentryEnvInput {
-  const meta = import.meta as ImportMeta & { env?: SentryEnvInput };
-  return meta.env ?? {};
+  // Access import.meta.env properties directly (never alias `const meta = import.meta`)
+  // so Vite statically replaces every key in production builds instead of emitting raw `import.meta.env`.
+  return {
+    MODE: import.meta.env.MODE,
+    DEV: import.meta.env.DEV,
+    PROD: import.meta.env.PROD,
+    VITE_SENTRY_DSN: import.meta.env.VITE_SENTRY_DSN,
+    VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
+    VITE_RELEASE_SHA: import.meta.env.VITE_RELEASE_SHA,
+  };
 }
 
 function isValidHttpsDsn(rawDsn: unknown): rawDsn is string {
@@ -771,6 +779,7 @@ export function initSentry(options?: InitSentryOptions): Promise<boolean> {
         },
         replaysSessionSampleRate: 0,
         replaysOnErrorSampleRate: 0,
+        traceLifecycle: 'static',
         tracesSampler: () => (currentMode === 'full' ? FULL_MODE_TRACES_SAMPLE_RATE : 0),
         integrations: (defaults) => {
           const withoutSession = defaults.filter(

@@ -635,4 +635,45 @@ describe('sentryClient', () => {
       'http.url': '/student-test/:id',
     });
   });
+
+  it('initializes against the real @sentry/react SDK without throwing when using a no-op transport', async () => {
+    const realSentry = await import('@sentry/react');
+    const capturedOptions: SentryInitOptions[] = [];
+
+    const initialized = await initSentry({
+      env: {
+        MODE: 'production',
+        DEV: false,
+        VITE_APP_ENV: 'production',
+        VITE_RELEASE_SHA: '6d5b421b2432260680da4a0753ea27d6d1a020d5',
+        VITE_SENTRY_DSN: VALID_HTTPS_DSN,
+      },
+      loadSdk: async () => ({
+        init(options) {
+          capturedOptions.push(options);
+          // Validate real @sentry/react option handling with a 0-network dummy transport
+          return realSentry.init({
+            ...options,
+            transport: () => ({
+              send: async () => ({ statusCode: 200 }),
+              flush: async () => true,
+            }),
+          });
+        },
+        captureException: realSentry.captureException,
+        captureMessage: realSentry.captureMessage,
+        setUser: realSentry.setUser,
+        setTag: realSentry.setTag,
+        browserTracingIntegration: realSentry.browserTracingIntegration,
+      }),
+    });
+
+    expect(initialized).toBe(true);
+    expect(isSentryEnabled()).toBe(true);
+    expect(capturedOptions).toHaveLength(1);
+    expect(capturedOptions[0]?.dsn).toBe(VALID_HTTPS_DSN);
+    expect(capturedOptions[0]?.environment).toBe('production');
+    expect(capturedOptions[0]?.release).toBe('6d5b421b2432260680da4a0753ea27d6d1a020d5');
+    expect(capturedOptions[0]?.traceLifecycle).toBe('static');
+  });
 });
