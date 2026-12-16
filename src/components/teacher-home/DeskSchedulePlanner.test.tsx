@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TeacherScheduleOccurrence } from '../../services/teacherSchedule.service';
 import type { HomeScheduleDeadline } from '../teacher-schedule/scheduleUtils';
@@ -7,6 +7,7 @@ import { buildDeskDayAgenda } from './teacherHomeModel';
 
 afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
 });
 
 const SAMPLE_OCCURRENCES: TeacherScheduleOccurrence[] = [
@@ -51,7 +52,10 @@ const SAMPLE_DEADLINES: HomeScheduleDeadline[] = [
 ];
 
 describe('DeskSchedulePlanner', () => {
-    it('renders blank out-of-month slots, Day Hero editorial spread, and clickable ruled notes', () => {
+    it('renders accessible blank-padded calendar grid, stacked paper notes, wheel cycling, and vertical dot rail', () => {
+        let nowCursor = 1_700_000_000_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => nowCursor);
+
         const nowMs = new Date('2026-12-17T08:00:00+07:00').getTime();
         const onSelectDay = vi.fn();
         const onShiftMonth = vi.fn();
@@ -99,8 +103,7 @@ describe('DeskSchedulePlanner', () => {
         const grid = screen.getByRole('grid', { name: 'December 2026' });
         expect(grid.querySelectorAll('[role="columnheader"]')).toHaveLength(7);
         expect(grid.querySelectorAll('[role="gridcell"]')).toHaveLength(35);
-        const dayButtons = container.querySelectorAll('button.desk-cal-day');
-        expect(dayButtons).toHaveLength(31);
+        expect(container.querySelectorAll('button.desk-cal-day')).toHaveLength(31);
         expect(container.querySelectorAll('.desk-cal-empty')).toHaveLength(4);
         expect(container.querySelector('[data-day-key="2026-11-30"]')).toBeNull();
         expect(container.querySelector('[data-day-key="2027-01-01"]')).toBeNull();
@@ -113,31 +116,42 @@ describe('DeskSchedulePlanner', () => {
         fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
         expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-25');
 
-        // Ruled notes heading (and no redundant Day Hero column)
-        expect(screen.queryByText('A day to make progress.')).toBeNull();
+        // Stacked ruled notes: 3 notes -> 1 front sheet, 2 back sheets, 3 vertical dots
         expect(screen.getByTestId('desk-notes-heading').textContent).toBe('NOTES FOR THE 17TH');
-        expect(screen.getByText('Remember to prepare materials.')).toBeTruthy();
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('IELTS Reading class');
+        const dotsRail = screen.getByTestId('desk-notes-dots');
+        const dotButtons = dotsRail.querySelectorAll('button.desk-notes-dot');
+        expect(dotButtons).toHaveLength(3);
+        expect(dotButtons[0].getAttribute('aria-current')).toBe('step');
 
-        // Day selection and month controls
-        fireEvent.click(container.querySelector('[data-day-key="2026-12-22"]')!);
-        expect(onSelectDay).toHaveBeenCalledWith('2026-12-22');
+        // Wheel scroll down cycles to note 2; wheel scroll up returns to note 1
+        const stackShell = screen.getByTestId('desk-notes-stack');
+        const wheelDown = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true });
+        act(() => {
+            stackShell.dispatchEvent(wheelDown);
+        });
+        expect(wheelDown.defaultPrevented).toBe(true);
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('Review writing assignments');
+        expect(dotsRail.querySelectorAll('button.desk-notes-dot')[1].getAttribute('aria-current')).toBe('step');
 
-        fireEvent.click(screen.getByLabelText('Previous month'));
-        fireEvent.click(screen.getByLabelText('Next month'));
-        expect(onShiftMonth).toHaveBeenNthCalledWith(1, -1);
-        expect(onShiftMonth).toHaveBeenNthCalledWith(2, 1);
+        nowCursor += 300;
+        const wheelUp = new WheelEvent('wheel', { deltaY: -80, bubbles: true, cancelable: true });
+        act(() => {
+            stackShell.dispatchEvent(wheelUp);
+        });
+        expect(wheelUp.defaultPrevented).toBe(true);
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('IELTS Reading class');
 
-        // Utility controls (+ Event, Full)
-        fireEvent.click(screen.getByLabelText('Add event'));
-        expect(onAddEvent).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByLabelText('Open full schedule'));
-        expect(onOpenFullSchedule).toHaveBeenCalledTimes(1);
+        // Clicking a vertical dot jumps directly to note 3
+        fireEvent.click(dotButtons[2]);
+        expect(screen.getByTestId('desk-note-front').textContent).toContain('Speaking practice');
 
-        // Clicking notes runs primary and secondary actions
-        fireEvent.click(screen.getByText('IELTS Reading class'));
+        // Jump back to note 1 and trigger primary + secondary actions
+        fireEvent.click(dotButtons[0]);
+        fireEvent.click(screen.getByText('Open class →'));
         expect(onRunAction).toHaveBeenLastCalledWith({
             kind: 'openClass',
-            label: 'Open class',
+            label: 'Open class →',
             classId: 'cls-1',
         });
 
@@ -148,12 +162,93 @@ describe('DeskSchedulePlanner', () => {
             occurrence: SAMPLE_OCCURRENCES[0],
         });
 
-        fireEvent.click(screen.getByText('Review writing assignments'));
-        expect(onRunAction).toHaveBeenLastCalledWith({
-            kind: 'openHomework',
-            label: 'Inspect homework',
-            homeworkId: 'hw-writing',
+        // Day selection, month shift, and utility actions
+        fireEvent.click(container.querySelector('[data-day-key="2026-12-22"]')!);
+        expect(onSelectDay).toHaveBeenCalledWith('2026-12-22');
+        fireEvent.click(screen.getByLabelText('Previous month'));
+        fireEvent.click(screen.getByLabelText('Next month'));
+        expect(onShiftMonth).toHaveBeenNthCalledWith(1, -1);
+        expect(onShiftMonth).toHaveBeenNthCalledWith(2, 1);
+        fireEvent.click(screen.getByLabelText('Add event'));
+        expect(onAddEvent).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByLabelText('Open full schedule'));
+        expect(onOpenFullSchedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('caps vertical dots at 4 for many notes and hides dots for a single note', () => {
+        const nowMs = new Date('2026-12-17T08:00:00+07:00').getTime();
+        const manyDeadlines: HomeScheduleDeadline[] = Array.from({ length: 6 }, (_, index) => ({
+            homeworkId: `hw-${index + 1}`,
+            title: `Overdue Task ${index + 1}`,
+            dueDateMs: new Date(`2026-12-0${index + 1}T12:00:00+07:00`).getTime(),
+            localDate: `2026-12-0${index + 1}`,
+            dueTimeLabel: '12:00',
+            targetLabel: 'Grade 9',
+            isOverdue: true,
+        }));
+
+        const manyAgenda = buildDeskDayAgenda({
+            selectedDay: '2026-12-17',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences: [],
+            deadlines: manyDeadlines,
+            homeworkRows: [],
+            classes: [],
         });
+
+        const { rerender } = render(
+            <DeskSchedulePlanner
+                monthAnchor="2026-12-01"
+                todayKey="2026-12-17"
+                selectedDay="2026-12-17"
+                agenda={manyAgenda}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={vi.fn()}
+                onSelectDay={vi.fn()}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByTestId('desk-notes-dots').querySelectorAll('button.desk-notes-dot')).toHaveLength(4);
+        expect(screen.getByText('+2 more in full schedule →')).toBeTruthy();
+
+        const singleAgenda = buildDeskDayAgenda({
+            selectedDay: '2026-12-17',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences: [SAMPLE_OCCURRENCES[0]],
+            deadlines: [],
+            homeworkRows: [],
+            classes: [],
+        });
+
+        rerender(
+            <DeskSchedulePlanner
+                monthAnchor="2026-12-01"
+                todayKey="2026-12-17"
+                selectedDay="2026-12-17"
+                agenda={singleAgenda}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={vi.fn()}
+                onSelectDay={vi.fn()}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+
+        expect(screen.queryByTestId('desk-notes-dots')).toBeNull();
     });
 
     it('renders loading, error retry, and empty-day add states honestly', () => {

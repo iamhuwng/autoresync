@@ -1,9 +1,9 @@
 /**
- * DeskSchedulePlanner — Editorial Warm-Matte desk calendar pad and spiral-bound ruled notes sheet.
- * Combines the ivory month calendar (blank out-of-month slots, sage selection pill, centered
- * activity dots, and dual binder eyelets/wires) bound directly to the rounded ruled notebook below.
+ * DeskSchedulePlanner — Unified Tactile Desk calendar pad bound to a stacked ruled note deck.
+ * Shares the Warm-Matte paper, border, radius, elevation, and sage/amber/terra/slate tokens
+ * with Decision Inbox and Pocket Folders, with hover mouse-wheel cycling and a vertical dot rail.
  */
-import { useMemo, useRef, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
     IconArrowUpRight,
     IconChevronLeft,
@@ -22,7 +22,7 @@ import {
     type HomeScheduleDeadline,
     type MonthCalendarCell,
 } from '../teacher-schedule/scheduleUtils';
-import type { DeskDayAgenda, FanScheduleCardAction } from './teacherHomeModel';
+import type { DeskDayAgenda, DeskNoteEntry, FanScheduleCardAction } from './teacherHomeModel';
 
 const WEEKDAY_HEADERS = [
     { short: 'Mon', full: 'Monday' },
@@ -33,6 +33,11 @@ const WEEKDAY_HEADERS = [
     { short: 'Sat', full: 'Saturday' },
     { short: 'Sun', full: 'Sunday' },
 ] as const;
+
+const MAX_STACK_NOTES = 4;
+const WHEEL_STEP_THRESHOLD = 24;
+const WHEEL_COOLDOWN_MS = 220;
+const WHEEL_IDLE_RESET_MS = 160;
 
 export interface DeskSchedulePlannerProps {
     readonly monthAnchor: string;
@@ -68,6 +73,11 @@ export function DeskSchedulePlanner({
     onRetrySchedule,
 }: DeskSchedulePlannerProps) {
     const gridRef = useRef<HTMLDivElement>(null);
+    const noteStackRef = useRef<HTMLDivElement>(null);
+    const wheelAccumRef = useRef(0);
+    const lastWheelStepAtRef = useRef(0);
+    const lastWheelEventAtRef = useRef(0);
+
     const monthHeading = useMemo(() => formatMonthHeading(monthAnchor), [monthAnchor]);
     const cells = useMemo(
         () => buildVietnamMonthGrid(monthAnchor, todayKey),
@@ -80,8 +90,84 @@ export function DeskSchedulePlanner({
         }
         return rows;
     }, [cells]);
+
     const todayMonthAnchor = useMemo(() => getFirstOfVietnamMonth(todayKey), [todayKey]);
     const showTodayJump = selectedDay !== todayKey || monthAnchor !== todayMonthAnchor;
+
+    const stackEntries = useMemo(
+        () => agenda.entries.slice(0, MAX_STACK_NOTES),
+        [agenda.entries],
+    );
+    const stackCount = stackEntries.length;
+    const totalOverflowCount =
+        agenda.overflowCount + Math.max(0, agenda.entries.length - MAX_STACK_NOTES);
+
+    const stackKey = `${agenda.selectedDay}|${stackEntries.map((entry) => entry.id).join(',')}`;
+    const [activeState, setActiveState] = useState<{ key: string; index: number }>({
+        key: stackKey,
+        index: 0,
+    });
+    const activeIndex =
+        stackCount > 0 && activeState.key === stackKey
+            ? ((activeState.index % stackCount) + stackCount) % stackCount
+            : 0;
+
+    const selectNoteIndex = useCallback(
+        (nextIndex: number) => {
+            if (stackCount <= 1) return;
+            const normalized = ((nextIndex % stackCount) + stackCount) % stackCount;
+            setActiveState({ key: stackKey, index: normalized });
+        },
+        [stackCount, stackKey],
+    );
+
+    const stepNote = useCallback(
+        (delta: 1 | -1) => {
+            if (stackCount <= 1) return;
+            setActiveState((prev) => {
+                const base = prev.key === stackKey ? prev.index : 0;
+                const next = ((base + delta) % stackCount + stackCount) % stackCount;
+                return { key: stackKey, index: next };
+            });
+        },
+        [stackCount, stackKey],
+    );
+
+    // Non-passive native wheel listener so hovering the note stack flips notes without scrolling the page.
+    useEffect(() => {
+        const el = noteStackRef.current;
+        if (!el || stackCount <= 1) return;
+
+        const handleWheel = (event: WheelEvent) => {
+            if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+            if (event.deltaY === 0) return;
+
+            event.preventDefault();
+
+            const now = Date.now();
+            if (now - lastWheelEventAtRef.current > WHEEL_IDLE_RESET_MS) {
+                wheelAccumRef.current = 0;
+            }
+            lastWheelEventAtRef.current = now;
+
+            if (now - lastWheelStepAtRef.current < WHEEL_COOLDOWN_MS) {
+                return;
+            }
+
+            wheelAccumRef.current += event.deltaY;
+            if (Math.abs(wheelAccumRef.current) >= WHEEL_STEP_THRESHOLD) {
+                const direction: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
+                wheelAccumRef.current = 0;
+                lastWheelStepAtRef.current = now;
+                stepNote(direction);
+            }
+        };
+
+        el.addEventListener('wheel', handleWheel, { passive: false });
+        return () => {
+            el.removeEventListener('wheel', handleWheel);
+        };
+    }, [stackCount, stepNote]);
 
     const handleDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, dayKey: string) => {
         let deltaDays = 0;
@@ -101,21 +187,34 @@ export function DeskSchedulePlanner({
         }
     };
 
+    const handleStackKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+        if (stackCount <= 1) return;
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            stepNote(1);
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            stepNote(-1);
+        }
+    };
+
     const showLoadingNotes =
-        scheduleStatus === 'loading' && !hasSchedulePayload && agenda.entries.length === 0;
+        scheduleStatus === 'loading' && !hasSchedulePayload && stackCount === 0;
     const showFatalErrorNotes =
-        scheduleStatus === 'error' && !hasSchedulePayload && agenda.entries.length === 0;
+        scheduleStatus === 'error' && !hasSchedulePayload && stackCount === 0;
     const showInlineErrorNotes = scheduleStatus === 'error' && !showFatalErrorNotes;
 
-    const trailingFillerKind: 'overflow' | 'whisper' | null = useMemo(() => {
-        if (agenda.entries.length === 0) return null;
-        if (agenda.overflowCount > 0) return 'overflow';
-        if (agenda.entries.length % 2 === 1) return 'whisper';
-        return null;
-    }, [agenda.entries.length, agenda.overflowCount]);
-
-    const needEvenPairBlank =
-        trailingFillerKind === 'overflow' && (agenda.entries.length + 1) % 2 === 1;
+    const orderedStack = useMemo(() => {
+        if (stackCount === 0) return [] as Array<{ entry: DeskNoteEntry; originalIndex: number; pos: number }>;
+        return Array.from({ length: stackCount }, (_, pos) => {
+            const originalIndex = (activeIndex + pos) % stackCount;
+            return {
+                entry: stackEntries[originalIndex],
+                originalIndex,
+                pos,
+            };
+        });
+    }, [stackEntries, stackCount, activeIndex]);
 
     return (
         <div className="desk-planner" data-testid="desk-schedule-planner">
@@ -126,19 +225,19 @@ export function DeskSchedulePlanner({
                         <div className="desk-cal-nav" role="group" aria-label="Change month">
                             <button
                                 type="button"
-                                className="desk-cal-nav-btn"
+                                className="tactile-icon-btn desk-cal-nav-btn"
                                 aria-label="Previous month"
                                 onClick={() => onShiftMonth(-1)}
                             >
-                                <IconChevronLeft size={15} stroke={1.8} aria-hidden="true" />
+                                <IconChevronLeft size={15} stroke={1.9} aria-hidden="true" />
                             </button>
                             <button
                                 type="button"
-                                className="desk-cal-nav-btn"
+                                className="tactile-icon-btn desk-cal-nav-btn"
                                 aria-label="Next month"
                                 onClick={() => onShiftMonth(1)}
                             >
-                                <IconChevronRight size={15} stroke={1.8} aria-hidden="true" />
+                                <IconChevronRight size={15} stroke={1.9} aria-hidden="true" />
                             </button>
                         </div>
                     </div>
@@ -147,7 +246,7 @@ export function DeskSchedulePlanner({
                         {showTodayJump ? (
                             <button
                                 type="button"
-                                className="desk-cal-action"
+                                className="tactile-link-btn"
                                 aria-label="Jump to today"
                                 onClick={() => onSelectDay(todayKey)}
                             >
@@ -156,21 +255,21 @@ export function DeskSchedulePlanner({
                         ) : null}
                         <button
                             type="button"
-                            className="desk-cal-action desk-cal-action--add"
+                            className="tactile-btn tactile-btn--sage"
                             aria-label="Add event"
                             onClick={onAddEvent}
                         >
-                            <IconPlus size={13} stroke={2} aria-hidden="true" />
+                            <IconPlus size={13} stroke={2.1} aria-hidden="true" />
                             <span>Event</span>
                         </button>
                         <button
                             type="button"
-                            className="desk-cal-action"
+                            className="tactile-link-btn"
                             aria-label="Open full schedule"
                             onClick={onOpenFullSchedule}
                         >
                             <span>Full</span>
-                            <IconArrowUpRight size={13} stroke={1.9} aria-hidden="true" />
+                            <IconArrowUpRight size={14} stroke={1.9} aria-hidden="true" />
                         </button>
                     </div>
                 </div>
@@ -308,114 +407,205 @@ export function DeskSchedulePlanner({
             </section>
 
             <section
-                className="desk-notes-sheet"
+                className="desk-notes-section"
                 aria-label={`Schedule notes for the ${agenda.ordinalDay}`}
                 aria-busy={showLoadingNotes || undefined}
                 data-testid="desk-notes-sheet"
+                onKeyDown={handleStackKeyDown}
             >
-                <div className="desk-notes-head">
-                    <h3 className="desk-notes-eyebrow" data-testid="desk-notes-heading">
-                        {agenda.ordinalHeading}
-                    </h3>
-                    {agenda.isShowingFallback && agenda.fallbackLabel ? (
-                        <span className="desk-notes-context" data-testid="desk-notes-context">
-                            {agenda.fallbackLabel}
-                        </span>
-                    ) : null}
-                </div>
-
                 {showLoadingNotes ? (
-                    <div className="desk-notes-grid" role="status">
-                        <div className="desk-note-cell">
+                    <div className="desk-note-sheet desk-note-sheet--static" role="status">
+                        <div className="desk-notes-head">
+                            <h3 className="tactile-eyebrow" data-testid="desk-notes-heading">
+                                {agenda.ordinalHeading}
+                            </h3>
+                        </div>
+                        <div className="desk-note-line">
                             <span className="desk-note-whisper">Loading schedule…</span>
                         </div>
-                        <div className="desk-note-cell desk-note-cell--filler" aria-hidden="true" />
                     </div>
                 ) : showFatalErrorNotes ? (
-                    <div className="desk-notes-error" role="alert">
-                        <span>Schedule could not be loaded.</span>
-                        <button
-                            type="button"
-                            className="desk-cal-action"
-                            onClick={onRetrySchedule}
-                        >
-                            Retry
-                        </button>
+                    <div className="desk-note-sheet desk-note-sheet--static" role="alert">
+                        <div className="desk-notes-head">
+                            <h3 className="tactile-eyebrow" data-testid="desk-notes-heading">
+                                {agenda.ordinalHeading}
+                            </h3>
+                        </div>
+                        <div className="desk-notes-error">
+                            <span>Schedule could not be loaded.</span>
+                            <button
+                                type="button"
+                                className="tactile-btn"
+                                onClick={onRetrySchedule}
+                            >
+                                Retry
+                            </button>
+                        </div>
                     </div>
-                ) : agenda.entries.length === 0 ? (
-                    <div className="desk-notes-grid">
-                        <div className="desk-note-cell">
+                ) : stackCount === 0 ? (
+                    <div className="desk-note-sheet desk-note-sheet--static">
+                        <div className="desk-notes-head">
+                            <h3 className="tactile-eyebrow" data-testid="desk-notes-heading">
+                                {agenda.ordinalHeading}
+                            </h3>
+                        </div>
+                        <div className="desk-note-line">
                             <button
                                 type="button"
                                 className="desk-note-trigger desk-note-trigger--add"
                                 onClick={onAddEvent}
                             >
                                 <span className="desk-note-dot desk-note-dot--sage" aria-hidden="true" />
-                                <span className="desk-note-text">
+                                <span className="desk-note-title">
                                     Add an event for the {agenda.ordinalDay}
                                 </span>
                             </button>
                         </div>
-                        <div className="desk-note-cell">
+                        <div className="desk-note-line">
                             <span className="desk-note-whisper">Remember to prepare materials.</span>
                         </div>
                     </div>
                 ) : (
-                    <div className="desk-notes-grid">
-                        {agenda.entries.map((entry) => (
-                            <div
-                                key={entry.id}
-                                className={`desk-note-cell${entry.isPast ? ' is-past' : ''}`}
-                            >
-                                <button
-                                    type="button"
-                                    className="desk-note-trigger"
-                                    title={entry.detailTooltip}
-                                    onClick={() => onRunAction(entry.primaryAction)}
-                                >
-                                    <span
-                                        className={`desk-note-dot desk-note-dot--${entry.dotTone}`}
-                                        aria-hidden="true"
-                                    />
-                                    <span className="desk-note-text">
-                                        <span className="desk-note-time">{entry.timeLabel}</span>
-                                        <span className="desk-note-sep" aria-hidden="true"> — </span>
-                                        <span className="desk-note-title">{entry.title}</span>
-                                    </span>
-                                </button>
-                                {entry.secondaryAction ? (
-                                    <button
-                                        type="button"
-                                        className="desk-note-edit"
-                                        aria-label={`Edit ${entry.title}`}
-                                        onClick={() => onRunAction(entry.secondaryAction!)}
+                    <div
+                        ref={noteStackRef}
+                        className="desk-notes-stack-shell"
+                        data-count={stackCount}
+                        data-testid="desk-notes-stack"
+                    >
+                        <div
+                            className="desk-notes-stack"
+                            data-count={stackCount}
+                            aria-live="polite"
+                        >
+                            {orderedStack.map(({ entry, originalIndex, pos }) => {
+                                const isFront = pos === 0;
+                                return (
+                                    <article
+                                        key={entry.id}
+                                        className={`desk-note-sheet${entry.isPast ? ' is-past' : ''}`}
+                                        data-pos={pos}
+                                        data-tone={entry.dotTone}
+                                        data-testid={isFront ? 'desk-note-front' : `desk-note-back-${pos}`}
+                                        aria-hidden={!isFront || undefined}
                                     >
-                                        Edit
-                                    </button>
-                                ) : null}
-                            </div>
-                        ))}
+                                        {!isFront ? (
+                                            <button
+                                                type="button"
+                                                className="desk-note-bring-front"
+                                                tabIndex={-1}
+                                                aria-label={`Show note ${originalIndex + 1}: ${entry.title}`}
+                                                onClick={() => selectNoteIndex(originalIndex)}
+                                            />
+                                        ) : null}
 
-                        {trailingFillerKind === 'overflow' ? (
-                            <div className="desk-note-cell">
-                                <button
-                                    type="button"
-                                    className="desk-note-trigger desk-note-trigger--more"
-                                    onClick={onOpenFullSchedule}
-                                >
-                                    <span className="desk-note-whisper">
-                                        +{agenda.overflowCount} more in full schedule →
-                                    </span>
-                                </button>
-                            </div>
-                        ) : null}
+                                        <div className="desk-notes-head">
+                                            <div className="desk-notes-head-left">
+                                                <h3
+                                                    className="tactile-eyebrow"
+                                                    data-testid={isFront ? 'desk-notes-heading' : undefined}
+                                                >
+                                                    {agenda.ordinalHeading}
+                                                </h3>
+                                                {agenda.isShowingFallback && agenda.fallbackLabel ? (
+                                                    <span
+                                                        className="desk-notes-context"
+                                                        data-testid={isFront ? 'desk-notes-context' : undefined}
+                                                    >
+                                                        · {agenda.fallbackLabel}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+                                            <span
+                                                className={`desk-note-status desk-note-status--${entry.dotTone}`}
+                                            >
+                                                {entry.statusMeta}
+                                            </span>
+                                        </div>
 
-                        {trailingFillerKind === 'whisper' || needEvenPairBlank ? (
-                            <div className="desk-note-cell">
-                                <span className="desk-note-whisper">
-                                    Remember to prepare materials.
-                                </span>
-                            </div>
+                                        <div className="desk-note-line desk-note-line--primary">
+                                            <button
+                                                type="button"
+                                                className="desk-note-trigger"
+                                                tabIndex={isFront ? 0 : -1}
+                                                title={entry.detailTooltip}
+                                                onClick={() => onRunAction(entry.primaryAction)}
+                                            >
+                                                <span
+                                                    className={`desk-note-dot desk-note-dot--${entry.dotTone}`}
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="desk-note-title">
+                                                    {entry.title}
+                                                </span>
+                                            </button>
+                                        </div>
+
+                                        <div className="desk-note-line desk-note-line--meta">
+                                            <span
+                                                className="desk-note-context-copy"
+                                                title={entry.contextLine}
+                                            >
+                                                {entry.contextLine}
+                                            </span>
+                                            <div className="desk-note-actions">
+                                                {entry.secondaryAction ? (
+                                                    <button
+                                                        type="button"
+                                                        className="tactile-link-btn"
+                                                        tabIndex={isFront ? 0 : -1}
+                                                        aria-label={`Edit ${entry.title}`}
+                                                        onClick={() => onRunAction(entry.secondaryAction!)}
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    className={`tactile-btn${entry.dotTone === 'sage' ? ' tactile-btn--sage' : ''}`}
+                                                    tabIndex={isFront ? 0 : -1}
+                                                    onClick={() => onRunAction(entry.primaryAction)}
+                                                >
+                                                    {entry.primaryAction.label}
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {isFront && totalOverflowCount > 0 ? (
+                                            <div className="desk-note-overflow">
+                                                <button
+                                                    type="button"
+                                                    className="tactile-link-btn desk-note-overflow-btn"
+                                                    onClick={onOpenFullSchedule}
+                                                >
+                                                    +{totalOverflowCount} more in full schedule →
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                    </article>
+                                );
+                            })}
+                        </div>
+
+                        {stackCount > 1 ? (
+                            <nav
+                                className="desk-notes-dots"
+                                aria-label={`Switch note (${activeIndex + 1} of ${stackCount})`}
+                                data-testid="desk-notes-dots"
+                            >
+                                {stackEntries.map((entry, idx) => {
+                                    const isActive = idx === activeIndex;
+                                    return (
+                                        <button
+                                            key={entry.id}
+                                            type="button"
+                                            className={`desk-notes-dot${isActive ? ' is-active' : ''}`}
+                                            aria-label={`Show note ${idx + 1} of ${stackCount}: ${entry.title}`}
+                                            aria-current={isActive ? 'step' : undefined}
+                                            onClick={() => selectNoteIndex(idx)}
+                                        />
+                                    );
+                                })}
+                            </nav>
                         ) : null}
                     </div>
                 )}
@@ -425,7 +615,7 @@ export function DeskSchedulePlanner({
                         <span>Live schedule failed to load; showing cached deadlines.</span>
                         <button
                             type="button"
-                            className="desk-cal-action"
+                            className="tactile-link-btn"
                             onClick={onRetrySchedule}
                         >
                             Retry

@@ -277,8 +277,8 @@ describe('teacherHomeModel', () => {
         expect(populated.isShowingFallback).toBe(false);
         expect(populated.entries.map((entry) => `${entry.dotTone}:${entry.timeLabel}:${entry.title}`)).toEqual([
             'sage:09:00:IELTS Reading class',
-            'ochre:14:00:Review writing assignments',
-            'lavender:19:30:Speaking practice',
+            'amber:14:00:Review writing assignments',
+            'slate:19:30:Speaking practice',
         ]);
 
         const emptySelected = buildDeskDayAgenda({

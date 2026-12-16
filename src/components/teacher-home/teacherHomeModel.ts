@@ -50,7 +50,7 @@ export interface FanScheduleCard {
     readonly secondaryAction?: FanScheduleCardAction;
 }
 
-export type DeskNoteDotTone = 'sage' | 'ochre' | 'lavender' | 'terra';
+export type DeskNoteDotTone = 'sage' | 'amber' | 'slate' | 'terra';
 
 export interface DeskNoteEntry {
     readonly id: string;
@@ -58,7 +58,9 @@ export interface DeskNoteEntry {
     readonly localDate: string;
     readonly sortKey: number;
     readonly timeLabel: string;
+    readonly statusMeta: string;
     readonly title: string;
+    readonly contextLine: string;
     readonly detailTooltip: string;
     readonly dotTone: DeskNoteDotTone;
     readonly isFallback: boolean;
@@ -361,7 +363,7 @@ export function buildDeskDayAgenda(params: {
         deadlines,
         homeworkRows,
         classes,
-        maxSelectedEntries = 6,
+        maxSelectedEntries = 4,
         maxFallbackEntries = 4,
     } = params;
 
@@ -383,13 +385,17 @@ export function buildDeskDayAgenda(params: {
             ? 'Today'
             : formatVietnamDate(occ.localDate, { month: 'short', day: 'numeric' });
         const timeLabel = isFallback ? `${shortDate} · ${startLabel}` : startLabel;
+        const statusMeta = isFallback ? `${shortDate} · ${timeRange}` : timeRange;
 
-        const tooltipParts = [timeRange, occ.title, targetLabel];
+        const contextParts: string[] = [targetLabel];
         if (classMatch) {
             const seats = classMatch.studentIds.length;
-            tooltipParts.push(`${seats} ${seats === 1 ? 'seat' : 'seats'}`);
+            contextParts.push(`${seats} ${seats === 1 ? 'seat' : 'seats'}`);
         }
-        if (isPast) tooltipParts.push('Completed');
+        contextParts.push(`${occ.durationMinutes}m`);
+        if (isPast) contextParts.push('Completed');
+
+        const tooltipParts = [timeRange, occ.title, ...contextParts];
 
         const editAction: FanScheduleCardAction = {
             kind: 'editEvent',
@@ -397,7 +403,7 @@ export function buildDeskDayAgenda(params: {
             occurrence: occ,
         };
         const primaryAction: FanScheduleCardAction = occ.target.kind === 'class'
-            ? { kind: 'openClass', label: 'Open class', classId: occ.target.id }
+            ? { kind: 'openClass', label: 'Open class →', classId: occ.target.id }
             : editAction;
         const secondaryAction: FanScheduleCardAction | undefined = occ.target.kind === 'class'
             ? editAction
@@ -409,9 +415,11 @@ export function buildDeskDayAgenda(params: {
             localDate: occ.localDate,
             sortKey: occ.startAtMs,
             timeLabel,
+            statusMeta,
             title: occ.title,
+            contextLine: contextParts.join(' · '),
             detailTooltip: tooltipParts.join(' · '),
-            dotTone: occ.target.kind === 'private' ? 'lavender' : 'sage',
+            dotTone: occ.target.kind === 'private' ? 'slate' : 'sage',
             isFallback,
             isPast,
             primaryAction,
@@ -424,6 +432,7 @@ export function buildDeskDayAgenda(params: {
         const submitted = hw?.stats?.submitted ?? 0;
         const total = hw?.stats?.totalAssigned ?? 0;
         const hasCounts = Number.isFinite(total) && total > 0;
+        const remaining = hasCounts ? Math.max(0, total - submitted) : 0;
         const shortDate = deadline.localDate === todayKey
             ? 'Today'
             : formatVietnamDate(deadline.localDate, { month: 'short', day: 'numeric' });
@@ -437,14 +446,20 @@ export function buildDeskDayAgenda(params: {
             timeLabel = `Overdue · ${deadline.dueTimeLabel}`;
         }
 
-        const tooltipParts = [
-            deadline.isOverdue ? `Overdue (${shortDate}, ${deadline.dueTimeLabel})` : `Due ${shortDate}, ${deadline.dueTimeLabel}`,
-            deadline.title,
-            deadline.targetLabel,
-        ];
-        if (hasCounts) {
-            tooltipParts.push(`${submitted}/${total} done`);
+        const statusMeta = deadline.isOverdue
+            ? `Overdue · ${shortDate}, ${deadline.dueTimeLabel}`
+            : `Due ${shortDate}, ${deadline.dueTimeLabel}`;
+
+        const contextParts: string[] = [];
+        if (hasCounts && remaining > 0) {
+            contextParts.push(`${remaining} ${remaining === 1 ? 'student' : 'students'} remaining`);
         }
+        contextParts.push(deadline.targetLabel);
+        if (hasCounts) {
+            contextParts.push(`${submitted}/${total} done`);
+        }
+
+        const tooltipParts = [statusMeta, deadline.title, ...contextParts];
 
         return {
             id: `hw:${deadline.homeworkId}`,
@@ -452,14 +467,16 @@ export function buildDeskDayAgenda(params: {
             localDate: deadline.localDate,
             sortKey: deadline.dueDateMs,
             timeLabel,
+            statusMeta,
             title: deadline.title,
+            contextLine: contextParts.join(' · '),
             detailTooltip: tooltipParts.join(' · '),
-            dotTone: deadline.isOverdue ? 'terra' : 'ochre',
+            dotTone: deadline.isOverdue ? 'terra' : 'amber',
             isFallback,
             isOverdue: deadline.isOverdue,
             primaryAction: {
                 kind: 'openHomework',
-                label: 'Inspect homework',
+                label: 'Inspect →',
                 homeworkId: deadline.homeworkId,
             },
         };
