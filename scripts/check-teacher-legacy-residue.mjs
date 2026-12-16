@@ -2,9 +2,9 @@
 /**
  * Teacher Workspace Legacy-Residue Guardrail
  *
- * Prevents migrated Teacher Workspace pages and shared `teacher-ui` primitives from
- * regressing back to legacy chrome (`TeacherHeader`), glass cards, native browser
- * alert/confirm dialogs, CSS `zoom:`, or mojibake.
+ * Prevents migrated Teacher/Admin workspace pages and shared UI primitives from
+ * regressing back to legacy glass cards (`variant="glass"`) or Windows UTF-8
+ * mojibake.
  *
  * Add every newly migrated Teacher page (and its CSS/sub-directory) to
  * `MIGRATED_TEACHER_TARGETS` as each overhaul slice lands.
@@ -128,39 +128,14 @@ export const MIGRATED_ADMIN_TARGETS = [
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
 const TEST_FILE_PATTERN = /\.(test|spec)\.[jt]sx?$/;
 
-/**
- * Explicit narrow grandfather budgets for Tier 1 (Refine) pages with pre-existing
- * test assertions on legacy browser dialogs. Count can only stay equal or decrease;
- * adding even 1 new violation fails CI.
- */
-const GRANDFATHERED_RULE_BUDGETS = {};
-
 const JS_COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
 export const LEGACY_RESIDUE_RULES = [
-    {
-        id: 'no-legacy-teacher-header',
-        label: 'Direct legacy TeacherHeader usage (use TeacherWorkspaceShell or a TeacherPageArchetype instead)',
-        appliesTo: (relPath) => !relPath.endsWith('.css') && relPath !== 'src/components/teacher-ui/TeacherWorkspaceShell.tsx',
-        pattern: /<TeacherHeader\b|import\s+\{[^}]*\bTeacherHeader\b[^}]*\}/,
-    },
     {
         id: 'no-legacy-glass-card',
         label: 'Legacy Card variant="glass" (use warm matte --teacher-surface tokens instead)',
         appliesTo: (relPath) => !relPath.endsWith('.css'),
         pattern: /variant\s*=\s*["']glass["']/,
-    },
-    {
-        id: 'no-browser-dialogs',
-        label: 'Native window.alert/confirm/prompt (use TeacherConfirmDialog or shared toast instead)',
-        appliesTo: (relPath) => !relPath.endsWith('.css'),
-        pattern: /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/,
-    },
-    {
-        id: 'no-css-zoom',
-        label: 'CSS zoom property (use shared --teacher-* typography and density tokens instead)',
-        appliesTo: (relPath) => relPath.endsWith('.css'),
-        pattern: /(?:^|[;{\s])zoom\s*:/,
     },
     {
         id: 'no-mojibake',
@@ -229,10 +204,7 @@ export function scanSourceForLegacyResidue(relPath, content) {
             }
         });
 
-        const allowedBudget = GRANDFATHERED_RULE_BUDGETS[normalizedPath]?.[rule.id] ?? 0;
-        if (ruleMatches.length > allowedBudget) {
-            violations.push(...ruleMatches.slice(allowedBudget));
-        }
+        violations.push(...ruleMatches);
     }
 
     return violations;

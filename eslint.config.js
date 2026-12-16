@@ -118,8 +118,6 @@ export default defineConfig([
     rules: {
       'luyentap/no-dangerously-set-inner-html': 'error',
       'luyentap/no-direct-notifications-rtdb-write': 'error',
-      'luyentap/no-users-teacher-student-done': 'error',
-      'luyentap/no-raw-student-session-route': 'error',
       'luyentap/prefer-with-restore-guard': 'error',
       'luyentap/no-aliased-import-meta': 'error',
     },

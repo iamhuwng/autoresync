@@ -1,11 +1,5 @@
 {
-  "_note": "Downward-only legacy allowlists for high-signal luyentap/* ESLint rules. Never add new files; remove entries as callers migrate.",
-  "no-raw-student-session-route": [
-    "src/components/thcs-student/THCSTestLayout.tsx",
-    "src/hooks/test/useTeacherEndRedirect.ts",
-    "src/hooks/test/useTestCompletionCheck.ts",
-    "src/hooks/test/useTestSubmission.ts"
-  ],
+  "_note": "Downward-only legacy allowlist for prefer-with-restore-guard. Never add new files; remove entries as callers migrate.",
   "prefer-with-restore-guard": [
     "src/services/externalNotifications/clientTransport.ts",
     "src/services/homeworkManager.ts",

@@ -41,8 +41,7 @@
         "firebase.json",
         "**/.*",
         "**/node_modules/**",
-        "**/documentation/**",
-        "**/.knowns/**"
+        "**/documentation/**"
       ],
       "headers": [
         {

@@ -107,7 +107,7 @@ test('a clean release fingerprint binds Git objects while a dirty fingerprint bi
 });
 
 test('historical migration documentation is not an executable migration requirement', () => {
-  assert.deepEqual(classifyPaths(['documentation/migration/backup-tests-collection.js', '.knowns/docs/migration/hooks.md']), []);
+  assert.deepEqual(classifyPaths(['documentation/migration/backup-tests-collection.js']), []);
   assert(classifyPaths(['scripts/backfill-reading.mjs']).includes('migrations'));
   assert(classifyPaths(['migrations/001.sql']).includes('migrations'));
 });
