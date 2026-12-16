@@ -1,0 +1,23 @@
+{
+  "hosting": [
+    {
+      "target": "kahut1",
+      "public": "public",
+      "ignore": [
+        "**"
+      ],
+      "redirects": [
+        {
+          "regex": "^/$",
+          "destination": "https://hocthem.net/",
+          "type": 301
+        },
+        {
+          "regex": "^/(?P<path>.+)$",
+          "destination": "https://hocthem.net/:path",
+          "type": 301
+        }
+      ]
+    }
+  ]
+}

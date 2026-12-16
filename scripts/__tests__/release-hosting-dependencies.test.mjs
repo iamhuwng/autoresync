@@ -109,6 +109,9 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     'cloudflare/wrangler.book-source.jsonc',
     'cloudflare/wrangler.ticket87-preview.jsonc',
     'cloudflare/wrangler.notifications-spare.jsonc',
+    'cloudflare/wrangler.web.jsonc',
+    'cloudflare/wrangler.web-staging.jsonc',
+    'cloudflare/web-static-fallback-worker.js',
   ]) {
     assert.deepEqual(selectHostingDependencyScope([excluded]), {
       rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
@@ -128,7 +131,16 @@ function fixture() {
   const local = { source, actualSource: structuredClone(source),
     hosting: { revision: source.baseRevision, tree: 'f'.repeat(40), baseTree: 'f'.repeat(40), environment: 'production', fingerprint: '0'.repeat(64), envFingerprint: '1'.repeat(64) },
     envFingerprint: '1'.repeat(64),
-    firebaseConfig: { hosting: [{ target: 'kahut1', public: 'dist' }] },
+    webHostingConfig: {
+      name: 'luyentap-web-prod',
+      account_id: 'e41db829dabe9993f03674afdfd56510',
+      main: './web-static-fallback-worker.js',
+      compatibility_date: '2026-09-19',
+      workers_dev: false,
+      preview_urls: false,
+      assets: { directory: '../dist', binding: 'ASSETS', html_handling: 'none', not_found_handling: 'single-page-application' },
+      routes: [{ pattern: 'hocthem.net', custom_domain: true }],
+    },
     firebaseRc: { projects: { default: 'temp-a1437' }, targets: { 'temp-a1437': { hosting: { kahut1: ['kahut1'] } } } },
     rulesSha256: '2'.repeat(64), firestoreRulesSha256s: ['3'.repeat(64), '4'.repeat(64)], lifecycleSha256: digest(lifecycle),
     scope: { rtdbRules: true, rtdbFlags: true, firestoreRules: true, firestoreIndexes: false, functions: true, privateAudio: true, workers: [...PRODUCTION_WORKER_NAMES], cloudflareCommon: true } };
@@ -184,9 +196,10 @@ test('Hosting dependency validation rejects source, environment, rules and unsup
     ({ local }) => { local.envFingerprint = 'not-a-sha'; },
     ({ local }) => { local.environmentBinding = { kind: 'exact', productionFingerprint: '0'.repeat(64) }; },
     ({ local }) => { local.firebaseRc.projects.default = 'other-project'; },
-    ({ local }) => { local.firebaseRc.targets['temp-a1437'].hosting.kahut1 = ['other-site']; },
-    ({ local }) => { local.firebaseConfig.hosting[0].public = 'build'; },
-    ({ local }) => { local.firebaseConfig.hosting = []; },
+    ({ local }) => { local.webHostingConfig.main = 'worker.js'; },
+    ({ local }) => { local.webHostingConfig.assets.run_worker_first = true; },
+    ({ local }) => { local.webHostingConfig.assets.directory = './build'; },
+    ({ local }) => { local.webHostingConfig.routes = []; },
     ({ provider }) => { provider.rulesSha256 = '0'.repeat(64); },
     ({ provider }) => { provider.firestoreRules.sourceSha256 = '0'.repeat(64); },
   ]) {
@@ -222,6 +235,26 @@ test('Hosting dependency validation permits intentional production env updates w
   assert.doesNotThrow(() => validateHostingDependencies(local, provider));
   local.environmentBinding.productionFingerprint = 'f'.repeat(64);
   assert.throws(() => validateHostingDependencies(local, provider), /environment binding differs/u);
+});
+
+test('Hosting dependency validation accepts staged Cloudflare custom domains for hocthem.net and next.hocthem.net while rejecting unknown or misbound domains', () => {
+  const { local, provider } = fixture();
+  const webProdDomain = { id: 'web-prod-id', hostname: 'hocthem.net', service: 'luyentap-web-prod', environment: 'production', zone_id: '1aae6fb9889672cf695927eb575a5bbe', cert_id: 'cert-2', enabled: true };
+  const webStagingDomain = { id: 'web-staging-id', hostname: 'next.hocthem.net', service: 'luyentap-web-staging', environment: 'production', zone_id: '1aae6fb9889672cf695927eb575a5bbe', cert_id: 'cert-3', enabled: true };
+
+  // Pre-cutover (audio only), Stage 1 (+next), Stage 2 (+hocthem.net), and overlap (+both) all validate cleanly.
+  validateHostingDependencies(local, provider);
+  provider.common.domains.push(webStagingDomain);
+  validateHostingDependencies(local, provider);
+  provider.common.domains.push(webProdDomain);
+  validateHostingDependencies(local, provider);
+  provider.common.domains = [provider.common.domains[0], webProdDomain];
+  validateHostingDependencies(local, provider);
+
+  // Wrong service on hocthem.net is rejected.
+  const wrongService = structuredClone(provider);
+  wrongService.common.domains[1].service = 'r2-upload-signer';
+  assert.throws(() => validateHostingDependencies(local, wrongService), /Hosting custom domains changed/u);
 });
 
 test('Hosting dependency validation rejects provider configuration, storage and service drift', () => {

@@ -10,14 +10,27 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { assess, classifyPaths, collectSourceState, compatibilityReviewBindingsMatch, directProviderImportFiles, gatewayTaskFindings, gatewayTaskRequirements, hostingImpactPaths, main, STATUS } from '../release-check.mjs';
 import { prepareHotfix } from '../hotfix-prepare.mjs';
-import { isObserved, observeHosting, parseHostingChannelEvidence, readLocalProductionBuild, writeHostingManifest } from '../release-evidence.mjs';
+import { isObserved, observeHosting, parseHostingDeploymentEvidence, readLocalProductionBuild, readStagingHostingBuild, writeHostingManifest } from '../release-evidence.mjs';
 import { selectHostingDependencyScope } from '../release-hosting-dependencies.mjs';
 
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding:'utf8', windowsHide:true }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
-const fixture = async () => { const cwd = await mkdtemp(path.join(os.tmpdir(),'release-check-')); git(cwd,'init','-q'); git(cwd,'config','user.email','test@example.invalid'); git(cwd,'config','user.name','Release Test'); await mkdir(path.join(cwd,'src')); await mkdir(path.join(cwd,'public')); await mkdir(path.join(cwd,'cloudflare')); await writeFile(path.join(cwd,'.gitignore'),'baseline.json\n'); await writeFile(path.join(cwd,'src','App.jsx'),'export default 1;'); await writeFile(path.join(cwd,'public','index.html'),'x'); await writeFile(path.join(cwd,'firebase.json'),JSON.stringify({hosting:[{target:'kahut1',public:'dist'}]})); await writeFile(path.join(cwd,'.firebaserc'),JSON.stringify({projects:{default:'temp-a1437'}})); await writeFile(path.join(cwd,'cloudflare','wrangler.book-source.jsonc'),'{}'); git(cwd,'add','.'); git(cwd,'commit','-qm','base'); await writeFile(path.join(cwd,'public','index.html'),'y'); git(cwd,'add','.'); git(cwd,'commit','-qm','candidate'); return cwd; };
+const validWebConfig = JSON.stringify({
+  name: 'luyentap-web-prod',
+  account_id: 'e41db829dabe9993f03674afdfd56510',
+  main: './web-static-fallback-worker.js',
+  compatibility_date: '2026-09-19',
+  workers_dev: false,
+  preview_urls: false,
+  assets: { directory: '../dist', binding: 'ASSETS', html_handling: 'none', not_found_handling: 'single-page-application' },
+  routes: [{ pattern: 'hocthem.net', custom_domain: true }],
+});
+const fixture = async () => { const cwd = await mkdtemp(path.join(os.tmpdir(),'release-check-')); git(cwd,'init','-q'); git(cwd,'config','user.email','test@example.invalid'); git(cwd,'config','user.name','Release Test'); await mkdir(path.join(cwd,'src')); await mkdir(path.join(cwd,'public')); await mkdir(path.join(cwd,'cloudflare')); await writeFile(path.join(cwd,'.gitignore'),'baseline.json\n'); await writeFile(path.join(cwd,'src','App.jsx'),'export default 1;'); await writeFile(path.join(cwd,'public','index.html'),'x'); await writeFile(path.join(cwd,'firebase.json'),JSON.stringify({hosting:[{target:'kahut1',public:'dist'}]})); await writeFile(path.join(cwd,'.firebaserc'),JSON.stringify({projects:{default:'temp-a1437'}})); await writeFile(path.join(cwd,'cloudflare','wrangler.web.jsonc'),validWebConfig); await writeFile(path.join(cwd,'cloudflare','wrangler.book-source.jsonc'),'{}'); git(cwd,'add','.'); git(cwd,'commit','-qm','base'); await writeFile(path.join(cwd,'public','index.html'),'y'); git(cwd,'add','.'); git(cwd,'commit','-qm','candidate'); return cwd; };
 
-test('classifies known service paths conservatively', () => assert.deepEqual(classifyPaths(['src/App.jsx','cloudflare/worker.ts','database.rules.json']), ['firebase-rules','hosting','worker']));
+test('classifies known service paths conservatively', () => {
+  assert.deepEqual(classifyPaths(['src/App.jsx','cloudflare/worker.ts','database.rules.json']), ['firebase-rules','hosting','worker']);
+  assert.deepEqual(classifyPaths(['cloudflare/wrangler.web.jsonc', 'cloudflare/wrangler.web-staging.jsonc', 'cloudflare/web-static-fallback-worker.js', 'public/_headers', 'firebase.kahut1-redirect.json']), ['hosting']);
+});
 test('maps changed AI callers to their named gateway tasks', () => assert.deepEqual(
   gatewayTaskRequirements([
     'src/services/reading-v2/readingV2AutoImport.service.ts',
@@ -358,7 +371,28 @@ test('caller-supplied provider-shaped assertions cannot produce PASS', async () 
 
 test('production observation rejects invalid identity and content evidence', async () => { await assert.rejects(() => observeHosting({fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from(JSON.stringify({schemaVersion:1,project:'wrong',site:'kahut1',revision:'x',tree:'y',files:[]}))})}), /Invalid production Hosting manifest/); });
 test('production observation explains a pre-manifest HTML response', async () => { await assert.rejects(() => observeHosting({fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from('<!doctype html>')})}), /response is not JSON/u); });
-test('Firebase Hosting provider metadata is accepted only as source-unverified evidence', () => { const provider=parseHostingChannelEvidence({result:{channels:[{name:'projects/temp-a1437/sites/kahut1/channels/live',url:'https://kahut1.web.app',release:{releaseTime:'2026-10-11T00:00:00Z',version:{name:'projects/temp-a1437/sites/kahut1/versions/abc123',status:'FINALIZED',fileCount:'445',versionBytes:'10',config:{rewrites:[]},labels:{'deployment-tool':'cli-firebase'}}}}]}}); assert.equal(provider.version,'projects/temp-a1437/sites/kahut1/versions/abc123'); assert.throws(()=>parseHostingChannelEvidence({result:{channels:[]}}),/finalized kahut1/u); });
+test('Cloudflare Hosting provider metadata is accepted only as 100% active source-unverified evidence', () => {
+  const versionId = '11111111-1111-4111-8111-111111111111';
+  const provider = parseHostingDeploymentEvidence({
+    success: true,
+    result: {
+      deployments: [{
+        id: 'dep-1',
+        created_on: '2026-12-16T00:00:00Z',
+        source: 'api',
+        versions: [{ version_id: versionId, percentage: 100 }],
+        annotations: { 'workers/message': '[luyentap:op-1] release' },
+      }],
+    },
+  });
+  assert.equal(provider.version, versionId);
+  assert.equal(provider.worker, 'luyentap-web-prod');
+  assert.equal(provider.url, 'https://hocthem.net');
+  assert.equal(provider.message, '[luyentap:op-1] release');
+  assert.throws(() => parseHostingDeploymentEvidence({ success: true, result: { deployments: [] } }), /100% active luyentap-web-prod/u);
+  assert.throws(() => parseHostingDeploymentEvidence({ success: true, result: { deployments: [{ created_on: '2026-12-16T00:00:00Z', versions: [{ version_id: versionId, percentage: 50 }] }] } }), /100% active luyentap-web-prod/u);
+  assert.throws(() => parseHostingDeploymentEvidence({ success: false, errors: [{ code: 10007 }] }), /unsuccessful/u);
+});
 test('acceptance preview manifests cannot become production observations', async () => { await assert.rejects(() => observeHosting({fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from(JSON.stringify({schemaVersion:1,environment:'acceptance',project:'temp-a1437',site:'kahut1',revision:'a'.repeat(40),tree:'b'.repeat(40),files:[{path:'/index.html',sha256:'c'.repeat(64)}]}))})}), /Invalid production Hosting manifest/u); });
 test('localhost production-build readback checks served bytes without creating provider evidence', async t => {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'release-local-readback-'));
@@ -390,7 +424,23 @@ test('localhost production-build readback checks served bytes without creating p
   assert.deepEqual(JSON.parse(stdout), result);
   assert.equal(isObserved(result), false);
   await assert.rejects(observeHosting({ originOverride: localOrigin }), /restricted to localhost acceptance/u);
-  await assert.rejects(readLocalProductionBuild({ cwd, localOrigin: 'https://kahut1.web.app' }), /requires an http:\/\/localhost/u);
+  await assert.rejects(readLocalProductionBuild({ cwd, localOrigin: 'https://hocthem.net' }), /requires an http:\/\/localhost/u);
+  await assert.rejects(readStagingHostingBuild({ cwd, origin: 'https://hocthem.net' }), /requires exact origin https:\/\/next\.hocthem\.net/u);
+  const staging = await readStagingHostingBuild({
+    cwd,
+    fetchImpl: async url => new Response(
+      {
+        [`https://next.hocthem.net${manifestPath}`]: servedManifest,
+        'https://next.hocthem.net/': entry,
+        'https://next.hocthem.net/index.html': entry,
+        'https://next.hocthem.net/app.js': servedScript,
+      }[url],
+      { status: 200 },
+    ),
+  });
+  assert.equal(staging.scope, 'staging-hosting-build');
+  assert.equal(staging.manifestSha256, digest(JSON.stringify(manifest)));
+  assert.equal(isObserved(staging), false);
 
   servedHome = '<!doctype html><title>Unexpected home</title>';
   await assert.rejects(readLocalProductionBuild({ cwd, localOrigin }), /home page differs/u);
@@ -512,7 +562,7 @@ test('Hosting retries a transient response-body read but not a permanent HTTP er
   } }), /HTTP 404/u);
   assert.equal(permanentReads, 1);
 });
-test('acceptance observation can use only an explicit localhost origin', async () => { const contentHash=crypto.createHash('sha256').update('x').digest('hex'); const observation=await observeHosting({originOverride:'http://localhost:5199',expectedEnvironment:'acceptance',fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from(url.endsWith('luyentap-release.json') ? JSON.stringify({schemaVersion:1,environment:'acceptance',project:'temp-a1437',site:'kahut1',revision:'a'.repeat(40),tree:'b'.repeat(40),files:[{path:'/index.html',sha256:contentHash}]}) : 'x')})}); assert.equal(observation.evidenceRef,'http://localhost:5199/.well-known/luyentap-release.json'); await assert.rejects(() => observeHosting({originOverride:'https://kahut1.web.app',expectedEnvironment:'acceptance',fetchImpl:async()=>({})}), /localhost acceptance/u); });
+test('acceptance observation can use only an explicit localhost origin', async () => { const contentHash=crypto.createHash('sha256').update('x').digest('hex'); const observation=await observeHosting({originOverride:'http://localhost:5199',expectedEnvironment:'acceptance',fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from(url.endsWith('luyentap-release.json') ? JSON.stringify({schemaVersion:1,environment:'acceptance',project:'temp-a1437',site:'luyentap-web-prod',revision:'a'.repeat(40),tree:'b'.repeat(40),files:[{path:'/index.html',sha256:contentHash}]}) : 'x')})}); assert.equal(observation.evidenceRef,'http://localhost:5199/.well-known/luyentap-release.json'); await assert.rejects(() => observeHosting({originOverride:'https://hocthem.net',expectedEnvironment:'acceptance',fetchImpl:async()=>({})}), /localhost acceptance/u); });
 test('manifest writer binds acceptance artifacts to acceptance environment', async () => { const cwd=await fixture(); try { await mkdir(path.join(cwd,'dist'),{recursive:true}); await writeFile(path.join(cwd,'dist','index.html'),'x'); const manifest=await writeHostingManifest({cwd,envFingerprint:'mock-env',environment:'acceptance'}); assert.equal(manifest.environment,'acceptance'); assert.equal(JSON.parse(await readFile(path.join(cwd,'dist','.well-known','luyentap-release.json'),'utf8')).environment,'acceptance'); } finally { await rm(cwd,{recursive:true,force:true}); } });
 
 test('observed Hosting baseline permits a Hosting-only PASS', async () => { const cwd=await fixture(); try { const base=git(cwd,'rev-parse','HEAD^'); const tree=git(cwd,'rev-parse',`${base}^{tree}`); const contentHash=crypto.createHash('sha256').update('x').digest('hex'); const observation=await observeHosting({fetchImpl:async url => ({ok:true,url,arrayBuffer:async()=>Buffer.from(url.endsWith('luyentap-release.json') ? JSON.stringify({schemaVersion:1,environment:'production',project:'temp-a1437',site:'kahut1',revision:base,tree,compatibility:{worker:'verified'},files:[{path:'/index.html',sha256:contentHash}]}) : 'x')})}); const result=await assess({cwd,base,hostingObservation:observation,productionEnvFingerprint:'env'}); assert.equal(result.decision,STATUS.PASS); assert.ok(result.observed); assert.ok(result.requiredActions.length === 0); } finally { await rm(cwd,{recursive:true,force:true}); } });

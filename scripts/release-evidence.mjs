@@ -1,18 +1,29 @@
 import crypto from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { lstat, readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { CLOUDFLARE_ACCOUNT_ID, readCloudflareToken, WEB_HOSTING_WORKER_NAME } from './release-provider-readback.mjs';
+import { providerErrorDetails, readProviderJson } from './release-provider-diagnostics.mjs';
 
-const origin = 'https://kahut1.web.app';
+export const PRODUCTION_HOSTING_ORIGIN = 'https://hocthem.net';
+export const STAGING_HOSTING_ORIGIN = 'https://next.hocthem.net';
+export const HOSTING_WORKER_NAME = WEB_HOSTING_WORKER_NAME;
+export const HOSTING_WRANGLER_CONFIG = 'cloudflare/wrangler.web.jsonc';
+export const HOSTING_FALLBACK_WORKER_MAIN = './web-static-fallback-worker.js';
+export const HOSTING_CONTROL_FILES = Object.freeze(new Set(['_headers']));
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const origin = PRODUCTION_HOSTING_ORIGIN;
 const manifestPath = '/.well-known/luyentap-release.json';
+const ALLOWED_MANIFEST_SITES = new Set([HOSTING_WORKER_NAME, 'kahut1']);
 const defaultReadConcurrency = 8;
 const defaultReadAttempts = 3;
 const defaultRetryDelayMs = 250;
 const retryableHttpStatuses = new Set([408, 425, 429, 500, 502, 503, 504]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const digestPattern = /^[a-f0-9]{64}$/u;
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 const observations = new WeakSet();
 export const isObserved = value => observations.has(value);
 
@@ -21,16 +32,66 @@ const safePath = name => typeof name === 'string' && name && !name.includes('\\'
   && !/[\r\n:]/u.test(name) && !name.startsWith('/')
   && !name.split('/').some(part => part === '..' || part === '.' || part.replace(/[. ]+$/u, '').toLowerCase() === '.git');
 
+export function parseJsonc(source) {
+  const stripped = source.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gu, match => (
+    match.startsWith('"') ? match : ''
+  ));
+  return JSON.parse(stripped.replace(/,\s*([}\]])/gu, '$1'));
+}
+
+export function validateCloudflareWebConfig(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must be a JSON object.`);
+  }
+  if (config.name !== HOSTING_WORKER_NAME) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} name must be ${HOSTING_WORKER_NAME}.`);
+  }
+  if (config.account_id !== CLOUDFLARE_ACCOUNT_ID) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} account_id must be ${CLOUDFLARE_ACCOUNT_ID}.`);
+  }
+  if (config.main !== HOSTING_FALLBACK_WORKER_MAIN) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} main must be ${HOSTING_FALLBACK_WORKER_MAIN} to prevent immutable cache poisoning on missing assets.`);
+  }
+  if (config.workers_dev !== false || config.preview_urls !== false) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must set workers_dev: false and preview_urls: false.`);
+  }
+  if (!config.assets || typeof config.assets !== 'object') {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must configure assets.`);
+  }
+  if (config.assets.directory !== '../dist') {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must map assets.directory to ../dist.`);
+  }
+  if (config.assets.binding !== 'ASSETS') {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must bind assets.binding to ASSETS.`);
+  }
+  if (config.assets.run_worker_first !== undefined) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must omit assets.run_worker_first to keep static assets and browser navigations free and unlimited.`);
+  }
+  if (config.assets.not_found_handling !== 'single-page-application') {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must set assets.not_found_handling to single-page-application.`);
+  }
+  if (config.assets.html_handling !== 'none') {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must set assets.html_handling to none.`);
+  }
+  const routes = Array.isArray(config.routes) ? config.routes : [];
+  if (routes.length !== 1 || routes[0]?.pattern !== 'hocthem.net' || routes[0]?.custom_domain !== true) {
+    throw new Error(`${HOSTING_WRANGLER_CONFIG} must bind custom domain hocthem.net.`);
+  }
+  return config;
+}
+
 function validateManifest(manifest) {
   if (!manifest || manifest.schemaVersion !== 1 || manifest.environment !== 'production'
-    || manifest.project !== 'temp-a1437' || manifest.site !== 'kahut1'
+    || manifest.project !== 'temp-a1437' || !ALLOWED_MANIFEST_SITES.has(manifest.site)
     || !/^[a-f0-9]{40}$/u.test(manifest.revision || '') || !/^[a-f0-9]{40}$/u.test(manifest.tree || '')
     || (manifest.buildInputFingerprint !== undefined && !digestPattern.test(manifest.buildInputFingerprint))
     || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > 2000) failArtifact('invalid production manifest');
   const paths = new Set();
   for (const file of manifest.files) {
-    if (!file || typeof file.path !== 'string' || !file.path.startsWith('/') || !safePath(file.path.slice(1))
-      || file.path.slice(1) === manifestPath.slice(1) || !digestPattern.test(file.sha256 || '') || paths.has(file.path)) failArtifact('unsafe or duplicate manifest entry');
+    const relative = typeof file?.path === 'string' ? file.path.slice(1) : '';
+    if (!file || typeof file.path !== 'string' || !file.path.startsWith('/') || !safePath(relative)
+      || relative === manifestPath.slice(1) || HOSTING_CONTROL_FILES.has(relative)
+      || !digestPattern.test(file.sha256 || '') || paths.has(file.path)) failArtifact('unsafe or duplicate manifest entry');
     paths.add(file.path);
   }
   if (!paths.has('/index.html')) failArtifact('manifest lacks index.html');
@@ -51,10 +112,12 @@ export async function assertHostingArtifact(cwd, expectedManifest) {
       const name = path.relative(root, file).replaceAll('\\', '/');
       if (entry.isSymbolicLink()) failArtifact('artifact contains a symlink');
       if (entry.isDirectory()) { await visit(file); continue; }
-      if (!entry.isFile() || !expected.has(name)) failArtifact(`unexpected artifact entry ${name}`);
+      const isControlFile = HOSTING_CONTROL_FILES.has(name);
+      if (!entry.isFile() || (!expected.has(name) && !isControlFile)) failArtifact(`unexpected artifact entry ${name}`);
       const size = (await lstat(file)).size;
       total += size;
       if (size > 32 * 1024 * 1024 || total > 256 * 1024 * 1024) failArtifact('artifact exceeds size bound');
+      if (isControlFile) continue;
       const bytes = await readFile(file);
       if (name === manifestPath.slice(1)) {
         let actual;
@@ -69,36 +132,58 @@ export async function assertHostingArtifact(cwd, expectedManifest) {
   return expectedManifest;
 }
 
-export function hostingRollbackCommand(versionName) {
-  const match = /^projects\/temp-a1437\/sites\/kahut1\/versions\/([a-z0-9]+)$/u.exec(versionName || '');
-  if (!match) throw new Error('Invalid Firebase Hosting version name for rollback.');
-  return `firebase hosting:clone temp-a1437:kahut1@${match[1]} temp-a1437:kahut1:live --project temp-a1437`;
+export function hostingRollbackCommand(versionId) {
+  if (typeof versionId !== 'string' || !uuidPattern.test(versionId)) {
+    throw new Error('Invalid Cloudflare Worker version ID for rollback.');
+  }
+  return `node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy ${versionId}@100% --config ${HOSTING_WRANGLER_CONFIG} --message rollback:${versionId} --yes`;
 }
 
-export function parseHostingChannelEvidence(payload) {
+export function parseHostingDeploymentEvidence(payload) {
   const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
-  const channel = parsed?.result?.channels?.find(entry => entry.name === 'projects/temp-a1437/sites/kahut1/channels/live');
-  const release = channel?.release, version = release?.version;
-  if (!channel || !release || !version || version.status !== 'FINALIZED' || !/^projects\/temp-a1437\/sites\/kahut1\/versions\/[a-z0-9]+$/u.test(version.name || '') || !release.releaseTime || !Number.isFinite(Number(version.fileCount))) throw new Error('Firebase Hosting provider evidence lacks a finalized kahut1 live release.');
-  return { channel: channel.name, url: channel.url, version: version.name, releaseTime: release.releaseTime, message: release.message || '', fileCount: Number(version.fileCount), versionBytes: Number(version.versionBytes || 0), config: version.config || {}, deploymentTool: version.labels?.['deployment-tool'] || null };
+  if (typeof parsed?.success === 'boolean' && !parsed.success) {
+    const details = providerErrorDetails(parsed);
+    throw new Error(`Cloudflare Hosting provider evidence unsuccessful${details ? ` (${details})` : ''}.`);
+  }
+  const deployments = parsed?.result?.deployments ?? parsed?.deployments;
+  const deployment = Array.isArray(deployments) ? deployments[0] : null;
+  const versions = Array.isArray(deployment?.versions) ? deployment.versions : [];
+  const activeVersion = versions.length === 1 ? versions[0] : null;
+  const versionId = activeVersion?.version_id;
+  const releaseTime = deployment?.created_on;
+  if (!deployment || !activeVersion || activeVersion.percentage !== 100
+    || typeof versionId !== 'string' || !uuidPattern.test(versionId)
+    || typeof releaseTime !== 'string' || !Number.isFinite(Date.parse(releaseTime))) {
+    throw new Error(`Cloudflare Hosting provider evidence lacks a 100% active ${HOSTING_WORKER_NAME} deployment.`);
+  }
+  return {
+    worker: HOSTING_WORKER_NAME,
+    deploymentId: typeof deployment.id === 'string' && deployment.id ? deployment.id : null,
+    url: PRODUCTION_HOSTING_ORIGIN,
+    version: versionId,
+    releaseTime,
+    message: typeof deployment.annotations?.['workers/message'] === 'string' ? deployment.annotations['workers/message'] : '',
+    versions: versions.map(entry => ({ version_id: entry.version_id, percentage: entry.percentage })),
+    source: typeof deployment.source === 'string' ? deployment.source : null,
+  };
 }
 
-function firebaseCliPath() {
-  const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const candidates = [process.env.LUYENTAP_FIREBASE_CLI, path.join(scriptRoot, 'node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js')].filter(Boolean);
-  const worktrees = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: scriptRoot, encoding: 'utf8', windowsHide: true });
-  if (worktrees.status === 0) for (const root of worktrees.stdout.split(/\r?\n/u).filter(line => line.startsWith('worktree ')).map(line => line.slice(9))) candidates.push(path.join(root, 'node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js'));
-  return candidates.find(candidate => existsSync(candidate));
-}
-
-export function observeHostingProvider({ exec = spawnSync } = {}) {
-  const cli = firebaseCliPath();
-  const result = cli
-    ? exec(process.execPath, [cli, 'hosting:channel:list', '--project', 'temp-a1437', '--site', 'kahut1', '--json', '--non-interactive'], { encoding: 'utf8', windowsHide: true })
-    : { status: 1, stderr: 'repo-owned Firebase CLI was not found in this checkout or a Git worktree' };
-  if (result.error || result.status !== 0) throw new Error(`Firebase Hosting provider readback unavailable: ${result.error?.message || result.stderr?.trim() || result.status}`);
-  const provider = parseHostingChannelEvidence(result.stdout);
-  const observation = Object.freeze({ service: 'hosting', identity: 'temp-a1437/kahut1', revision: null, tree: null, fingerprint: hash(JSON.stringify(provider)), evidenceRef: 'firebase-cli://temp-a1437/sites/kahut1/channels/live', observedAt: new Date().toISOString(), provider, sourceKnown: false });
+export async function observeHostingProvider({ cwd = repoRoot, fetchImpl = fetch, getToken = readCloudflareToken } = {}) {
+  const token = await getToken(cwd, { hosting: true });
+  const route = `/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${HOSTING_WORKER_NAME}/deployments`;
+  const payload = await readProviderJson(`https://api.cloudflare.com/client/v4${route}`, token, { fetchImpl });
+  const provider = parseHostingDeploymentEvidence(payload);
+  const observation = Object.freeze({
+    service: 'hosting',
+    identity: `cloudflare/${HOSTING_WORKER_NAME}`,
+    revision: null,
+    tree: null,
+    fingerprint: hash(JSON.stringify(provider)),
+    evidenceRef: `cloudflare-api://${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${HOSTING_WORKER_NAME}/deployments`,
+    observedAt: new Date().toISOString(),
+    provider,
+    sourceKnown: false,
+  });
   observations.add(observation);
   return observation;
 }
@@ -166,10 +251,10 @@ const observeHostingAttempt = async ({ fetchImpl, effectiveOrigin, expectedEnvir
   } catch {
     throw new Error('Invalid production Hosting manifest: response is not JSON.');
   }
-  if (manifest.schemaVersion !== 1 || manifest.environment !== expectedEnvironment || manifest.project !== 'temp-a1437' || manifest.site !== 'kahut1' || !/^[a-f0-9]{40}$/u.test(manifest.revision || '') || !/^[a-f0-9]{40}$/u.test(manifest.tree || '') || (manifest.buildInputFingerprint !== undefined && !digestPattern.test(manifest.buildInputFingerprint)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > 2000) throw new Error(`Invalid ${expectedEnvironment} Hosting manifest.`);
+  if (manifest.schemaVersion !== 1 || manifest.environment !== expectedEnvironment || manifest.project !== 'temp-a1437' || !ALLOWED_MANIFEST_SITES.has(manifest.site) || !/^[a-f0-9]{40}$/u.test(manifest.revision || '') || !/^[a-f0-9]{40}$/u.test(manifest.tree || '') || (manifest.buildInputFingerprint !== undefined && !digestPattern.test(manifest.buildInputFingerprint)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > 2000) throw new Error(`Invalid ${expectedEnvironment} Hosting manifest.`);
   if (!manifest.files.some(file => file.path === '/index.html')) throw new Error('Hosting evidence lacks index.html.');
   for (const file of manifest.files) {
-    if (!/^\/[a-zA-Z0-9_./-]+$/u.test(file.path) || file.path.includes('..') || !/^[a-f0-9]{64}$/u.test(file.sha256 || '')) throw new Error('Unsafe Hosting evidence path or hash.');
+    if (!/^\/[a-zA-Z0-9_./-]+$/u.test(file.path) || file.path.includes('..') || HOSTING_CONTROL_FILES.has(file.path.slice(1)) || !/^[a-f0-9]{64}$/u.test(file.sha256 || '')) throw new Error('Unsafe Hosting evidence path or hash.');
   }
   await readConcurrent(manifest.files, readConcurrency, async file => {
     if (hash(await get(file.path)) !== file.sha256) throw transientReadError(`Hosting content drift: ${file.path}`);
@@ -177,7 +262,7 @@ const observeHostingAttempt = async ({ fetchImpl, effectiveOrigin, expectedEnvir
   if (expectedManifestBytes && hash(await get('/')) !== manifest.files.find(file => file.path === '/index.html').sha256) {
     throw new Error('Local preview home page differs from the artifact index.html.');
   }
-  return Object.freeze({ service: 'hosting', identity: 'temp-a1437/kahut1', revision: manifest.revision, tree: manifest.tree, fingerprint: hash(JSON.stringify(manifest)), evidenceRef: `${effectiveOrigin}${manifestPath}`, observedAt: new Date().toISOString(), compatibility: manifest.compatibility || {}, manifest, sourceKnown: true });
+  return Object.freeze({ service: 'hosting', identity: `cloudflare/${HOSTING_WORKER_NAME}`, revision: manifest.revision, tree: manifest.tree, fingerprint: hash(JSON.stringify(manifest)), evidenceRef: `${effectiveOrigin}${manifestPath}`, observedAt: new Date().toISOString(), compatibility: manifest.compatibility || {}, manifest, sourceKnown: true });
 };
 
 // This local check deliberately does not register a trusted provider observation.
@@ -209,6 +294,13 @@ export async function readQualificationHostingBuild({ cwd, origin, fetchImpl = f
   const result = await readProductionBuild({ cwd, buildOrigin: origin, fetchImpl });
   return { origin, observedAt: new Date().toISOString(), revision: result.revision, tree: result.tree,
     manifestSha256: result.manifestSha256 };
+}
+
+export async function readStagingHostingBuild({ cwd, origin = STAGING_HOSTING_ORIGIN, fetchImpl = fetch }) {
+  if (origin !== STAGING_HOSTING_ORIGIN) throw new Error(`Staging Hosting readback requires exact origin ${STAGING_HOSTING_ORIGIN}.`);
+  const result = await readProductionBuild({ cwd, buildOrigin: origin, fetchImpl });
+  return { scope: 'staging-hosting-build', origin, observedAt: new Date().toISOString(), revision: result.revision, tree: result.tree,
+    manifestSha256: result.manifestSha256, verifiedFiles: result.verifiedFiles };
 }
 
 // Only fixed production HTTPS resources are trusted for production observation.
@@ -252,7 +344,7 @@ export async function readLiveHostingManifestFingerprint({ fetchImpl = fetch } =
   let manifest;
   try { manifest = await response.json(); } catch { throw new Error('Hosting manifest readback is not valid JSON.'); }
   if (!manifest || manifest.schemaVersion !== 1 || manifest.environment !== 'production'
-    || manifest.project !== 'temp-a1437' || manifest.site !== 'kahut1'
+    || manifest.project !== 'temp-a1437' || !ALLOWED_MANIFEST_SITES.has(manifest.site)
     || !/^[a-f0-9]{40}$/u.test(manifest.revision || '') || !/^[a-f0-9]{40}$/u.test(manifest.tree || '')) {
     throw new Error('Invalid production Hosting manifest.');
   }
@@ -267,7 +359,7 @@ export async function readLiveHostingManifestFingerprint({ fetchImpl = fetch } =
 
 const defaultSleep = delay => new Promise(resolve => setTimeout(resolve, delay));
 
-export async function waitForHostingLive({ expectedManifestFingerprint, beforeProviderIdentity, operationId,
+export async function waitForHostingLive({ expectedManifestFingerprint, beforeProviderIdentity, expectedVersionId, operationId,
   observeProvider = observeHostingProvider, observeSource = observeHosting, timeoutMs = 90_000,
   initialDelayMs = 2_000, maxDelayMs = 10_000, backoffFactor = 1.5, sleep = defaultSleep,
   now = Date.now, onPoll } = {}) {
@@ -276,6 +368,9 @@ export async function waitForHostingLive({ expectedManifestFingerprint, beforePr
   }
   if (typeof operationId !== 'string' || !operationId.trim()) {
     throw new Error('Hosting readback requires operationId.');
+  }
+  if (expectedVersionId !== undefined && (typeof expectedVersionId !== 'string' || !uuidPattern.test(expectedVersionId))) {
+    throw new Error('Hosting readback expectedVersionId must be a valid UUID.');
   }
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error('Hosting readback timeoutMs must be finite and non-negative.');
   if (!Number.isFinite(initialDelayMs) || initialDelayMs < 0) throw new Error('Hosting readback initialDelayMs must be finite and non-negative.');
@@ -297,7 +392,9 @@ export async function waitForHostingLive({ expectedManifestFingerprint, beforePr
       provider = await observeProvider();
       const identity = providerIdentity(provider);
       if (identity !== beforeProviderIdentity) {
-        if (typeof provider.provider.message !== 'string' || !provider.provider.message.startsWith(operationPrefix)) throw new Error(confirmationError);
+        if ((expectedVersionId && provider.provider.version !== expectedVersionId)
+          || typeof provider.provider.message !== 'string'
+          || !provider.provider.message.startsWith(operationPrefix)) throw new Error(confirmationError);
         break;
       }
     } catch (caught) {
@@ -353,12 +450,16 @@ export async function writeHostingManifest({ cwd, envFingerprint, buildInputFing
       const full = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) throw new Error('Hosting bundle contains a symlink.');
       if (entry.isDirectory()) await visit(full);
-      else if (entry.isFile() && path.relative(dist, full).replaceAll('\\', '/') !== manifestPath.slice(1)) files.push({ path: `/${path.relative(dist, full).replaceAll('\\', '/')}`, sha256: hash(await readFile(full)) });
+      else if (entry.isFile()) {
+        const relative = path.relative(dist, full).replaceAll('\\', '/');
+        if (relative === manifestPath.slice(1) || HOSTING_CONTROL_FILES.has(relative)) continue;
+        files.push({ path: `/${relative}`, sha256: hash(await readFile(full)) });
+      }
     }
   };
   await visit(dist);
   files.sort((a, b) => a.path.localeCompare(b.path));
-  const manifest = { schemaVersion: 1, environment, project: 'temp-a1437', site: 'kahut1', revision: git('HEAD^{commit}'), tree: git('HEAD^{tree}'), envFingerprint,
+  const manifest = { schemaVersion: 1, environment, project: 'temp-a1437', site: HOSTING_WORKER_NAME, revision: git('HEAD^{commit}'), tree: git('HEAD^{tree}'), envFingerprint,
     ...(buildInputFingerprint ? { buildInputFingerprint } : {}), files, hotfixes };
   const target = path.join(dist, manifestPath.slice(1));
   await mkdir(path.dirname(target), { recursive: true });

@@ -112,7 +112,7 @@ describe('Production external-notifications Cloudflare Worker', () => {
         expect(denied.status).toBe(401);
     });
 
-    it('sends production Zalo messages with kahut1.web.app homework URLs and rejects synthetic emails', async () => {
+    it('sends production Zalo messages with hocthem.net homework URLs and rejects synthetic emails', async () => {
         const zaloPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
             const url = String(input);
@@ -210,7 +210,7 @@ describe('Production external-notifications Cloudflare Worker', () => {
         expect(zaloPayloads[0].body.chat_id).toBe('zgr-prodgroup12345');
         expect(String(zaloPayloads[0].body.text)).toContain('https://hocthem.net/student/homework/hw-prod-1');
         expect(String(zaloPayloads[0].body.text)).not.toContain('luyentap-zalo-qa');
-        expect(PRODUCTION_APP_ORIGIN).toBe('https://kahut1.web.app');
+        expect(PRODUCTION_APP_ORIGIN).toBe('https://hocthem.net');
 
         const zaloAdapter = createZaloDeliveryAdapter({ runtimeMode: 'production', token: 'tok' });
         expect(zaloAdapter.isDestinationAllowed('zalo-group', 'zgr-prodgroup12345')).toBe(true);

@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-web-prod",
+  "account_id": "e41db829dabe9993f03674afdfd56510",
+  "main": "./web-static-fallback-worker.js",
+  "compatibility_date": "2026-09-19",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Assets-first SPA Worker (omit `run_worker_first`):
+  // - 100% of existing static files AND browser SPA navigations (Sec-Fetch-Mode: navigate)
+  //   are served directly by Cloudflare's Asset Worker (0 Worker invocations, free & unlimited).
+  // - Only missing non-navigate requests (e.g. stale /assets/*.js|css, /fonts/*, or non-browser
+  //   probes without Sec-Fetch-Mode: navigate) fall through to `web-static-fallback-worker.js`,
+  //   which returns HTTP 404 + Cache-Control: no-store for missing /assets/* and /fonts/* so
+  //   public/_headers' 1-year immutable rule can never poison a 200 HTML fallback.
+  // - `html_handling: "none"` prevents 307 redirects on /index.html and /404.html so strict
+  //   redirect:'error' manifest readback succeeds.
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    {
+      "pattern": "hocthem.net",
+      "custom_domain": true
+    }
+  ]
+}

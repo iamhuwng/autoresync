@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { collectSourceState, hostingImpactPaths, sharedHomeworkInputs } from './release-check.mjs';
-import { isObserved } from './release-evidence.mjs';
-import { assertWorkerAbsent, WorkerAlreadyExistsError, readCloudflareToken, canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID } from './release-provider-readback.mjs';
+import { HOSTING_WRANGLER_CONFIG, isObserved, parseJsonc, validateCloudflareWebConfig } from './release-evidence.mjs';
+import { assertWorkerAbsent, WorkerAlreadyExistsError, readCloudflareToken, canonical, digest, FIREBASE_DATABASE_URL, FIREBASE_PROJECT_ID, PRIVATE_AUDIO_BUCKET_NAME, PRODUCTION_WORKER_NAMES, readProviderState, workerInvariants, CLOUDFLARE_ZONE_ID, WEB_HOSTING_WORKER_NAME, WEB_STAGING_WORKER_NAME } from './release-provider-readback.mjs';
 
 const observations = new WeakSet();
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -32,7 +32,8 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
-      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*)\.jsonc$/u.test(file)
+      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web(?:-staging)?)\.jsonc$/u.test(file)
+      && !/^cloudflare\/web-static-fallback-worker\.js$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)
       && !/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)
       && !/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|course-enrollment-approval-(?:handler|route)\.ts|wrangler\.notification-firestore-bridge\.jsonc|notification-firestore-(?:bridge|auth)\.ts|notification-release\/notification-firestore-|wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/|wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file)) {
@@ -88,13 +89,7 @@ export function validateHostingDependencies(local, provider) {
     assert.equal(local.environmentBinding.productionFingerprint, local.envFingerprint, 'Hosting dependency environment binding differs from candidate');
   }
   assert.equal(local.firebaseRc?.projects?.default, FIREBASE_PROJECT_ID, 'Hosting .firebaserc default project changed');
-  assert.deepEqual(local.firebaseRc?.targets?.[FIREBASE_PROJECT_ID]?.hosting?.kahut1, ['kahut1'], 'Hosting .firebaserc kahut1 target mapping changed');
-  const hostingEntries = (Array.isArray(local.firebaseConfig?.hosting)
-    ? local.firebaseConfig.hosting
-    : [local.firebaseConfig?.hosting]).filter(Boolean);
-  const hostingConfigs = hostingEntries.filter(entry => entry?.target === 'kahut1');
-  assert.equal(hostingConfigs.length, 1, 'Hosting firebase.json kahut1 target mapping changed');
-  assert.equal(hostingConfigs[0].public, 'dist', 'Hosting firebase.json kahut1 public directory changed');
+  validateCloudflareWebConfig(local.webHostingConfig);
   if (scope.rtdbRules) assert.equal(provider.rulesSha256, local.rulesSha256, 'Hosting active RTDB rules differ from candidate');
   if (scope.firestoreRules) {
     assert(local.firestoreRulesSha256s.includes(provider.firestoreRules?.sourceSha256), 'Hosting active Firestore rules differ from candidate');
@@ -104,7 +99,7 @@ export function validateHostingDependencies(local, provider) {
   validateHostingInfrastructure(provider, { scope, lifecycleSha256: local.lifecycleSha256 });
 }
 
-const EXPECTED_CLOUDFLARE_CUSTOM_DOMAINS = Object.freeze([
+const REQUIRED_CLOUDFLARE_CUSTOM_DOMAINS = Object.freeze([
   Object.freeze({
     hostname: 'audio.hocthem.net',
     service: 'r2-upload-signer',
@@ -113,6 +108,27 @@ const EXPECTED_CLOUDFLARE_CUSTOM_DOMAINS = Object.freeze([
     enabled: true,
   }),
 ]);
+
+const OPTIONAL_CLOUDFLARE_CUSTOM_DOMAINS = Object.freeze([
+  Object.freeze({
+    hostname: 'hocthem.net',
+    service: WEB_HOSTING_WORKER_NAME,
+    environment: 'production',
+    zone_id: CLOUDFLARE_ZONE_ID,
+    enabled: true,
+  }),
+  Object.freeze({
+    hostname: 'next.hocthem.net',
+    service: WEB_STAGING_WORKER_NAME,
+    environment: 'production',
+    zone_id: CLOUDFLARE_ZONE_ID,
+    enabled: true,
+  }),
+]);
+
+const ALLOWED_CLOUDFLARE_CUSTOM_DOMAINS = new Map(
+  [...REQUIRED_CLOUDFLARE_CUSTOM_DOMAINS, ...OPTIONAL_CLOUDFLARE_CUSTOM_DOMAINS].map(domain => [domain.hostname, domain]),
+);
 
 function normalizeCloudflareCustomDomains(domains) {
   assert(Array.isArray(domains), 'Hosting custom domains unavailable');
@@ -127,12 +143,27 @@ function normalizeCloudflareCustomDomains(domains) {
     .sort((a, b) => String(a.hostname ?? '').localeCompare(String(b.hostname ?? '')));
 }
 
+function validateCloudflareCustomDomains(domains) {
+  const normalized = normalizeCloudflareCustomDomains(domains);
+  const seen = new Set();
+  for (const domain of normalized) {
+    const expected = ALLOWED_CLOUDFLARE_CUSTOM_DOMAINS.get(domain.hostname);
+    assert(expected, `Hosting custom domains changed: unexpected hostname ${domain.hostname ?? '<missing>'}`);
+    assert(!seen.has(domain.hostname), `Hosting custom domains changed: duplicate hostname ${domain.hostname}`);
+    assert.deepEqual(domain, expected, `Hosting custom domains changed for ${domain.hostname}`);
+    seen.add(domain.hostname);
+  }
+  for (const required of REQUIRED_CLOUDFLARE_CUSTOM_DOMAINS) {
+    assert(seen.has(required.hostname), `Hosting custom domains changed: missing required domain ${required.hostname}`);
+  }
+}
+
 export function validateHostingInfrastructure(provider, { scope, lifecycleSha256 } = {}) {
   scope ||= { rtdbRules: true, rtdbFlags: true, firestoreRules: true, firestoreIndexes: true, functions: true,
     privateAudio: true, workers: [...PRODUCTION_WORKER_NAMES], cloudflareCommon: true };
   if (scope.cloudflareCommon) {
     assert.equal(provider.common?.accountSubdomain?.subdomain, 'iamhuwng', 'Hosting account subdomain changed');
-    assert.deepEqual(normalizeCloudflareCustomDomains(provider.common?.domains), EXPECTED_CLOUDFLARE_CUSTOM_DOMAINS, 'Hosting custom domains changed');
+    validateCloudflareCustomDomains(provider.common?.domains);
     assert.deepEqual(provider.common?.routes, [], 'Hosting routes changed');
     assert.deepEqual(provider.common?.zones, [CLOUDFLARE_ZONE_ID], 'Hosting zone inventory changed');
   }
@@ -250,7 +281,7 @@ async function readLocal(cwd, source, hostingObservation, envFingerprint) {
     sourceKnown: hostingObservation.sourceKnown, environment: hostingObservation.manifest.environment, fingerprint: hostingObservation.fingerprint,
     baseTree: git(cwd, ['rev-parse', `${actualSource.baseRevision}^{tree}`]), envFingerprint: hostingObservation.manifest.envFingerprint },
   envFingerprint, environmentBinding,
-  firebaseConfig: JSON.parse(await readFile(path.join(cwd, 'firebase.json'), 'utf8')),
+  webHostingConfig: parseJsonc(await readFile(path.join(cwd, HOSTING_WRANGLER_CONFIG), 'utf8')),
   firebaseRc: JSON.parse(await readFile(path.join(cwd, '.firebaserc'), 'utf8')),
   ...(scope.firestoreIndexes ? { indexes: {
     base: JSON.parse(git(cwd, ['show', `${actualSource.baseRevision}:firestore.indexes.json`])),

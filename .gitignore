@@ -69,6 +69,7 @@ security-test-results.json
 .firebase/
 
 # Local recovery/runtime artifacts (not portable source)
+.wrangler/
 cloudflare/.wrangler/
 cloudflare/tmp/
 r2-backup-worker/tmp/

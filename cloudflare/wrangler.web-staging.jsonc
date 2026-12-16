@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-web-staging",
+  "account_id": "e41db829dabe9993f03674afdfd56510",
+  "main": "./web-static-fallback-worker.js",
+  "compatibility_date": "2026-09-19",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Stage 1 staging/canary assets-first SPA Worker mirroring production caching/routing
+  // on https://next.hocthem.net without mutating live https://hocthem.net or kahut1.web.app.
+  // `run_worker_first` stays omitted so existing assets and browser navigations bypass compute.
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    {
+      "pattern": "next.hocthem.net",
+      "custom_domain": true
+    }
+  ]
+}
