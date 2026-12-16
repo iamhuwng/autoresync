@@ -34,7 +34,7 @@ import {
     type HomeScheduleDeadline,
     type TeacherSchedulePayloadWithTargets,
 } from '../components/teacher-schedule/scheduleUtils';
-import { DeskSchedulePlanner } from '../components/teacher-home/DeskSchedulePlanner';
+import { DeskCalendarCard, DeskNotesDeck } from '../components/teacher-home/DeskSchedulePlanner';
 import { DecisionInbox, type DecisionMutationResult } from '../components/teacher-home/DecisionInbox';
 import { PocketFoldersRow } from '../components/teacher-home/PocketFoldersRow';
 import {
@@ -413,33 +413,42 @@ function TeacherHomeContent() {
             onWorkspaceAction={trackAction}
         >
             <div className="tactile-top-grid">
-                <div className="tactile-cal-deck-zone">
-                    <DeskSchedulePlanner
-                        monthAnchor={monthAnchor}
-                        todayKey={todayKey}
-                        selectedDay={selectedScheduleDay}
-                        agenda={deskDayAgenda}
-                        occurrencesByDay={occurrencesByDay}
-                        deadlinesByDay={deadlinesByDay}
-                        scheduleStatus={schedule.status}
-                        hasSchedulePayload={Boolean(schedule.payload)}
-                        onShiftMonth={handleShiftMonth}
-                        onSelectDay={handleSelectDay}
-                        onRunAction={handleRunScheduleAction}
-                        onAddEvent={() => {
-                            trackAction('addScheduleEvent', {
-                                date: selectedScheduleDay,
-                                source: 'home_calendar',
-                            });
-                            setModalState({ kind: 'create', date: selectedScheduleDay });
-                        }}
-                        onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
-                        onRetrySchedule={() => {
-                            trackAction('retrySchedule');
-                            setScheduleRequest((n) => n + 1);
-                        }}
-                    />
-                </div>
+                <DeskCalendarCard
+                    monthAnchor={monthAnchor}
+                    todayKey={todayKey}
+                    selectedDay={selectedScheduleDay}
+                    occurrencesByDay={occurrencesByDay}
+                    deadlinesByDay={deadlinesByDay}
+                    onShiftMonth={handleShiftMonth}
+                    onSelectDay={handleSelectDay}
+                    onAddEvent={() => {
+                        trackAction('addScheduleEvent', {
+                            date: selectedScheduleDay,
+                            source: 'home_calendar',
+                        });
+                        setModalState({ kind: 'create', date: selectedScheduleDay });
+                    }}
+                    onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
+                />
+
+                <DeskNotesDeck
+                    agenda={deskDayAgenda}
+                    scheduleStatus={schedule.status}
+                    hasSchedulePayload={Boolean(schedule.payload)}
+                    onRunAction={handleRunScheduleAction}
+                    onAddEvent={() => {
+                        trackAction('addScheduleEvent', {
+                            date: selectedScheduleDay,
+                            source: 'home_notes',
+                        });
+                        setModalState({ kind: 'create', date: selectedScheduleDay });
+                    }}
+                    onOpenFullSchedule={() => go('TEACHER_SCHEDULE', undefined, 'openSchedule')}
+                    onRetrySchedule={() => {
+                        trackAction('retrySchedule');
+                        setScheduleRequest((n) => n + 1);
+                    }}
+                />
 
                 <DecisionInbox
                     items={decisionItems}

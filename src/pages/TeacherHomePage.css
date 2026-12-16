@@ -212,21 +212,19 @@
 }
 
 /* =========================================================
-   TOP GRID: Unified Warm-Matte Desk Calendar + Stacked Ruled Notes | Decision Inbox
+   TOP GRID: Unified Warm-Matte Calendar + Decision Inbox (Row 1)
+             Full-Width Bound Stacked Ruled Note Pad (Row 2)
    ========================================================= */
 .tactile-top-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr);
-    gap: var(--teacher-gap);
-    align-items: start;
+    grid-template-areas:
+        'cal inbox'
+        'notes notes';
+    column-gap: var(--teacher-gap);
+    row-gap: 18px;
+    align-items: stretch;
     min-inline-size: 0;
-}
-
-.tactile-cal-deck-zone {
-    display: flex;
-    flex-direction: column;
-    min-inline-size: 0;
-    container: desk-cal / inline-size;
 }
 
 .desk-planner {
@@ -236,16 +234,20 @@
     min-inline-size: 0;
 }
 
-/* Top Card: Unified Warm-Matte Month Calendar */
+/* Row 1 Left: Unified Warm-Matte Month Calendar */
 .desk-cal-card {
+    grid-area: cal;
     position: relative;
     z-index: 5;
+    display: flex;
+    flex-direction: column;
     background: var(--desk-paper);
     border: 1px solid var(--desk-border);
     border-radius: 14px;
     padding: 15px 18px 24px;
     box-shadow: 0 10px 28px rgba(47, 56, 49, 0.06);
     min-inline-size: 0;
+    container: desk-cal / inline-size;
 }
 
 .desk-cal-head {
@@ -288,6 +290,10 @@
 }
 
 .desk-cal-grid-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     overflow-x: auto;
     min-inline-size: 0;
 }
@@ -420,11 +426,11 @@
 }
 
 .desk-cal-ring--left {
-    left: 22%;
+    left: 24%;
 }
 
 .desk-cal-ring--right {
-    left: 71%;
+    left: 76%;
 }
 
 .desk-cal-eyelet {
@@ -451,42 +457,41 @@
     box-shadow: 0 2px 4px rgba(44, 78, 64, 0.18);
 }
 
-/* Bottom Connected Deck: Tactile Stack of Ruled Note Sheets + Vertical Dot Rail */
+/* Row 2 Full Width: Tactile Stack of Ruled Note Sheets + Internal Vertical Dot Rail */
 .desk-notes-section {
+    grid-area: notes;
     position: relative;
     z-index: 2;
     display: flex;
     flex-direction: column;
     gap: 8px;
     min-inline-size: 0;
+    container: desk-notes / inline-size;
 }
 
 .desk-notes-stack-shell {
-    display: flex;
-    align-items: stretch;
-    gap: 10px;
-    min-inline-size: 0;
-}
-
-.desk-notes-stack {
     --stack-pad-end: 0px;
     position: relative;
-    flex: 1;
     min-inline-size: 0;
-    padding-block-end: var(--stack-pad-end);
-    perspective: 760px;
 }
 
-.desk-notes-stack[data-count='2'] {
+.desk-notes-stack-shell[data-count='2'] {
     --stack-pad-end: 10px;
 }
 
-.desk-notes-stack[data-count='3'] {
-    --stack-pad-end: 18px;
+.desk-notes-stack-shell[data-count='3'] {
+    --stack-pad-end: 17px;
 }
 
-.desk-notes-stack[data-count='4'] {
-    --stack-pad-end: 24px;
+.desk-notes-stack-shell[data-count='4'] {
+    --stack-pad-end: 23px;
+}
+
+.desk-notes-stack {
+    position: relative;
+    min-inline-size: 0;
+    padding-block-end: var(--stack-pad-end);
+    perspective: 760px;
 }
 
 .desk-note-sheet {
@@ -498,10 +503,14 @@
     background: var(--desk-paper);
     border: 1px solid var(--desk-border-strong);
     border-radius: 14px;
-    padding: 24px 18px 14px;
+    padding: 22px 20px 14px;
     box-shadow: 0 8px 22px rgba(47, 56, 49, 0.06);
     transform-origin: center top;
     min-inline-size: 0;
+}
+
+.desk-note-sheet.has-dots {
+    padding-inline-end: 44px;
 }
 
 .desk-note-sheet--static {
@@ -699,16 +708,12 @@
     flex-shrink: 0;
 }
 
-.desk-note-overflow {
-    margin-block-start: 6px;
-    display: flex;
-    justify-content: flex-start;
-}
-
 .desk-note-overflow-btn {
-    padding-inline: 2px;
+    padding-inline: 4px;
     font-size: 0.76rem;
     color: var(--desk-muted);
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .desk-note-whisper {
@@ -717,15 +722,18 @@
     text-wrap: pretty;
 }
 
-/* Vertical Dot Indicator Rail (2 to 4 dots) */
+/* Vertical Dot Indicator Rail Inside Right Edge (2 to 4 dots) */
 .desk-notes-dots {
+    position: absolute;
+    right: 12px;
+    top: calc((100% - var(--stack-pad-end)) / 2);
+    transform: translateY(-50%);
+    z-index: 6;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    flex-shrink: 0;
-    padding-block-end: 12px;
 }
 
 .desk-notes-dot {
@@ -790,6 +798,9 @@
    RIGHT COLUMN: Self-Folding Decision Inbox (@tavrixui/decision-inbox)
    ========================================================= */
 .tactile-decision-box {
+    grid-area: inbox;
+    display: flex;
+    flex-direction: column;
     background: var(--desk-paper);
     border-width: 1px;
     border-style: solid;
@@ -935,6 +946,10 @@
 }
 
 .tactile-di-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     padding: 26px 18px;
     text-align: center;
 }
@@ -1281,11 +1296,18 @@
     .desk-cal-weeks {
         gap: 2px;
     }
+}
 
+@container desk-notes (max-width: 520px) {
     .desk-note-sheet {
         padding: 22px 14px 12px;
     }
 
+    .desk-note-sheet.has-dots {
+        padding-inline-end: 44px;
+    }
+
+    .desk-note-line--primary,
     .desk-note-line--meta {
         flex-wrap: wrap;
         gap: 8px;
@@ -1299,6 +1321,10 @@
 @container teacher-workspace (max-width: 920px) {
     .tactile-top-grid {
         grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            'cal'
+            'notes'
+            'inbox';
     }
 
     .tactile-folders-row {
