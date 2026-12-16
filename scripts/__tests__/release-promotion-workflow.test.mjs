@@ -113,6 +113,8 @@ test('publish saves hidden sourcemaps outside dist, uploads after artifact valid
   assert.match(uploadSection, /Skipping sourcemap upload because SENTRY_AUTH_TOKEN\/SENTRY_ORG\/SENTRY_PROJECT are not configured\./u);
   assert.match(uploadSection, /Clean up temporary source maps[\s\S]*if: \$\{\{ always\(\) \}\}[\s\S]*rm -rf "\$\{\{ runner\.temp \}\}\/sourcemaps"/u);
   assert.doesNotMatch(publish, /runner\.temp\}\/sourcemaps[\s\S]*upload-artifact/u);
+  assert.match(publish, /VITE_SENTRY_DSN_VAR: \$\{\{ vars\.VITE_SENTRY_DSN \}\}/u);
+  assert.match(publish, /grep -q '\^VITE_SENTRY_DSN=' "\$RUNNER_TEMP\/\.env\.production"/u);
 });
 
 test('recover validates optional bindings and verifies live Hosting without rebuilding or redeploying', () => {
