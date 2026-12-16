@@ -5,14 +5,13 @@ import {
     IconArchiveOff,
     IconArrowUpRight,
     IconBook2,
-    IconClipboardList,
+    IconCheck,
     IconCopy,
     IconPlayerPlay,
     IconPlus,
     IconRefresh,
     IconSearch,
     IconTrash,
-    IconUsers,
     IconX,
 } from '@tabler/icons-react';
 import { useLocation } from 'react-router-dom';
@@ -25,20 +24,18 @@ import type { ClassStatus, ClassSummary } from '../types/class.types';
 import { LinkCourseModal } from '../components/course/LinkCourseModal';
 import {
     WorkspaceLedgerLayout,
-    TeacherMetricStrip,
     TeacherUnderlineTabs,
     TeacherStateBlock,
     TeacherConfirmDialog,
     createTeacherOriginState,
     readTeacherOriginState,
     toast,
-    type TeacherMetricItem,
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { CreateClassDialog } from './teacher-classes/CreateClassDialog';
 import {
-    classInitials,
+    classSpineTone,
     classStatusLabel,
     classStatusTone,
     formatVietnamDate,
@@ -92,6 +89,11 @@ const TeacherClassesPage: React.FC = () => {
     const [statusTab, setStatusTab] = useState<StatusTab>(() => parseInitialTab(restoredOrigin?.tab));
     const [searchTerm, setSearchTerm] = useState(() => restoredOrigin?.search ?? '');
     const [sortBy, setSortBy] = useState<SortOption>(() => parseInitialSort(restoredOrigin?.filters?.sort));
+    const [selectedClassId, setSelectedClassId] = useState<string | null>(
+        () => restoredOrigin?.filters?.selectedClassId ?? null,
+    );
+    const [copiedCodeClassId, setCopiedCodeClassId] = useState<string | null>(null);
+    const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [showCreateDialog, setShowCreateDialog] = useState(false);
     const [linkCourseClassId, setLinkCourseClassId] = useState<string | null>(null);
@@ -235,25 +237,45 @@ const TeacherClassesPage: React.FC = () => {
         });
     }, [rows, searchTerm, sortBy, statusTab]);
 
+    useEffect(() => {
+        return () => {
+            if (copyFeedbackTimerRef.current) {
+                clearTimeout(copyFeedbackTimerRef.current);
+                copyFeedbackTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const activeRow = useMemo(
+        () => filteredRows.find((row) => row.id === selectedClassId) ?? filteredRows[0] ?? null,
+        [filteredRows, selectedClassId],
+    );
+
     const buildCurrentOriginState = useCallback(
-        () =>
-            createTeacherOriginState({
+        (overrideClassId?: string) => {
+            const focusedId = overrideClassId ?? activeRow?.id;
+            return createTeacherOriginState({
                 originRoute: 'TEACHER_CLASSES',
                 originLabel: 'Classes',
                 tab: statusTab,
                 search: searchTerm,
-                filters: { sort: sortBy },
+                filters: {
+                    sort: sortBy,
+                    ...(focusedId ? { selectedClassId: focusedId } : {}),
+                },
                 scrollTop: viewportRef.current?.scrollTop ?? 0,
-            }),
-        [searchTerm, sortBy, statusTab],
+            });
+        },
+        [activeRow?.id, searchTerm, sortBy, statusTab],
     );
 
     const handleOpenClass = useCallback(
         (row: ClassLedgerRow, reason = 'open_class_detail') => {
+            setSelectedClassId(row.id);
             trackAction('openClass', { classId: row.id });
             navigateTo('TEACHER_CLASS_DETAIL', { classId: row.id }, {
                 reason,
-                state: buildCurrentOriginState(),
+                state: buildCurrentOriginState(row.id),
             });
         },
         [buildCurrentOriginState, navigateTo, trackAction],
@@ -265,6 +287,14 @@ const TeacherClassesPage: React.FC = () => {
             if (copied) {
                 trackAction('copyClassCode', { classId: row.id });
                 toast.success(`Copied class code ${row.classCode}.`);
+                setCopiedCodeClassId(row.id);
+                if (copyFeedbackTimerRef.current) {
+                    clearTimeout(copyFeedbackTimerRef.current);
+                }
+                copyFeedbackTimerRef.current = setTimeout(() => {
+                    setCopiedCodeClassId((current) => (current === row.id ? null : current));
+                    copyFeedbackTimerRef.current = null;
+                }, 1800);
             } else {
                 toast.error('Could not copy class code.');
             }
@@ -313,64 +343,6 @@ const TeacherClassesPage: React.FC = () => {
             setConfirmBusy(false);
         }
     }, [loadClasses, pendingConfirm, trackAction]);
-
-    const metricItems = useMemo<TeacherMetricItem[]>(() => {
-        if (isSuperAdmin) {
-            return [
-                {
-                    id: 'active-classes',
-                    label: 'Active Classes',
-                    value: statusCounts.active,
-                    note: `${statusCounts.all} total`,
-                    icon: <IconBook2 size={17} stroke={1.65} />,
-                    testId: 'metric-active-classes',
-                },
-                {
-                    id: 'total-students',
-                    label: 'Total Students',
-                    value: totalActiveStudents,
-                    note: 'Across all classes',
-                    icon: <IconUsers size={17} stroke={1.65} />,
-                    testId: 'metric-total-students',
-                },
-                {
-                    id: 'active-tests',
-                    label: 'Active Tests',
-                    value: totalActiveTests,
-                    note: 'Assigned to classes',
-                    icon: <IconClipboardList size={17} stroke={1.65} />,
-                    testId: 'metric-active-tests',
-                },
-            ];
-        }
-
-        return [
-            {
-                id: 'active-classes',
-                label: 'Active Classes',
-                value: statusCounts.active,
-                note: statusCounts.paused > 0 ? `${statusCounts.paused} paused` : 'Currently open',
-                icon: <IconBook2 size={17} stroke={1.65} />,
-                testId: 'metric-active-classes',
-            },
-            {
-                id: 'active-students',
-                label: 'Active Students',
-                value: totalActiveStudents,
-                note: 'Across your classes',
-                icon: <IconUsers size={17} stroke={1.65} />,
-                testId: 'metric-active-students',
-            },
-            {
-                id: 'pending-joins',
-                label: 'Pending Joins',
-                value: totalPendingJoins,
-                note: totalPendingJoins > 0 ? 'Awaiting approval' : 'All caught up',
-                icon: <IconAlertTriangle size={17} stroke={1.65} />,
-                testId: 'metric-pending-joins',
-            },
-        ];
-    }, [isSuperAdmin, statusCounts, totalActiveStudents, totalActiveTests, totalPendingJoins]);
 
     const tabItems = useMemo<TeacherUnderlineTabItem<StatusTab>[]>(
         () => [
@@ -431,7 +403,7 @@ const TeacherClassesPage: React.FC = () => {
 
     const hasFilters = Boolean(searchTerm.trim() || statusTab !== 'all');
 
-    let ledgerBody: React.ReactNode;
+    let ledgerBody: React.ReactNode = null;
     if (authLoading || loading) {
         ledgerBody = <TeacherStateBlock variant="loading" title="Loading classes..." />;
     } else if (loadError) {
@@ -465,136 +437,243 @@ const TeacherClassesPage: React.FC = () => {
                 }}
             />
         );
-    } else {
-        ledgerBody = (
-            <div className="tc-ledger" role="region" aria-label="Classes ledger">
-                <div className="tc-ledger__head" aria-hidden="true">
-                    <span>Class &amp; Code</span>
-                    <span className="tc-col-num">Students</span>
-                    <span className="tc-col-num">Tests</span>
-                    <span className="tc-col-right">Actions</span>
-                </div>
-                {filteredRows.map((row) => {
-                    const tone = classStatusTone(row.status);
-                    const lifecycleAction: LifecycleAction =
-                        row.status === 'archived'
-                            ? 'restore'
-                            : row.status === 'paused'
-                                ? 'resume'
-                                : 'archive';
-                    const lifecycleLabel =
-                        lifecycleAction === 'restore'
-                            ? `Restore ${row.name}`
-                            : lifecycleAction === 'resume'
-                                ? `Resume ${row.name}`
-                                : `Archive ${row.name}`;
+    } else if (activeRow) {
+        const activeTone = classStatusTone(activeRow.status);
+        const activeLifecycleAction: LifecycleAction =
+            activeRow.status === 'archived'
+                ? 'restore'
+                : activeRow.status === 'paused'
+                    ? 'resume'
+                    : 'archive';
+        const activeLifecycleText =
+            activeLifecycleAction === 'restore'
+                ? 'Restore'
+                : activeLifecycleAction === 'resume'
+                    ? 'Resume'
+                    : 'Archive';
+        const activeLifecycleLabel = `${activeLifecycleText} ${activeRow.name}`;
+        const isCodeCopied = copiedCodeClassId === activeRow.id;
+        const leftEyebrow = statusTab === 'all'
+            ? `Classes · ${filteredRows.length} shown`
+            : `${classStatusLabel(statusTab)} · ${filteredRows.length}`;
 
-                    return (
-                        <article key={row.id} className={`tc-ledger__row ${tone}`}>
-                            <div className="tc-ledger__primary">
-                                <span className={`tc-monogram ${tone}`} aria-hidden="true">
-                                    {classInitials(row.name)}
-                                </span>
-                                <div className="tc-ledger__copy">
-                                    <button
-                                        type="button"
-                                        className="tc-row-link"
-                                        onClick={() => handleOpenClass(row)}
-                                    >
-                                        {row.name}
-                                    </button>
-                                    <div className="tc-row-meta">
+        ledgerBody = (
+            <div className="tc-shelf-shell" data-testid="tc-class-shelf">
+                <div className="tc-book-spread">
+                    <div className="tc-book-left">
+                        <div className="tc-book-left__eyebrow">{leftEyebrow}</div>
+                        <ul className="tc-rail-list" role="list" aria-label="Classes index">
+                            {filteredRows.map((row) => {
+                                const isSelected = row.id === activeRow.id;
+                                const tone = classStatusTone(row.status);
+                                const spine = row.status === 'active'
+                                    ? classSpineTone(row.id || row.name)
+                                    : row.status === 'paused'
+                                        ? 'ochre'
+                                        : 'muted';
+
+                                return (
+                                    <li key={row.id} className="tc-rail-item">
                                         <button
                                             type="button"
-                                            className="tc-code-btn"
-                                            aria-label={`Copy class code ${row.classCode}`}
-                                            title="Copy class code"
-                                            onClick={() => void handleCopyCode(row)}
+                                            className={`tc-rail-btn ${tone}${isSelected ? ' is-selected' : ''}`}
+                                            aria-pressed={isSelected}
+                                            data-selected={isSelected ? 'true' : 'false'}
+                                            data-testid={`tc-shelf-item-${row.id}`}
+                                            onClick={() => setSelectedClassId(row.id)}
+                                            onDoubleClick={() => handleOpenClass(row)}
                                         >
-                                            <code>{row.classCode}</code>
-                                            <IconCopy size={12} stroke={1.8} aria-hidden="true" />
-                                        </button>
-                                        {row.pendingRequestCount > 0 && (
-                                            <button
-                                                type="button"
-                                                className="tc-pill is-warm is-clickable"
-                                                onClick={() => handleOpenClass(row, 'review_pending_joins')}
-                                            >
-                                                {row.pendingRequestCount} pending
-                                            </button>
-                                        )}
-                                        {row.status !== 'active' && (
-                                            <span className={`tc-pill ${tone}`}>
-                                                {classStatusLabel(row.status)}
+                                            <span
+                                                className={`tc-rail-pip tc-rail-pip--${spine}`}
+                                                aria-hidden="true"
+                                            />
+                                            <span className="tc-rail-copy">
+                                                <span className="tc-rail-name">{row.name}</span>
+                                                <span className="tc-rail-meta">
+                                                    <span className="tc-rail-code">{row.classCode}</span>
+                                                    <span aria-hidden="true">·</span>
+                                                    <span>{formatVietnamDate(row.createdAt)}</span>
+                                                    {row.pendingRequestCount > 0 ? (
+                                                        <>
+                                                            <span aria-hidden="true">·</span>
+                                                            <span className="tc-rail-pending">
+                                                                {row.pendingRequestCount} pending
+                                                            </span>
+                                                        </>
+                                                    ) : null}
+                                                    {row.status !== 'active' ? (
+                                                        <>
+                                                            <span aria-hidden="true">·</span>
+                                                            <span className="tc-rail-status">
+                                                                {classStatusLabel(row.status)}
+                                                            </span>
+                                                        </>
+                                                    ) : null}
+                                                </span>
                                             </span>
+                                            <span className="tc-rail-count tc-tabular">
+                                                {row.activeStudentCount}
+                                                <span className="tc-sr-only">
+                                                    {row.activeStudentCount === 1 ? ' student' : ' students'}
+                                                </span>
+                                            </span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+
+                    <div className="tc-book-right">
+                        <article
+                            key={activeRow.id}
+                            className={`tc-dossier ${activeTone}`}
+                            data-testid="tc-class-dossier"
+                            aria-labelledby="tc-active-dossier-title"
+                        >
+                            <header className="tc-dossier__head">
+                                <div className="tc-dossier__heading-copy">
+                                    <h2 id="tc-active-dossier-title" className="tc-dossier__title">
+                                        {activeRow.name}
+                                    </h2>
+                                    <p className="tc-dossier__sub">
+                                        Created {formatVietnamDate(activeRow.createdAt)}
+                                    </p>
+                                </div>
+                                <span className={`tc-dossier__status-ink ${activeTone}`}>
+                                    <span className="tc-dossier__status-dot" aria-hidden="true" />
+                                    <span>{classStatusLabel(activeRow.status)}</span>
+                                </span>
+                            </header>
+
+                            <div className="tc-book-code-row" data-testid="tc-dossier-join-code">
+                                <div className="tc-book-code-pill">
+                                    <span className="tc-book-code-label">Join code</span>
+                                    <code className="tc-book-code-value">{activeRow.classCode}</code>
+                                    <button
+                                        type="button"
+                                        className={`tc-book-copy-btn${isCodeCopied ? ' is-copied' : ''}`}
+                                        aria-label={`Copy code ${activeRow.classCode}`}
+                                        onClick={() => void handleCopyCode(activeRow)}
+                                    >
+                                        {isCodeCopied ? (
+                                            <>
+                                                <IconCheck size={13.5} stroke={2.1} aria-hidden="true" />
+                                                <span>Copied</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <IconCopy size={13.5} stroke={1.85} aria-hidden="true" />
+                                                <span>Copy</span>
+                                            </>
                                         )}
-                                        <span className="tc-meta-date">
-                                            Created {formatVietnamDate(row.createdAt)}
-                                        </span>
-                                    </div>
+                                    </button>
                                 </div>
                             </div>
 
-                            <div className="tc-ledger__stat tc-ledger__stat--students" data-label="Students">
-                                <span className="tc-tabular">{row.activeStudentCount}</span>
-                            </div>
-
-                            <div className="tc-ledger__stat tc-ledger__stat--tests" data-label="Tests">
-                                <span className="tc-tabular">{row.activeAssignments}</span>
-                            </div>
-
-                            <div className="tc-icon-rail">
-                                <button
-                                    type="button"
-                                    className="tc-icon-btn"
-                                    title={`Open ${row.name}`}
-                                    aria-label={`Open ${row.name}`}
-                                    onClick={() => handleOpenClass(row)}
-                                >
-                                    <IconArrowUpRight size={15} stroke={1.8} aria-hidden="true" />
-                                </button>
-                                {row.status !== 'archived' && (
+                            {activeRow.pendingRequestCount > 0 ? (
+                                <div className="tc-dossier__pending-bar" data-testid="tc-dossier-pending-bar">
+                                    <span className="tc-dossier__pending-copy">
+                                        <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" />
+                                        <span>
+                                            {activeRow.pendingRequestCount}{' '}
+                                            {activeRow.pendingRequestCount === 1
+                                                ? 'student join request waiting'
+                                                : 'student join requests waiting'}
+                                        </span>
+                                    </span>
                                     <button
                                         type="button"
-                                        className="tc-icon-btn"
-                                        title={`Link course to ${row.name}`}
-                                        aria-label={`Link course to ${row.name}`}
+                                        className="tc-dossier__pending-btn"
+                                        onClick={() => handleOpenClass(activeRow, 'review_pending_joins')}
+                                    >
+                                        <span>Review</span>
+                                        <IconArrowUpRight size={13} stroke={1.9} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            ) : null}
+
+                            <div className="tc-book-stats" aria-label="Class summary numbers">
+                                <div className="tc-book-stat">
+                                    <strong className="tc-tabular" data-testid="tc-dossier-students">
+                                        {activeRow.activeStudentCount}
+                                    </strong>
+                                    <span>
+                                        {activeRow.activeStudentCount === 1 ? 'Student · 1-on-1' : 'Students'}
+                                    </span>
+                                </div>
+                                <div className="tc-book-stat">
+                                    <strong className="tc-tabular" data-testid="tc-dossier-tests">
+                                        {activeRow.activeAssignments}
+                                    </strong>
+                                    <span>Active tests</span>
+                                </div>
+                                <div className="tc-book-stat">
+                                    <strong
+                                        className={`tc-tabular${!isSuperAdmin && activeRow.pendingRequestCount > 0 ? ' is-alert' : ''}`}
+                                        data-testid="tc-dossier-third-stat"
+                                    >
+                                        {isSuperAdmin ? classStatusLabel(activeRow.status) : activeRow.pendingRequestCount}
+                                    </strong>
+                                    <span>{isSuperAdmin ? 'Status' : 'Pending joins'}</span>
+                                </div>
+                            </div>
+
+                            <div className="tc-dossier__actions">
+                                <button
+                                    type="button"
+                                    className="tc-btn is-primary tc-dossier__action-primary"
+                                    aria-label={`Open Class ${activeRow.name}`}
+                                    onClick={() => handleOpenClass(activeRow)}
+                                >
+                                    <span>Open Class</span>
+                                    <IconArrowUpRight size={15} stroke={2} aria-hidden="true" />
+                                </button>
+
+                                {activeRow.status !== 'archived' ? (
+                                    <button
+                                        type="button"
+                                        className="tc-book-act tc-book-act--tinted"
+                                        aria-label={`Link Course to ${activeRow.name}`}
                                         onClick={() => {
-                                            trackAction('linkCourse', { classId: row.id });
-                                            setLinkCourseClassId(row.id);
+                                            trackAction('linkCourse', { classId: activeRow.id });
+                                            setLinkCourseClassId(activeRow.id);
                                         }}
                                     >
-                                        <IconBook2 size={15} stroke={1.8} aria-hidden="true" />
+                                        <IconBook2 size={14} stroke={1.85} aria-hidden="true" />
+                                        <span>Link Course</span>
                                     </button>
-                                )}
+                                ) : null}
+
                                 <button
                                     type="button"
-                                    className="tc-icon-btn"
-                                    title={lifecycleLabel}
-                                    aria-label={lifecycleLabel}
-                                    onClick={() => setPendingConfirm({ row, action: lifecycleAction })}
+                                    className="tc-book-act"
+                                    aria-label={activeLifecycleLabel}
+                                    onClick={() => setPendingConfirm({ row: activeRow, action: activeLifecycleAction })}
                                 >
-                                    {lifecycleAction === 'restore' ? (
-                                        <IconArchiveOff size={15} stroke={1.8} aria-hidden="true" />
-                                    ) : lifecycleAction === 'resume' ? (
-                                        <IconPlayerPlay size={15} stroke={1.8} aria-hidden="true" />
+                                    {activeLifecycleAction === 'restore' ? (
+                                        <IconArchiveOff size={14} stroke={1.85} aria-hidden="true" />
+                                    ) : activeLifecycleAction === 'resume' ? (
+                                        <IconPlayerPlay size={14} stroke={1.85} aria-hidden="true" />
                                     ) : (
-                                        <IconArchive size={15} stroke={1.8} aria-hidden="true" />
+                                        <IconArchive size={14} stroke={1.85} aria-hidden="true" />
                                     )}
+                                    <span>{activeLifecycleText}</span>
                                 </button>
+
                                 <button
                                     type="button"
-                                    className="tc-icon-btn is-danger"
-                                    title={`Delete ${row.name}`}
-                                    aria-label={`Delete ${row.name}`}
-                                    onClick={() => setPendingConfirm({ row, action: 'delete' })}
+                                    className="tc-book-act tc-book-act--danger tc-dossier__action-danger"
+                                    aria-label={`Delete ${activeRow.name}`}
+                                    onClick={() => setPendingConfirm({ row: activeRow, action: 'delete' })}
                                 >
-                                    <IconTrash size={15} stroke={1.8} aria-hidden="true" />
+                                    <IconTrash size={14} stroke={1.85} aria-hidden="true" />
+                                    <span>Delete</span>
                                 </button>
                             </div>
                         </article>
-                    );
-                })}
+                    </div>
+                </div>
             </div>
         );
     }
@@ -608,9 +687,8 @@ const TeacherClassesPage: React.FC = () => {
                 viewportRef={viewportRef}
                 mainClassName="teacher-classes-page"
                 topContext={
-                    <div className="tc-top-context">
-                        <TeacherMetricStrip items={metricItems} ariaLabel="Classes summary" />
-                        {totalPendingJoins > 0 && (
+                    totalPendingJoins > 0 ? (
+                        <div className="tc-top-context">
                             <div
                                 className="tc-attention-strip"
                                 role="region"
@@ -643,19 +721,43 @@ const TeacherClassesPage: React.FC = () => {
                                     <IconArrowUpRight size={14} stroke={1.8} aria-hidden="true" />
                                 </button>
                             </div>
-                        )}
-                    </div>
+                        </div>
+                    ) : undefined
                 }
                 tabs={
-                    <TeacherUnderlineTabs
-                        items={tabItems}
-                        activeId={statusTab}
-                        onChange={(nextTab) => {
-                            setStatusTab(nextTab);
-                            trackAction('filterClasses', { status: nextTab });
-                        }}
-                        ariaLabel="Filter classes by status"
-                    />
+                    <div className="tc-tabs-bar">
+                        <TeacherUnderlineTabs
+                            items={tabItems}
+                            activeId={statusTab}
+                            onChange={(nextTab) => {
+                                setStatusTab(nextTab);
+                                trackAction('filterClasses', { status: nextTab });
+                            }}
+                            ariaLabel="Filter classes by status"
+                        />
+                        <div className="tc-inline-summary" aria-label="Classes summary">
+                            <span data-testid="metric-active-classes">
+                                <strong className="tc-tabular">{statusCounts.active}</strong> active
+                            </span>
+                            <span className="tc-inline-sep" aria-hidden="true">·</span>
+                            <span data-testid={isSuperAdmin ? 'metric-total-students' : 'metric-active-students'}>
+                                <strong className="tc-tabular">{totalActiveStudents}</strong> students
+                            </span>
+                            <span className="tc-inline-sep" aria-hidden="true">·</span>
+                            {isSuperAdmin ? (
+                                <span data-testid="metric-active-tests">
+                                    <strong className="tc-tabular">{totalActiveTests}</strong> tests
+                                </span>
+                            ) : (
+                                <span
+                                    data-testid="metric-pending-joins"
+                                    className={totalPendingJoins > 0 ? 'is-alert' : undefined}
+                                >
+                                    <strong className="tc-tabular">{totalPendingJoins}</strong> pending
+                                </span>
+                            )}
+                        </div>
+                    </div>
                 }
                 toolbar={
                     <div className="tc-toolbar">

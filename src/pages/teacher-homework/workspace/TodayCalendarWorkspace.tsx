@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     IconArrowRight,
     IconBell,
@@ -10,6 +10,7 @@ import {
     IconPlus,
     IconUser,
     IconUsers,
+    IconX,
 } from '@tabler/icons-react';
 import { useScreenSize } from '../../../core/platform';
 import { isBookHomeworkCompatibilityProjection } from '../../../services/book-homework/bookHomeworkCompatibilityProjection.service';
@@ -35,6 +36,8 @@ import { HomeworkHoverCard } from './HomeworkHoverCard';
 
 const WEEKDAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as const;
 const INITIAL_OVERDUE_VISIBLE_COUNT = 5;
+const RING_RADIUS = 7.25;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export interface TodayCalendarWorkspaceProps {
     readonly assignments: readonly HomeworkAssignment[];
@@ -43,12 +46,147 @@ export interface TodayCalendarWorkspaceProps {
     readonly metricsByHomeworkId: ReadonlyMap<string, AssignmentMetrics>;
     readonly hydratingIds: ReadonlySet<string>;
     readonly remindingHomeworkId: string | null;
+    readonly batchReminding?: boolean;
     readonly onSelectDay: (dayKey: string) => void;
     readonly onOpenDetail: (homework: HomeworkAssignment) => void;
     readonly onQuickExtend: (homework: HomeworkAssignment) => void;
     readonly onQuickRemind: (homework: HomeworkAssignment) => void;
+    readonly onBatchExtend?: (assignments: readonly HomeworkAssignment[]) => void;
+    readonly onBatchRemind?: (assignments: readonly HomeworkAssignment[]) => void;
     readonly onCreateHomework: () => void;
 }
+
+interface HomeworkPieRingProps {
+    readonly isBook: boolean;
+    readonly isAllSubmitted: boolean;
+    readonly donePct: number;
+    readonly wipPct: number;
+    readonly hasInProgress: boolean;
+    readonly isSelected: boolean;
+    readonly isMultiSelectMode: boolean;
+}
+
+const HomeworkPieRing: React.FC<HomeworkPieRingProps> = ({
+    isBook,
+    isAllSubmitted,
+    donePct,
+    wipPct,
+    hasInProgress,
+    isSelected,
+    isMultiSelectMode,
+}) => {
+    if (isSelected && isMultiSelectMode) {
+        return (
+            <svg className="hw-pie-ring hw-pie-ring--checked" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="8.2" fill="#3f6a58" />
+                <path
+                    d="M6.4 10.2L8.9 12.6L13.8 7.5"
+                    stroke="#fffefa"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+            </svg>
+        );
+    }
+
+    if (!isBook && isAllSubmitted) {
+        return (
+            <svg className="hw-pie-ring hw-pie-ring--done" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.75" fill="#e6f0e8" stroke="#3f6a58" strokeWidth="1.6" />
+                <path
+                    d="M6.7 10.2L9 12.4L13.5 7.8"
+                    stroke="#2c4e40"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+            </svg>
+        );
+    }
+
+    if (isBook) {
+        return (
+            <svg className="hw-pie-ring hw-pie-ring--book" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle
+                    cx="10"
+                    cy="10"
+                    r={RING_RADIUS}
+                    stroke={isSelected ? '#3f6a58' : '#b8b09f'}
+                    strokeWidth="1.65"
+                />
+                <circle cx="10" cy="10" r="2.4" fill={isSelected ? '#3f6a58' : '#8b8373'} />
+            </svg>
+        );
+    }
+
+    const clampedDone = Math.max(0, Math.min(100, donePct));
+    // Weight in-progress work at half-credit visually so an unsubmitted assignment
+    // (e.g. 0/1 · 1 in progress) reads clearly as an open amber progress arc,
+    // never a 100% closed ring.
+    const weightedWipPct = wipPct * 0.5;
+    const maxOpenArc = Math.max(0, 100 - clampedDone);
+    const visualWipPct = hasInProgress
+        ? (clampedDone === 0
+            ? Math.min(55, Math.max(weightedWipPct, 28))
+            : Math.min(maxOpenArc, Math.max(weightedWipPct, Math.min(maxOpenArc, 18))))
+        : Math.max(0, Math.min(maxOpenArc, weightedWipPct));
+
+    if (clampedDone === 0 && visualWipPct === 0) {
+        return (
+            <svg className="hw-pie-ring hw-pie-ring--empty" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle
+                    cx="10"
+                    cy="10"
+                    r={RING_RADIUS}
+                    stroke={isSelected ? '#3f6a58' : '#cbc4b5'}
+                    strokeWidth="1.65"
+                    strokeDasharray="2.5 2.5"
+                />
+            </svg>
+        );
+    }
+
+    const doneLen = (clampedDone / 100) * RING_CIRCUMFERENCE;
+    const wipLen = (visualWipPct / 100) * RING_CIRCUMFERENCE;
+
+    return (
+        <svg className="hw-pie-ring hw-pie-ring--active" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle
+                cx="10"
+                cy="10"
+                r={RING_RADIUS}
+                stroke={isSelected ? '#d6dfd9' : '#e2dcd0'}
+                strokeWidth="2"
+            />
+            {doneLen > 0 ? (
+                <circle
+                    cx="10"
+                    cy="10"
+                    r={RING_RADIUS}
+                    stroke="#3f6a58"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeDasharray={`${doneLen} ${RING_CIRCUMFERENCE}`}
+                    transform="rotate(-90 10 10)"
+                />
+            ) : null}
+            {wipLen > 0 ? (
+                <circle
+                    cx="10"
+                    cy="10"
+                    r={RING_RADIUS}
+                    stroke="#c28435"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeDasharray={`${wipLen} ${RING_CIRCUMFERENCE}`}
+                    strokeDashoffset={-doneLen}
+                    transform="rotate(-90 10 10)"
+                />
+            ) : null}
+        </svg>
+    );
+};
 
 export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
     assignments,
@@ -57,10 +195,13 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
     metricsByHomeworkId,
     hydratingIds,
     remindingHomeworkId,
+    batchReminding = false,
     onSelectDay,
     onOpenDetail,
     onQuickExtend,
     onQuickRemind,
+    onBatchExtend,
+    onBatchRemind,
     onCreateHomework,
 }) => {
     const now = Date.now();
@@ -69,6 +210,12 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
     const isNarrowCalendar = width < 780;
     const [fullMonthExpanded, setFullMonthExpanded] = useState(false);
     const [showAllOverdue, setShowAllOverdue] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+    useEffect(() => {
+        setSelectedIds(new Set());
+        setShowAllOverdue(false);
+    }, [selectedDayKey]);
 
     const workloadMap = useMemo(
         () => buildDayWorkloadMap(assignments, now, todayDayKey),
@@ -126,14 +273,145 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
         () => dayAssignments.filter((hw) => toVietnamDayKey(hw.scheduling.dueDate) !== selectedDayKey),
         [dayAssignments, selectedDayKey],
     );
-    const visibleCarryoverItems = showAllOverdue
-        ? carryoverOverdueItems
-        : carryoverOverdueItems.slice(0, INITIAL_OVERDUE_VISIBLE_COUNT);
+    const visibleCarryoverItems = useMemo(
+        () => (showAllOverdue
+            ? carryoverOverdueItems
+            : carryoverOverdueItems.slice(0, INITIAL_OVERDUE_VISIBLE_COUNT)),
+        [carryoverOverdueItems, showAllOverdue],
+    );
     const hiddenCarryoverCount = Math.max(0, carryoverOverdueItems.length - visibleCarryoverItems.length);
+
+    const visibleAssignments = useMemo(
+        () => [...dueOnSelectedItems, ...visibleCarryoverItems],
+        [dueOnSelectedItems, visibleCarryoverItems],
+    );
+    const visibleAssignmentIdSet = useMemo(
+        () => new Set(visibleAssignments.map((hw) => hw.id)),
+        [visibleAssignments],
+    );
+
+    useEffect(() => {
+        setSelectedIds((prev) => {
+            if (prev.size === 0) return prev;
+            let removed = false;
+            const next = new Set<string>();
+            prev.forEach((id) => {
+                if (visibleAssignmentIdSet.has(id)) {
+                    next.add(id);
+                } else {
+                    removed = true;
+                }
+            });
+            return removed ? next : prev;
+        });
+    }, [visibleAssignmentIdSet]);
+
+    const effectiveSelectedIds = useMemo(() => {
+        if (selectedIds.size === 0) return selectedIds;
+        const next = new Set<string>();
+        selectedIds.forEach((id) => {
+            if (visibleAssignmentIdSet.has(id)) {
+                next.add(id);
+            }
+        });
+        return next;
+    }, [selectedIds, visibleAssignmentIdSet]);
+
+    const selectedAssignments = useMemo(
+        () => visibleAssignments.filter((hw) => effectiveSelectedIds.has(hw.id)),
+        [effectiveSelectedIds, visibleAssignments],
+    );
+
+    const clearSelection = useCallback(() => {
+        setSelectedIds(new Set());
+    }, []);
+
+    useEffect(() => {
+        if (effectiveSelectedIds.size === 0) return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setSelectedIds(new Set());
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [effectiveSelectedIds.size]);
+
+    const handleRowBodyClick = useCallback((hwId: string, event: React.MouseEvent<HTMLElement>) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('button, a, input, select, textarea')) {
+            return;
+        }
+        const isModifierMulti = event.shiftKey || event.ctrlKey || event.metaKey;
+        setSelectedIds((prev) => {
+            const current = new Set<string>();
+            prev.forEach((id) => {
+                if (visibleAssignmentIdSet.has(id)) current.add(id);
+            });
+            if (isModifierMulti) {
+                if (current.has(hwId)) current.delete(hwId);
+                else current.add(hwId);
+                return current;
+            }
+            if (current.size === 1 && current.has(hwId)) {
+                return new Set();
+            }
+            return new Set([hwId]);
+        });
+    }, [visibleAssignmentIdSet]);
+
+    const handleRingToggle = useCallback((hwId: string, event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        setSelectedIds((prev) => {
+            const next = new Set<string>();
+            prev.forEach((id) => {
+                if (visibleAssignmentIdSet.has(id)) next.add(id);
+            });
+            if (next.has(hwId)) next.delete(hwId);
+            else next.add(hwId);
+            return next;
+        });
+    }, [visibleAssignmentIdSet]);
 
     const dueOnSelectedCount = dueOnSelectedItems.length;
     const carryoverOverdueCount = carryoverOverdueItems.length;
     const selectedDayNumber = Number(selectedDayKey.split('-')[2] ?? '1');
+    const isMultiSelectMode = selectedAssignments.length > 1;
+    const singleSelected = selectedAssignments.length === 1 ? selectedAssignments[0] : null;
+
+    const dockSummary = useMemo(() => {
+        if (selectedAssignments.length === 0) return null;
+
+        if (singleSelected) {
+            const isBook = isBookHomeworkCompatibilityProjection(singleSelected);
+            const metrics = metricsByHomeworkId.get(singleSelected.id) ?? getFallbackAssignmentMetrics(singleSelected);
+            const remainingCount = Math.max(0, metrics.totalAssigned - metrics.uniqueSubmitted);
+            return {
+                mode: 'single' as const,
+                homework: singleSelected,
+                isBook,
+                remainingCount,
+            };
+        }
+
+        const legacyItems = selectedAssignments.filter((hw) => !isBookHomeworkCompatibilityProjection(hw));
+        const remindableItems: HomeworkAssignment[] = [];
+        let totalRemaining = 0;
+        for (const hw of legacyItems) {
+            const metrics = metricsByHomeworkId.get(hw.id) ?? getFallbackAssignmentMetrics(hw);
+            const remaining = Math.max(0, metrics.totalAssigned - metrics.uniqueSubmitted);
+            if (remaining > 0) {
+                remindableItems.push(hw);
+                totalRemaining += remaining;
+            }
+        }
+        return {
+            mode: 'multi' as const,
+            legacyItems,
+            remindableItems,
+            totalRemaining,
+        };
+    }, [metricsByHomeworkId, selectedAssignments, singleSelected]);
 
     const renderAgendaItem = (hw: HomeworkAssignment) => {
         const isBook = isBookHomeworkCompatibilityProjection(hw);
@@ -143,8 +421,8 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
         const status = getHumanHomeworkStatus(hw, now, metrics);
         const dueDayKey = toVietnamDayKey(hw.scheduling.dueDate);
         const isCarryover = dueDayKey !== selectedDayKey;
-        const remainingCount = Math.max(0, metrics.totalAssigned - metrics.uniqueSubmitted);
         const isAllSubmitted = !isBook && metrics.totalAssigned > 0 && metrics.uniqueSubmitted >= metrics.totalAssigned;
+        const isSelected = effectiveSelectedIds.has(hw.id);
         const donePct = metrics.totalAssigned > 0
             ? Math.min(100, (metrics.uniqueSubmitted / metrics.totalAssigned) * 100)
             : 0;
@@ -167,9 +445,12 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                 ? 'warm'
                 : 'muted';
 
-        const duePillText = isCarryover
-            ? `Overdue · ${formatVietnamShortDate(hw.scheduling.dueDate)}`
-            : `Due ${formatVietnamTime(hw.scheduling.dueDate)}`;
+        const compactDueText = isCarryover
+            ? formatVietnamShortDate(hw.scheduling.dueDate)
+            : formatVietnamTime(hw.scheduling.dueDate);
+        const fullDueText = isCarryover
+            ? `Overdue · ${compactDueText}`
+            : `Due ${compactDueText}`;
 
         const isClassTarget = recipient.kind === 'class' || recipient.kind === 'group';
         const rowVariant = isCarryover || status.tone === 'red'
@@ -185,138 +466,124 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
             <article
                 key={hw.id}
                 role="listitem"
-                className={`hw-agenda-item hw-agenda-item--${rowVariant}`}
+                className={`hw-agenda-item hw-agenda-item--${rowVariant}${isSelected ? ' is-selected' : ''}`}
+                data-selected={isSelected ? 'true' : 'false'}
                 data-testid={`hw-day-row-${hw.id}`}
+                onClick={(event) => handleRowBodyClick(hw.id, event)}
             >
-                <div className="hw-agenda-item__content">
-                    <div className="hw-agenda-item__top">
-                        <div className="hw-agenda-item__title-wrap">
-                            <HomeworkHoverCard
-                                homework={hw}
-                                metrics={metrics}
-                                hydrating={isHydrating}
-                                onOpenDetail={onOpenDetail}
-                            />
-                        </div>
-                        <span className={`hw-status-ink hw-status-ink--${status.tone} hw-agenda-due-status`}>
+                <button
+                    type="button"
+                    className={`hw-pie-toggle${isSelected ? ' is-selected' : ''}`}
+                    aria-pressed={isSelected}
+                    aria-label={isSelected ? `Deselect ${assignmentTitle}` : `Select ${assignmentTitle}`}
+                    title={isSelected ? 'Deselect assignment' : 'Select assignment (ring toggles multi-select)'}
+                    onClick={(event) => handleRingToggle(hw.id, event)}
+                >
+                    <HomeworkPieRing
+                        isBook={isBook}
+                        isAllSubmitted={isAllSubmitted}
+                        donePct={donePct}
+                        wipPct={wipPct}
+                        hasInProgress={!isBook && (metrics.inProgress > 0 || metrics.pendingReview > 0)}
+                        isSelected={isSelected}
+                        isMultiSelectMode={isMultiSelectMode}
+                    />
+                </button>
+
+                <div className="hw-agenda-item__main">
+                    <div className="hw-agenda-item__title-wrap">
+                        <HomeworkHoverCard
+                            homework={hw}
+                            metrics={metrics}
+                            hydrating={isHydrating}
+                            onOpenDetail={onOpenDetail}
+                        />
+                    </div>
+
+                    {isSelected ? (
+                        <div className="hw-agenda-item__details" data-testid={`hw-day-details-${hw.id}`}>
                             <span
-                                className={`hw-dot hw-dot--${status.tone}${status.liveDot ? ' is-live' : ''}`}
-                                aria-hidden="true"
-                            />
-                            <span>{duePillText}</span>
-                        </span>
-                    </div>
-
-                    <div className="hw-agenda-item__context">
-                        <span
-                            className={`hw-recipient-inline${isClassTarget ? ' is-class' : ' is-student'}`}
-                            title={isClassTarget ? `Class: ${recipient.label}` : `Student: ${recipient.label}`}
-                        >
-                            {isClassTarget
-                                ? <IconUsers size={13} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />
-                                : <IconUser size={13} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />}
-                            <span className="hw-recipient-inline__text">{recipient.label}</span>
-                        </span>
-                        <span className="hw-meta-sep" aria-hidden="true">·</span>
-                        <span className="hw-agenda-material">{formatMaterialLabel(hw)}</span>
-
-                        {!isBook && (isHydrating || metrics.averageScore !== null) ? (
-                            <>
-                                <span className="hw-meta-sep" aria-hidden="true">·</span>
-                                <span className="hw-score-whisper" data-testid={`hw-score-${hw.id}`}>
-                                    {isHydrating ? (
-                                        <>
-                                            <span className="hw-dim">Scores</span>
-                                            <span className="hw-shimmer" aria-label="Loading scores" />
-                                        </>
-                                    ) : (
-                                        <>
-                                            <span>Avg <strong>{metrics.averageScore}%</strong></span>
-                                            {metrics.highestScore !== null && metrics.lowestScore !== null ? (
-                                                <span className="hw-score-whisper__range">
-                                                    ({metrics.lowestScore}–{metrics.highestScore}%)
-                                                </span>
-                                            ) : null}
-                                        </>
-                                    )}
-                                </span>
-                            </>
-                        ) : null}
-                    </div>
-
-                    <div className="hw-agenda-item__footer">
-                        <div className="hw-agenda-progress-cluster">
-                            {!isBook ? (
-                                <div className="hw-progress-inline">
-                                    <span
-                                        role="progressbar"
-                                        aria-valuemin={0}
-                                        aria-valuemax={Math.max(1, metrics.totalAssigned)}
-                                        aria-valuenow={metrics.uniqueSubmitted}
-                                        aria-valuetext={`${metrics.uniqueSubmitted} of ${metrics.totalAssigned} submitted${breakdownParts.length > 0 ? `, ${breakdownParts.join(', ')}` : ''}`}
-                                        aria-label={`Submission progress for ${assignmentTitle}`}
-                                        className="hw-bar-track hw-bar-track--agenda"
-                                    >
-                                        {donePct > 0 ? (
-                                            <span className="hw-bar-done" style={{ width: `${donePct}%` }} />
-                                        ) : null}
-                                        {wipPct > 0 ? (
-                                            <span className="hw-bar-wip" style={{ width: `${wipPct}%` }} />
-                                        ) : null}
-                                    </span>
-                                    <strong className="hw-tnum hw-progress-ratio" data-testid={`hw-ratio-${hw.id}`}>
-                                        {metrics.uniqueSubmitted} / {metrics.totalAssigned}
-                                    </strong>
-                                </div>
-                            ) : null}
-
-                            {!isBook && breakdownParts.length > 0 ? (
-                                <span className="hw-meta-sep" aria-hidden="true">·</span>
-                            ) : null}
+                                className={`hw-recipient-inline${isClassTarget ? ' is-class' : ' is-student'}`}
+                                title={isClassTarget ? `Class: ${recipient.label}` : `Student: ${recipient.label}`}
+                            >
+                                {isClassTarget
+                                    ? <IconUsers size={12.5} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />
+                                    : <IconUser size={12.5} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />}
+                                <span className="hw-recipient-inline__text">{recipient.label}</span>
+                            </span>
+                            <span className="hw-meta-sep" aria-hidden="true">·</span>
+                            <span className="hw-agenda-material">{formatMaterialLabel(hw)}</span>
 
                             {breakdownParts.length > 0 ? (
-                                <span className={`hw-agenda-breakdown hw-agenda-breakdown--${breakdownTone}`}>
-                                    {breakdownParts.join(' · ')}
-                                </span>
-                            ) : null}
-                        </div>
-
-                        <div className="hw-agenda-actions">
-                            {!isBook && remainingCount > 0 ? (
-                                <button
-                                    type="button"
-                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-agenda-action-btn"
-                                    disabled={remindingHomeworkId === hw.id}
-                                    onClick={() => onQuickRemind(hw)}
-                                >
-                                    <IconBell size={13} stroke={1.85} aria-hidden="true" />
-                                    <span>
-                                        {remindingHomeworkId === hw.id
-                                            ? 'Sending…'
-                                            : `Remind (${remainingCount})`}
+                                <>
+                                    <span className="hw-meta-sep" aria-hidden="true">·</span>
+                                    <span className={`hw-agenda-breakdown hw-agenda-breakdown--${breakdownTone}`}>
+                                        {breakdownParts.join(' · ')}
                                     </span>
-                                </button>
+                                </>
                             ) : null}
-                            {!isBook ? (
-                                <button
-                                    type="button"
-                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-agenda-action-btn"
-                                    onClick={() => onQuickExtend(hw)}
-                                >
-                                    <IconCalendarPlus size={13} stroke={1.85} aria-hidden="true" />
-                                    <span>Extend</span>
-                                </button>
+
+                            {!isBook && (isHydrating || metrics.averageScore !== null) ? (
+                                <>
+                                    <span className="hw-meta-sep" aria-hidden="true">·</span>
+                                    <span className="hw-score-whisper" data-testid={`hw-score-${hw.id}`}>
+                                        {isHydrating ? (
+                                            <>
+                                                <span className="hw-dim">Scores</span>
+                                                <span className="hw-shimmer" aria-label="Loading scores" />
+                                            </>
+                                        ) : (
+                                            <>
+                                                <span>Avg <strong>{metrics.averageScore}%</strong></span>
+                                                {metrics.highestScore !== null && metrics.lowestScore !== null ? (
+                                                    <span className="hw-score-whisper__range">
+                                                        ({metrics.lowestScore}–{metrics.highestScore}%)
+                                                    </span>
+                                                ) : null}
+                                            </>
+                                        )}
+                                    </span>
+                                </>
                             ) : null}
-                            <button
-                                type="button"
-                                className="hw-ws-btn hw-ws-btn--sage-soft hw-ws-btn--sm hw-agenda-action-btn hw-agenda-open-btn"
-                                onClick={() => onOpenDetail(hw)}
-                            >
-                                <span>Open</span>
-                                <IconArrowRight size={13} stroke={2} aria-hidden="true" />
-                            </button>
                         </div>
-                    </div>
+                    ) : null}
+                </div>
+
+                <div className="hw-agenda-item__meta">
+                    {!isSelected ? (
+                        <span
+                            className={`hw-recipient-inline hw-agenda-recipient-tag${isClassTarget ? ' is-class' : ' is-student'}`}
+                            title={isClassTarget ? `Class: ${recipient.label}` : `Student: ${recipient.label}`}
+                        >
+                            <span className="hw-recipient-inline__text">{recipient.label}</span>
+                        </span>
+                    ) : null}
+
+                    {!isBook ? (
+                        <span
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuemax={Math.max(1, metrics.totalAssigned)}
+                            aria-valuenow={metrics.uniqueSubmitted}
+                            aria-valuetext={`${metrics.uniqueSubmitted} of ${metrics.totalAssigned} submitted${breakdownParts.length > 0 ? `, ${breakdownParts.join(', ')}` : ''}`}
+                            aria-label={`Submission progress for ${assignmentTitle}`}
+                            className="hw-agenda-ratio-meter"
+                        >
+                            <strong className="hw-tnum hw-progress-ratio" data-testid={`hw-ratio-${hw.id}`}>
+                                {metrics.uniqueSubmitted} / {metrics.totalAssigned}
+                            </strong>
+                        </span>
+                    ) : (
+                        <span className="hw-agenda-material">Book</span>
+                    )}
+
+                    <span
+                        className={`hw-status-ink hw-status-ink--${status.tone} hw-agenda-due-status`}
+                        title={fullDueText}
+                    >
+                        <span className="hw-sr-only">{isCarryover ? 'Overdue, ' : 'Due '}</span>
+                        <span>{compactDueText}</span>
+                    </span>
                 </div>
             </article>
         );
@@ -324,10 +591,13 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
 
     const showCompactWeekStrip = isNarrowCalendar && !fullMonthExpanded;
     const renderedCalendarCells = showCompactWeekStrip ? activeWeekCells : calendarCells;
+    const firstSectionHint = effectiveSelectedIds.size === 0 ? (
+        <span className="hw-sheet-hint">Select a row for actions</span>
+    ) : null;
 
     return (
         <div className="hw-today-layout" data-testid="hw-today-workspace">
-            {/* Left Column — Warm-Matte Selected Day Focus Sheet */}
+            {/* Left Column — Warm-Matte Silent Paper Sheet + Floating Action Dock */}
             <section className="hw-day-focus hw-today-sheet" aria-label="Selected day homework focus">
                 <header className="hw-day-header">
                     <div className="hw-day-header__title-row">
@@ -390,6 +660,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                         <span>{isTodaySelected ? 'Due today' : `Due on ${formatVietnamShortDate(dueOnSelectedItems[0].scheduling.dueDate)}`}</span>
                                         <span className="hw-count-pill hw-count-pill--sage">{dueOnSelectedItems.length}</span>
                                     </h3>
+                                    {firstSectionHint}
                                 </div>
                                 <div className="hw-agenda-list" role="list">
                                     {dueOnSelectedItems.map(renderAgendaItem)}
@@ -405,6 +676,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                         <span>Carrying overdue work</span>
                                         <span className="hw-count-pill hw-count-pill--overdue">{carryoverOverdueItems.length}</span>
                                     </h3>
+                                    {dueOnSelectedItems.length === 0 ? firstSectionHint : null}
                                 </div>
                                 <div className="hw-agenda-list" role="list">
                                     {visibleCarryoverItems.map(renderAgendaItem)}
@@ -431,6 +703,102 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                         </button>
                                     </div>
                                 ) : null}
+                            </div>
+                        ) : null}
+
+                        {dockSummary ? (
+                            <div className="hw-day-dock-anchor">
+                                <div
+                                    role="toolbar"
+                                    aria-label="Selected homework actions"
+                                    data-testid="hw-day-action-dock"
+                                    className="hw-day-dock"
+                                >
+                                    <span className="hw-day-dock__count hw-tnum">
+                                        {selectedAssignments.length} selected
+                                    </span>
+
+                                    <div className="hw-day-dock__actions">
+                                        {dockSummary.mode === 'single' ? (
+                                            <>
+                                                {!dockSummary.isBook && dockSummary.remainingCount > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hw-day-dock__btn"
+                                                        disabled={remindingHomeworkId === dockSummary.homework.id || batchReminding}
+                                                        onClick={() => onQuickRemind(dockSummary.homework)}
+                                                    >
+                                                        <IconBell size={13.5} stroke={1.9} aria-hidden="true" />
+                                                        <span>
+                                                            {remindingHomeworkId === dockSummary.homework.id
+                                                                ? 'Sending…'
+                                                                : `Remind (${dockSummary.remainingCount})`}
+                                                        </span>
+                                                    </button>
+                                                ) : null}
+                                                {!dockSummary.isBook ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hw-day-dock__btn"
+                                                        onClick={() => onQuickExtend(dockSummary.homework)}
+                                                    >
+                                                        <IconCalendarPlus size={13.5} stroke={1.9} aria-hidden="true" />
+                                                        <span>Extend</span>
+                                                    </button>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    className="hw-day-dock__btn hw-day-dock__btn--primary"
+                                                    onClick={() => onOpenDetail(dockSummary.homework)}
+                                                >
+                                                    <span>Open detail</span>
+                                                    <IconArrowRight size={13.5} stroke={2} aria-hidden="true" />
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                {dockSummary.remindableItems.length > 0 && onBatchRemind ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hw-day-dock__btn"
+                                                        disabled={batchReminding || Boolean(remindingHomeworkId)}
+                                                        onClick={() => onBatchRemind(dockSummary.remindableItems)}
+                                                    >
+                                                        <IconBell size={13.5} stroke={1.9} aria-hidden="true" />
+                                                        <span>
+                                                            {batchReminding
+                                                                ? 'Sending…'
+                                                                : `Remind (${dockSummary.totalRemaining})`}
+                                                        </span>
+                                                    </button>
+                                                ) : null}
+                                                {dockSummary.legacyItems.length > 0 && onBatchExtend ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hw-day-dock__btn hw-day-dock__btn--primary"
+                                                        onClick={() => onBatchExtend(dockSummary.legacyItems)}
+                                                    >
+                                                        <IconCalendarPlus size={13.5} stroke={1.9} aria-hidden="true" />
+                                                        <span>Extend ({dockSummary.legacyItems.length})</span>
+                                                    </button>
+                                                ) : null}
+                                                {dockSummary.legacyItems.length === 0 ? (
+                                                    <span className="hw-day-dock__note">Book items open individually</span>
+                                                ) : null}
+                                            </>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        className="hw-day-dock__clear"
+                                        aria-label="Clear selection"
+                                        title="Clear selection (Esc)"
+                                        onClick={clearSelection}
+                                    >
+                                        <IconX size={14} stroke={2.1} aria-hidden="true" />
+                                    </button>
+                                </div>
                             </div>
                         ) : null}
                     </>

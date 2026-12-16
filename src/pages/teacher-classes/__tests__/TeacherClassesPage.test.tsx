@@ -1,0 +1,268 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClassSummary } from '../../../types/class.types';
+import TeacherClassesPage from '../../TeacherClassesPage';
+
+const mockNavigateTo = vi.fn();
+const mockTrackAction = vi.fn();
+const mockWriteText = vi.fn().mockResolvedValue(true);
+const mockGetTeacherClassesWithMembers = vi.fn();
+const mockUpdateClassStatus = vi.fn().mockResolvedValue(true);
+const mockDeleteClass = vi.fn().mockResolvedValue(true);
+const mockToastSuccess = vi.fn();
+const mockToastError = vi.fn();
+
+vi.mock('react-router-dom', () => ({
+    useLocation: () => ({ state: null }),
+}));
+
+vi.mock('../../../hooks/useAuth', () => ({
+    useAuth: () => ({
+        user: { uid: 'teacher-1' },
+        profile: { role: 'teacher' },
+        loading: false,
+    }),
+}));
+
+vi.mock('../../../hooks/useNavigation', () => ({
+    useNavigation: () => ({
+        navigateTo: mockNavigateTo,
+    }),
+}));
+
+vi.mock('../../../hooks/useFeatureTracking', () => ({
+    useFeatureTracking: () => ({
+        trackAction: mockTrackAction,
+    }),
+}));
+
+vi.mock('../../../core/platform/hooks/useClipboard', () => ({
+    useClipboard: () => ({
+        writeText: mockWriteText,
+    }),
+}));
+
+vi.mock('../../../services/classManager', () => ({
+    classManager: {
+        getClasses: vi.fn(),
+        updateClassStatus: (...args: unknown[]) => mockUpdateClassStatus(...args),
+        deleteClass: (...args: unknown[]) => mockDeleteClass(...args),
+    },
+    getTeacherClassesWithMembers: (...args: unknown[]) => mockGetTeacherClassesWithMembers(...args),
+}));
+
+vi.mock('../../../components/course/LinkCourseModal', () => ({
+    LinkCourseModal: ({ opened, classId }: { opened: boolean; classId: string }) =>
+        opened ? <div data-testid="mock-link-course-modal">Link course {classId}</div> : null,
+}));
+
+vi.mock('../CreateClassDialog', () => ({
+    CreateClassDialog: ({ open }: { open: boolean }) =>
+        open ? <div data-testid="mock-create-class-dialog">Create class</div> : null,
+}));
+
+vi.mock('../../../components/teacher-ui', () => ({
+    WorkspaceLedgerLayout: ({
+        topContext,
+        tabs,
+        toolbar,
+        children,
+    }: {
+        topContext?: React.ReactNode;
+        tabs?: React.ReactNode;
+        toolbar?: React.ReactNode;
+        children: React.ReactNode;
+    }) => (
+        <main>
+            <h1>Classes</h1>
+            {topContext}
+            {tabs}
+            {toolbar}
+            {children}
+        </main>
+    ),
+    TeacherUnderlineTabs: ({
+        items,
+        activeId,
+        onChange,
+    }: {
+        items: Array<{ id: string; label: string; count?: number }>;
+        activeId: string;
+        onChange: (id: string) => void;
+    }) => (
+        <div role="tablist">
+            {items.map((item) => (
+                <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={item.id === activeId}
+                    onClick={() => onChange(item.id)}
+                >
+                    {item.label} ({item.count ?? 0})
+                </button>
+            ))}
+        </div>
+    ),
+    TeacherStateBlock: ({ title }: { title: string }) => <div>{title}</div>,
+    TeacherConfirmDialog: ({
+        open,
+        title,
+        confirmLabel,
+        onConfirm,
+        onCancel,
+    }: {
+        open: boolean;
+        title: string;
+        confirmLabel?: string;
+        onConfirm: () => void;
+        onCancel: () => void;
+    }) =>
+        open ? (
+            <div role="dialog" aria-label={title}>
+                <p>{title}</p>
+                <button type="button" onClick={onConfirm}>{confirmLabel ?? 'Confirm'}</button>
+                <button type="button" onClick={onCancel}>Cancel</button>
+            </div>
+        ) : null,
+    createTeacherOriginState: (state: unknown) => state,
+    readTeacherOriginState: () => null,
+    toast: {
+        success: (...args: unknown[]) => mockToastSuccess(...args),
+        error: (...args: unknown[]) => mockToastError(...args),
+    },
+}));
+
+interface MockClassWithMembers extends ClassSummary {
+    pendingRequestCount: number;
+    studentIds: string[];
+}
+
+function makeClassRow(overrides: Partial<MockClassWithMembers> = {}): MockClassWithMembers {
+    return {
+        id: 'cls-ielts',
+        name: 'DD-IELTS-1',
+        classCode: 'E3N6PX',
+        teacherId: 'teacher-1',
+        teacherName: 'Teacher Test',
+        status: 'active',
+        studentCount: 5,
+        activeAssignments: 2,
+        createdAt: Date.UTC(2026, 2, 29, 5, 0, 0),
+        pendingRequestCount: 0,
+        studentIds: ['s1', 's2', 's3', 's4', 's5'],
+        ...overrides,
+    };
+}
+
+describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockGetTeacherClassesWithMembers.mockResolvedValue([
+            makeClassRow({
+                id: 'cls-ielts',
+                name: 'DD-IELTS-1',
+                classCode: 'E3N6PX',
+                createdAt: Date.UTC(2026, 8, 23, 5, 0, 0),
+                studentIds: ['s1', 's2', 's3', 's4', 's5'],
+                activeAssignments: 2,
+                pendingRequestCount: 0,
+            }),
+            makeClassRow({
+                id: 'cls-solo',
+                name: '1-1 Lê Duy Anh (Bột)',
+                classCode: '5VVW9R',
+                createdAt: Date.UTC(2026, 3, 1, 5, 0, 0),
+                studentIds: ['s6'],
+                studentCount: 1,
+                activeAssignments: 0,
+                pendingRequestCount: 2,
+            }),
+            makeClassRow({
+                id: 'cls-archived',
+                name: 'Summer Intensive 2025',
+                classCode: 'SUM25X',
+                status: 'archived',
+                createdAt: Date.UTC(2026, 1, 10, 5, 0, 0),
+                studentIds: [],
+                studentCount: 0,
+                activeAssignments: 0,
+                pendingRequestCount: 0,
+            }),
+        ]);
+    });
+
+    it('renders Index Shelf with pre-selected first class dossier, switches focus, copies code, opens class, and guards archived actions', async () => {
+        render(<TeacherClassesPage />);
+
+        const shelf = await screen.findByTestId('tc-class-shelf');
+        expect(screen.getByTestId('metric-active-classes').textContent).toContain('2 active');
+        expect(screen.getByTestId('metric-active-students').textContent).toContain('6 students');
+        expect(screen.getByTestId('metric-pending-joins').textContent).toContain('2 pending');
+
+        const firstShelfBtn = within(shelf).getByTestId('tc-shelf-item-cls-ielts');
+        expect(firstShelfBtn.getAttribute('aria-pressed')).toBe('true');
+
+        const dossier = screen.getByTestId('tc-class-dossier');
+        expect(within(dossier).getByRole('heading', { level: 2, name: 'DD-IELTS-1' })).toBeTruthy();
+        expect(within(dossier).getByTestId('tc-dossier-join-code').textContent).toContain('E3N6PX');
+        expect(within(dossier).getByTestId('tc-dossier-students').textContent).toBe('5');
+        expect(within(dossier).getByTestId('tc-dossier-tests').textContent).toBe('2');
+
+        // Copy join code
+        fireEvent.click(within(dossier).getByRole('button', { name: 'Copy code E3N6PX' }));
+        await waitFor(() => {
+            expect(mockWriteText).toHaveBeenCalledWith('E3N6PX');
+        });
+        expect(await within(dossier).findByText('Copied')).toBeTruthy();
+
+        // Switch to 1-1 class with pending requests
+        const soloShelfBtn = within(shelf).getByTestId('tc-shelf-item-cls-solo');
+        fireEvent.click(soloShelfBtn);
+        expect(soloShelfBtn.getAttribute('aria-pressed')).toBe('true');
+        expect(firstShelfBtn.getAttribute('aria-pressed')).toBe('false');
+
+        const soloDossier = screen.getByTestId('tc-class-dossier');
+        expect(within(soloDossier).getByRole('heading', { level: 2, name: '1-1 Lê Duy Anh (Bột)' })).toBeTruthy();
+        expect(within(soloDossier).getByText('Student · 1-on-1')).toBeTruthy();
+        expect(within(soloDossier).getByTestId('tc-dossier-pending-bar').textContent).toContain('2 student join requests waiting');
+
+        // Link course modal opens for active class
+        fireEvent.click(within(soloDossier).getByRole('button', { name: 'Link Course to 1-1 Lê Duy Anh (Bột)' }));
+        expect(screen.getByTestId('mock-link-course-modal').textContent).toContain('cls-solo');
+
+        // Open class preserves selectedClassId in origin state
+        fireEvent.click(within(soloDossier).getByRole('button', { name: 'Open Class 1-1 Lê Duy Anh (Bột)' }));
+        expect(mockNavigateTo).toHaveBeenCalledWith(
+            'TEACHER_CLASS_DETAIL',
+            { classId: 'cls-solo' },
+            expect.objectContaining({
+                reason: 'open_class_detail',
+                state: expect.objectContaining({
+                    filters: expect.objectContaining({ selectedClassId: 'cls-solo' }),
+                }),
+            }),
+        );
+
+        // Switch to archived class: shows Restore and omits Link Course
+        fireEvent.click(within(shelf).getByTestId('tc-shelf-item-cls-archived'));
+        const archivedDossier = screen.getByTestId('tc-class-dossier');
+        expect(within(archivedDossier).getByRole('heading', { level: 2, name: 'Summer Intensive 2025' })).toBeTruthy();
+        expect(within(archivedDossier).queryByRole('button', { name: /Link Course/i })).toBeNull();
+        fireEvent.click(within(archivedDossier).getByRole('button', { name: 'Restore Summer Intensive 2025' }));
+        expect(screen.getByRole('dialog', { name: 'Restore "Summer Intensive 2025"?' })).toBeTruthy();
+    });
+
+    it('re-focuses the first matching class when search filters out the currently selected class', async () => {
+        render(<TeacherClassesPage />);
+        await screen.findByTestId('tc-class-shelf');
+
+        const searchInput = screen.getByRole('searchbox', { name: 'Search classes by name or code' });
+        fireEvent.change(searchInput, { target: { value: '5VVW9R' } });
+
+        const dossier = screen.getByTestId('tc-class-dossier');
+        expect(within(dossier).getByRole('heading', { level: 2, name: '1-1 Lê Duy Anh (Bột)' })).toBeTruthy();
+        expect(screen.queryByTestId('tc-shelf-item-cls-ielts')).toBeNull();
+    });
+});
