@@ -83,11 +83,13 @@ describe('TeacherStatsPanel', () => {
         expect(screen.getByTestId('stat-students').textContent).toContain('1/2');
         expect(screen.getByTestId('stat-online-time').textContent).toContain('30m');
 
-        // Companion AI tick box (placeholder until BYO AI M1 #489)
+        // Companion TavrixUI AI Core module (placeholder until BYO AI M1 #489)
         const aiBox = screen.getByTestId('stat-ai-status');
         expect(aiBox.getAttribute('data-placeholder')).toBe('true');
         expect(aiBox.getAttribute('data-status')).toBe('connected');
-        expect(aiBox.textContent).toContain('AI STATUS');
+        expect(aiBox.querySelectorAll('.tactile-ai-matrix i')).toHaveLength(9);
+        expect(aiBox.textContent).toContain('AI');
+        expect(aiBox.textContent).toContain('ON');
         expect(aiBox.textContent).toContain('Connected');
         expect(aiBox.textContent).toContain('Platform default');
         fireEvent.click(aiBox);
@@ -156,6 +158,7 @@ describe('TeacherStatsPanel', () => {
 
         const aiBox = screen.getByTestId('stat-ai-status');
         expect(aiBox.getAttribute('data-status')).toBe('offline');
+        expect(aiBox.textContent).toContain('OFF');
         expect(aiBox.textContent).toContain('Offline');
         expect(aiBox.textContent).toContain('Retry 18s');
     });

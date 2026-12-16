@@ -1,12 +1,14 @@
 /**
- * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock + companion AI tick box.
+ * TeacherStatsPanel — Compact recessed Warm-Matte desk telemetry dock + companion AI Core module.
  * Left dock adapted from TavrixUI `@tavrixui/agent-time-split` (recessed stone bezel, 36-tick
  * interactive precision strip, 4 click-through telemetry dials: Writing, Speaking, Homework +
  * submission %, and Students).
  *
- * Right companion tile is a PLACEHOLDER until BYO AI M1 (#489 / `feat/byo-ai-m1`) merges:
- * platform AI is currently always on by default, so this tile only reflects the global gateway
- * ping from `ai-status.service.ts` and will be swapped to owner-aware BYO `accessState`
+ * Right companion module adapts TavrixUI `@tavrixui/agent-mode` + `@tavrixui/progress-pill`
+ * (twin recessed stone bezel, raised ivory plate, circular lens with 3x3 living pixel matrix
+ * and soft ambient under-glow). It remains a PLACEHOLDER until BYO AI M1 (#489 / `feat/byo-ai-m1`)
+ * merges: platform AI is currently always on by default, so this tile only reflects the global
+ * gateway ping from `ai-status.service.ts` and will be swapped to owner-aware BYO `accessState`
  * (`active_byo` / `active_platform` / `locked` / `byo_error` / `maintenance`) + Settings deep-link.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -157,31 +159,56 @@ function ClockStatIcon() {
     );
 }
 
-// PLACEHOLDER glyph set for current always-on platform AI; BYO AI M1 (#489) will add locked/byo_error states.
-function AiTickGlyph({ status }: { readonly status: PlaceholderAiConnectionState['status'] }) {
-    if (status === 'connected') {
-        return (
-            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4.2 9.4 7.4 12.6 13.8 5.8" />
+// TavrixUI `@tavrixui/agent-mode` / `@tavrixui/progress-pill` 3x3 living pixel matrix cadence.
+// PLACEHOLDER patterns for current always-on platform AI; BYO AI M1 (#489) will add locked/byo_error states.
+const AI_MATRIX_DELAYS_MS = [0, 120, 240, 120, 240, 360, 240, 360, 480] as const;
+
+const AI_MATRIX_PATTERNS: Record<PlaceholderAiConnectionState['status'], readonly number[]> = {
+    connected: [0, 1, 0, 1, 1, 1, 0, 1, 0],   // living symmetric diamond constellation
+    checking: [1, 1, 1, 1, 1, 1, 1, 1, 1],    // diagonal ripple wave across all 9 cells
+    unverified: [0, 1, 0, 1, 0, 1, 0, 1, 0],  // hollow beacon ring awaiting verification
+    offline: [1, 0, 1, 0, 1, 0, 1, 0, 1],     // static terracotta cross
+};
+
+function AiCoreMatrix({ status }: { readonly status: PlaceholderAiConnectionState['status'] }) {
+    const pattern = AI_MATRIX_PATTERNS[status];
+    const isBusy = status === 'connected' || status === 'checking';
+
+    return (
+        <span className="tactile-ai-core" aria-hidden="true">
+            <svg className="tactile-ai-orbit" viewBox="0 0 52 52" fill="none">
+                <circle
+                    className="tactile-ai-orbit-track"
+                    cx="26"
+                    cy="26"
+                    r="24"
+                    stroke="currentColor"
+                    strokeWidth="1"
+                />
+                <circle
+                    className="tactile-ai-orbit-arc"
+                    cx="26"
+                    cy="26"
+                    r="24"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
+                    strokeDasharray={status === 'offline' ? '4 6' : '24 128'}
+                />
             </svg>
-        );
-    }
-    if (status === 'offline') {
-        return (
-            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M5.2 5.2 12.8 12.8M12.8 5.2 5.2 12.8" />
-            </svg>
-        );
-    }
-    if (status === 'unverified') {
-        return (
-            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6.8 6.8a2.3 2.3 0 1 1 3.7 1.8c-.7.5-1.5 1-1.5 2" />
-                <circle cx="9" cy="13.5" r="0.65" fill="currentColor" stroke="none" />
-            </svg>
-        );
-    }
-    return <span className="tactile-ai-check-pulse" aria-hidden="true" />;
+            <span className="tactile-ai-lens">
+                <span className="tactile-ai-matrix" data-busy={isBusy || undefined}>
+                    {pattern.map((on, idx) => (
+                        <i
+                            key={idx}
+                            data-on={on ? '' : undefined}
+                            style={{ animationDelay: `${AI_MATRIX_DELAYS_MS[idx]}ms` }}
+                        />
+                    ))}
+                </span>
+            </span>
+        </span>
+    );
 }
 
 export function TeacherStatsPanel({
@@ -389,6 +416,15 @@ export function TeacherStatsPanel({
     const shortPeriodTag = period === 'week' ? 'wk' : 'mo';
 
     // PLACEHOLDER copy for current always-on platform AI before BYO AI M1 (#489) lands.
+    const aiCode =
+        aiConnection.status === 'connected'
+            ? 'ON'
+            : aiConnection.status === 'offline'
+                ? 'OFF'
+                : aiConnection.status === 'unverified'
+                    ? 'CHK'
+                    : '…';
+
     const aiTitle =
         aiConnection.status === 'connected'
             ? 'Connected'
@@ -406,7 +442,7 @@ export function TeacherStatsPanel({
                     ? `Retry ${aiConnection.cooldownSeconds}s`
                     : 'Tap to retry'
                 : aiConnection.status === 'unverified'
-                    ? 'Click to check'
+                    ? 'Tap to check'
                     : 'Pinging…';
 
     return (
@@ -604,6 +640,7 @@ export function TeacherStatsPanel({
             </section>
 
             {/* PLACEHOLDER (#489 / BYO AI M1): Platform AI is always on by default today.
+                Twin recessed hardware bezel + TavrixUI 3x3 pixel matrix lens (`@tavrixui/agent-mode` + `@tavrixui/progress-pill`).
                 Replace with owner-aware `useAIStatus()` (`accessState`, `provider`, Settings -> External AI link) once BYO AI merges. */}
             <button
                 type="button"
@@ -615,12 +652,22 @@ export function TeacherStatsPanel({
                 title={aiConnection.reason ?? 'Platform AI is currently on by default. Click to re-check gateway status.'}
                 aria-label={`AI status: ${aiTitle}, ${aiSub}. Click to refresh status.`}
             >
-                <span className="tactile-ai-eyebrow">AI STATUS</span>
-                <span className="tactile-ai-tickbox" aria-hidden="true">
-                    <AiTickGlyph status={aiConnection.status} />
+                <span className="tactile-ai-bezel">
+                    <span className="tactile-ai-bezel-id">
+                        <span className="tactile-ai-led" aria-hidden="true" />
+                        <span>AI</span>
+                    </span>
+                    <span className="tactile-ai-code">{aiCode}</span>
                 </span>
-                <span className="tactile-ai-title">{aiTitle}</span>
-                <span className="tactile-ai-sub">{aiSub}</span>
+
+                <span className="tactile-ai-plate">
+                    <span className="tactile-ai-glow" aria-hidden="true" />
+                    <AiCoreMatrix status={aiConnection.status} />
+                    <span className="tactile-ai-meta">
+                        <span className="tactile-ai-title">{aiTitle}</span>
+                        <span className="tactile-ai-sub">{aiSub}</span>
+                    </span>
+                </span>
             </button>
         </div>
     );

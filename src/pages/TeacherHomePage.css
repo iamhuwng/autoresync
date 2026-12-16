@@ -1018,7 +1018,7 @@
    ========================================================= */
 .tactile-telemetry-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 124px;
+    grid-template-columns: minmax(0, 1fr) 128px;
     gap: 12px;
     align-items: stretch;
     min-inline-size: 0;
@@ -1317,11 +1317,17 @@
     background: var(--desk-paper-soft);
 }
 
-/* Companion AI Connection Tick Box (PLACEHOLDER until BYO AI M1 #489 adds owner-aware accessState & Settings deep-link) */
+/* Companion TavrixUI AI Core Module (@tavrixui/agent-mode + @tavrixui/progress-pill)
+   Twin recessed bezel + raised ivory plate matching `.tactile-dock` rail-to-rail.
+   PLACEHOLDER until BYO AI M1 (#489) adds owner-aware accessState & Settings deep-link. */
 .tactile-ai-box {
+    --ai-tone: var(--desk-sage);
+    --ai-tone-soft: rgba(63, 106, 88, 0.14);
+    --ai-glow-a: rgba(63, 106, 88, 0.34);
+    --ai-glow-b: rgba(139, 184, 159, 0.28);
     appearance: none;
     border: 0;
-    padding: 12px 10px;
+    padding: 4px;
     border-radius: 16px;
     background: #ede9df;
     box-shadow:
@@ -1329,9 +1335,6 @@
         inset 0 0 0 1px rgba(47, 56, 49, 0.09);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
     text-align: center;
     cursor: pointer;
     color: var(--desk-ink);
@@ -1339,70 +1342,203 @@
     min-inline-size: 0;
 }
 
-.tactile-ai-box:hover {
-    background: #e7e2d6;
+.tactile-ai-box[data-status='offline'] {
+    --ai-tone: var(--desk-terra);
+    --ai-tone-soft: rgba(154, 61, 52, 0.13);
+    --ai-glow-a: rgba(154, 61, 52, 0.26);
+    --ai-glow-b: rgba(196, 118, 102, 0.18);
 }
 
-.tactile-ai-eyebrow {
-    font: 700 0.66rem / 1 var(--teacher-sans);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--desk-dim);
+.tactile-ai-box[data-status='unverified'] {
+    --ai-tone: var(--desk-amber);
+    --ai-tone-soft: rgba(148, 96, 37, 0.13);
+    --ai-glow-a: rgba(194, 132, 53, 0.28);
+    --ai-glow-b: rgba(217, 174, 106, 0.2);
 }
 
-.tactile-ai-tickbox {
-    inline-size: 38px;
-    block-size: 38px;
-    border-radius: 11px;
-    background: var(--desk-paper);
-    border: 1.5px solid var(--desk-border-strong);
-    box-shadow: 0 3px 10px rgba(47, 56, 49, 0.08);
+.tactile-ai-box[data-status='checking'] {
+    --ai-tone: var(--desk-muted);
+    --ai-tone-soft: rgba(47, 56, 49, 0.08);
+    --ai-glow-a: rgba(63, 106, 88, 0.16);
+    --ai-glow-b: rgba(142, 160, 148, 0.14);
+}
+
+/* Top hardware bezel rail — aligns flush with `.tactile-dock-bezel` */
+.tactile-ai-bezel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px 6px 9px;
+    min-block-size: 28px;
+}
+
+.tactile-ai-bezel-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font: 600 0.72rem / 1 var(--teacher-sans);
+    letter-spacing: 0.04em;
+    color: var(--desk-heading);
+}
+
+.tactile-ai-led {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 999px;
+    background: var(--ai-tone);
+    box-shadow: 0 0 0 2px var(--ai-tone-soft);
+    flex-shrink: 0;
+}
+
+.tactile-ai-code {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--desk-muted);
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--desk-paper);
+    box-shadow: 0 1px 2px rgba(47, 56, 49, 0.1);
+    font: 700 0.64rem / 1 var(--teacher-sans);
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ai-tone);
 }
 
-.tactile-ai-tickbox svg {
-    inline-size: 19px;
-    block-size: 19px;
+/* Raised Inner Ivory Instrument Plate — aligns flush with `.tactile-dock-plate` */
+.tactile-ai-plate {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 10px 8px 9px;
+    border-radius: 12px;
+    background: var(--desk-paper);
+    box-shadow:
+        0 2px 8px rgba(47, 56, 49, 0.06),
+        0 0 0 1px rgba(47, 56, 49, 0.08);
+    overflow: hidden;
+    min-inline-size: 0;
 }
 
-.tactile-ai-box[data-status='connected'] .tactile-ai-tickbox {
-    background: var(--desk-sage);
-    border-color: var(--desk-sage-deep);
-    color: #fffefa;
-    box-shadow: 0 4px 12px rgba(44, 78, 64, 0.24);
+.tactile-ai-box:hover .tactile-ai-plate {
+    box-shadow:
+        0 4px 12px rgba(47, 56, 49, 0.09),
+        0 0 0 1px var(--ai-tone);
 }
 
-.tactile-ai-box[data-status='offline'] .tactile-ai-tickbox {
-    background: var(--desk-terra-soft);
-    border-color: rgba(154, 61, 52, 0.45);
-    color: var(--desk-terra);
+.tactile-ai-box:active .tactile-ai-plate {
+    transform: translateY(1px);
 }
 
-.tactile-ai-box[data-status='unverified'] .tactile-ai-tickbox {
-    background: var(--desk-amber-soft);
-    border-color: rgba(148, 96, 37, 0.4);
-    color: var(--desk-amber);
-}
-
-.tactile-ai-check-pulse {
-    inline-size: 8px;
-    block-size: 8px;
+/* TavrixUI `@tavrixui/progress-pill` ambient under-glow toned to Warm-Matte */
+.tactile-ai-glow {
+    position: absolute;
+    top: 8px;
+    inset-inline: 18px;
+    block-size: 52px;
     border-radius: 999px;
-    background: var(--desk-dim);
+    background:
+        radial-gradient(55% 65% at 35% 45%, var(--ai-glow-a), transparent 72%),
+        radial-gradient(55% 65% at 68% 55%, var(--ai-glow-b), transparent 72%);
+    filter: blur(14px);
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+/* Circular Machined Core Medallion + Orbital Ring + 3x3 Living Pixel Matrix */
+.tactile-ai-core {
+    position: relative;
+    z-index: 1;
+    inline-size: 50px;
+    block-size: 50px;
+    display: grid;
+    place-items: center;
+    color: var(--ai-tone);
+    flex-shrink: 0;
+}
+
+.tactile-ai-orbit {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+}
+
+.tactile-ai-orbit-track {
+    opacity: 0.16;
+}
+
+.tactile-ai-orbit-arc {
+    opacity: 0.72;
+    transform-origin: 26px 26px;
+}
+
+.tactile-ai-lens {
+    inline-size: 38px;
+    block-size: 38px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffefa 0%, #f3efe6 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.96),
+        inset 0 -1px 2px rgba(47, 56, 49, 0.08),
+        0 2px 8px rgba(47, 56, 49, 0.09),
+        0 0 0 1px rgba(47, 56, 49, 0.09);
+    display: grid;
+    place-items: center;
+}
+
+.tactile-ai-box[data-status='connected'] .tactile-ai-lens {
+    background: radial-gradient(circle at 38% 30%, #ffffff 0%, #eef5f0 68%, #e2ece5 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.96),
+        0 3px 10px rgba(44, 78, 64, 0.14),
+        0 0 0 1px rgba(63, 106, 88, 0.24);
+}
+
+.tactile-ai-matrix {
+    display: grid;
+    grid-template-columns: repeat(3, 4.5px);
+    grid-auto-rows: 4.5px;
+    gap: 2.5px;
+    place-content: center;
+}
+
+.tactile-ai-matrix i {
+    display: block;
+    border-radius: 1.25px;
+    background: var(--ai-tone);
+    opacity: 0.14;
+}
+
+.tactile-ai-matrix i[data-on] {
+    opacity: 1;
+}
+
+.tactile-ai-meta {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-inline-size: 0;
 }
 
 .tactile-ai-title {
     font: 600 0.78rem / 1.15 var(--teacher-sans);
     color: var(--desk-heading);
-    margin-block-start: 2px;
+    white-space: nowrap;
 }
 
 .tactile-ai-sub {
-    font: 500 0.69rem / 1.15 var(--teacher-sans);
+    font: 500 0.67rem / 1.15 var(--teacher-sans);
     color: var(--desk-muted);
+    white-space: nowrap;
 }
 
 .tactile-ai-box[data-status='connected'] .tactile-ai-sub {
@@ -1411,6 +1547,35 @@
 
 .tactile-ai-box[data-status='offline'] .tactile-ai-sub {
     color: var(--desk-terra);
+}
+
+@keyframes tactile-ai-pixel {
+    0%, 100% {
+        opacity: 0.42;
+        transform: scale(0.92);
+    }
+    45% {
+        opacity: 1;
+        transform: scale(1.06);
+    }
+}
+
+@keyframes tactile-ai-orbit-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes tactile-ai-led-breathe {
+    0%, 100% {
+        opacity: 0.55;
+    }
+    50% {
+        opacity: 1;
+    }
 }
 
 @keyframes tactile-tick-shine {
@@ -1828,6 +1993,40 @@
         transition: opacity 180ms ease, background-color 140ms ease;
     }
 
+    .tactile-ai-plate {
+        transition: box-shadow 180ms ease, transform 140ms ease;
+    }
+
+    .tactile-ai-core {
+        transition: transform 260ms var(--desk-spring);
+    }
+
+    .tactile-ai-box:hover .tactile-ai-core,
+    .tactile-ai-box:focus-visible .tactile-ai-core {
+        transform: scale(1.05);
+    }
+
+    .tactile-ai-box[data-status='connected'] .tactile-ai-led,
+    .tactile-ai-box[data-status='checking'] .tactile-ai-led {
+        animation: tactile-ai-led-breathe 2400ms ease-in-out infinite;
+    }
+
+    .tactile-ai-box[data-status='connected'] .tactile-ai-matrix[data-busy] i[data-on] {
+        animation: tactile-ai-pixel 2200ms ease-in-out infinite;
+    }
+
+    .tactile-ai-box[data-status='checking'] .tactile-ai-matrix[data-busy] i {
+        animation: tactile-ai-pixel 1200ms ease-in-out infinite;
+    }
+
+    .tactile-ai-box[data-status='connected'] .tactile-ai-orbit-arc {
+        animation: tactile-ai-orbit-spin 16s linear infinite;
+    }
+
+    .tactile-ai-box[data-status='checking'] .tactile-ai-orbit-arc {
+        animation: tactile-ai-orbit-spin 3.2s linear infinite;
+    }
+
     .tactile-di-row {
         transition:
             max-block-size 320ms var(--desk-spring),
@@ -1949,32 +2148,59 @@
 
     .tactile-ai-box {
         flex-direction: row;
-        justify-content: flex-start;
-        padding: 10px 14px;
-        gap: 10px;
+        align-items: stretch;
+        gap: 6px;
         text-align: start;
+    }
+
+    .tactile-ai-bezel {
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 6px;
+        min-inline-size: 48px;
+    }
+
+    .tactile-ai-plate {
+        flex-direction: row;
+        justify-content: flex-start;
+        padding: 7px 12px 7px 9px;
+        gap: 10px;
         min-block-size: 48px;
     }
 
-    .tactile-ai-eyebrow {
-        order: 1;
+    .tactile-ai-glow {
+        top: 50%;
+        left: 6px;
+        right: auto;
+        inline-size: 48px;
+        block-size: 32px;
+        transform: translateY(-50%);
     }
 
-    .tactile-ai-tickbox {
-        order: 0;
-        inline-size: 30px;
-        block-size: 30px;
-        border-radius: 8px;
+    .tactile-ai-core {
+        inline-size: 36px;
+        block-size: 36px;
     }
 
-    .tactile-ai-title {
-        order: 2;
-        margin-block-start: 0;
+    .tactile-ai-lens {
+        inline-size: 28px;
+        block-size: 28px;
     }
 
-    .tactile-ai-sub {
-        order: 3;
-        margin-inline-start: auto;
+    .tactile-ai-matrix {
+        grid-template-columns: repeat(3, 3.5px);
+        grid-auto-rows: 3.5px;
+        gap: 2px;
+    }
+
+    .tactile-ai-meta {
+        flex: 1;
+        flex-direction: row;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
     }
 }
 
