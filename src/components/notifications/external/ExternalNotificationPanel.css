@@ -406,12 +406,17 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 768px), (any-pointer: coarse) {
+@media (max-width: 768px) {
   :is(.ext-notif-btn, .ext-notif-link-btn, .ext-notif-chip, .ext-notif-mode-option, .ext-notif-check-row) {
     min-height: 44px;
     min-width: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) :is(.ext-notif-btn, .ext-notif-link-btn, .ext-notif-chip, .ext-notif-mode-option, .ext-notif-check-row) {
+    min-height: 44px;
+    min-width: 44px;
+  }
 
 /* ── Split Desk Modal Flush Notifications Bar & Tray ──────────────────────── */
 
@@ -1286,11 +1291,15 @@
   color: var(--teacher-ink, #222b26);
 }
 
-@media (max-width: 768px), (any-pointer: coarse) {
+@media (max-width: 768px) {
   .ext-notif-disclosure :is(.ext-notif-bar__toggle, .ext-notif-seg__item, .ext-notif-msg-btn, .ext-notif-sd-check, .zalo-rt-tool-btn, .zalo-pop__seg button, .zalo-pop__dest button, .zalo-pop__close, .zalo-pop__done, .ext-notif-link-btn, .ext-notif-chip) {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .ext-notif-disclosure :is(.ext-notif-bar__toggle, .ext-notif-seg__item, .ext-notif-msg-btn, .ext-notif-sd-check, .zalo-rt-tool-btn, .zalo-pop__seg button, .zalo-pop__dest button, .zalo-pop__close, .zalo-pop__done, .ext-notif-link-btn, .ext-notif-chip) {
+    min-height: 44px;
+  }
 
 @media (prefers-reduced-motion: reduce) {
   .ext-notif-mode-option,
@@ -1683,7 +1692,7 @@
   }
 }
 
-@media (max-width: 768px), (any-pointer: coarse) {
+@media (max-width: 768px) {
   .ext-notif-cs__input,
   .ext-notif-seg-ctrl__opt,
   .ext-notif-switch-row {
@@ -1704,3 +1713,23 @@
     transform: translateX(16px);
   }
 }
+
+:where(:root[data-input-mode='touch']) .ext-notif-cs__input,
+  :where(:root[data-input-mode='touch']) .ext-notif-seg-ctrl__opt,
+  :where(:root[data-input-mode='touch']) .ext-notif-switch-row {
+    min-block-size: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .ext-notif-switch__track {
+    inline-size: 40px;
+    block-size: 24px;
+  }
+
+:where(:root[data-input-mode='touch']) .ext-notif-switch__thumb {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+
+:where(:root[data-input-mode='touch']) .ext-notif-switch__input:checked + .ext-notif-switch__track .ext-notif-switch__thumb {
+    transform: translateX(16px);
+  }

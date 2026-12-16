@@ -587,19 +587,17 @@
     color: var(--teacher-red-ink, #9a3d34);
 }
 
-@media (pointer: coarse) {
-    .filter-pill,
-    .comment-stepper-btn,
-    .comment-edit-btn,
-    .comment-resolve-btn,
-    .comment-restore-btn,
-    .comment-card-chip-btn,
-    .comment-card-menu-btn {
+:where(:root[data-input-mode='touch']) .filter-pill,
+    :where(:root[data-input-mode='touch']) .comment-stepper-btn,
+    :where(:root[data-input-mode='touch']) .comment-edit-btn,
+    :where(:root[data-input-mode='touch']) .comment-resolve-btn,
+    :where(:root[data-input-mode='touch']) .comment-restore-btn,
+    :where(:root[data-input-mode='touch']) .comment-card-chip-btn,
+    :where(:root[data-input-mode='touch']) .comment-card-menu-btn {
         min-height: 44px;
     }
 
-    .comment-stepper-btn,
-    .comment-card-menu-btn {
+:where(:root[data-input-mode='touch']) .comment-stepper-btn,
+    :where(:root[data-input-mode='touch']) .comment-card-menu-btn {
         min-width: 44px;
     }
-}

@@ -297,14 +297,12 @@
     background: var(--teacher-red, #f5e2df);
 }
 
-@media (pointer: coarse) {
-    .correction-popup-input,
-    .correction-popup-apply,
-    .correction-popup-close {
+:where(:root[data-input-mode='touch']) .correction-popup-input,
+    :where(:root[data-input-mode='touch']) .correction-popup-apply,
+    :where(:root[data-input-mode='touch']) .correction-popup-close {
         min-height: 44px;
     }
 
-    .correction-popup-close {
+:where(:root[data-input-mode='touch']) .correction-popup-close {
         min-width: 44px;
     }
-}

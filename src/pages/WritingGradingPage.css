@@ -1595,20 +1595,18 @@
     }
 }
 
-@media (pointer: coarse) {
-    .wgp-back-link,
-    .wgp-primary-btn,
-    .wgp-secondary-btn,
-    .wgp-danger-btn,
-    .wgp-danger-outline-btn,
-    .wgp-task-tab,
-    .wgp-panel-tab,
-    .wgp-void-trigger,
-    .wgp-utility-link,
-    .wgp-readiness-pill {
+:where(:root[data-input-mode='touch']) .wgp-back-link,
+    :where(:root[data-input-mode='touch']) .wgp-primary-btn,
+    :where(:root[data-input-mode='touch']) .wgp-secondary-btn,
+    :where(:root[data-input-mode='touch']) .wgp-danger-btn,
+    :where(:root[data-input-mode='touch']) .wgp-danger-outline-btn,
+    :where(:root[data-input-mode='touch']) .wgp-task-tab,
+    :where(:root[data-input-mode='touch']) .wgp-panel-tab,
+    :where(:root[data-input-mode='touch']) .wgp-void-trigger,
+    :where(:root[data-input-mode='touch']) .wgp-utility-link,
+    :where(:root[data-input-mode='touch']) .wgp-readiness-pill {
         min-block-size: 44px;
     }
-}
 
 @media (prefers-reduced-motion: reduce) {
     .wgp-shell *,

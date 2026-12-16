@@ -149,7 +149,7 @@
 .rv2-review-excerpt { margin: 0; padding: 6px 8px; border-inline-start-width: 2px; border-inline-start-style: solid; border-inline-start-color: var(--hairline-input); background: var(--sheet-subtle); font-size: 11.5px; color: var(--ink-sec); white-space: pre-wrap; }
 .rv2-review-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .rv2-soft-btn,
   .rv2-sb-tab-btn,
   .rv2-sb-tab-ctrl,
@@ -158,3 +158,11 @@
     min-inline-size: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .rv2-soft-btn,
+  :where(:root[data-input-mode='touch']) .rv2-sb-tab-btn,
+  :where(:root[data-input-mode='touch']) .rv2-sb-tab-ctrl,
+  :where(:root[data-input-mode='touch']) .rv2-group-summary-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }

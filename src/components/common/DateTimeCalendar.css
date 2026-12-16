@@ -241,7 +241,7 @@
   background: var(--hw-accent-hover, #345849);
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .hw-dt-trigger,
   .hw-dt-nav-btn,
   .hw-dt-time-input,
@@ -254,3 +254,15 @@
     height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .hw-dt-trigger,
+  :where(:root[data-input-mode='touch']) .hw-dt-nav-btn,
+  :where(:root[data-input-mode='touch']) .hw-dt-time-input,
+  :where(:root[data-input-mode='touch']) .hw-dt-action-btn {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-dt-nav-btn {
+    width: 44px;
+    height: 44px;
+  }

@@ -80,10 +80,16 @@
   }
 }
 
-@media (max-width: 768px), (any-pointer: coarse) {
+@media (max-width: 768px) {
   .hw-edit-modal .hw-sd-opt > summary,
   .hw-edit-modal .ext-notif-bar__toggle,
   .hw-edit-modal .ext-notif-seg__item {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .hw-edit-modal .hw-sd-opt > summary,
+  :where(:root[data-input-mode='touch']) .hw-edit-modal .ext-notif-bar__toggle,
+  :where(:root[data-input-mode='touch']) .hw-edit-modal .ext-notif-seg__item {
+    min-height: 44px;
+  }

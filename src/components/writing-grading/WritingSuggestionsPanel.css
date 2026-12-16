@@ -180,10 +180,8 @@
     }
 }
 
-@media (pointer: coarse) {
-    .wsp-primary-btn,
-    .wsp-secondary-btn,
-    .wsp-ghost-btn {
+:where(:root[data-input-mode='touch']) .wsp-primary-btn,
+    :where(:root[data-input-mode='touch']) .wsp-secondary-btn,
+    :where(:root[data-input-mode='touch']) .wsp-ghost-btn {
         min-height: 44px;
     }
-}

@@ -137,11 +137,9 @@
   --lisv2-matrix-target: 44px;
 }
 
-@media (any-hover: none) and (any-pointer: coarse) {
-  .lisv2-matrix-wrap {
+:where(:root[data-input-mode='touch']) .lisv2-matrix-wrap {
     --lisv2-matrix-target: 44px;
   }
-}
 
 /* =====================================================================
    Task 3: Full Audio Control Bar Parity

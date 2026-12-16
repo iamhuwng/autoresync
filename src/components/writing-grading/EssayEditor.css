@@ -440,9 +440,7 @@
     }
 }
 
-@media (pointer: coarse) {
-    .essay-toolbar-btn,
-    .bubble-btn {
+:where(:root[data-input-mode='touch']) .essay-toolbar-btn,
+    :where(:root[data-input-mode='touch']) .bubble-btn {
         min-height: 44px;
     }
-}

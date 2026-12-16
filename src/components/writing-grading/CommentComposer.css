@@ -317,11 +317,9 @@
     }
 }
 
-@media (pointer: coarse) {
-    .comment-composer-tool,
-    .comment-category-pill,
-    .comment-composer-cancel,
-    .comment-composer-save {
+:where(:root[data-input-mode='touch']) .comment-composer-tool,
+    :where(:root[data-input-mode='touch']) .comment-category-pill,
+    :where(:root[data-input-mode='touch']) .comment-composer-cancel,
+    :where(:root[data-input-mode='touch']) .comment-composer-save {
         min-height: 44px;
     }
-}

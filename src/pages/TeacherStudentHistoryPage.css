@@ -1308,16 +1308,14 @@
     }
 }
 
-@media (pointer: coarse) {
-    .teacher-history-refresh,
-    .teacher-history-button,
-    .teacher-history-pagination button,
-    .teacher-history-row__toggle,
-    .teacher-history-triage-pill,
-    .teacher-history-pill,
-    .teacher-history-segmented button,
-    .teacher-history-link-btn,
-    .teacher-history-prog-ribbon__jump {
+:where(:root[data-input-mode='touch']) .teacher-history-refresh,
+    :where(:root[data-input-mode='touch']) .teacher-history-button,
+    :where(:root[data-input-mode='touch']) .teacher-history-pagination button,
+    :where(:root[data-input-mode='touch']) .teacher-history-row__toggle,
+    :where(:root[data-input-mode='touch']) .teacher-history-triage-pill,
+    :where(:root[data-input-mode='touch']) .teacher-history-pill,
+    :where(:root[data-input-mode='touch']) .teacher-history-segmented button,
+    :where(:root[data-input-mode='touch']) .teacher-history-link-btn,
+    :where(:root[data-input-mode='touch']) .teacher-history-prog-ribbon__jump {
         min-block-size: 44px;
     }
-}

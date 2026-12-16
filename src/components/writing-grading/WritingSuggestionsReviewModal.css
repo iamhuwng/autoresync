@@ -366,8 +366,6 @@
     }
 }
 
-@media (pointer: coarse) {
-    .wsm-chip {
+:where(:root[data-input-mode='touch']) .wsm-chip {
         min-height: 44px;
     }
-}

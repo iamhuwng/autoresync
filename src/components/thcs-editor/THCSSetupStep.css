@@ -337,12 +337,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .thcs-setup-preset {
     min-height: 44px;
     padding: 6px 12px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .thcs-setup-preset {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
 
 @media (max-width: 680px) {
   .thcs-setup {

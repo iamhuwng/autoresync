@@ -126,9 +126,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .rv2-diagram-pin {
     min-block-size: 32px;
     padding: 5px 10px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .rv2-diagram-pin {
+    min-block-size: 32px;
+    padding: 5px 10px;
+  }

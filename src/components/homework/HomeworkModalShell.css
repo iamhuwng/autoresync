@@ -1,4 +1,4 @@
-﻿/* ============================================================================
+/* ============================================================================
  * HomeworkModalShell.css â€” Unified Warm-Matte LisV2 Homework Modal System
  *
  * Layered on NativeDialog (<dialog> opened via showModal()):
@@ -1161,7 +1161,7 @@
 
 /* â”€â”€ Touch & Mobile Responsive (44px floor enforced) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .hw-input,
   .hw-select,
   .hw-textarea,
@@ -1189,6 +1189,33 @@
     justify-content: center;
   }
 }
+
+:where(:root[data-input-mode='touch']) .hw-input,
+  :where(:root[data-input-mode='touch']) .hw-select,
+  :where(:root[data-input-mode='touch']) .hw-textarea,
+  :where(:root[data-input-mode='touch']) .hw-segmented-btn,
+  :where(:root[data-input-mode='touch']) .hw-checkbox-row,
+  :where(:root[data-input-mode='touch']) .hw-radio-option,
+  :where(:root[data-input-mode='touch']) .hw-btn,
+  :where(:root[data-input-mode='touch']) .hw-quick-chip,
+  :where(:root[data-input-mode='touch']) .hw-tag-chip,
+  :where(:root[data-input-mode='touch']) .hw-sd-row,
+  :where(:root[data-input-mode='touch']) .hw-sd-radio,
+  :where(:root[data-input-mode='touch']) .hw-sd-search-input,
+  :where(:root[data-input-mode='touch']) .hw-sd-line-input,
+  :where(:root[data-input-mode='touch']) .hw-sd-line-select,
+  :where(:root[data-input-mode='touch']) .hw-sd-opt > summary {
+    min-height: 44px;
+  }
+
+:where(:root[data-input-mode='touch']) .hw-sd-text-link,
+  :where(:root[data-input-mode='touch']) .hw-sd-muted-action {
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 
 @media (max-width: 768px) {
   .assignment-dialog.hw-shell-modal.hw-modal--md,

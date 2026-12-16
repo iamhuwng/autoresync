@@ -338,7 +338,7 @@
 }
 
 /* Touch accessibility: >= 44px hit targets on coarse pointers and mobile widths */
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-studio-key-pill,
   .lisv2-studio-matrix-radio,
   .lisv2-studio-vstage-pin,
@@ -354,3 +354,16 @@
     min-inline-size: 44px;
   }
 }
+:where(:root[data-input-mode='touch']) .lisv2-studio-key-pill,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-matrix-radio,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-vstage-pin,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-m3-editor .lisv2-studio-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-m3-editor .lisv2-studio-input,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-m3-editor .lisv2-studio-select,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-m3-editor .lisv2-prim-checkbox {
+    min-block-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .lisv2-studio-key-pill,
+  :where(:root[data-input-mode='touch']) .lisv2-studio-matrix-radio {
+    min-inline-size: 44px;
+  }

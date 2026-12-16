@@ -309,10 +309,16 @@
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .admin-shell-nav-btn,
   .admin-shell-health-btn,
   .admin-shell-search-trigger {
     min-block-size: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .admin-shell-nav-btn,
+  :where(:root[data-input-mode='touch']) .admin-shell-health-btn,
+  :where(:root[data-input-mode='touch']) .admin-shell-search-trigger {
+    min-block-size: 44px;
+  }

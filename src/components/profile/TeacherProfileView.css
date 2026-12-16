@@ -843,7 +843,7 @@
 }
 
 /* Touch & Small Viewport Sizing */
-@media (max-width: 699px), (pointer: coarse) {
+@media (max-width: 699px) {
   .teacher-profile-main .teacher-underline-tabs__tab {
     min-block-size: 44px;
   }
@@ -858,6 +858,17 @@
     min-block-size: 44px;
   }
 }
+:where(:root[data-input-mode='touch']) .teacher-profile-main .teacher-underline-tabs__tab {
+    min-block-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .teacher-profile-btn,
+  :where(:root[data-input-mode='touch']) .teacher-profile-btn--compact {
+    min-block-size: 44px;
+  }
+:where(:root[data-input-mode='touch']) .teacher-profile-field input,
+  :where(:root[data-input-mode='touch']) .teacher-profile-field select {
+    min-block-size: 44px;
+  }
 
 @media (max-width: 680px) {
   .teacher-profile-main .teacher-archetype-detail-masthead {

@@ -130,8 +130,6 @@
     outline-offset: 2px;
 }
 
-@media (pointer: coarse) {
-    .teacher-state-block__btn {
+:where(:root[data-input-mode='touch']) .teacher-state-block__btn {
         min-block-size: 44px;
     }
-}

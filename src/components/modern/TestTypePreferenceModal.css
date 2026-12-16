@@ -21,4 +21,5 @@
 .test-type-preference-modal__footer { margin-top: auto; }
 .test-type-preference-modal__breadcrumb { display: inline-flex; align-items: center; gap: 6px; color: var(--teacher-muted, #63685e); font-size: .78rem; font-weight: 600; }
 @media (max-width: 520px) { .test-type-preference-modal__row { grid-template-columns: 32px minmax(0, 1fr); } .test-type-preference-modal__moves { grid-column: 2; } }
-@media (pointer: coarse), (max-width: 680px) { .test-type-preference-modal__field select, .test-type-preference-modal__moves button { min-height: 44px; } }
+@media (max-width: 680px) { .test-type-preference-modal__field select, .test-type-preference-modal__moves button { min-height: 44px; } }
+:where(:root[data-input-mode='touch']) .test-type-preference-modal__field select, :where(:root[data-input-mode='touch']) .test-type-preference-modal__moves button { min-height: 44px; }

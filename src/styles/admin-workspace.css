@@ -729,7 +729,7 @@
 
 /* ── Touch Target Floor (>= 44x44px) ──────────────────────────────────────── */
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
     .admin-workspace-root .admin-chip,
     .admin-workspace-root .admin-underline-tabs__tab,
     .admin-workspace-root .admin-state-block__btn,
@@ -742,6 +742,18 @@
         min-inline-size: 44px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .admin-workspace-root .admin-chip,
+    :where(:root[data-input-mode='touch']) .admin-workspace-root .admin-underline-tabs__tab,
+    :where(:root[data-input-mode='touch']) .admin-workspace-root .admin-state-block__btn,
+    :where(:root[data-input-mode='touch']) .admin-workspace-root .admin-entity-link {
+        min-block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .admin-workspace-root .admin-chip,
+    :where(:root[data-input-mode='touch']) .admin-workspace-root .admin-state-block__btn {
+        min-inline-size: 44px;
+    }
 
 /* ── Reduced Motion ───────────────────────────────────────────────────────── */
 

@@ -127,6 +127,28 @@ test('studentWorkspace.css enforces global prefers-reduced-motion across .studen
   );
 });
 
+test('CSS input-mode policy bans spoofable hover/pointer media queries across src/**/*.css', () => {
+  const cssFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && full.endsWith('.css')) cssFiles.push(full);
+    }
+  };
+  walk(path.join(REPO_ROOT, 'src'));
+  const offenders = cssFiles
+    .filter((file) =>
+      /@media[^{}]*\(\s*(?:any-hover|any-pointer|hover|pointer)\s*:/u.test(fs.readFileSync(file, 'utf8')),
+    )
+    .map((file) => path.relative(REPO_ROOT, file));
+  assert.deepEqual(
+    offenders,
+    [],
+    'Use @media (max-width: ...) and :where(:root[data-input-mode=\'touch\']) / :where(:root:not([data-input-mode=\'touch\'])) driven by useDocumentInputMode instead of spoofable hover/pointer media queries',
+  );
+});
+
 test('every production route in ROUTES maps to a registered FeatureId (including /lobby, zero unregistered)', () => {
   const routesSource = read('src/constants/routes.ts');
   const routesBlock = routesSource.match(/export const ROUTES = \{([\s\S]*?)\} as const;/)?.[1] ?? '';

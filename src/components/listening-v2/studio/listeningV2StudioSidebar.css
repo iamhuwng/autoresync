@@ -763,7 +763,7 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .lisv2-sb-audio-popover :is(input[type='number'], select) {
     font-size: max(1rem, 16px);
   }
@@ -790,3 +790,29 @@
     min-inline-size: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .lisv2-sb-audio-popover :is(input[type='number'], select) {
+    font-size: max(1rem, 16px);
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-sb-play {
+    inline-size: 44px;
+    block-size: 44px;
+    font-size: 12px;
+  }
+
+:where(:root[data-input-mode='touch']) .lisv2-sb-search,
+  :where(:root[data-input-mode='touch']) .lisv2-sb-opt-input,
+  :where(:root[data-input-mode='touch']) .lisv2-sb-opt-select,
+  :where(:root[data-input-mode='touch']) .lisv2-sb-preset-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-audio-opts-close,
+  :where(:root[data-input-mode='touch']) .lisv2-audio-opts-primary-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-audio-opts-danger-btn,
+  :where(:root[data-input-mode='touch']) .lisv2-sb-scrub,
+  :where(:root[data-input-mode='touch']) .lisv2-tr-seek,
+  :where(:root[data-input-mode='touch']) .lisv2-tr-edit-sec,
+  :where(:root[data-input-mode='touch']) .lisv2-tr-edit-speaker,
+  :where(:root[data-input-mode='touch']) .lisv2-tr-edit-text {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }

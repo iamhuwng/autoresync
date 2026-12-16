@@ -1149,46 +1149,44 @@
     }
 }
 
-@media (pointer: coarse) {
-    .tactile-btn,
-    .tactile-link-btn,
-    .tactile-sf-retry {
+:where(:root[data-input-mode='touch']) .tactile-btn,
+    :where(:root[data-input-mode='touch']) .tactile-link-btn,
+    :where(:root[data-input-mode='touch']) .tactile-sf-retry {
         min-block-size: 44px;
     }
 
-    .tactile-icon-btn {
+:where(:root[data-input-mode='touch']) .tactile-icon-btn {
         inline-size: 44px;
         block-size: 44px;
     }
 
-    .tactile-folder {
+:where(:root[data-input-mode='touch']) .tactile-folder {
         block-size: auto;
         display: flex;
         flex-direction: column;
     }
 
-    .tactile-sf-sheets {
+:where(:root[data-input-mode='touch']) .tactile-sf-sheets {
         padding: 10px 10px 12px;
         gap: 6px;
     }
 
-    .tactile-sf-sheet {
+:where(:root[data-input-mode='touch']) .tactile-sf-sheet {
         block-size: auto;
         min-block-size: 44px;
         padding: 8px 12px;
     }
 
-    .tactile-sf-pocket {
+:where(:root[data-input-mode='touch']) .tactile-sf-pocket {
         position: relative;
         block-size: auto;
         min-block-size: 58px;
         margin-block-start: 6px;
     }
 
-    .tactile-folder:hover .tactile-sf-sheet[data-sheet],
-    .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
-    .tactile-folder:hover .tactile-sf-pocket,
-    .tactile-folder:focus-within .tactile-sf-pocket {
+:where(:root[data-input-mode='touch']) .tactile-folder:hover .tactile-sf-sheet[data-sheet],
+    :where(:root[data-input-mode='touch']) .tactile-folder:focus-within .tactile-sf-sheet[data-sheet],
+    :where(:root[data-input-mode='touch']) .tactile-folder:hover .tactile-sf-pocket,
+    :where(:root[data-input-mode='touch']) .tactile-folder:focus-within .tactile-sf-pocket {
         transform: none;
     }
-}

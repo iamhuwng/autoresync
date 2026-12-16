@@ -1232,10 +1232,8 @@
     }
 }
 
-@media (pointer: coarse) {
-    .hw-detail-btn,
-    .hw-detail-more__item,
-    .hw-detail-search {
+:where(:root[data-input-mode='touch']) .hw-detail-btn,
+    :where(:root[data-input-mode='touch']) .hw-detail-more__item,
+    :where(:root[data-input-mode='touch']) .hw-detail-search {
         min-block-size: 44px;
     }
-}

@@ -392,12 +392,10 @@
     }
 }
 
-@media (pointer: coarse) {
-    .trd-btn,
-    .trd-provenance__summary {
+:where(:root[data-input-mode='touch']) .trd-btn,
+    :where(:root[data-input-mode='touch']) .trd-provenance__summary {
         min-block-size: 44px;
     }
-}
 
 /* ─── Print Cleanup ───────────────────────────────────────────────────────── */
 

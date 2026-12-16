@@ -381,9 +381,14 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .rv2-ed-seg-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .rv2-ed-seg-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }

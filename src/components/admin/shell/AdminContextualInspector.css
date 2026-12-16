@@ -237,7 +237,7 @@
     }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
     .admin-inspector-close {
         inline-size: 44px;
         block-size: 44px;
@@ -247,3 +247,12 @@
         min-block-size: 44px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .admin-inspector-close {
+        inline-size: 44px;
+        block-size: 44px;
+    }
+
+:where(:root[data-input-mode='touch']) .admin-inspector-back {
+        min-block-size: 44px;
+    }

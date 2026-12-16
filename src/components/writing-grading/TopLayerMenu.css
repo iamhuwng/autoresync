@@ -91,8 +91,6 @@
     min-width: 0;
 }
 
-@media (pointer: coarse) {
-    .wgp-top-layer-item {
+:where(:root[data-input-mode='touch']) .wgp-top-layer-item {
         min-height: 44px;
     }
-}

@@ -520,7 +520,7 @@
   }
 }
 
-@media (any-hover: none) and (any-pointer: coarse), (max-width: 768px) {
+@media (max-width: 768px) {
   .listening-v2-master-modal button,
   .listening-v2-master-modal input:not([type='checkbox']),
   .listening-v2-master-modal select,
@@ -528,3 +528,10 @@
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .listening-v2-master-modal button,
+  :where(:root[data-input-mode='touch']) .listening-v2-master-modal input:not([type='checkbox']),
+  :where(:root[data-input-mode='touch']) .listening-v2-master-modal select,
+  :where(:root[data-input-mode='touch']) .listening-v2-master-modal__numbering-checkbox {
+    min-height: 44px;
+  }

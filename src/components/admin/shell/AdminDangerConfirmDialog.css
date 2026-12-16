@@ -326,9 +326,14 @@
     border-color: var(--ad-accent-hover);
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
     .admin-danger-dialog__btn,
     .admin-danger-dialog__phrase-input {
         min-block-size: 44px;
     }
 }
+
+:where(:root[data-input-mode='touch']) .admin-danger-dialog__btn,
+    :where(:root[data-input-mode='touch']) .admin-danger-dialog__phrase-input {
+        min-block-size: 44px;
+    }

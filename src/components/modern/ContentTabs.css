@@ -165,5 +165,5 @@
 
 .s-tab { border: 0; background: transparent; font: inherit; cursor: pointer; }
 .s-tab__glass { border-radius: 7px 22px 0 0; }
-@media (pointer: coarse) { .s-tab, .s-tab[aria-selected=true] { height: 44px; } }
+:where(:root[data-input-mode='touch']) .s-tab, :where(:root[data-input-mode='touch']) .s-tab[aria-selected=true] { height: 44px; }
 @media (forced-colors: active) { .s-tab[aria-selected=true]::after { border-color: Highlight; } }

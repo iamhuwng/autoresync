@@ -514,9 +514,14 @@
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px) {
   .hw-filter-link,
   .hw-selectable-row {
     min-height: 44px;
   }
 }
+
+:where(:root[data-input-mode='touch']) .hw-filter-link,
+  :where(:root[data-input-mode='touch']) .hw-selectable-row {
+    min-height: 44px;
+  }

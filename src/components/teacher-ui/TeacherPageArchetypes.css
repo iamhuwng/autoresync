@@ -204,8 +204,6 @@
     font-size: var(--teacher-meta-size);
 }
 
-@media (pointer: coarse) {
-    .teacher-archetype-back-btn {
+:where(:root[data-input-mode='touch']) .teacher-archetype-back-btn {
         min-block-size: 44px;
     }
-}
