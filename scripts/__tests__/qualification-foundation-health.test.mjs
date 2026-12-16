@@ -16,5 +16,5 @@ test('qualification Worker config is isolated from production resources', async 
   assert.match(source, /luyentap-qualification-media/u);
   assert.match(source, /luyentap-qualification-listening-audio/u);
   assert.match(source, /luyentap-pdf-qa-20261021/u);
-  assert.doesNotMatch(source, /kahoot-media|luyentap-listening-audio-private|name": "r2-upload-signer"/u);
+  assert.doesNotMatch(source, /kahoot-media|luyentap-listening-audio-private|name": "r2-upload-signer"|media\.hocthem\.net/u);
 });

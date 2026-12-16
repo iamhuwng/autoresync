@@ -16,6 +16,7 @@ const ALLOWED_CORS_HEADERS = 'Authorization, Content-Type, Content-Length, Idemp
 const tokenUidMap = {
   'valid-owner-a-token': 'owner-a',
   'valid-owner-b-token': 'owner-b',
+  'valid-owner-c-token': 'owner-c',
 };
 const testEnv = () => ({
   R2_BUCKET: env.R2_BUCKET,
@@ -59,8 +60,9 @@ const authorizePath = (params) => {
 };
 
 describe('r2-upload-signer native R2 harness', () => {
-  it('injects the test-only upload grant secret', () => {
+  it('injects the test-only upload grant secret and uses the production custom media domain', () => {
     expect(env.UPLOAD_GRANT_SECRET).toBe('TEST_ONLY_NOT_A_SECRET');
+    expect(env.PUBLIC_URL).toBe('https://media.hocthem.net');
   });
 
   it('provides a usable local rate-limit binding', async () => {
@@ -364,6 +366,7 @@ describe('r2-upload-signer native R2 harness', () => {
     expect(storedObject?.httpMetadata?.contentType).toBe(
       'application/octet-stream',
     );
+    expect(storedObject?.httpMetadata?.cacheControl).toBe('public, max-age=300');
   });
 
   it('canonicalizes a legacy temp hint with verified uid and generated nonce', async () => {
@@ -430,7 +433,9 @@ describe('r2-upload-signer native R2 harness', () => {
       body: JSON.stringify(body),
     });
     expect((await promote('valid-owner-a-token')).status).toBe(404);
-    await env.R2_BUCKET.put(sourceKey, 'fixture image', { httpMetadata: { contentType: 'image/png' } });
+    await env.R2_BUCKET.put(sourceKey, 'fixture image', {
+      httpMetadata: { contentType: 'image/png', cacheControl: 'public, max-age=300' },
+    });
     expect((await promote('invalid-token')).status).toBe(401);
     expect((await promote('valid-owner-b-token')).status).toBe(403);
     expect((await promote('valid-owner-a-token', { sourceKey, destKey: 'images/unrelated.png' })).status).toBe(400);
@@ -443,6 +448,7 @@ describe('r2-upload-signer native R2 harness', () => {
     expect(result).toEqual({ success: true, newKey: destKey, newUrl: `${env.PUBLIC_URL}/${destKey}` });
     const copied = await env.R2_BUCKET.get(destKey);
     expect(copied.httpMetadata.contentType).toBe('image/png');
+    expect(copied.httpMetadata.cacheControl).toBe('public, max-age=31536000, immutable');
     expect(await copied.text()).toBe('fixture image');
     expect(await (await env.R2_BUCKET.get(sourceKey)).text()).toBe('fixture image');
     await env.R2_BUCKET.delete(sourceKey);
@@ -493,8 +499,91 @@ describe('r2-upload-signer native R2 harness', () => {
     expect(moveResponse.status).toBe(200);
     const moveBody = await moveResponse.json();
     expect(moveBody.success).toBe(true);
+    expect(moveBody.newUrl).toBe(`${env.PUBLIC_URL}/${destKey}`);
     expect(await env.R2_BUCKET.get(sourceKey)).toBeNull();
-    expect(await env.R2_BUCKET.get(destKey)).not.toBeNull();
+    const movedObject = await env.R2_BUCKET.get(destKey);
+    expect(movedObject).not.toBeNull();
+    expect(movedObject?.httpMetadata?.contentType).toBe('application/octet-stream');
+    expect(movedObject?.httpMetadata?.cacheControl).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('sets mutability-safe cacheControl for singleton avatars and immutable cacheControl for direct durable uploads', async () => {
+    const uploadDirect = async ({ operationKind, fileName, contentType, bytes }) => {
+      const authRes = await fetchWorker('/upload/authorize', {
+        method: 'POST',
+        headers: {
+          ...bearer('valid-owner-c-token'),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          operationKind,
+          fileName,
+          contentType,
+          sizeBytes: bytes.byteLength,
+        }),
+      });
+      expect(authRes.status).toBe(200);
+      const authBody = await authRes.json();
+      expect(authBody.publicUrl).toBe(`https://media.hocthem.net/${authBody.key}`);
+      const uploadPath = new URL(authBody.uploadUrl);
+      const putRes = await fetchWorker(`${uploadPath.pathname}${uploadPath.search}`, {
+        method: 'PUT',
+        headers: {
+          ...bearer('valid-owner-c-token'),
+          'Content-Type': contentType,
+          'Content-Length': String(bytes.byteLength),
+        },
+        body: bytes,
+      });
+      expect(putRes.status).toBe(200);
+      const putBody = await putRes.json();
+      expect(putBody.url).toBe(`https://media.hocthem.net/${authBody.key}`);
+      return authBody.key;
+    };
+
+    const avatarKey = await uploadDirect({
+      operationKind: 'avatar_permanent',
+      fileName: 'profile.png',
+      contentType: 'image/png',
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(avatarKey).toBe('avatars/owner-c/avatar');
+    const avatarObj = await env.R2_BUCKET.get(avatarKey);
+    expect(avatarObj?.httpMetadata?.contentType).toBe('image/png');
+    expect(avatarObj?.httpMetadata?.cacheControl).toBe('public, max-age=300, must-revalidate');
+
+    // Overwriting the mutable singleton avatar must keep must-revalidate (never immutable).
+    await uploadDirect({
+      operationKind: 'avatar_permanent',
+      fileName: 'profile-v2.webp',
+      contentType: 'image/webp',
+      bytes: new Uint8Array([4, 5, 6, 7]),
+    });
+    const replacedAvatarObj = await env.R2_BUCKET.get(avatarKey);
+    expect(replacedAvatarObj?.httpMetadata?.contentType).toBe('image/webp');
+    expect(replacedAvatarObj?.httpMetadata?.cacheControl).toBe('public, max-age=300, must-revalidate');
+
+    const bookCoverKey = await uploadDirect({
+      operationKind: 'book_cover_permanent',
+      fileName: 'cover.png',
+      contentType: 'image/png',
+      bytes: new Uint8Array([8, 9]),
+    });
+    expect(bookCoverKey).toBe(`book-covers/owner-c/${FIXED_NONCE}-cover.png`);
+    const bookCoverObj = await env.R2_BUCKET.get(bookCoverKey);
+    expect(bookCoverObj?.httpMetadata?.contentType).toBe('image/png');
+    expect(bookCoverObj?.httpMetadata?.cacheControl).toBe('public, max-age=31536000, immutable');
+
+    const announcementKey = await uploadDirect({
+      operationKind: 'announcement_attachment_permanent',
+      fileName: 'flyer.pdf',
+      contentType: 'application/pdf',
+      bytes: new Uint8Array([10, 11, 12]),
+    });
+    expect(announcementKey).toBe(`announcements/owner-c/${FIXED_NONCE}-flyer.pdf`);
+    const announcementObj = await env.R2_BUCKET.get(announcementKey);
+    expect(announcementObj?.httpMetadata?.contentType).toBe('application/pdf');
+    expect(announcementObj?.httpMetadata?.cacheControl).toBe('public, max-age=31536000, immutable');
   });
 
   it('rejects invalid path requests before any R2 access', async () => {
