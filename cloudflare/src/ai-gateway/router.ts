@@ -186,13 +186,6 @@ export function evaluateTerminalError(
     };
   }
 
-  if (lastUpstreamOutcome === 'truncated') {
-    return {
-      status: 422,
-      body: { error: 'truncated', meta: { attempts } },
-    };
-  }
-
   if (lastUpstreamOutcome === 'timeout') {
     return {
       status: 504,
@@ -406,18 +399,6 @@ export async function routeAiTask<TInput = unknown>(
         if (result.finish === 'truncated') {
           attempts.push({ model: model.id, outcome: 'truncated' });
           lastUpstreamOutcome = 'truncated';
-          // If this model's output budget was clamped below requestedOutputTokens (e.g. Groq 6k TPM)
-          // and a subsequent candidate offers strictly higher output headroom, fall back to it.
-          const hasHigherHeadroomAhead = maxOutputTokens < task.requestedOutputTokens
-            && fittingModels
-              .slice(modelIdx + 1)
-              .some((candidate) => (
-                !configErroredProviders.has(candidate.provider)
-                && computeOutputTokenLimit(candidate, task, estimatedInputTokens) > maxOutputTokens
-              ));
-          if (hasHigherHeadroomAhead) {
-            break;
-          }
           return {
             status: 422,
             body: {
