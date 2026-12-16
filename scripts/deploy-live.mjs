@@ -436,8 +436,12 @@ export async function assertProductionBundle(cwd = repoRoot) {
     fail(`built file ${path.relative(cwd, mapFiles[0])} is a source map; source maps must be removed before publishing.`);
   }
   for (const file of files) {
-    const marker = findForbiddenBundleMarker(await readFile(file, 'utf8'));
+    const content = await readFile(file, 'utf8');
+    const marker = findForbiddenBundleMarker(content);
     if (marker) fail(`built file ${path.relative(cwd, file)} contains local marker ${marker}.`);
+    if (/\.(?:js|mjs)$/iu.test(file) && /\bimport\.meta\.env\b/u.test(content)) {
+      fail(`built file ${path.relative(cwd, file)} contains unreplaced import.meta.env; access import.meta.env properties directly without aliasing import.meta.`);
+    }
   }
 }
 

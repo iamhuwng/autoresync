@@ -1034,6 +1034,21 @@ test('assertProductionBundle rejects any .map file inside dist/ and passes once 
   await assert.doesNotReject(() => assertProductionBundle(tempDir));
 });
 
+test('assertProductionBundle rejects unreplaced import.meta.env in built JS bundles', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-prod-bundle-env-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const assetsDir = path.join(tempDir, 'dist', 'assets');
+  await mkdir(assetsDir, { recursive: true });
+  await writeFile(path.join(tempDir, 'dist', 'index.html'), '<!doctype html><html><body>ok</body></html>');
+  const jsPath = path.join(assetsDir, 'index-abc.js');
+  await writeFile(jsPath, 'export const env = import.meta.env ?? {};\n');
+
+  await assert.rejects(() => assertProductionBundle(tempDir), /unreplaced import\.meta\.env/u);
+
+  await writeFile(jsPath, 'export const env = { MODE: "production" };\n');
+  await assert.doesNotReject(() => assertProductionBundle(tempDir));
+});
+
 test('buildProductionBundle fails non-vacuously when build emits zero .map files', async t => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-prod-no-maps-'));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
