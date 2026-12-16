@@ -85,8 +85,8 @@ Living operational boundary for LuyenTap observability, PII redaction, retention
 ## 8. Compliance & External Registry Sign-Offs
 
 - **Vietnam Decree 13/2023/ND-CP (Articles 20 & 25 — Minor & Cross-Border Data):**
-  - *Sentry (prefer EU region + DPA):* **PENDING** — Production Sentry (`temp-a1437`) stays disabled until `iamhuwng` signs off this gate in Phase 0B (local `preview:spare` testing with dev/synthetic accounts is permitted beforehand).
-  - *Google / Firebase Analytics (Google Cloud DPA):* **PENDING** — gates Phase 2B GA4 enablement.
+  - *Sentry (EU or US region + Sentry DPA, `sendDefaultPii: false`, server IP scrubbing ON, Session Replay `0%`):* **SIGNED OFF (`2026-12-16`, owner `iamhuwng`)** — Production Sentry (`temp-a1437`) enablement is approved once `VITE_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN` are configured in GitHub Actions.
+  - *Google / Firebase Analytics (Google Cloud DPA):* **PENDING** — gates Phase 2B GA4 enablement (remains parked under `#466`).
 - **Historical R2 Backup Archives (`/reports` & pre-scrub `/audit_logs`):** Temporary lifecycle rule `expire-diagnostic-reports-after-one-day` active on `kahoot-media` prefix `diagnostic-reports/` (added 2026-12-16; verify 0 objects and remove rule after 24h). Production RTDB purge & historical `audit_logs/*/details/email` scrub verified via GitHub Actions run `49708738104` (`0` `/reports/events`, `0` expired `/reports/errors`, `0` remaining emails).
 - **GCP Synthetic Uptime Check Registry (Phase 1 / Phase 3A):** Record actual GCP-generated `check_id` values here upon creation (`Check 1a`, `Check 1b`, `Check 2`, `Check 3`) for the `"LuyenTap Synthetic Heartbeat Missing"` (`conditionAbsent`) alert policy.
   - *Billing gate observed 2026-12-16:* `gcloud monitoring uptime create` on `temp-a1437` (`171016256749`) returned `Project 171016256749 is not billable: This API method requires billing to be enabled`. Link a billing account on `temp-a1437` (with budget alerts at `$15 / $30 / $45`) to provision Checks 1a/1b/2/3 via GCP Cloud Monitoring, or run the `$0/mo` GitHub Actions synthetic fallback.

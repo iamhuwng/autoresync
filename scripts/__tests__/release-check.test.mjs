@@ -772,14 +772,20 @@ test('spare configs do not trigger production Hosting probes', () => {
   assert.deepEqual(hostingImpactPaths('.', { files, dirty: false }), []);
 });
 
-test('provider checks exempt only gateway internals, exact compatibility paths and unit tests', async () => {
+test('provider checks exempt only gateway internals and unit tests after legacy client retirement', async () => {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'gateway-callers-'));
   try {
-    const allowed = ['cloudflare/src/ai-gateway/adapters.ts',
+    const allowed = [
+      'cloudflare/src/ai-gateway/adapters.ts',
+      'src/foo.test.ts', 'src/foo.spec.tsx', 'cloudflare/src/foo.spec.js', 'src/foo.test.jsx',
+    ];
+    const blocked = [
+      'cloudflare/src/ai-gateway-copy/adapters.ts',
       ...['browser-provider-clients', 'gemini.provider', 'groq.provider', 'gemini-key-rotation.service', 'router.service']
         .map(name => 'src/services/ai/' + name + '.ts'),
-      'src/foo.test.ts', 'src/foo.spec.tsx', 'cloudflare/src/foo.spec.js', 'src/foo.test.jsx'];
-    const blocked = ['cloudflare/src/ai-gateway-copy/adapters.ts', 'src/services/ai/router.service.tsx', 'src/services/newCaller.ts'];
+      'src/services/ai/router.service.tsx',
+      'src/services/newCaller.ts',
+    ].sort();
     for (const file of [...allowed, ...blocked]) {
       await mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
       await writeFile(path.join(cwd, file), "import { client } from './browser-provider-clients';");

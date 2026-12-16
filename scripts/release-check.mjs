@@ -85,20 +85,10 @@ export function gatewayTaskRequirements(files) {
   return [...required].sort();
 }
 
-// Remove these compatibility modules when AI Gateway gates 6 and 7 close.
-const legacyProviderModules = new Set([
-  'src/services/ai/browser-provider-clients.ts',
-  'src/services/ai/gemini.provider.ts',
-  'src/services/ai/groq.provider.ts',
-  'src/services/ai/gemini-key-rotation.service.ts',
-  'src/services/ai/router.service.ts',
-]);
-
 export async function directProviderImportFiles(cwd, files) {
   const results = await Promise.all(files
     .filter(file => /^(?:src|cloudflare\/src)\//u.test(file)
       && !file.startsWith('cloudflare/src/ai-gateway/')
-      && !legacyProviderModules.has(file)
       && !/\.(?:test|spec)\.[jt]sx?$/u.test(file))
     .map(async file => {
       try {
