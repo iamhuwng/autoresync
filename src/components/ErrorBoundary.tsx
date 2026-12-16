@@ -1,5 +1,4 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { reportingService } from '../services/reportingService';
 
 interface Props {
   children: ReactNode;
@@ -41,19 +40,13 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('ErrorBoundary caught error:', error, errorInfo);
-    
+
     this.setState({ errorInfo });
-    
+
     // Call custom error handler if provided
     if (this.props.onError) {
       this.props.onError(error, errorInfo);
     }
-    
-    // Report to production observability system (PRD-0037)
-    reportingService.reportError(error, {
-      componentStack: errorInfo.componentStack,
-      isBoundary: true,
-    });
   }
 
   handleReset = () => {

@@ -13,7 +13,13 @@ const mockNavigateTo = vi.fn();
 const mockLogout = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
+const mockToastInfo = vi.fn();
 const mockSet = vi.fn();
+const mockGet = vi.fn();
+const mockGetRecentAuditLogs = vi.fn();
+const mockLogAuditEvent = vi.fn();
+const mockApplyReindexPlan = vi.fn();
+const mockGetAiGatewayHealth = vi.fn();
 
 type SnapshotCallback = (snapshot: { val: () => unknown }) => void;
 type ErrorCallback = (error: Error) => void;
@@ -32,13 +38,13 @@ function resolveRefPath(refOrQuery: unknown): string {
 }
 
 vi.mock('firebase/database', () => ({
-  ref: (_db: unknown, path: string) => ({ path }),
+  ref: (_db: unknown, path?: string) => ({ path: path ?? '' }),
   query: (targetRef: { path: string }) => ({ path: targetRef.path }),
   limitToLast: (count: number) => ({ limitToLast: count }),
   onValue: (
     targetRef: { path: string },
     onData: SnapshotCallback,
-    onError?: ErrorCallback
+    onError?: ErrorCallback,
   ) => {
     const path = resolveRefPath(targetRef);
     const error = rtdbErrors.get(path);
@@ -50,16 +56,40 @@ vi.mock('firebase/database', () => ({
     }
     return vi.fn();
   },
+  get: (targetRef: { path: string }) => mockGet(resolveRefPath(targetRef)),
   set: (targetRef: { path: string }, value: unknown) =>
     mockSet(resolveRefPath(targetRef), value),
+  update: vi.fn(),
 }));
 
 vi.mock('../services/firebase', () => ({
   database: {},
 }));
 
+vi.mock('../services/auditService', () => ({
+  getRecentAuditLogs: (...args: unknown[]) => mockGetRecentAuditLogs(...args),
+  logAuditEvent: (...args: unknown[]) => mockLogAuditEvent(...args),
+}));
+
+vi.mock('../services/resultVisibilityReindex.service', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>(
+    '../services/resultVisibilityReindex.service',
+  );
+  return {
+    ...actual,
+    applyTeacherResultReindexPlan: (...args: unknown[]) => mockApplyReindexPlan(...args),
+  };
+});
+
+vi.mock('../services/ai-port', () => ({
+  aiPort: {
+    getAiGatewayHealth: (...args: unknown[]) => mockGetAiGatewayHealth(...args),
+  },
+}));
+
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
+    user: { uid: 'admin_uid_123456', getIdToken: vi.fn().mockResolvedValue('token') },
     profile: { role: 'super_admin' },
     logout: mockLogout,
   }),
@@ -79,13 +109,15 @@ vi.mock('../components/navigation', () => ({
 
 vi.mock('../components/modern', async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
-    '../components/modern'
+    '../components/modern',
   );
   return {
     ...actual,
     toast: {
       success: (...args: unknown[]) => mockToastSuccess(...args),
       error: (...args: unknown[]) => mockToastError(...args),
+      info: (...args: unknown[]) => mockToastInfo(...args),
+      warning: vi.fn(),
     },
   };
 });
@@ -231,9 +263,32 @@ describe('formatVietnamTimestamp', () => {
 describe('AdminReportsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    if (!Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = vi.fn();
+    }
+    if (typeof HTMLDialogElement !== 'undefined') {
+      if (!HTMLDialogElement.prototype.showModal) {
+        HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+          this.setAttribute('open', '');
+        };
+      }
+      if (!HTMLDialogElement.prototype.close) {
+        HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+          this.removeAttribute('open');
+        };
+      }
+    }
     rtdbValues.clear();
     rtdbErrors.clear();
     mockSet.mockResolvedValue(undefined);
+    mockGet.mockResolvedValue({ exists: () => false, val: () => null });
+    mockGetRecentAuditLogs.mockResolvedValue([]);
+    mockApplyReindexPlan.mockImplementation(async (plan) => plan);
+    mockGetAiGatewayHealth.mockResolvedValue({
+      keys: { gemini: { active: 2, total: 2 }, groq: { active: 1, total: 1 } },
+      switches: {},
+      pools: [],
+    });
   });
 
   it('defaults unset /reports/config/mode to errors-only and shows neutral No telemetry when synthetic checks are missing', () => {
@@ -252,11 +307,11 @@ describe('AdminReportsPage', () => {
     const { unmount } = render(<AdminReportsPage />);
 
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent(
-      'Reporting unavailable'
+      'Reporting unavailable',
     );
     expect(screen.getByTestId('pipeline-status-badge')).toHaveAttribute(
       'data-state',
-      'reporting_unavailable'
+      'reporting_unavailable',
     );
     unmount();
 
@@ -266,10 +321,10 @@ describe('AdminReportsPage', () => {
 
     render(<AdminReportsPage />);
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent(
-      'Reporting unavailable'
+      'Reporting unavailable',
     );
     expect(screen.getByTestId('pipeline-read-error')).toHaveTextContent(
-      'permission_denied'
+      'permission_denied',
     );
   });
 
@@ -287,10 +342,10 @@ describe('AdminReportsPage', () => {
     expect(badge).toHaveTextContent('Degraded');
     expect(badge).toHaveAttribute('data-state', 'degraded');
     expect(screen.getByTestId('synthetic-check2-status')).toHaveTextContent(
-      'check2: Passing'
+      'check2: Passing',
     );
     expect(screen.getByTestId('synthetic-check3-status')).toHaveTextContent(
-      'check3: failing'
+      'check3: failing',
     );
   });
 
@@ -322,11 +377,11 @@ describe('AdminReportsPage', () => {
     expect(screen.getByText('Session bridge crashed')).toBeInTheDocument();
     expect(screen.queryByText('Sensitive PII Name')).not.toBeInTheDocument();
     expect(
-      screen.queryByText('https://r2.example.com/secret-bundle.json')
+      screen.queryByText('https://r2.example.com/secret-bundle.json'),
     ).not.toBeInTheDocument();
   });
 
-  it('renders Healthy when mode is active, checks are fresh and passing, and 0 interim errors, and updates kill-switch mode', async () => {
+  it('gates kill-switch Off behind Tier-2 DISABLE REPORTING confirmation before writing to RTDB', async () => {
     const now = Date.now();
     rtdbValues.set('/reports/config/mode', 'errors-only');
     rtdbValues.set('/reports/synthetic_status', {
@@ -342,12 +397,32 @@ describe('AdminReportsPage', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Off' }));
 
+    // Must not write before confirmation phrase is entered
+    expect(mockSet).not.toHaveBeenCalled();
+
+    const confirmBtn = screen.getByRole('button', { name: 'Disable reporting' });
+    expect(confirmBtn).toBeDisabled();
+
+    const phraseInput = screen.getByPlaceholderText('DISABLE REPORTING');
+    fireEvent.change(phraseInput, { target: { value: 'DISABLE REPORTING' } });
+    expect(confirmBtn).not.toBeDisabled();
+
+    fireEvent.click(confirmBtn);
+
     await waitFor(() => {
       expect(mockSet).toHaveBeenCalledWith('/reports/config/mode', 'off');
+      expect(mockLogAuditEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'UPDATE',
+          target: 'reporting_mode',
+          targetId: '/reports/config/mode',
+        }),
+        expect.anything(),
+      );
       expect(mockToastSuccess).toHaveBeenCalledWith('Reporting mode set to Off.');
     });
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent(
-      'Reporting unavailable'
+      'Reporting unavailable',
     );
   });
 
@@ -383,28 +458,134 @@ describe('AdminReportsPage', () => {
 
     render(<AdminReportsPage />);
 
+    // External console links live on Observability tab
+    for (const label of ['Sentry Issues', 'Cloudflare Workers Logs', 'GCP Cloud Monitoring']) {
+      const link = screen.getByRole('link', { name: label });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+
+    // Switch to Data Integrity tab for unresolved diagnostics and Reading V2 monitor
+    fireEvent.click(screen.getByRole('tab', { name: /Data Integrity/i }));
+
     const unresolvedSection = screen.getByTestId('unresolved-result-diagnostics');
     expect(within(unresolvedSection).getByText('res_42')).toBeInTheDocument();
     expect(within(unresolvedSection).getByText('missing_teacher_owner')).toBeInTheDocument();
     expect(
-      within(unresolvedSection).getByText('2026-12-16 09:00:00 ICT')
+      within(unresolvedSection).getByText('2026-12-16 09:00:00 ICT'),
     ).toBeInTheDocument();
     expect(
-      within(unresolvedSection).getByText('2026-12-16 10:15:00 ICT')
+      within(unresolvedSection).getByText('2026-12-16 10:15:00 ICT'),
     ).toBeInTheDocument();
 
     const auditSection = screen.getByTestId('reading-v2-audit-monitor');
     expect(within(auditSection).getByText('publish_passage')).toBeInTheDocument();
     expect(within(auditSection).getByText('passage:p_12')).toBeInTheDocument();
     expect(
-      within(auditSection).getByText('2026-12-16 09:00:00 ICT')
+      within(auditSection).getByText('2026-12-16 09:00:00 ICT'),
     ).toBeInTheDocument();
+  });
 
-    for (const label of ['Sentry Issues', 'Cloudflare Workers Logs', 'GCP Cloud Monitoring']) {
-      const link = screen.getByRole('link', { name: label });
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    }
+  it('previews and applies ownership reindex from the Data Integrity tab with confirmation and audit logging', async () => {
+    mockGet.mockImplementation(async (path: string) => {
+      if (path === 'test_results') {
+        return {
+          exists: () => true,
+          val: () => ({
+            res_100: {
+              resultId: 'res_100',
+              sessionCode: 'S1',
+              studentId: 'stu_1',
+              studentName: 'Student One',
+              percentage: 90,
+              bandScore: 7.5,
+              submittedAt: Date.now(),
+              isGuest: false,
+              teacherId: 'tch_1',
+              testTitle: 'Unit 1',
+              testSkill: 'reading',
+              visibility: {
+                ownershipResolved: true,
+                visibilityOwnerTeacherId: 'tch_1',
+                contextType: 'homework',
+              },
+            },
+          }),
+        };
+      }
+      return { exists: () => false, val: () => null };
+    });
+
+    render(<AdminReportsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /Data Integrity/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview & Reindex Ownership/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Apply ownership reindex plan')).toBeInTheDocument();
+    });
+
+    expect(mockApplyReindexPlan).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Apply 1 updates/i }));
+
+    await waitFor(() => {
+      expect(mockApplyReindexPlan).toHaveBeenCalledTimes(1);
+      expect(mockLogAuditEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'UPDATE',
+          target: 'result_visibility_reindex',
+          targetId: 'teacher_result_keys',
+        }),
+        expect.anything(),
+      );
+      expect(mockToastSuccess).toHaveBeenCalledWith(
+        expect.stringContaining('Ownership reindex applied: 1 rebuilt'),
+      );
+    });
+  });
+
+  it('loads and filters Audit Trail entries and opens the contextual inspector on row click', async () => {
+    mockGetRecentAuditLogs.mockResolvedValue([
+      {
+        id: 'audit_evt_1',
+        action: 'ROLE_CHANGE',
+        userId: 'admin_1',
+        userRole: 'super_admin',
+        target: 'user',
+        targetId: 'usr_9',
+        timestamp: '2026-12-16T02:00:00.000Z',
+        details: { oldRole: 'student', newRole: 'teacher' },
+      },
+      {
+        id: 'audit_evt_2',
+        action: 'UPDATE',
+        userId: 'admin_1',
+        userRole: 'super_admin',
+        target: 'reporting_mode',
+        targetId: '/reports/config/mode',
+        timestamp: '2026-12-16T03:00:00.000Z',
+        details: { nextMode: 'full' },
+      },
+    ]);
+
+    render(<AdminReportsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /Audit Trail/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('user:usr_9')).toBeInTheDocument();
+      expect(screen.getByText('reporting_mode:/reports/config/mode')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Search target, actor, or action/i), {
+      target: { value: 'usr_9' },
+    });
+    expect(screen.getByText('user:usr_9')).toBeInTheDocument();
+    expect(screen.queryByText('reporting_mode:/reports/config/mode')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('user:usr_9'));
+    expect(screen.getByText('Audit Event: ROLE_CHANGE')).toBeInTheDocument();
+    expect(screen.getByText(/"newRole": "teacher"/)).toBeInTheDocument();
   });
 
   it('re-evaluates synthetic freshness on the 60s clock tick so Healthy transitions to No telemetry when heartbeats stop', () => {

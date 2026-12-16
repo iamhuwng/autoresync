@@ -2,7 +2,7 @@ import { getAuth } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { firestore as db } from './firebase';
 import { notificationWorkerOrigin } from './notificationCommandClient';
-import { reportingService } from './reportingService';
+import { telemetryAdapter } from './telemetryAdapter';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import type { NotificationDeliveryResult } from './notificationProducerClient';
 
@@ -21,7 +21,7 @@ export async function notifyHomeworkCommitted(kind: HomeworkNotice, eventId: str
     const failure = (code: string, status: 'failed' | 'unknown' = started ? 'unknown' : 'failed'): NotificationDeliveryResult => {
         const outcome = { status, delivered: 0, failed: started && status === 'failed' ? 1 : 0,
             unknown: started && status === 'unknown' ? 1 : 0, unattempted: started ? 0 : 1, code };
-        try { reportingService.reportNotificationFailure({
+        try { telemetryAdapter.recordNotificationFailure({
             eventId: `ordinary_${kind.replaceAll('-', '_')}_${eventId}`, feature: FEATURE_IDS.homework,
             action: 'notification_delivery_failed', route: 'firestore-do', ...outcome,
             occurredAt: 0, attemptedAt: Date.now(), recipientCount: 1,

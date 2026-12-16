@@ -38,8 +38,8 @@ const teacherSchedule = (environment, name, configFile, origin) => ({
 
 export const WORKER_REGISTRY = Object.freeze({
   'luyentap-book-pdf-prod': production('cloudflare', 'wrangler.book-pdf.jsonc', 'cloudflare-wrangler',
-    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/book-source-oci-s3-source-provider.test.ts', 'test/book-assembly-publication-repository.test.ts', 'test/student-book-homework-summary.test.ts', 'test/spare-cors-policy.test.ts'],
-    { url: 'https://luyentap-book-pdf-prod.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
+    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/book-source-oci-s3-source-provider.test.ts', 'test/book-assembly-publication-repository.test.ts', 'test/student-book-homework-summary.test.ts', 'test/spare-cors-policy.test.ts', 'test/structured-logger-and-cors.test.ts'],
+    { url: 'https://luyentap-book-pdf-prod.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' }, expectedStatuses: [204], expectedAllowHeaders: ['x-request-id'] }),
   'luyentap-external-notifications': production('cloudflare', 'wrangler.external-notifications.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.external-notifications.config.mjs'],
     { url: 'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
@@ -48,22 +48,22 @@ export const WORKER_REGISTRY = Object.freeze({
   'luyentap-teacher-schedule': teacherSchedule('production', 'luyentap-teacher-schedule', 'wrangler.teacher-schedule.jsonc', 'https://kahut1.web.app'),
   'luyentap-teacher-schedule-spare': teacherSchedule('spare', 'luyentap-teacher-schedule-spare', 'wrangler.teacher-schedule-spare.jsonc', 'http://localhost:5173'),
   'r2-upload-signer': production('cloudflare', 'wrangler.jsonc', 'cloudflare-wrangler',
-    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', '__tests__/hardened-negative-contract.test.js', '__tests__/integrated-authority.test.js', '__tests__/firebase-verification.test.js', '__tests__/grant-authority.test.js', '__tests__/path-authority.test.js', '__tests__/replay-ledger.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts'],
-    { url: 'https://r2-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
+    ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', '__tests__/hardened-negative-contract.test.js', '__tests__/integrated-authority.test.js', '__tests__/firebase-verification.test.js', '__tests__/grant-authority.test.js', '__tests__/path-authority.test.js', '__tests__/replay-ledger.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts', 'test/structured-logger-and-cors.test.ts'],
+    { url: 'https://r2-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' }, expectedStatuses: [204], expectedAllowHeaders: ['x-request-id'] }),
   'r2-backup-worker': production('r2-backup-worker', 'wrangler.toml', 'r2-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'r2-vitest', 'run', '--passWithNoTests=false'],
-    { url: 'https://r2-backup-worker.iamhuwng.workers.dev/api/backup/health', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app' }, expectedStatuses: [204] }),
+    { url: 'https://r2-backup-worker.iamhuwng.workers.dev/api/backup/health', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' }, expectedStatuses: [204], expectedAllowHeaders: ['x-request-id'] }),
   'luyentap-notification-command': production('cloudflare', 'wrangler.notifications.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.notifications.config.mjs'],
-    { url: 'https://luyentap-notification-command.iamhuwng.workers.dev/session-notifications/action', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
+    { url: 'https://luyentap-notification-command.iamhuwng.workers.dev/session-notifications/action', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' }, expectedStatuses: [204], expectedAllowHeaders: ['x-request-id'] }),
   'thcs-gemma': production('cloudflare', 'wrangler.thcs-gemma.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.thcs-gemma.config.mjs'],
     { url: 'https://thcs-gemma.iamhuwng.workers.dev/ai/health', method: 'OPTIONS', headers: { Origin: 'https://kahut1.web.app', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' }, expectedStatuses: [204] }),
   'luyentap-notification-firestore-qa': Object.freeze({ environment: 'production', deployable: false,
     reason: 'luyentap-notification-firestore-qa is an external-DO public-entry proxy whose live module does not match cloudflare/wrangler.notification-firestore-bridge.jsonc or notification-command-public.js; refusing generic deploy to prevent overwriting production.' }),
   'luyentap-qualification-upload-signer': Object.freeze({ environment: 'spare', deployable: true, packageDir: 'cloudflare', configFile: 'wrangler.qualification.jsonc', wranglerTool: 'cloudflare-wrangler',
-    testArgs: ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', '__tests__/hardened-negative-contract.test.js', '__tests__/integrated-authority.test.js', '__tests__/firebase-verification.test.js', '__tests__/grant-authority.test.js', '__tests__/path-authority.test.js', '__tests__/replay-ledger.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts'],
-    smokeProbe: { url: 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] } }),
+    testArgs: ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', '__tests__/upload-worker-harness.test.js', '__tests__/hardened-negative-contract.test.js', '__tests__/integrated-authority.test.js', '__tests__/firebase-verification.test.js', '__tests__/grant-authority.test.js', '__tests__/path-authority.test.js', '__tests__/replay-ledger.test.js', 'test/student-auth-worker.test.ts', 'test/spare-cors-policy.test.ts', 'test/external-audio.test.ts', 'test/structured-logger-and-cors.test.ts'],
+    smokeProbe: { url: 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev/', method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' }, expectedStatuses: [204], expectedAllowHeaders: ['x-request-id'] } }),
 });
 
 function commandError(error, command, args) {
@@ -329,7 +329,26 @@ export async function runWorkerSmokeProbe(probe, fetchImpl = fetch) {
     catch (error) { throw new Error(`Worker smoke probe request failed: ${error.message}`); }
     if (response.redirected || (response.status >= 300 && response.status < 400)) throw new Error(`Worker smoke probe redirected (${response.status})`);
     if (!probe.expectedStatuses.includes(response.status)) throw new Error(`Worker smoke probe returned HTTP ${response.status}, expected ${probe.expectedStatuses.join(', ')}`);
-    return { url: probe.url, method: probe.method || 'GET', status: response.status };
+    const result = { url: probe.url, method: probe.method || 'GET', status: response.status };
+    if (Array.isArray(probe.expectedAllowHeaders) && probe.expectedAllowHeaders.length > 0) {
+      const rawAllowHeaders = typeof response.headers?.get === 'function'
+        ? response.headers.get('access-control-allow-headers') ?? ''
+        : '';
+      const allowHeaders = new Set(
+        rawAllowHeaders
+          .split(',')
+          .map(header => header.trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const missing = probe.expectedAllowHeaders
+        .map(header => String(header).trim().toLowerCase())
+        .filter(header => header && !allowHeaders.has(header));
+      if (missing.length > 0) {
+        throw new Error(`Worker smoke probe missing Access-Control-Allow-Headers: ${missing.join(', ')}`);
+      }
+      result.allowHeaders = [...allowHeaders].sort();
+    }
+    return result;
   } finally { clearTimeout(timer); }
 }
 

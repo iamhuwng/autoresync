@@ -5,7 +5,11 @@ import { isRestoreInProgress } from './restoreGuard';
 import { notifyCourseAnnouncementCommitted } from './courseAnnouncementActionClient';
 import { postOrdinaryNotificationEvent } from './ordinaryNotificationEventsClient';
 import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as ID, UUID_PATTERN as UUID } from './notificationTemplates';
-import { reportingService } from './reportingService';
+import {
+    createTelemetryRequestId,
+    telemetryAdapter,
+    withCorrelatedRequestHeaders,
+} from './telemetryAdapter';
 import { getAuth } from 'firebase/auth';
 import type { NotificationType } from '../types/notification.types';
 import {
@@ -93,7 +97,7 @@ function notifyBoundedEvent(event: BoundedEvent): Promise<NotificationDeliveryRe
     let timer: ReturnType<typeof setTimeout>;
     const report = (result: NotificationDeliveryResult): NotificationDeliveryResult => {
         if (result.status === 'failed' || result.status === 'unknown') {
-            try { reportingService.reportNotificationFailure({
+            try { telemetryAdapter.recordNotificationFailure({
                 eventId, feature: assignment || courseType ? FEATURE_IDS.adminPanel : FEATURE_IDS.results,
                 action: assignment ? 'approveStudentRequest' : courseType ? (event.decision === 'approved' ? 'approveCourseType' : 'rejectCourseType') : completed ? 'notification_delivery_failed' : feedback ? 'saveFeedback' : 'markAsReviewed', route: 'firestore-do', status: result.status,
                 code: result.code || result.status, occurredAt: assignment || courseType ? event.occurredAt : 0, attemptedAt: Date.now(),
@@ -375,7 +379,7 @@ function notifyHomeworkEvent(event: HomeworkEvent): Promise<NotificationDelivery
         }, 15000); }),
     ]).then(result => {
         if (result.status === 'failed' || result.status === 'unknown') {
-            try { reportingService.reportNotificationFailure({ eventId: id, feature: FEATURE_IDS.homework,
+            try { telemetryAdapter.recordNotificationFailure({ eventId: id, feature: FEATURE_IDS.homework,
                 action: 'notification_delivery_failed', route: 'firestore-do', ...result,
                 status: result.status as 'failed' | 'unknown',
                 code: result.code || result.status,
@@ -422,7 +426,7 @@ async function notifyOtherEvent(event: Exclude<CommittedDomainEvent, BoundedEven
     if (result.status === 'failed' || result.status === 'unknown') {
         const classEvent = event.eventKind === 'class-membership';
         const announcement = event.eventKind === 'course-announcement-posted';
-        try { reportingService.reportNotificationFailure({
+        try { telemetryAdapter.recordNotificationFailure({
             eventId: classEvent ? `ordinary_class_${event.action}_${event.classId}_${event.studentId}_${event.occurredAt}`
                 : announcement ? `ordinary_course_announcement_${event.announcementId}`
                     : `ordinary_course_request_${event.decision}_${event.requestId}_${event.occurredAt}`,
@@ -461,14 +465,28 @@ const defaultGetIdToken = async (forceRefresh = false): Promise<string> => {
     return user ? user.getIdToken(forceRefresh) : '';
 };
 
-const createClient = (options: TrustedProducerClientOptions) => {
+const createClient = (options: TrustedProducerClientOptions, requestId?: string) => {
     const workerOrigin = options.workerOrigin?.trim()
         || import.meta.env.VITE_NOTIFICATION_COMMAND_WORKER_URL?.trim();
     if (!workerOrigin) return null;
+    const baseFetch = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+    const correlatedFetch: typeof fetch = (input, init) => {
+        const targetUrl = typeof input === 'string'
+            ? input
+            : input instanceof URL
+                ? input.toString()
+                : input.url;
+        const headers = withCorrelatedRequestHeaders(
+            targetUrl,
+            init?.headers,
+            requestId ?? createTelemetryRequestId('notif'),
+        );
+        return baseFetch(input, { ...init, headers });
+    };
     return createNotificationCommandClient({
         workerOrigin,
         getIdToken: options.getIdToken ?? defaultGetIdToken,
-        fetchImpl: options.fetchImpl,
+        fetchImpl: correlatedFetch,
     });
 };
 
@@ -477,7 +495,8 @@ export async function createTrustedNotification(
     options: TrustedProducerClientOptions = {},
 ): Promise<TrustedProducerNotificationResult> {
     try {
-        const client = createClient(options);
+        const requestId = createTelemetryRequestId('notif');
+        const client = createClient(options, requestId);
         if (!client) return { success: false, error: 'notification_command_unavailable' };
         const operationId = notificationOperationId(`${input.operationKey}:${input.recipientId}`);
         const result = await client.create({

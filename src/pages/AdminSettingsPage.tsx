@@ -1,1113 +1,1164 @@
 /**
- * AdminSettingsPage
- * 
- * Super admin settings page for managing API keys and system configuration.
- * 
+ * AdminSettingsPage — Platform Config Workspace
+ *
+ * Scoped 3-tab Warm-Matte super_admin configuration workspace:
+ * 1. AI Gateway & Keys (?tab=ai)
+ * 2. External Notifications (?tab=notifications)
+ * 3. Maintenance — Legacy Ownership Migration (?tab=maintenance)
+ *
  * Route: /admin/settings
  * Allowed Roles: super_admin only
  */
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { get, onValue, ref, remove as removeDb, set, update as updateDb } from 'firebase/database';
+
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
+import {
+  IconAlertCircle,
+  IconBellRinging,
+  IconCpu,
+  IconEye,
+  IconEyeOff,
+  IconKey,
+  IconPlus,
+  IconRefresh,
+  IconTool,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
-import { AdminTagManager } from '../components/admin/AdminTagManager';
 import { AiGatewayControlsPanel } from '../components/admin/AiGatewayControlsPanel';
-import { TestTypeAdminPanel } from '../components/admin/TestTypeAdminPanel';
-import { PublicBookReviewPanel } from '../components/admin/PublicBookReviewPanel';
 import { AdminLayout } from '../components/navigation';
-import { Card, Button, Input, toast } from '../components/modern';
+import { Button, toast } from '../components/modern';
+import { NativeDialog } from '../components/assignment/NativeDialog';
 import {
-    IconKey,
-    IconPlus,
-    IconTrash,
-    IconCheck,
-    IconX,
-    IconAlertCircle,
-    IconRefresh,
-    IconEye,
-    IconEyeOff,
-} from '@tabler/icons-react';
-import {
-    type AIProvider,
-    type APIKeyEntry,
-    type APIKeysConfig,
-    getAPIKeys,
-    addAPIKey,
-    updateAPIKey,
-    deleteAPIKey,
-    subscribeToAPIKeys,
-} from '../services/api-keys.service';
-import { database } from '../services/firebase';
-import { reportingService } from '../services/reportingService';
-import {
-    DEFAULT_MATERIAL_TEST_TYPES,
-    createMaterialTestTypeConfigRepository,
-} from '../services/materialCatalog/testTypeConfig.service';
-import { createMaterialBooksRepository } from '../services/materialCatalog/materialBooks.service';
-import { refreshPublicBookReadiness } from '../services/materialCatalog/publicBookReadiness.client';
-import { resolveBookDeliveryWorkerOrigin } from '../services/book-delivery/bookDelivery.browser';
+  AdminDangerConfirmDialog,
+  AdminLedgerTable,
+  AdminPageHeader,
+  AdminStateBlock,
+  AdminStatusPill,
+  AdminUnderlineTabs,
+  type AdminUnderlineTabItem,
+} from '../components/admin/shell';
 import AIMaintenanceBanner from '../components/ai/AIMaintenanceBanner';
-import { ExternalAudioImpactCounts } from '../components/external-audio/ExternalAudioStorage';
 import { ExternalConnectionManagePanel } from '../components/notifications/external';
+import {
+  type AIProvider,
+  type APIKeyEntry,
+  type APIKeysConfig,
+  addAPIKey,
+  deleteAPIKey,
+  getAPIKeys,
+  subscribeToAPIKeys,
+  updateAPIKey,
+} from '../services/api-keys.service';
+import { logAuditEvent } from '../services/auditService';
 import { externalNotificationClient } from '../services/externalNotifications';
-import { createExternalAudioClient, externalAudioHealth, resolveExternalAudioOrigin, type AdminAudioConnection, type ExternalAudioImpact } from '../services/externalAudioClient';
+import {
+  dryRunOwnershipMigration,
+  runOwnershipMigrationGuarded,
+} from '../services/migrations/addOwnershipFields';
+import { reportingService } from '../services/reportingService';
+import { getAllUsersSecure, type UserProfile } from '../services/userService';
+import type { SecurityAuthContext } from '../types/security.types';
 
-// ============================================================================
-// Types
-// ============================================================================
+export type PlatformConfigTab = 'ai' | 'notifications' | 'maintenance';
 
-interface KeyCardProps {
-    entry: APIKeyEntry;
-    onToggle: (id: string, isActive: boolean) => void;
-    onDelete: (id: string) => void;
+function parsePlatformConfigTab(raw: string | null): PlatformConfigTab {
+  if (raw === 'notifications' || raw === 'maintenance' || raw === 'ai') {
+    return raw;
+  }
+  return 'ai';
 }
 
-interface AddKeyModalProps {
-    isOpen: boolean;
-    provider: AIProvider | null;
-    onClose: () => void;
-    onAdd: (provider: AIProvider, label: string, key: string) => Promise<void>;
+function formatKeyDate(timestamp?: number): string {
+  if (!timestamp) return 'Not recorded';
+  return new Date(timestamp).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
-interface ReportingSettingsSectionProps {
-    onOpenReports: () => void;
-    onTrackAction: (actionName: string, metadata?: Record<string, unknown>) => void;
+const RouterTabBridge: React.FC<{
+  activeTab: PlatformConfigTab;
+  onTabFromUrl: (tab: PlatformConfigTab) => void;
+  syncUrlTabRef: React.MutableRefObject<((tab: PlatformConfigTab) => void) | null>;
+}> = ({ activeTab, onTabFromUrl, syncUrlTabRef }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    syncUrlTabRef.current = (tab: PlatformConfigTab) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (tab === 'ai') {
+            next.delete('tab');
+          } else {
+            next.set('tab', tab);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    };
+    return () => {
+      syncUrlTabRef.current = null;
+    };
+  }, [setSearchParams, syncUrlTabRef]);
+
+  const urlTab = searchParams.get('tab');
+  useEffect(() => {
+    const parsed = parsePlatformConfigTab(urlTab);
+    if (parsed !== activeTab && urlTab !== null) {
+      onTabFromUrl(parsed);
+    }
+  }, [urlTab, activeTab, onTabFromUrl]);
+
+  return null;
+};
+
+interface AddKeyDialogProps {
+  opened: boolean;
+  provider: AIProvider | null;
+  onClose: () => void;
+  onAdd: (provider: AIProvider, label: string, key: string) => Promise<void>;
 }
 
-type ReportingMode = 'full' | 'errors-only' | 'off';
+const AddKeyDialog: React.FC<AddKeyDialogProps> = ({
+  opened,
+  provider,
+  onClose,
+  onAdd,
+}) => {
+  const [label, setLabel] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const labelInputId = useId();
+  const keyInputId = useId();
 
-const REPORTING_MODE_OPTIONS: ReadonlyArray<{
-    key: ReportingMode;
-    label: string;
-    detail: string;
-}> = [
-    { key: 'full', label: 'Full', detail: 'Errors now; traces once Phase 1+ enabled' },
-    { key: 'errors-only', label: 'Errors Only', detail: 'Interim error capture (default)' },
-    { key: 'off', label: 'Off', detail: 'Kill switch active' },
-];
+  useEffect(() => {
+    if (opened) {
+      setLabel('');
+      setApiKey('');
+      setShowKey(false);
+      setError('');
+    }
+  }, [opened]);
 
-type AdminSettingsSection = 'api_keys' | 'tags' | 'reporting' | 'test_types' | 'public_book_reviews' | 'external_audio' | 'external_notifications';
+  if (!provider) return null;
 
-const ExternalAudioHealthSection: React.FC<{
-    user: NonNullable<ReturnType<typeof useAuth>['user']>;
-    track: (action: string, metadata?: Record<string, unknown>) => void;
-}> = ({ user, track }) => {
-    const [rows, setRows] = useState<AdminAudioConnection[]>([]);
-    const [error, setError] = useState<string | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [impact, setImpact] = useState<Record<string, ExternalAudioImpact | 'checking' | 'unavailable'>>({});
-    const client = useMemo(() => {
-        const origin = resolveExternalAudioOrigin({ role: 'super_admin' })
-            ?? (import.meta.env.VITE_R2_UPLOAD_WORKER_URL as string | undefined);
-        return origin ? createExternalAudioClient(origin, () => user.getIdToken()) : null;
-    }, [user]);
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            if (!client) throw new Error('External audio health is unavailable.');
-            const result = await client.adminHealth();
-            const order = { active: 0, archived: 1, revoked: 2 };
-            setRows(result.connections.sort((a, b) => order[a.state] - order[b.state] || b.checkedAt - a.checkedAt));
-        } catch { setError('External audio health is unavailable.'); }
-        finally { setLoading(false); }
-    }, [client]);
-    useEffect(() => { void load(); }, [load]);
+  const providerMeta =
+    provider === 'gemini'
+      ? { name: 'Google Gemini', placeholder: 'AIza...' }
+      : { name: 'Groq', placeholder: 'gsk_...' };
 
-    async function loadImpact(row: AdminAudioConnection) {
-        track('viewExternalAudioAdminImpact');
-        setImpact((current) => ({ ...current, [row.id]: 'checking' }));
-        try {
-            if (!client) throw new Error('External audio health is unavailable.');
-            const counts = await client.adminImpact(row.ownerId, row.id);
-            setImpact((current) => ({ ...current, [row.id]: counts }));
-        } catch {
-            setImpact((current) => ({ ...current, [row.id]: 'unavailable' }));
-        }
+  const submitKey = async () => {
+    if (!label.trim() || !apiKey.trim()) {
+      setError('Enter both a label and an API key.');
+      return;
     }
 
-    return <Card variant="glass" style={{ padding: '1.5rem' }}>
-        <div className="external-audio-row">
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}>External audio source health</h2>
-            <Button variant="outline" onClick={() => {
-                track('refreshExternalAudioHealth');
-                void load();
-            }} disabled={loading}>Refresh health</Button>
+    setSubmitting(true);
+    setError('');
+    try {
+      await onAdd(provider, label.trim(), apiKey.trim());
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save API key.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await submitKey();
+  };
+
+  const fieldInputStyle: React.CSSProperties = {
+    width: '100%',
+    minHeight: '44px',
+    padding: '0.55rem 0.8rem',
+    borderRadius: '8px',
+    border: '1px solid var(--admin-border-strong, #d7d3c6)',
+    background: 'var(--admin-canvas, #faf8f3)',
+    color: 'var(--admin-ink, #2f3831)',
+    fontSize: '0.875rem',
+    fontFamily: 'inherit',
+  };
+
+  return (
+    <NativeDialog
+      opened={opened}
+      onClose={onClose}
+      title={`Add ${providerMeta.name} API Key`}
+      icon={<IconKey size={18} aria-hidden="true" />}
+      size="sm"
+      busy={submitting}
+      closeOnBackdropClick={false}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', width: '100%' }}>
+          <Button
+            variant="outline"
+            style={{ minHeight: '44px' }}
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            style={{ minHeight: '44px' }}
+            disabled={submitting || !label.trim() || !apiKey.trim()}
+            onClick={() => void submitKey()}
+          >
+            {submitting ? 'Saving…' : 'Save Key'}
+          </Button>
         </div>
-        {error && <p role="alert">{error}</p>}
-        {loading && <p role="status">Checking source health…</p>}
-        {!loading && !error && rows.length === 0 && <p>No connected external audio sources.</p>}
-        {rows.length > 0 && <>
-            {(['active', 'archived'] as const).map((group) => {
-                const groupRows = rows.filter((row) => group === 'active' ? row.state === 'active' : row.state !== 'active');
-                if (groupRows.length === 0) return null;
-                return <section key={group} aria-labelledby={`external-audio-${group}-heading`} style={{ marginTop: 20 }}>
-                    <div className="external-audio-row">
-                        <h3 id={`external-audio-${group}-heading`} style={{ margin: 0, fontSize: '0.95rem' }}>{group === 'active' ? 'Active sources' : 'Archived sources'}</h3>
-                        <span className="external-audio-state" aria-label={`${groupRows.length} ${group} sources`}>{groupRows.length}</span>
-                    </div>
-                    <ul className="external-audio-list" aria-label={`${group === 'active' ? 'Active' : 'Archived'} audio source health`} style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }}>
-                        {groupRows.map((row) => {
-                            const counts = impact[row.id];
-                            return <li key={row.id} className="external-audio-connection" style={{ padding: 14, border: '1px solid #d8dfe1', borderRadius: 8, background: '#fff' }}>
-                                <div className="external-audio-row">
-                                    <strong className="external-audio-filename">{row.bucketName} · {row.prefix || 'Whole bucket'}</strong>
-                                    <span className="external-audio-state" data-state={row.state} style={{ padding: '3px 8px', borderRadius: 999, background: row.state === 'active' ? '#e8f7ee' : '#f1f4f6', color: row.state === 'active' ? '#176b3a' : '#586064', fontSize: '0.75rem', fontWeight: 700 }}>{row.state === 'active' ? 'Active' : row.state === 'revoked' ? 'Revoked' : 'Archived'}</span>
-                                </div>
-                                <p>Owner {row.ownerId}</p>
-                                <p>{externalAudioHealth(row.health)}</p>
-                                <p className="external-audio-hint">Last successful check {row.lastSuccessfulAt !== undefined
-                                    ? new Date(row.lastSuccessfulAt).toLocaleString() : 'unavailable'}</p>
-                                <div><Button variant="outline" size="sm" disabled={counts === 'checking'} onClick={() => void loadImpact(row)}>
-                                    {counts === 'checking' ? 'Checking linked use…' : 'Check linked use'}
-                                </Button></div>
-                                {counts === 'unavailable' && <p role="alert">Could not check linked use. Try again.</p>}
-                                {counts && typeof counts !== 'string' && <ExternalAudioImpactCounts counts={counts} />}
-                            </li>;
-                        })}
-                    </ul>
-                </section>;
-            })}
-        </>}
-    </Card>;
-};
-
-// ============================================================================
-// Sub-components
-// ============================================================================
-
-const KeyCard: React.FC<KeyCardProps> = ({ entry, onToggle, onDelete }) => {
-    const [confirmDelete, setConfirmDelete] = useState(false);
-
-    const formatDate = (timestamp: number) => {
-        return new Date(timestamp).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-        });
-    };
-
-    return (
-        <div
+      }
+    >
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+      >
+        <div>
+          <label
+            htmlFor={labelInputId}
             style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
-                padding: '1rem',
-                background: entry.isActive ? 'rgba(16, 185, 129, 0.05)' : 'rgba(148, 163, 184, 0.05)',
-                borderRadius: '12px',
-                border: `1px solid ${entry.isActive ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.2)'}`,
-                transition: 'all 0.2s ease',
+              display: 'block',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              color: 'var(--admin-ink, #2f3831)',
+              marginBottom: '0.4rem',
             }}
-        >
-            {/* Status Indicator */}
-            <div
-                style={{
-                    width: '12px',
-                    height: '12px',
-                    borderRadius: '50%',
-                    background: entry.isActive ? '#10b981' : '#94a3b8',
-                    flexShrink: 0,
-                }}
-                title={entry.isActive ? 'Active' : 'Inactive'}
-            />
-
-            {/* Key Info */}
-            <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                    <span style={{ fontWeight: '600', color: '#1e293b' }}>{entry.label}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.8rem', color: '#64748b' }}>
-                    <span style={{ fontFamily: 'monospace' }}>{entry.keyPreview}</span>
-                    {entry.createdAt && <span>Added {formatDate(entry.createdAt)}</span>}
-                </div>
-            </div>
-
-            {/* Actions */}
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button
-                        onClick={() => onToggle(entry.id, !entry.isActive)}
-                        style={{
-                            padding: '0.5rem',
-                            background: 'transparent',
-                            border: 'none',
-                            cursor: 'pointer',
-                            borderRadius: '8px',
-                            color: entry.isActive ? '#10b981' : '#94a3b8',
-                            transition: 'all 0.2s',
-                        }}
-                        title={entry.isActive ? 'Deactivate' : 'Activate'}
-                    >
-                        {entry.isActive ? <IconEye size={18} /> : <IconEyeOff size={18} />}
-                    </button>
-
-                    {confirmDelete ? (
-                        <div style={{ display: 'flex', gap: '0.25rem' }}>
-                            <button
-                                onClick={() => {
-                                    onDelete(entry.id);
-                                    setConfirmDelete(false);
-                                }}
-                                style={{
-                                    padding: '0.5rem',
-                                    background: '#ef4444',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    borderRadius: '8px',
-                                    color: 'white',
-                                }}
-                                title="Confirm Delete"
-                            >
-                                <IconCheck size={16} />
-                            </button>
-                            <button
-                                onClick={() => setConfirmDelete(false)}
-                                style={{
-                                    padding: '0.5rem',
-                                    background: '#94a3b8',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    borderRadius: '8px',
-                                    color: 'white',
-                                }}
-                                title="Cancel"
-                            >
-                                <IconX size={16} />
-                            </button>
-                        </div>
-                    ) : (
-                        <button
-                            onClick={() => setConfirmDelete(true)}
-                            style={{
-                                padding: '0.5rem',
-                                background: 'transparent',
-                                border: 'none',
-                                cursor: 'pointer',
-                                borderRadius: '8px',
-                                color: '#ef4444',
-                                transition: 'all 0.2s',
-                            }}
-                            title="Delete"
-                        >
-                            <IconTrash size={18} />
-                        </button>
-                    )}
-                </div>
+          >
+            Key Label
+          </label>
+          <input
+            id={labelInputId}
+            type="text"
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="e.g., Production Key 1"
+            style={fieldInputStyle}
+          />
         </div>
-    );
-};
 
-const AddKeyModal: React.FC<AddKeyModalProps> = ({ isOpen, provider, onClose, onAdd }) => {
-    const [label, setLabel] = useState('');
-    const [apiKey, setApiKey] = useState('');
-    const [showKey, setShowKey] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-
-    useEffect(() => {
-        if (isOpen) {
-            setLabel('');
-            setApiKey('');
-            setShowKey(false);
-            setError('');
-        }
-    }, [isOpen]);
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!provider || !label.trim() || !apiKey.trim()) {
-            setError('Please fill in all fields');
-            return;
-        }
-
-        setLoading(true);
-        setError('');
-
-        try {
-            await onAdd(provider, label.trim(), apiKey.trim());
-            onClose();
-        } catch (err) {
-            console.error('[AdminSettings] Key save failed:', err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    if (!isOpen || !provider) return null;
-
-    const providerInfo = {
-        gemini: {
-            name: 'Google Gemini',
-            color: '#6366f1',
-            placeholder: 'AIza...',
-        },
-        groq: {
-            name: 'Groq',
-            color: '#10b981',
-            placeholder: 'gsk_...',
-        },
-    };
-
-    const info = providerInfo[provider];
-
-    return (
-        <div
+        <div>
+          <label
+            htmlFor={keyInputId}
             style={{
-                position: 'fixed',
-                inset: 0,
-                background: 'rgba(0, 0, 0, 0.5)',
-                backdropFilter: 'blur(4px)',
-                display: 'flex',
+              display: 'block',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              color: 'var(--admin-ink, #2f3831)',
+              marginBottom: '0.4rem',
+            }}
+          >
+            API Key
+          </label>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <input
+              id={keyInputId}
+              type={showKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={providerMeta.placeholder}
+              style={{ ...fieldInputStyle, paddingRight: '3.25rem' }}
+            />
+            <button
+              type="button"
+              aria-label={showKey ? 'Hide API key' : 'Show API key'}
+              onClick={() => setShowKey((prev) => !prev)}
+              style={{
+                position: 'absolute',
+                right: '0.25rem',
+                minWidth: '44px',
+                minHeight: '44px',
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                zIndex: 9999,
-            }}
-            onClick={onClose}
-        >
-            <div
-                style={{
-                    background: 'white',
-                    borderRadius: '16px',
-                    padding: '2rem',
-                    width: '100%',
-                    maxWidth: '480px',
-                    margin: '1rem',
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                }}
-                onClick={(e) => e.stopPropagation()}
+                background: 'transparent',
+                border: 0,
+                borderRadius: '8px',
+                cursor: 'pointer',
+                color: 'var(--admin-muted, #63685e)',
+              }}
             >
-                <h2 style={{ fontSize: '1.25rem', fontWeight: '700', color: '#1e293b', marginBottom: '1.5rem' }}>
-                    Add {info.name} API Key
-                </h2>
-
-                <form onSubmit={handleSubmit}>
-                    <div style={{ marginBottom: '1rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '500', color: '#475569', marginBottom: '0.5rem' }}>
-                            Label
-                        </label>
-                        <Input
-                            type="text"
-                            value={label}
-                            onChange={(e) => setLabel(e.target.value)}
-                            placeholder="e.g., Production Key 1"
-                            style={{ width: '100%' }}
-                        />
-                    </div>
-
-                    <div style={{ marginBottom: '1.5rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '500', color: '#475569', marginBottom: '0.5rem' }}>
-                            API Key
-                        </label>
-                        <div style={{ position: 'relative' }}>
-                            <Input
-                                type={showKey ? 'text' : 'password'}
-                                value={apiKey}
-                                onChange={(e) => setApiKey(e.target.value)}
-                                placeholder={info.placeholder}
-                                style={{ width: '100%', paddingRight: '3rem' }}
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowKey(!showKey)}
-                                style={{
-                                    position: 'absolute',
-                                    right: '0.75rem',
-                                    top: '50%',
-                                    transform: 'translateY(-50%)',
-                                    background: 'transparent',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    color: '#64748b',
-                                }}
-                            >
-                                {showKey ? <IconEyeOff size={18} /> : <IconEye size={18} />}
-                            </button>
-                        </div>
-                    </div>
-
-                    {error && (
-                        <div
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.5rem',
-                                padding: '0.75rem',
-                                background: 'rgba(239, 68, 68, 0.1)',
-                                borderRadius: '8px',
-                                marginBottom: '1rem',
-                                color: '#ef4444',
-                                fontSize: '0.875rem',
-                            }}
-                        >
-                            <IconAlertCircle size={16} />
-                            {error}
-                        </div>
-                    )}
-
-                    <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-                        <Button variant="glass" onClick={onClose} disabled={loading}>
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="primary"
-                            type="submit"
-                            disabled={loading || !label.trim() || !apiKey.trim()}
-                            style={{ background: info.color }}
-                        >
-                            {loading ? 'Adding...' : 'Add Key'}
-                        </Button>
-                    </div>
-                </form>
-            </div>
+              {showKey ? <IconEyeOff size={18} aria-hidden="true" /> : <IconEye size={18} aria-hidden="true" />}
+            </button>
+          </div>
         </div>
-    );
-};
 
-const ReportingSettingsSection: React.FC<ReportingSettingsSectionProps> = ({
-    onOpenReports,
-    onTrackAction,
-}) => {
-    const [mode, setModeState] = useState<ReportingMode>('errors-only');
-    const [savingMode, setSavingMode] = useState(false);
-    const [readError, setReadError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const modeRef = ref(database, '/reports/config/mode');
-
-        const unsubscribeMode = onValue(
-            modeRef,
-            (snapshot) => {
-                const value = snapshot.val();
-                setReadError(null);
-                if (value === 'full' || value === 'errors-only' || value === 'off') {
-                    setModeState(value);
-                    return;
-                }
-
-                setModeState('errors-only');
-            },
-            (error) => {
-                setReadError(
-                    error instanceof Error
-                        ? error.message
-                        : 'Unable to read /reports/config/mode.'
-                );
-            }
-        );
-
-        return () => {
-            if (typeof unsubscribeMode === 'function') unsubscribeMode();
-        };
-    }, []);
-
-    const handleModeChange = async (nextMode: ReportingMode) => {
-        if (savingMode || nextMode === mode) {
-            return;
-        }
-
-        setSavingMode(true);
-        try {
-            await set(ref(database, '/reports/config/mode'), nextMode);
-            setModeState(nextMode);
-            setReadError(null);
-            onTrackAction('updateReportingMode', { mode: nextMode });
-            const label =
-                REPORTING_MODE_OPTIONS.find((option) => option.key === nextMode)?.label ||
-                nextMode;
-            toast.success(`Reporting mode set to ${label}.`);
-        } catch (error) {
-            const message =
-                error instanceof Error
-                    ? error.message
-                    : 'Failed to update reporting mode.';
-            toast.error(message);
-        } finally {
-            setSavingMode(false);
-        }
-    };
-
-    return (
-        <Card
-            hover={false}
+        {error && (
+          <div
+            role="alert"
             style={{
-                padding: '1.5rem',
-                background: '#FFFEFA',
-                border: '1px solid #E1DBCF',
-                boxShadow: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              background: 'var(--admin-danger, #f5e2df)',
+              border: '1px solid var(--admin-danger-border, #e5bdb7)',
+              color: 'var(--admin-danger-ink, #9a3d34)',
+              fontSize: '0.84rem',
             }}
-        >
-            <div
-                style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '1rem',
-                    flexWrap: 'wrap',
-                    marginBottom: '1rem',
-                }}
-            >
-                <h2
-                    style={{
-                        fontSize: '1.15rem',
-                        fontWeight: 400,
-                        fontFamily: 'Georgia, serif',
-                        color: '#384A3B',
-                        margin: 0,
-                    }}
-                >
-                    Reporting &amp; Observability
-                </h2>
-                <Button
-                    variant="outline"
-                    style={{ minHeight: '44px' }}
-                    onClick={() => {
-                        onTrackAction('viewReports', { source: 'admin_settings' });
-                        onOpenReports();
-                    }}
-                >
-                    Open Reports Workspace
-                </Button>
-            </div>
-
-            {readError && (
-                <div
-                    role="alert"
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        padding: '0.75rem 0.9rem',
-                        marginBottom: '1rem',
-                        borderRadius: '8px',
-                        background: '#FBEAE5',
-                        border: '1px solid #E5B9AC',
-                        color: '#6E3524',
-                        fontSize: '0.9rem',
-                    }}
-                >
-                    <IconAlertCircle size={18} aria-hidden="true" />
-                    <span>Reporting config unavailable: {readError}</span>
-                </div>
-            )}
-
-            <div
-                role="radiogroup"
-                aria-label="Runtime reporting mode"
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                    gap: '0.75rem',
-                }}
-            >
-                {REPORTING_MODE_OPTIONS.map((option) => {
-                    const isSelected = mode === option.key;
-                    return (
-                        <button
-                            key={option.key}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            disabled={savingMode}
-                            onClick={() => void handleModeChange(option.key)}
-                            style={{
-                                minHeight: '44px',
-                                borderRadius: '10px',
-                                padding: '0.9rem 1rem',
-                                border: isSelected
-                                    ? '1.5px solid #3F6A58'
-                                    : '1px solid #E1DBCF',
-                                background: isSelected ? '#EEF4F0' : '#FAF8F3',
-                                color: '#384A3B',
-                                cursor: savingMode ? 'wait' : 'pointer',
-                                textAlign: 'left',
-                                transition: 'border-color 0.15s ease, background 0.15s ease',
-                            }}
-                        >
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: '0.5rem',
-                                    fontWeight: 600,
-                                }}
-                            >
-                                <span>{option.label}</span>
-                                {isSelected && (
-                                    <IconCheck
-                                        size={16}
-                                        aria-hidden="true"
-                                        style={{ color: '#3F6A58', flexShrink: 0 }}
-                                    />
-                                )}
-                            </div>
-                            <div
-                                style={{
-                                    marginTop: '0.3rem',
-                                    fontSize: '0.84rem',
-                                    color: '#5C665E',
-                                }}
-                            >
-                                {option.detail}
-                            </div>
-                        </button>
-                    );
-                })}
-            </div>
-        </Card>
-    );
+          >
+            <IconAlertCircle size={16} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+      </form>
+    </NativeDialog>
+  );
 };
 
-// ============================================================================
-// Main Component
-// ============================================================================
+interface ProviderKeyPoolSheetProps {
+  provider: AIProvider;
+  title: string;
+  keys: APIKeyEntry[];
+  onOpenAdd: (provider: AIProvider) => void;
+  onToggle: (provider: AIProvider, keyId: string, nextActive: boolean) => void;
+  onRequestDelete: (provider: AIProvider, entry: APIKeyEntry) => void;
+}
+
+const ProviderKeyPoolSheet: React.FC<ProviderKeyPoolSheetProps> = ({
+  provider,
+  title,
+  keys,
+  onOpenAdd,
+  onToggle,
+  onRequestDelete,
+}) => {
+  const activeCount = keys.filter((entry) => entry.isActive).length;
+
+  return (
+    <section className="admin-sheet" aria-labelledby={`key-pool-${provider}-heading`}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.85rem',
+          flexWrap: 'wrap',
+          marginBottom: '1rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <IconKey size={18} style={{ color: 'var(--admin-accent, #3f6a58)' }} aria-hidden="true" />
+          <h2
+            id={`key-pool-${provider}-heading`}
+            style={{
+              margin: 0,
+              fontFamily: 'var(--admin-serif, Georgia, serif)',
+              fontWeight: 400,
+              fontSize: '1.15rem',
+              color: 'var(--admin-heading, #384a3b)',
+            }}
+          >
+            {title}
+          </h2>
+          <AdminStatusPill
+            tone={activeCount > 0 ? 'healthy' : 'warning'}
+            label={`${activeCount} / ${keys.length} active`}
+          />
+        </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          style={{ minHeight: '44px' }}
+          onClick={() => onOpenAdd(provider)}
+        >
+          <IconPlus size={16} aria-hidden="true" />
+          <span>Add {provider === 'gemini' ? 'Gemini' : 'Groq'} Key</span>
+        </Button>
+      </div>
+
+      {keys.length === 0 ? (
+        <AdminStateBlock
+          variant="empty"
+          compact
+          title={`No ${provider === 'gemini' ? 'Gemini' : 'Groq'} keys configured.`}
+          detail="Keys are stored in server-only Cloudflare KV and rotated across active entries."
+        />
+      ) : (
+        <AdminLedgerTable label={`${title} pool`}>
+          <table style={{ minWidth: '580px' }}>
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Key Preview</th>
+                <th>Status</th>
+                <th>Added</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {keys.map((entry) => (
+                <tr key={entry.id}>
+                  <td style={{ fontWeight: 600 }}>{entry.label}</td>
+                  <td style={{ fontFamily: 'var(--admin-mono, monospace)', fontSize: '0.82rem' }}>
+                    {entry.keyPreview}
+                  </td>
+                  <td>
+                    <AdminStatusPill
+                      tone={entry.isActive ? 'healthy' : 'neutral'}
+                      label={entry.isActive ? 'Active' : 'Inactive'}
+                    />
+                  </td>
+                  <td>{formatKeyDate(entry.createdAt)}</td>
+                  <td>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        aria-label={`${entry.isActive ? 'Deactivate' : 'Activate'} ${entry.label}`}
+                        onClick={() => onToggle(provider, entry.id, !entry.isActive)}
+                        style={{
+                          minWidth: '44px',
+                          minHeight: '44px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: '8px',
+                          border: '1px solid var(--admin-border-strong, #d7d3c6)',
+                          background: 'var(--admin-canvas, #faf8f3)',
+                          color: 'var(--admin-ink, #2f3831)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {entry.isActive ? (
+                          <IconEyeOff size={18} aria-hidden="true" />
+                        ) : (
+                          <IconEye size={18} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${entry.label}`}
+                        onClick={() => onRequestDelete(provider, entry)}
+                        style={{
+                          minWidth: '44px',
+                          minHeight: '44px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: '8px',
+                          border: '1px solid var(--admin-danger-border, #e5bdb7)',
+                          background: 'var(--admin-danger, #f5e2df)',
+                          color: 'var(--admin-danger-ink, #9a3d34)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <IconTrash size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </AdminLedgerTable>
+      )}
+    </section>
+  );
+};
 
 const AdminSettingsPage: React.FC = () => {
-    const { user, profile, logout } = useAuth();
-    const { navigateTo } = useNavigation('admin');
+  const { user, profile, logout } = useAuth();
+  const { navigateTo } = useNavigation('admin');
+  const inRouter = useInRouterContext();
+  const syncUrlTabRef = useRef<((tab: PlatformConfigTab) => void) | null>(null);
+  const ownerSelectId = useId();
 
-    const [config, setConfig] = useState<APIKeysConfig | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [addModalOpen, setAddModalOpen] = useState(false);
-    const [addModalProvider, setAddModalProvider] = useState<AIProvider | null>(null);
-    const [activeSection, setActiveSection] = useState<AdminSettingsSection>('api_keys');
+  const [activeTab, setActiveTab] = useState<PlatformConfigTab>(() => {
+    if (typeof window === 'undefined') return 'ai';
+    return parsePlatformConfigTab(new URLSearchParams(window.location.search).get('tab'));
+  });
 
-    const isSuperAdmin = profile?.role === 'super_admin';
-    const testTypeRepository = useMemo(
-        () =>
-            createMaterialTestTypeConfigRepository({
-                read: async (path) => {
-                    const snapshot = await get(ref(database, path));
-                    return snapshot.val();
-                },
-                write: async (path, value) => {
-                    await set(ref(database, path), value);
-                },
-            }),
-        []
-    );
-    const materialBooksRepository = useMemo(
-        () =>
-            createMaterialBooksRepository({
-                refreshPublicReadiness: async (bookId) => {
-                    if (!user) throw new Error('public_book_readiness_unavailable');
-                    await refreshPublicBookReadiness({ baseUrl: resolveBookDeliveryWorkerOrigin(), bookId, getIdToken: () => user.getIdToken() });
-                },
-                read: async (path) => {
-                    const snapshot = await get(ref(database, path));
-                    return snapshot.val();
-                },
-                write: async (path, value) => {
-                    await set(ref(database, path), value);
-                },
-                remove: async (path) => {
-                    await removeDb(ref(database, path));
-                },
-                update: async (payload) => {
-                    await updateDb(ref(database), payload);
-                },
-            }),
-        [user]
-    );
+  // AI Keys state
+  const [config, setConfig] = useState<APIKeysConfig | null>(null);
+  const [loadingKeys, setLoadingKeys] = useState(true);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalProvider, setAddModalProvider] = useState<AIProvider | null>(null);
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<{
+    provider: AIProvider;
+    entry: APIKeyEntry;
+  } | null>(null);
+  const [deletingKey, setDeletingKey] = useState(false);
 
-    // Refresh Worker key metadata while this page is open.
-    useEffect(() => {
-        if (!isSuperAdmin) return;
+  // Maintenance / Ownership Migration state
+  const [verifiedOwners, setVerifiedOwners] = useState<UserProfile[]>([]);
+  const [loadingOwners, setLoadingOwners] = useState(false);
+  const [ownersError, setOwnersError] = useState<string | null>(null);
+  const [selectedOwnerUid, setSelectedOwnerUid] = useState('');
+  const [dryRunResult, setDryRunResult] = useState<{
+    testsToMigrate: number;
+    classesToMigrate: number;
+    testsUsingFallbackOwner?: number;
+    classesUsingFallbackOwner?: number;
+  } | null>(null);
+  const [scanningMigration, setScanningMigration] = useState(false);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
+  const [migrationDialogOpen, setMigrationDialogOpen] = useState(false);
+  const [runningMigration, setRunningMigration] = useState(false);
 
-        const unsubscribe = subscribeToAPIKeys((newConfig) => {
-            setConfig(newConfig);
-            setLoading(false);
+  const isSuperAdmin = profile?.role === 'super_admin';
+
+  const authContext = useMemo<SecurityAuthContext | null>(() => {
+    if (!user?.uid || !profile?.role) return null;
+    return {
+      userId: user.uid,
+      userRole: profile.role,
+      activeRole: profile.role,
+      roles: [profile.role],
+      isActive: true,
+    };
+  }, [user?.uid, profile?.role]);
+
+  const handleTabChange = useCallback((nextTab: PlatformConfigTab) => {
+    setActiveTab(nextTab);
+    syncUrlTabRef.current?.(nextTab);
+  }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    const unsubscribe = subscribeToAPIKeys((newConfig) => {
+      setConfig(newConfig);
+      setLoadingKeys(false);
+    });
+    return () => unsubscribe();
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    getAPIKeys()
+      .then((data) => {
+        setConfig(data);
+        setLoadingKeys(false);
+      })
+      .catch(() => setLoadingKeys(false));
+  }, [isSuperAdmin]);
+
+  const loadVerifiedOwners = useCallback(async () => {
+    if (!authContext) return;
+    setLoadingOwners(true);
+    setOwnersError(null);
+    try {
+      const users = await getAllUsersSecure(authContext);
+      const eligible = users
+        .filter((item) => item.role === 'super_admin' || item.role === 'teacher')
+        .sort((left, right) => {
+          if (left.role !== right.role) {
+            return left.role === 'super_admin' ? -1 : 1;
+          }
+          return (left.displayName || left.email || left.uid).localeCompare(
+            right.displayName || right.email || right.uid,
+          );
         });
-
-        return () => unsubscribe();
-    }, [isSuperAdmin]);
-
-    // Initial load
-    useEffect(() => {
-        if (!isSuperAdmin) return;
-
-        getAPIKeys().then((data) => {
-            setConfig(data);
-            setLoading(false);
-        }).catch(() => setLoading(false));
-    }, [isSuperAdmin]);
-
-    const handleLogout = async () => {
-        await logout();
-        navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
-    };
-
-    const handleSidebarNavigate = (page: string) => {
-        const pageRoutes: Record<string, string> = {
-            dashboard: 'ADMIN_DASHBOARD',
-            materials: 'ADMIN_MATERIALS',
-            users: 'ADMIN_USERS',
-            courses: 'ADMIN_COURSES',
-            classes: 'ADMIN_CLASSES',
-            sessions: 'ADMIN_SESSIONS',
-            settings: 'ADMIN_SETTINGS',
-            backup: 'ADMIN_BACKUP',
-            reports: 'ADMIN_REPORTS',
-        };
-
-        const route = pageRoutes[page];
-        if (route) {
-            navigateTo(route as any, {}, { reason: `admin_nav_${page}` });
-        }
-    };
-
-    const handleAddKey = useCallback(async (provider: AIProvider, label: string, key: string) => {
-        if (!user?.uid) throw new Error('Not authenticated');
-        try {
-            await addAPIKey(provider, label, key);
-            reportingService.trackAction('adminPanel', 'addAIKey', { provider });
-            toast.success(`Added ${provider} key.`);
-        } catch (error) {
-            toast.error(`Could not add ${provider} key.`);
-            throw error;
-        }
-    }, [user?.uid]);
-
-    const handleToggleKey = useCallback(async (provider: AIProvider, keyId: string, isActive: boolean) => {
-        if (!user?.uid) return;
-        try {
-            await updateAPIKey(keyId, isActive);
-            reportingService.trackAction('adminPanel', 'toggleAIKey', { provider, isActive });
-            toast.success(`${provider} key ${isActive ? 'activated' : 'deactivated'}.`);
-        } catch {
-            toast.error(`Could not update ${provider} key.`);
-        }
-    }, [user?.uid]);
-
-    const handleDeleteKey = useCallback(async (provider: AIProvider, keyId: string) => {
-        if (!user?.uid) return;
-        try {
-            await deleteAPIKey(keyId);
-            reportingService.trackAction('adminPanel', 'deleteAIKey', { provider });
-            toast.success(`Removed ${provider} key.`);
-        } catch {
-            toast.error(`Could not remove ${provider} key.`);
-        }
-    }, [user?.uid]);
-
-    const trackAdminAction = useCallback(
-        (actionName: string, metadata?: Record<string, unknown>) => {
-            reportingService.trackAction('adminPanel', actionName, metadata);
-        },
-        []
-    );
-
-    const handleKeysReconciled = useCallback(async () => {
-        const refreshed = await getAPIKeys(true);
-        setConfig(refreshed);
-    }, []);
-
-    const handleSectionChange = useCallback(
-        (section: AdminSettingsSection) => {
-            setActiveSection(section);
-
-            if (section === 'test_types') {
-                trackAdminAction('switchTestTypeSettingsSection', { section });
-            } else if (section === 'public_book_reviews') {
-                trackAdminAction('switchPublicBookReviewsSettingsSection', { section });
-            } else if (section === 'external_notifications') {
-                trackAdminAction('switchExternalNotificationsSettingsSection', { section });
-            }
-        },
-        [trackAdminAction]
-    );
-
-    const openReportsWorkspace = useCallback(() => {
-        navigateTo('ADMIN_REPORTS', {}, { reason: 'settings_manage_reporting_data' });
-    }, [navigateTo]);
-
-    const openAddModal = (provider: AIProvider) => {
-        setAddModalProvider(provider);
-        setAddModalOpen(true);
-    };
-
-    const geminiKeys = Object.values(config?.gemini || {});
-    const groqKeys = Object.values(config?.groq || {});
-
-    if (!isSuperAdmin) {
-        return (
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-                <h2>Access Denied</h2>
-                <p>This page is only accessible to super administrators.</p>
-            </div>
-        );
+      setVerifiedOwners(eligible);
+      setSelectedOwnerUid((prev) => {
+        if (prev && eligible.some((owner) => owner.uid === prev)) return prev;
+        return eligible[0]?.uid ?? '';
+      });
+    } catch (error) {
+      setOwnersError(
+        error instanceof Error ? error.message : 'Failed to load eligible owner accounts.',
+      );
+    } finally {
+      setLoadingOwners(false);
     }
+  }, [authContext]);
 
+  const runDryRunScan = useCallback(async () => {
+    setScanningMigration(true);
+    setMigrationError(null);
+    try {
+      const result = await dryRunOwnershipMigration();
+      setDryRunResult(result);
+    } catch (error) {
+      setMigrationError(
+        error instanceof Error ? error.message : 'Failed to scan legacy ownership records.',
+      );
+    } finally {
+      setScanningMigration(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin || activeTab !== 'maintenance') return;
+    void loadVerifiedOwners();
+    void runDryRunScan();
+  }, [isSuperAdmin, activeTab, loadVerifiedOwners, runDryRunScan]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+  };
+
+  const handleSidebarNavigate = (page: string) => {
+    const pageRoutes: Record<string, string> = {
+      dashboard: 'ADMIN_DASHBOARD',
+      materials: 'ADMIN_MATERIALS',
+      users: 'ADMIN_USERS',
+      courses: 'ADMIN_COURSES',
+      classes: 'ADMIN_CLASSES',
+      sessions: 'ADMIN_SESSIONS',
+      settings: 'ADMIN_SETTINGS',
+      backup: 'ADMIN_BACKUP',
+      reports: 'ADMIN_REPORTS',
+    };
+    const route = pageRoutes[page];
+    if (route) {
+      navigateTo(route as never, {}, { reason: `admin_nav_${page}` });
+    }
+  };
+
+  const trackAdminAction = useCallback(
+    (actionName: string, metadata?: Record<string, unknown>) => {
+      reportingService.trackAction('adminPanel', actionName, metadata);
+    },
+    [],
+  );
+
+  const handleKeysReconciled = useCallback(async () => {
+    const refreshed = await getAPIKeys(true);
+    setConfig(refreshed);
+  }, []);
+
+  const handleAddKey = useCallback(
+    async (provider: AIProvider, label: string, key: string) => {
+      if (!user?.uid) throw new Error('Not authenticated');
+      try {
+        await addAPIKey(provider, label, key);
+        reportingService.trackAction('adminPanel', 'addAIKey', { provider });
+        logAuditEvent(
+          {
+            action: 'CREATE',
+            target: 'ai_api_key',
+            targetId: `${provider}:${label}`,
+            details: { provider, label },
+          },
+          authContext,
+        );
+        toast.success(`Added ${provider} key.`);
+      } catch (error) {
+        toast.error(`Could not add ${provider} key.`);
+        throw error;
+      }
+    },
+    [user?.uid, authContext],
+  );
+
+  const handleToggleKey = useCallback(
+    async (provider: AIProvider, keyId: string, isActive: boolean) => {
+      if (!user?.uid) return;
+      try {
+        await updateAPIKey(keyId, isActive);
+        reportingService.trackAction('adminPanel', 'toggleAIKey', { provider, isActive });
+        logAuditEvent(
+          {
+            action: 'UPDATE',
+            target: 'ai_api_key',
+            targetId: keyId,
+            details: { provider, isActive },
+          },
+          authContext,
+        );
+        toast.success(`${provider} key ${isActive ? 'activated' : 'deactivated'}.`);
+      } catch {
+        toast.error(`Could not update ${provider} key.`);
+      }
+    },
+    [user?.uid, authContext],
+  );
+
+  const handleConfirmDeleteKey = async () => {
+    if (!pendingDeleteKey || !user?.uid) return;
+    const { provider, entry } = pendingDeleteKey;
+    setDeletingKey(true);
+    try {
+      await deleteAPIKey(entry.id);
+      reportingService.trackAction('adminPanel', 'deleteAIKey', { provider });
+      logAuditEvent(
+        {
+          action: 'DELETE',
+          target: 'ai_api_key',
+          targetId: entry.id,
+          details: { provider, label: entry.label },
+        },
+        authContext,
+      );
+      setPendingDeleteKey(null);
+      toast.success(`Removed ${provider} key.`);
+    } catch {
+      toast.error(`Could not remove ${provider} key.`);
+    } finally {
+      setDeletingKey(false);
+    }
+  };
+
+  const handleExecuteMigration = async () => {
+    if (!selectedOwnerUid || runningMigration) return;
+    setRunningMigration(true);
+    try {
+      const result = await runOwnershipMigrationGuarded(selectedOwnerUid);
+      logAuditEvent(
+        {
+          action: 'UPDATE',
+          target: 'legacy_ownership_migration',
+          targetId: selectedOwnerUid,
+          details: {
+            success: result.success,
+            testsUpdated: result.testsUpdated,
+            classesUpdated: result.classesUpdated,
+            errorCount: result.errors.length,
+          },
+        },
+        authContext,
+      );
+      setMigrationDialogOpen(false);
+      if (result.success) {
+        toast.success(
+          `Ownership migration completed: ${result.testsUpdated} tests, ${result.classesUpdated} classes updated.`,
+        );
+      } else {
+        toast.warning(
+          `Ownership migration finished with ${result.errors.length} error(s): ${result.errors[0] || 'Check logs.'}`,
+        );
+      }
+      await runDryRunScan();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Ownership migration failed.',
+      );
+    } finally {
+      setRunningMigration(false);
+    }
+  };
+
+  if (!isSuperAdmin) {
     return (
-        <AdminLayout
-            pageTitle="Settings"
-            currentPage="settings"
-            onNavigate={handleSidebarNavigate}
-            onLogout={handleLogout}
-            userRole={profile?.role}
-        >
-            <div style={{ maxWidth: '900px', margin: '0 auto' }}>
-                {/* Header */}
-                <div style={{ marginBottom: '2rem' }}>
-                    <h1
-                        style={{
-                            fontSize: '2rem',
-                            fontWeight: '700',
-                            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                            WebkitBackgroundClip: 'text',
-                            WebkitTextFillColor: 'transparent',
-                            marginBottom: '0.5rem',
-                        }}
-                    >
-                        Settings ⚙️
-                    </h1>
-                    <p style={{ color: '#64748b', fontSize: '1rem' }}>
-                        Manage API keys and system configuration
-                    </p>
-                </div>
+      <div style={{ padding: '2rem', textAlign: 'center' }}>
+        <h2>Access Denied</h2>
+        <p>This page is only accessible to super administrators.</p>
+      </div>
+    );
+  }
 
-                {/* AI Maintenance Banner */}
-                <AIMaintenanceBanner />
+  const geminiKeys = Object.values(config?.gemini || {});
+  const groqKeys = Object.values(config?.groq || {});
+  const selectedOwner = verifiedOwners.find((owner) => owner.uid === selectedOwnerUid) ?? null;
 
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
-                    <Button
-                        variant={activeSection === 'api_keys' ? 'primary' : 'glass'}
-                        aria-label="Show API keys settings section"
-                        onClick={() => handleSectionChange('api_keys')}
-                    >
-                        API Keys
-                    </Button>
-                    <Button
-                        variant={activeSection === 'tags' ? 'primary' : 'glass'}
-                        aria-label="Show tags settings section"
-                        onClick={() => handleSectionChange('tags')}
-                    >
-                        Tags
-                    </Button>
-                    <Button
-                        variant={activeSection === 'reporting' ? 'primary' : 'glass'}
-                        aria-label="Show reporting settings section"
-                        onClick={() => handleSectionChange('reporting')}
-                    >
-                        Reporting
-                    </Button>
-                    <Button
-                        variant={activeSection === 'test_types' ? 'primary' : 'glass'}
-                        aria-label="Show Test Types settings section"
-                        onClick={() => handleSectionChange('test_types')}
-                    >
-                        Test Types
-                    </Button>
-                    <Button
-                        variant={activeSection === 'public_book_reviews' ? 'primary' : 'glass'}
-                        aria-label="Show public Book reviews settings section"
-                        onClick={() => handleSectionChange('public_book_reviews')}
-                    >
-                        Book Reviews
-                    </Button>
-                    <Button
-                        variant={activeSection === 'external_audio' ? 'primary' : 'glass'}
-                        aria-label="Show external audio settings section"
-                        onClick={() => handleSectionChange('external_audio')}
-                    >
-                        External Audio
-                    </Button>
-                    {externalNotificationClient.isEnabled() ? (
-                        <Button
-                            variant={activeSection === 'external_notifications' ? 'primary' : 'glass'}
-                            aria-label="Show external notifications governance section"
-                            onClick={() => handleSectionChange('external_notifications')}
-                        >
-                            External Notifications
-                        </Button>
-                    ) : null}
-                </div>
+  const tabs: ReadonlyArray<AdminUnderlineTabItem<PlatformConfigTab>> = [
+    {
+      id: 'ai',
+      label: 'AI Gateway & Keys',
+      icon: <IconCpu size={16} stroke={1.8} aria-hidden="true" />,
+      count: geminiKeys.length + groqKeys.length,
+    },
+    {
+      id: 'notifications',
+      label: 'External Notifications',
+      icon: <IconBellRinging size={16} stroke={1.8} aria-hidden="true" />,
+    },
+    {
+      id: 'maintenance',
+      label: 'Maintenance',
+      icon: <IconTool size={16} stroke={1.8} aria-hidden="true" />,
+      count:
+        dryRunResult && dryRunResult.testsToMigrate + dryRunResult.classesToMigrate > 0
+          ? dryRunResult.testsToMigrate + dryRunResult.classesToMigrate
+          : undefined,
+    },
+  ];
 
-                {loading ? (
-                    <Card variant="glass" style={{ padding: '3rem', textAlign: 'center' }}>
-                        <IconRefresh size={32} style={{ color: '#6366f1', animation: 'spin 1s linear infinite' }} />
-                        <p style={{ marginTop: '1rem', color: '#64748b' }}>Loading settings...</p>
-                    </Card>
-                ) : activeSection === 'reporting' ? (
-                    <ReportingSettingsSection
-                        onOpenReports={openReportsWorkspace}
-                        onTrackAction={trackAdminAction}
-                    />
-                ) : activeSection === 'tags' ? (
-                    <AdminTagManager />
-                ) : activeSection === 'test_types' ? (
-                    <TestTypeAdminPanel
-                        context={{ uid: user?.uid || '', role: profile?.role || '' }}
-                        repository={testTypeRepository}
-                        onTrackAction={trackAdminAction}
-                    />
-                ) : activeSection === 'public_book_reviews' ? (
-                    <PublicBookReviewPanel
-                        context={{
-                            actorId: user?.uid || '',
-                            actorRole: profile?.role || '',
-                            testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
-                        }}
-                        repository={materialBooksRepository}
-                        onTrackAction={trackAdminAction}
-                    />
-                ) : activeSection === 'external_audio' && user ? (
-                    <ExternalAudioHealthSection user={user} track={trackAdminAction} />
-                ) : activeSection === 'external_notifications' ? (
-                    <ExternalConnectionManagePanel mode="super_admin" />
-                ) : (
-                    <>
-                        {/* AI Gateway Model Switches, Health & Key Reconciliation */}
-                        <AiGatewayControlsPanel
-                            onKeysReconciled={handleKeysReconciled}
-                            onTrackAction={trackAdminAction}
-                        />
+  return (
+    <AdminLayout
+      pageTitle="Platform Config"
+      currentPage="settings"
+      onNavigate={handleSidebarNavigate}
+      onLogout={handleLogout}
+      userRole={profile?.role}
+    >
+      {inRouter ? (
+        <RouterTabBridge
+          activeTab={activeTab}
+          onTabFromUrl={setActiveTab}
+          syncUrlTabRef={syncUrlTabRef}
+        />
+      ) : null}
 
-                        {/* Gemini API Keys */}
-                        <Card variant="glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                    <div
-                                        style={{
-                                            width: '40px',
-                                            height: '40px',
-                                            borderRadius: '10px',
-                                            background: 'rgba(99, 102, 241, 0.1)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            color: '#6366f1',
-                                        }}
-                                    >
-                                        <IconKey size={20} />
-                                    </div>
-                                    <div>
-                                        <h2 style={{ fontSize: '1.1rem', fontWeight: '600', color: '#1e293b', margin: 0 }}>
-                                            Google Gemini API Keys
-                                        </h2>
-                                        <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                                            {geminiKeys.length} key{geminiKeys.length !== 1 ? 's' : ''} configured
-                                        </p>
-                                    </div>
-                                </div>
-                                <Button
-                                    variant="primary"
-                                    onClick={() => openAddModal('gemini')}
-                                    style={{ background: '#6366f1' }}
-                                >
-                                    <IconPlus size={16} />
-                                    Add Key
-                                </Button>
-                            </div>
+      <div
+        style={{
+          maxWidth: '1200px',
+          width: '100%',
+          margin: '0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '1.25rem',
+          minWidth: 0,
+        }}
+      >
+        <AdminPageHeader title="Platform Config" />
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                                {geminiKeys.length === 0 ? (
-                                    <p style={{ color: '#94a3b8', textAlign: 'center', padding: '2rem' }}>
-                                        No Gemini API keys configured. Add one to enable AI features.
-                                    </p>
-                                ) : (
-                                    geminiKeys.map((entry) => (
-                                        <KeyCard
-                                            key={entry.id}
-                                            entry={entry}
-                                            onToggle={(id, isActive) => handleToggleKey('gemini', id, isActive)}
-                                            onDelete={(id) => handleDeleteKey('gemini', id)}
-                                        />
-                                    ))
-                                )}
-                            </div>
-                        </Card>
+        <AdminUnderlineTabs
+          items={tabs}
+          activeId={activeTab}
+          onChange={handleTabChange}
+          ariaLabel="Platform configuration sections"
+        />
 
-                        {/* Groq API Keys */}
-                        <Card variant="glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                    <div
-                                        style={{
-                                            width: '40px',
-                                            height: '40px',
-                                            borderRadius: '10px',
-                                            background: 'rgba(16, 185, 129, 0.1)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            color: '#10b981',
-                                        }}
-                                    >
-                                        <IconKey size={20} />
-                                    </div>
-                                    <div>
-                                        <h2 style={{ fontSize: '1.1rem', fontWeight: '600', color: '#1e293b', margin: 0 }}>
-                                            Groq API Keys
-                                        </h2>
-                                        <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                                            {groqKeys.length} key{groqKeys.length !== 1 ? 's' : ''} configured
-                                        </p>
-                                    </div>
-                                </div>
-                                <Button
-                                    variant="primary"
-                                    onClick={() => openAddModal('groq')}
-                                    style={{ background: '#10b981' }}
-                                >
-                                    <IconPlus size={16} />
-                                    Add Key
-                                </Button>
-                            </div>
+        {/* Tab 1: AI Gateway & Keys */}
+        {activeTab === 'ai' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <AIMaintenanceBanner />
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                                {groqKeys.length === 0 ? (
-                                    <p style={{ color: '#94a3b8', textAlign: 'center', padding: '2rem' }}>
-                                        No Groq API keys configured. Add one to enable fallback AI.
-                                    </p>
-                                ) : (
-                                    groqKeys.map((entry) => (
-                                        <KeyCard
-                                            key={entry.id}
-                                            entry={entry}
-                                            onToggle={(id, isActive) => handleToggleKey('groq', id, isActive)}
-                                            onDelete={(id) => handleDeleteKey('groq', id)}
-                                        />
-                                    ))
-                                )}
-                            </div>
-                        </Card>
-
-                        {/* Info Card */}
-                        <Card variant="glass" style={{ padding: '1rem', background: 'rgba(99, 102, 241, 0.05)' }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', fontSize: '0.875rem', color: '#475569' }}>
-                                <IconAlertCircle size={18} style={{ color: '#6366f1', flexShrink: 0, marginTop: '2px' }} />
-                                <div>
-                                    <strong>How it works:</strong>
-                                    <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
-                                        <li>Keys are stored in server-only Cloudflare KV and never returned to the browser after saving</li>
-                                        <li>All active keys are used in rotation for load balancing</li>
-                                        <li>Deactivate keys to temporarily disable them without deleting</li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </Card>
-                    </>
-                )}
-            </div>
-
-            {/* Add Key Modal */}
-            <AddKeyModal
-                isOpen={addModalOpen}
-                provider={addModalProvider}
-                onClose={() => setAddModalOpen(false)}
-                onAdd={handleAddKey}
+            <AiGatewayControlsPanel
+              onKeysReconciled={handleKeysReconciled}
+              onTrackAction={trackAdminAction}
             />
 
-            {/* Spin animation */}
-            <style>{`
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
+            {loadingKeys ? (
+              <AdminStateBlock variant="loading" title="Loading API key pool metadata…" />
+            ) : (
+              <>
+                <ProviderKeyPoolSheet
+                  provider="gemini"
+                  title="Google Gemini API Keys"
+                  keys={geminiKeys}
+                  onOpenAdd={(provider) => {
+                    setAddModalProvider(provider);
+                    setAddModalOpen(true);
+                  }}
+                  onToggle={(provider, keyId, nextActive) =>
+                    void handleToggleKey(provider, keyId, nextActive)
+                  }
+                  onRequestDelete={(provider, entry) =>
+                    setPendingDeleteKey({ provider, entry })
+                  }
+                />
+
+                <ProviderKeyPoolSheet
+                  provider="groq"
+                  title="Groq API Keys"
+                  keys={groqKeys}
+                  onOpenAdd={(provider) => {
+                    setAddModalProvider(provider);
+                    setAddModalOpen(true);
+                  }}
+                  onToggle={(provider, keyId, nextActive) =>
+                    void handleToggleKey(provider, keyId, nextActive)
+                  }
+                  onRequestDelete={(provider, entry) =>
+                    setPendingDeleteKey({ provider, entry })
+                  }
+                />
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: External Notifications */}
+        {activeTab === 'notifications' && (
+          <section className="admin-sheet" aria-labelledby="external-notifications-heading">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.85rem',
+                flexWrap: 'wrap',
+                marginBottom: '1rem',
+              }}
+            >
+              <h2
+                id="external-notifications-heading"
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--admin-serif, Georgia, serif)',
+                  fontWeight: 400,
+                  fontSize: '1.2rem',
+                  color: 'var(--admin-heading, #384a3b)',
+                }}
+              >
+                External Notifications Governance
+              </h2>
+              <AdminStatusPill
+                tone={externalNotificationClient.isEnabled() ? 'info' : 'neutral'}
+                label={
+                  externalNotificationClient.isEnabled()
+                    ? 'Pilot Allowlist Active'
+                    : 'Delivery Worker Disabled'
+                }
+              />
+            </div>
+
+            <p
+              style={{
+                margin: '0 0 1.25rem',
+                padding: '0.75rem 0.9rem',
+                borderRadius: '8px',
+                background: 'var(--admin-canvas, #faf8f3)',
+                border: '1px solid var(--admin-border, #e7e3d8)',
+                color: 'var(--admin-muted, #63685e)',
+                fontSize: '0.84rem',
+              }}
+            >
+              Delivery posture is pilot-gated: external channels honor allowlisted recipients,
+              opt-in preferences, and quiet hours enforced at the Cloudflare Worker boundary.
+            </p>
+
+            <ExternalConnectionManagePanel mode="super_admin" />
+          </section>
+        )}
+
+        {/* Tab 3: Maintenance (Repaired /admin/migration home) */}
+        {activeTab === 'maintenance' && (
+          <section
+            className="admin-sheet"
+            aria-labelledby="ownership-migration-heading"
+            data-testid="maintenance-migration-section"
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.85rem',
+                flexWrap: 'wrap',
+                marginBottom: '1rem',
+              }}
+            >
+              <h2
+                id="ownership-migration-heading"
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--admin-serif, Georgia, serif)',
+                  fontWeight: 400,
+                  fontSize: '1.2rem',
+                  color: 'var(--admin-heading, #384a3b)',
+                }}
+              >
+                Legacy Ownership Migration
+              </h2>
+              <Button
+                variant="outline"
+                size="sm"
+                style={{ minHeight: '44px' }}
+                disabled={scanningMigration || runningMigration}
+                onClick={() => void runDryRunScan()}
+              >
+                <IconRefresh size={16} aria-hidden="true" />
+                <span>{scanningMigration ? 'Scanning…' : 'Run Dry-Run Scan'}</span>
+              </Button>
+            </div>
+
+            {migrationError && (
+              <div style={{ marginBottom: '1rem' }}>
+                <AdminStateBlock
+                  variant="error"
+                  compact
+                  title="Dry-run scan failed"
+                  detail={migrationError}
+                  onRetry={() => void runDryRunScan()}
+                />
+              </div>
+            )}
+
+            <p
+              style={{
+                margin: '0 0 1rem',
+                padding: '0.75rem 0.9rem',
+                borderRadius: '8px',
+                background: 'var(--admin-canvas, #faf8f3)',
+                border: '1px solid var(--admin-border, #e7e3d8)',
+                color: 'var(--admin-muted, #63685e)',
+                fontSize: '0.84rem',
+              }}
+            >
+              Safe defaults: legacy tests missing <code>isPublic</code> are set to{' '}
+              <strong>private (false)</strong> — never auto-published. Existing valid teacher UIDs
+              in <code>createdBy</code> / <code>ownerId</code> / <code>teacherId</code> are
+              preserved; the selected account below is used only as a fallback for unowned
+              placeholder records.
+            </p>
+
+            <dl className="admin-kv-grid" style={{ marginBottom: '1.25rem' }}>
+              <div>
+                <dt>Tests Missing Ownership</dt>
+                <dd data-testid="migration-tests-count" style={{ fontWeight: 600, fontSize: '1.2rem' }}>
+                  {dryRunResult ? dryRunResult.testsToMigrate : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt>Classes Missing Owner</dt>
+                <dd data-testid="migration-classes-count" style={{ fontWeight: 600, fontSize: '1.2rem' }}>
+                  {dryRunResult ? dryRunResult.classesToMigrate : '—'}
+                </dd>
+              </div>
+              {typeof dryRunResult?.testsUsingFallbackOwner === 'number' &&
+                typeof dryRunResult?.classesUsingFallbackOwner === 'number' && (
+                  <div>
+                    <dt>Unowned Records Using Fallback</dt>
+                    <dd style={{ fontWeight: 600, fontSize: '0.95rem' }}>
+                      {dryRunResult.testsUsingFallbackOwner} tests ·{' '}
+                      {dryRunResult.classesUsingFallbackOwner} classes
+                    </dd>
+                  </div>
+                )}
+              <div>
+                <dt>Guard Status</dt>
+                <dd>
+                  <AdminStatusPill tone="healthy" label="Restore-guard + Audit enabled" />
+                </dd>
+              </div>
+            </dl>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', maxWidth: '520px' }}>
+              <label
+                htmlFor={ownerSelectId}
+                style={{
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: 'var(--admin-ink, #2f3831)',
+                }}
+              >
+                Verified Target Owner Account
+              </label>
+
+              {ownersError ? (
+                <AdminStateBlock
+                  variant="error"
+                  compact
+                  title="Could not load verified owner accounts"
+                  detail={ownersError}
+                  onRetry={() => void loadVerifiedOwners()}
+                />
+              ) : (
+                <select
+                  id={ownerSelectId}
+                  value={selectedOwnerUid}
+                  disabled={loadingOwners || runningMigration || verifiedOwners.length === 0}
+                  onChange={(event) => setSelectedOwnerUid(event.target.value)}
+                  style={{
+                    minHeight: '44px',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '8px',
+                    border: '1px solid var(--admin-border-strong, #d7d3c6)',
+                    background: 'var(--admin-canvas, #faf8f3)',
+                    color: 'var(--admin-ink, #2f3831)',
+                    fontSize: '0.875rem',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  {verifiedOwners.length === 0 ? (
+                    <option value="">
+                      {loadingOwners ? 'Loading accounts…' : 'No eligible admin or teacher accounts'}
+                    </option>
+                  ) : (
+                    verifiedOwners.map((owner) => (
+                      <option key={owner.uid} value={owner.uid}>
+                        {owner.displayName || owner.email || owner.uid} ({owner.role}) — {owner.uid}
+                      </option>
+                    ))
+                  )}
+                </select>
+              )}
+
+              <div style={{ marginTop: '0.5rem' }}>
+                <Button
+                  variant="danger"
+                  style={{ minHeight: '44px' }}
+                  disabled={
+                    !selectedOwnerUid ||
+                    runningMigration ||
+                    scanningMigration ||
+                    (dryRunResult !== null &&
+                      dryRunResult.testsToMigrate === 0 &&
+                      dryRunResult.classesToMigrate === 0)
+                  }
+                  onClick={() => setMigrationDialogOpen(true)}
+                >
+                  Execute Ownership Migration
+                </Button>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Add Key NativeDialog */}
+      <AddKeyDialog
+        opened={addModalOpen}
+        provider={addModalProvider}
+        onClose={() => setAddModalOpen(false)}
+        onAdd={handleAddKey}
+      />
+
+      {/* Tier-1 Delete API Key Confirmation */}
+      <AdminDangerConfirmDialog
+        opened={pendingDeleteKey !== null}
+        onClose={() => setPendingDeleteKey(null)}
+        onConfirm={handleConfirmDeleteKey}
+        tier="standard"
+        tone="danger"
+        title="Delete API key"
+        description="Removing this key immediately drops it from Cloudflare KV rotation."
+        impactItems={
+          pendingDeleteKey
+            ? [
+                { label: 'Provider', value: pendingDeleteKey.provider, tone: 'neutral' },
+                { label: 'Label', value: pendingDeleteKey.entry.label, tone: 'warning' },
+                { label: 'Key Preview', value: pendingDeleteKey.entry.keyPreview, tone: 'neutral' },
+              ]
+            : undefined
         }
-      `}</style>
-        </AdminLayout>
-    );
+        confirmLabel="Delete key"
+        safetyNotice="This deletion is recorded in /audit_logs."
+        busy={deletingKey}
+        busyMessage="Removing API key…"
+      />
+
+      {/* Tier-2 Legacy Ownership Migration Confirmation */}
+      <AdminDangerConfirmDialog
+        opened={migrationDialogOpen}
+        onClose={() => setMigrationDialogOpen(false)}
+        onConfirm={handleExecuteMigration}
+        tier="high-impact"
+        tone="danger"
+        title="Migrate legacy ownership fields"
+        description="Backfills missing ownerId/isPublic (defaulting isPublic to private) on legacy tests and createdBy on unowned legacy classes without reassigning valid teacher UIDs."
+        impactItems={[
+          {
+            label: 'Target owner',
+            value: selectedOwner
+              ? `${selectedOwner.displayName || selectedOwner.email} (${selectedOwner.uid})`
+              : selectedOwnerUid,
+            tone: 'warning',
+          },
+          {
+            label: 'Tests to migrate',
+            value: String(dryRunResult?.testsToMigrate ?? 0),
+            tone: 'warning',
+          },
+          {
+            label: 'Classes to migrate',
+            value: String(dryRunResult?.classesToMigrate ?? 0),
+            tone: 'warning',
+          },
+        ]}
+        confirmationPhrase="MIGRATE LEGACY OWNERSHIP"
+        confirmLabel="Run migration"
+        safetyNotice="Execution is protected by restore-guard middleware and recorded in /audit_logs."
+        busy={runningMigration}
+        busyMessage="Migrating legacy ownership…"
+      />
+    </AdminLayout>
+  );
 };
 
 export default AdminSettingsPage;

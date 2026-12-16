@@ -10,6 +10,7 @@ import { assess, classifyPaths, collectSourceState, hostingImpactPaths, parseCom
 import { hasHostingDependencyProbes, isHostingDependenciesObserved, observeHostingDependencies, selectHostingDependencyScope } from './release-hosting-dependencies.mjs';
 import { writeHostingManifest, observeHosting, observeHostingProvider, readLiveHostingManifestFingerprint, isObserved, waitForHostingLive, assertHostingArtifact, hostingRollbackCommand } from './release-evidence.mjs';
 import { assertProtectedMain } from './release-provider-readback.mjs';
+import { copyAndRemoveSourcemaps, injectSentryDebugIds } from './sentry-sourcemaps.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
@@ -419,18 +420,72 @@ export const deployHosting = async ({ cwd = repoRoot, base, env, assessment, obj
 export async function assertProductionBundle(cwd = repoRoot) {
   const distRoot = path.join(cwd, 'dist');
   const files = [];
+  const mapFiles = [];
   const visit = async directory => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const entryPath = path.join(directory, entry.name);
       if (entry.isDirectory()) await visit(entryPath);
-      else if (entry.isFile() && /\.(?:html|js|mjs|json|css|map)$/iu.test(entry.name)) files.push(entryPath);
+      else if (entry.isFile()) {
+        if (/\.map$/iu.test(entry.name)) mapFiles.push(entryPath);
+        else if (/\.(?:html|js|mjs|json|css)$/iu.test(entry.name)) files.push(entryPath);
+      }
     }
   };
   try { await visit(distRoot); } catch { fail('the production build did not create dist/.'); }
+  if (mapFiles.length > 0) {
+    fail(`built file ${path.relative(cwd, mapFiles[0])} is a source map; source maps must be removed before publishing.`);
+  }
   for (const file of files) {
     const marker = findForbiddenBundleMarker(await readFile(file, 'utf8'));
     if (marker) fail(`built file ${path.relative(cwd, file)} contains local marker ${marker}.`);
   }
+}
+
+export async function buildProductionBundle({
+  cwd = repoRoot,
+  env = {},
+  releaseSha,
+  hotfixes = [],
+  envFingerprint,
+  buildInputFingerprint,
+  saveSourcemapsDir = process.env.LUYENTAP_SAVE_SOURCEMAPS_DIR,
+  runCommand = run,
+  assertBundle = assertProductionBundle,
+  writeManifest = writeHostingManifest,
+  assertArtifact = assertHostingArtifact,
+} = {}) {
+  if (typeof releaseSha !== 'string' || !revisionPattern.test(releaseSha)) {
+    fail('production build requires a 40-hex Git releaseSha.');
+  }
+  const buildEnv = {
+    ...env,
+    LUYENTAP_BUILD_SOURCEMAPS: 'hidden',
+    VITE_RELEASE_SHA: releaseSha,
+    VITE_APP_ENV: 'production',
+  };
+  await runCommand([path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'vite', 'build', '--mode', 'production'], buildEnv, cwd);
+  const distRoot = path.join(cwd, 'dist');
+  let injection;
+  try {
+    injection = await injectSentryDebugIds(distRoot);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error?.code === 'ENOENT') fail('the production build did not create dist/.');
+    if (/No hidden source maps/iu.test(message)) fail('production build did not emit any hidden source maps (.map).');
+    fail(message);
+  }
+  const configuredSourcemapsDir = typeof saveSourcemapsDir === 'string' ? saveSourcemapsDir.trim() : '';
+  const resolvedSaveDir = configuredSourcemapsDir ? path.resolve(cwd, configuredSourcemapsDir) : '';
+  await copyAndRemoveSourcemaps({
+    distDir: distRoot,
+    mapFiles: injection.mapFiles,
+    saveSourcemapsDir: resolvedSaveDir,
+  });
+  await runCommand([path.join(cwd, 'scripts/check-bundle-budget.mjs')], buildEnv, cwd);
+  await assertBundle(cwd);
+  const manifest = await writeManifest({ cwd, envFingerprint, buildInputFingerprint, hotfixes });
+  await assertArtifact(cwd, manifest);
+  return manifest;
 }
 
 const readAssessmentHotfixes = async (cwd, file) => {
@@ -533,21 +588,25 @@ const main = async () => {
     const loaded = await readProductionEnv(cwd);
     tempEnvDir = loaded.tempEnvDir;
     assertCleanWorkingTree(spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8', windowsHide: true }));
+    const revisionResult = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true });
+    if (revisionResult.error || revisionResult.status !== 0) fail('cannot resolve the candidate Git revision before deploying.');
+    const releaseSha = revisionResult.stdout.trim();
     if (buildOnly) {
-      run([path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'vite', 'build', '--mode', 'production'], loaded.env, cwd);
-      run([path.join(cwd, 'scripts/check-bundle-budget.mjs')], loaded.env, cwd);
-      await assertProductionBundle(cwd);
       const hotfixes = await readAssessmentHotfixes(cwd, process.env.LUYENTAP_RELEASE_ASSESSMENT_FILE);
-      const manifest = await writeHostingManifest({ cwd, envFingerprint: loaded.envFingerprint, buildInputFingerprint: loaded.buildInputFingerprint, hotfixes });
-      await assertHostingArtifact(cwd, manifest);
+      await buildProductionBundle({
+        cwd,
+        env: loaded.env,
+        releaseSha,
+        hotfixes,
+        envFingerprint: loaded.envFingerprint,
+        buildInputFingerprint: loaded.buildInputFingerprint,
+      });
       console.log('[Production] Build and local-value checks passed; no remote mutation was performed.');
       return;
     }
-    const revisionResult = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true });
-    if (revisionResult.error || revisionResult.status !== 0) fail('cannot resolve the candidate Git revision before deploying.');
     if (!shouldSkipHostingProtectedMain({ deployBuilt, githubActions: process.env.GITHUB_ACTIONS, githubRef: process.env.GITHUB_REF })) {
       await assertHostingProtectedMain({
-        revision: revisionResult.stdout.trim(),
+        revision: releaseSha,
         allowNonMain: args.has('--allow-non-main'),
         runGit: gitArgs => {
           const result = spawnSync('git', gitArgs, { cwd, encoding: 'utf8', windowsHide: true });
@@ -580,11 +639,14 @@ const main = async () => {
       run([path.join(cwd, 'scripts/check-bundle-budget.mjs')], loaded.env, cwd);
       await assertProductionBundle(cwd);
     } else {
-      run([path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'vite', 'build', '--mode', 'production'], loaded.env, cwd);
-      run([path.join(cwd, 'scripts/check-bundle-budget.mjs')], loaded.env, cwd);
-      await assertProductionBundle(cwd);
-      await writeHostingManifest({ cwd, envFingerprint: loaded.envFingerprint, buildInputFingerprint: loaded.buildInputFingerprint, hotfixes: assessment.hotfixes });
-      await assertHostingArtifact(cwd, JSON.parse(await readFile(path.join(cwd, 'dist/.well-known/luyentap-release.json'), 'utf8')));
+      await buildProductionBundle({
+        cwd,
+        env: loaded.env,
+        releaseSha,
+        hotfixes: assessment.hotfixes,
+        envFingerprint: loaded.envFingerprint,
+        buildInputFingerprint: loaded.buildInputFingerprint,
+      });
     }
     const result = await deployHosting({ cwd, base: observed.revision, env: loaded.env, assessment, objective: process.env.LUYENTAP_RELEASE_OBJECTIVE,
       expectedPriorProviderIdentity: process.env.LUYENTAP_RELEASE_OBSERVED_PROVIDER_IDENTITY });

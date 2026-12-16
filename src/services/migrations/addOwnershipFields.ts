@@ -1,29 +1,65 @@
 /**
  * Migration Script: Add Ownership Fields
- * 
- * This script migrates existing tests to include:
- * - ownerId: The UID of the user who created the content
- * - isPublic: Whether the content is publicly accessible
- * 
- * For legacy content without an owner, we assign to a default "legacy" owner
- * and mark them as public so they remain accessible.
+ *
+ * Migrates legacy tests and classes that are missing canonical ownership fields:
+ * - Tests: backfills `ownerId` (preserving valid `createdBy` UIDs first; only
+ *   falling back to `targetOwnerUid` for unowned/placeholder records) and
+ *   defaults missing `isPublic` to `false` (fail-closed private).
+ * - Classes: backfills `createdBy` (preserving valid `ownerId` / `teacherId`
+ *   UIDs first; only falling back to `targetOwnerUid` for unowned/placeholder
+ *   records).
  */
 
 import { ref, get, update } from 'firebase/database';
 import { database } from '../firebase';
 import type { TestData } from '../testStorage';
+import { withRestoreGuard } from '../restoreGuard';
 
-interface MigrationResult {
+export interface MigrationResult {
   success: boolean;
   testsUpdated: number;
   classesUpdated: number;
   errors: string[];
 }
 
+export interface OwnershipMigrationDryRun {
+  testsToMigrate: number;
+  classesToMigrate: number;
+  testsUsingFallbackOwner: number;
+  classesUsingFallbackOwner: number;
+}
+
+const LEGACY_PLACEHOLDER_OWNERS = new Set([
+  '',
+  'teacher-default',
+  'admin-teacher',
+  'unknown',
+  'legacy-admin',
+]);
+
+function isValidExistingUid(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length > 10 && !LEGACY_PLACEHOLDER_OWNERS.has(trimmed);
+}
+
+function resolveExistingClassOwner(classData: Record<string, unknown>): string | null {
+  if (isValidExistingUid(classData.createdBy)) return classData.createdBy.trim();
+  if (isValidExistingUid(classData.ownerId)) return classData.ownerId.trim();
+  if (isValidExistingUid(classData.teacherId)) return classData.teacherId.trim();
+  return null;
+}
+
+function resolveExistingTestOwner(test: Record<string, unknown>): string | null {
+  if (isValidExistingUid(test.ownerId)) return test.ownerId.trim();
+  if (isValidExistingUid(test.createdBy)) return test.createdBy.trim();
+  return null;
+}
+
 /**
- * Migrate all tests to include ownership fields
+ * Migrate all tests to include canonical ownership and fail-closed visibility fields
  */
-async function migrateTests(defaultOwnerId: string = 'legacy-admin'): Promise<{ updated: number; errors: string[] }> {
+async function migrateTests(targetOwnerUid: string): Promise<{ updated: number; errors: string[] }> {
   const errors: string[] = [];
   let updated = 0;
 
@@ -32,51 +68,38 @@ async function migrateTests(defaultOwnerId: string = 'legacy-admin'): Promise<{ 
     const snapshot = await get(testsRef);
 
     if (!snapshot.exists()) {
-      console.log('No tests found to migrate');
       return { updated: 0, errors: [] };
     }
 
-    const tests = snapshot.val();
+    const tests = snapshot.val() as Record<string, Record<string, unknown>>;
     const testIds = Object.keys(tests);
 
-    console.log(`Found ${testIds.length} tests to check for migration`);
-
     for (const testId of testIds) {
-      const test = tests[testId] as TestData;
+      const test = tests[testId];
+      if (!test || typeof test !== 'object') continue;
 
-      // Check if test already has ownership fields
-      if (test.ownerId !== undefined && test.isPublic !== undefined) {
-        console.log(`Test ${testId} already has ownership fields, skipping`);
+      const hasValidOwner = isValidExistingUid(test.ownerId);
+      const hasExplicitVisibility = typeof test.isPublic === 'boolean';
+
+      if (hasValidOwner && hasExplicitVisibility) {
         continue;
       }
 
       try {
         const updates: Partial<TestData> = {};
 
-        // Add ownerId if missing
-        if (test.ownerId === undefined) {
-          // Try to use createdBy if it exists and looks like a UID
-          // Ignore 'teacher-default', 'admin-teacher', and short strings
-          if (test.createdBy &&
-            test.createdBy !== 'teacher-default' &&
-            test.createdBy !== 'admin-teacher' &&
-            test.createdBy.length > 10) {
-            updates.ownerId = test.createdBy;
-          } else {
-            updates.ownerId = defaultOwnerId;
-          }
+        if (!hasValidOwner) {
+          const existingOwner = resolveExistingTestOwner(test);
+          updates.ownerId = existingOwner ?? targetOwnerUid;
         }
 
-        // Add isPublic if missing (default to true for legacy content)
-        if (test.isPublic === undefined) {
-          updates.isPublic = true;
+        // Fail-closed: never auto-publish legacy tests with missing visibility
+        if (!hasExplicitVisibility) {
+          updates.isPublic = false;
         }
 
-        // Update the test
         const testRef = ref(database, `tests/${testId}`);
         await update(testRef, updates);
-
-        console.log(`✅ Migrated test ${testId}:`, updates);
         updated++;
       } catch (error) {
         const errorMsg = `Failed to migrate test ${testId}: ${error instanceof Error ? error.message : 'Unknown error'}`;
@@ -94,9 +117,9 @@ async function migrateTests(defaultOwnerId: string = 'legacy-admin'): Promise<{ 
 }
 
 /**
- * Migrate all classes to use authenticated user IDs
+ * Migrate classes missing a valid `createdBy` UID without stripping existing teacher ownership
  */
-async function migrateClasses(): Promise<{ updated: number; errors: string[] }> {
+async function migrateClasses(targetOwnerUid: string): Promise<{ updated: number; errors: string[] }> {
   const errors: string[] = [];
   let updated = 0;
 
@@ -105,35 +128,28 @@ async function migrateClasses(): Promise<{ updated: number; errors: string[] }> 
     const snapshot = await get(classesRef);
 
     if (!snapshot.exists()) {
-      console.log('No classes found to migrate');
       return { updated: 0, errors: [] };
     }
 
-    const classes = snapshot.val();
+    const classes = snapshot.val() as Record<string, Record<string, unknown>>;
     const classIds = Object.keys(classes);
-
-    console.log(`Found ${classIds.length} classes to check for migration`);
 
     for (const classId of classIds) {
       const classData = classes[classId];
+      if (!classData || typeof classData !== 'object') continue;
 
-      // Check if class has a valid createdBy field
-      if (classData.createdBy && classData.createdBy !== 'admin-teacher' && classData.createdBy !== 'unknown') {
-        console.log(`Class ${classId} already has valid createdBy, skipping`);
+      // Skip classes that already have a valid authenticated UID in createdBy
+      if (isValidExistingUid(classData.createdBy)) {
         continue;
       }
 
       try {
-        // For now, we can't automatically determine the owner of legacy classes
-        // They will need to be manually claimed or remain as 'legacy-admin'
-        const updates = {
-          createdBy: 'legacy-admin'
-        };
+        // Preserve existing verified teacher ownership from ownerId/teacherId before falling back
+        const resolvedOwner = resolveExistingClassOwner(classData) ?? targetOwnerUid;
+        const updates = { createdBy: resolvedOwner };
 
         const classRef = ref(database, `classes/${classId}`);
         await update(classRef, updates);
-
-        console.log(`✅ Migrated class ${classId}`);
         updated++;
       } catch (error) {
         const errorMsg = `Failed to migrate class ${classId}: ${error instanceof Error ? error.message : 'Unknown error'}`;
@@ -151,80 +167,78 @@ async function migrateClasses(): Promise<{ updated: number; errors: string[] }> 
 }
 
 /**
- * Run the complete migration
+ * Run the complete ownership migration
  */
-export async function runOwnershipMigration(defaultOwnerId: string = 'legacy-admin'): Promise<MigrationResult> {
-  console.log('🚀 Starting ownership migration...');
-  console.log(`Default owner ID: ${defaultOwnerId}`);
+export async function runOwnershipMigration(targetOwnerUid: string): Promise<MigrationResult> {
+  if (!isValidExistingUid(targetOwnerUid)) {
+    throw new Error('A verified targetOwnerUid is required.');
+  }
 
-  const testResults = await migrateTests(defaultOwnerId);
-  const classResults = await migrateClasses();
+  const normalizedTargetUid = targetOwnerUid.trim();
+  const testResults = await migrateTests(normalizedTargetUid);
+  const classResults = await migrateClasses(normalizedTargetUid);
 
-  const result: MigrationResult = {
+  return {
     success: testResults.errors.length === 0 && classResults.errors.length === 0,
     testsUpdated: testResults.updated,
     classesUpdated: classResults.updated,
-    errors: [...testResults.errors, ...classResults.errors]
+    errors: [...testResults.errors, ...classResults.errors],
   };
-
-  console.log('\n📊 Migration Summary:');
-  console.log(`Tests updated: ${result.testsUpdated}`);
-  console.log(`Classes updated: ${result.classesUpdated}`);
-  console.log(`Errors: ${result.errors.length}`);
-
-  if (result.errors.length > 0) {
-    console.log('\n❌ Errors encountered:');
-    result.errors.forEach(error => console.log(`  - ${error}`));
-  }
-
-  if (result.success) {
-    console.log('\n✅ Migration completed successfully!');
-  } else {
-    console.log('\n⚠️ Migration completed with errors');
-  }
-
-  return result;
 }
+
+/** Execute the ownership migration behind the restore guard. */
+export const runOwnershipMigrationGuarded = withRestoreGuard<MigrationResult>(
+  'ownership-migration',
+  { success: false, testsUpdated: 0, classesUpdated: 0, errors: ['Blocked while restore is in progress.'] },
+)(runOwnershipMigration);
 
 /**
  * Dry run - check what would be migrated without making changes
  */
-export async function dryRunOwnershipMigration(): Promise<{ testsToMigrate: number; classesToMigrate: number }> {
-  console.log('🔍 Running dry-run migration check...');
-
+export async function dryRunOwnershipMigration(): Promise<OwnershipMigrationDryRun> {
   let testsToMigrate = 0;
   let classesToMigrate = 0;
+  let testsUsingFallbackOwner = 0;
+  let classesUsingFallbackOwner = 0;
 
-  try {
-    // Check tests
-    const testsRef = ref(database, 'tests');
-    const testsSnapshot = await get(testsRef);
+  const testsRef = ref(database, 'tests');
+  const testsSnapshot = await get(testsRef);
 
-    if (testsSnapshot.exists()) {
-      const tests = testsSnapshot.val();
-      testsToMigrate = Object.values(tests).filter((test: any) =>
-        test.ownerId === undefined || test.isPublic === undefined
-      ).length;
+  if (testsSnapshot.exists()) {
+    const tests = testsSnapshot.val() as Record<string, Record<string, unknown>>;
+    for (const test of Object.values(tests)) {
+      if (!test || typeof test !== 'object') continue;
+      const hasValidOwner = isValidExistingUid(test.ownerId);
+      const hasExplicitVisibility = typeof test.isPublic === 'boolean';
+      if (!hasValidOwner || !hasExplicitVisibility) {
+        testsToMigrate++;
+        if (!hasValidOwner && !resolveExistingTestOwner(test)) {
+          testsUsingFallbackOwner++;
+        }
+      }
     }
-
-    // Check classes
-    const classesRef = ref(database, 'classes');
-    const classesSnapshot = await get(classesRef);
-
-    if (classesSnapshot.exists()) {
-      const classes = classesSnapshot.val();
-      classesToMigrate = Object.values(classes).filter((classData: any) =>
-        !classData.createdBy || classData.createdBy === 'admin-teacher' || classData.createdBy === 'unknown'
-      ).length;
-    }
-
-    console.log(`\n📊 Dry Run Results:`);
-    console.log(`Tests needing migration: ${testsToMigrate}`);
-    console.log(`Classes needing migration: ${classesToMigrate}`);
-
-    return { testsToMigrate, classesToMigrate };
-  } catch (error) {
-    console.error('❌ Dry run failed:', error);
-    throw error;
   }
+
+  const classesRef = ref(database, 'classes');
+  const classesSnapshot = await get(classesRef);
+
+  if (classesSnapshot.exists()) {
+    const classes = classesSnapshot.val() as Record<string, Record<string, unknown>>;
+    for (const classData of Object.values(classes)) {
+      if (!classData || typeof classData !== 'object') continue;
+      if (!isValidExistingUid(classData.createdBy)) {
+        classesToMigrate++;
+        if (!resolveExistingClassOwner(classData)) {
+          classesUsingFallbackOwner++;
+        }
+      }
+    }
+  }
+
+  return {
+    testsToMigrate,
+    classesToMigrate,
+    testsUsingFallbackOwner,
+    classesUsingFallbackOwner,
+  };
 }

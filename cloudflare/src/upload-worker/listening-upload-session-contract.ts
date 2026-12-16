@@ -29,6 +29,7 @@ const LISTENING_UPLOAD_SESSION_ALLOWED_HEADERS = [
   'Content-Type',
   'Content-Length',
   'Idempotency-Key',
+  'X-Request-Id',
 ];
 const textEncoder = new TextEncoder();
 

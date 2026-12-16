@@ -28,11 +28,14 @@ import {
     revokeInvitation
 } from '../../services/invitationService';
 import type { UseInvitationsReturn, TeacherInvitation } from '../../types/admin.types';
+import { logAuditEvent } from '../../services/auditService';
+import { useSecureService } from '../useSecureService';
 
 export function useInvitations(adminUserId: string | null | undefined): UseInvitationsReturn {
     const [invitations, setInvitations] = useState<TeacherInvitation[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const { authContext } = useSecureService();
 
     // ============================================================================
     // LOAD INVITATIONS
@@ -61,7 +64,7 @@ export function useInvitations(adminUserId: string | null | undefined): UseInvit
     // GENERATE INVITE
     // ============================================================================
 
-    const generateInvite = useCallback(async (email: string): Promise<{
+    const generateInvite = useCallback(async (expiresInDaysOrLegacy: number | string = 7): Promise<{
         success: boolean;
         inviteCode?: string;
         error?: string;
@@ -74,14 +77,16 @@ export function useInvitations(adminUserId: string | null | undefined): UseInvit
         }
 
         try {
-            const result = await generateTeacherInvite(email, adminUserId);
+            const expiresInDays = typeof expiresInDaysOrLegacy === 'number' ? expiresInDaysOrLegacy : 7;
+            const result = await generateTeacherInvite(adminUserId, expiresInDays);
 
             if (result.success) {
+                logAuditEvent({ action: 'CREATE', target: 'invitation', targetId: result.code || 'generated', details: { expiresInDays } }, authContext);
                 // Reload invitations after generating
                 await loadInvitations();
             }
 
-            return result;
+            return { ...result, inviteCode: result.code };
         } catch (err) {
             console.error('Error generating invite:', err);
             const errorMessage = err instanceof Error ? err.message : 'Failed to generate invite';
@@ -91,7 +96,7 @@ export function useInvitations(adminUserId: string | null | undefined): UseInvit
                 error: errorMessage
             };
         }
-    }, [adminUserId, loadInvitations]);
+    }, [adminUserId, authContext, loadInvitations]);
 
     // ============================================================================
     // REVOKE INVITE
@@ -100,6 +105,15 @@ export function useInvitations(adminUserId: string | null | undefined): UseInvit
     const revokeInvite = useCallback(async (inviteId: string): Promise<void> => {
         try {
             await revokeInvitation(inviteId);
+            logAuditEvent(
+                {
+                    action: 'DELETE',
+                    target: 'invitation',
+                    targetId: inviteId,
+                    details: { operation: 'revoke_invitation' },
+                },
+                authContext
+            );
             // Reload invitations after revoking
             await loadInvitations();
         } catch (err) {
@@ -107,7 +121,7 @@ export function useInvitations(adminUserId: string | null | undefined): UseInvit
             setError('Failed to revoke invitation');
             throw err;
         }
-    }, [loadInvitations]);
+    }, [authContext, loadInvitations]);
 
     // ============================================================================
     // RETURN

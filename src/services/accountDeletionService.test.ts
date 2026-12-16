@@ -15,11 +15,23 @@ import {
     getDaysUntilDeletion,
     DeletedUser
 } from './accountDeletionService';
-import { ref, get, update, remove } from 'firebase/database';
+import { ref, get, update } from 'firebase/database';
+
+const mockIsRestoreInProgress = vi.fn(() => false);
 
 // Mock Firebase
 vi.mock('./firebase', () => ({
     database: {}
+}));
+
+vi.mock('./restoreGuard', () => ({
+    withRestoreGuard:
+        <T,>(_name: string, fallback: T) =>
+        <Args extends unknown[]>(fn: (...args: Args) => Promise<T>) =>
+        async (...args: Args): Promise<T> => {
+            if (mockIsRestoreInProgress()) return fallback;
+            return fn(...args);
+        },
 }));
 
 vi.mock('firebase/database', () => ({
@@ -35,6 +47,9 @@ vi.mock('firebase/database', () => ({
 describe('Account Deletion Service', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockIsRestoreInProgress.mockReturnValue(false);
+        (ref as any).mockImplementation((_db: unknown, path?: string) => ({ path: path ?? '' }));
+        (update as any).mockResolvedValue(undefined);
         vi.useFakeTimers();
     });
 
@@ -149,22 +164,33 @@ describe('Account Deletion Service', () => {
     });
 
     describe('hardDelete', () => {
-        it('should permanently delete all user data', async () => {
+        it('should permanently delete all user data in a single atomic multi-location update', async () => {
+            (get as any).mockResolvedValue({
+                exists: () => true,
+                val: () => ({
+                    'res-1': { resultId: 'res-1' },
+                    'res-2': { resultId: 'res-2' },
+                }),
+            });
+
             await hardDelete('user-123', 'admin-1');
 
-            // Should delete from multiple locations
-            // User, results, academic records, badges, notifications
-            expect(remove).toHaveBeenCalledTimes(5);
-
-            // Should update deletion record
+            // Should commit user, test_results_by_student children, academic_records,
+            // user_badges, notifications, and deleted_users completion atomically
             expect(update).toHaveBeenCalledTimes(1);
 
             const updateCall = (update as any).mock.calls[0];
-            const deletionData = updateCall[1];
+            const payload = updateCall[1];
 
-            expect(deletionData.status).toBe('completed');
-            expect(deletionData.completedBy).toBe('admin-1');
-            expect(deletionData.completedAt).toBeDefined();
+            expect(payload['users/user-123']).toBeNull();
+            expect(payload['test_results_by_student/user-123/res-1']).toBeNull();
+            expect(payload['test_results_by_student/user-123/res-2']).toBeNull();
+            expect(payload['academic_records/user-123']).toBeNull();
+            expect(payload['user_badges/user-123']).toBeNull();
+            expect(payload['notifications/user-123']).toBeNull();
+            expect(payload['deleted_users/user-123/status']).toBe('completed');
+            expect(payload['deleted_users/user-123/completedBy']).toBe('admin-1');
+            expect(payload['deleted_users/user-123/completedAt']).toBeDefined();
         });
 
         it('should throw error if userId missing', async () => {
@@ -175,6 +201,19 @@ describe('Account Deletion Service', () => {
         it('should throw error if adminId missing', async () => {
             await expect(hardDelete('user-123', ''))
                 .rejects.toThrow('Admin ID is required');
+        });
+
+        it('should block self-deletion by an administrator', async () => {
+            await expect(hardDelete('admin-1', 'admin-1'))
+                .rejects.toThrow('Administrators cannot hard-delete their own account.');
+            expect(update).not.toHaveBeenCalled();
+        });
+
+        it('should block hard delete while restore is in progress', async () => {
+            mockIsRestoreInProgress.mockReturnValue(true);
+            await expect(hardDelete('user-123', 'admin-1'))
+                .rejects.toThrow(/restore is in progress/i);
+            expect(update).not.toHaveBeenCalled();
         });
     });
 
@@ -283,9 +322,14 @@ describe('Account Deletion Service', () => {
                 }
             };
 
-            (get as any).mockResolvedValue({
-                exists: () => true,
-                val: () => mockUsers
+            (get as any).mockImplementation(async (targetRef: { path?: string }) => {
+                if (targetRef?.path === 'deleted_users') {
+                    return {
+                        exists: () => true,
+                        val: () => mockUsers
+                    };
+                }
+                return { exists: () => false, val: () => null };
             });
 
             const result = await scheduledHardDelete('system');
@@ -294,9 +338,8 @@ describe('Account Deletion Service', () => {
             expect(result.processed).toBe(2);
             expect(result.failed).toBe(0);
 
-            // Should call remove for each user's data (5 calls per user)
-            // 2 users × 5 = 10 remove calls
-            expect(remove).toHaveBeenCalledTimes(10);
+            // One atomic multi-location update per expired user
+            expect(update).toHaveBeenCalledTimes(2);
         });
 
         it('should handle deletion failures gracefully', async () => {
@@ -311,13 +354,18 @@ describe('Account Deletion Service', () => {
                 }
             };
 
-            (get as any).mockResolvedValue({
-                exists: () => true,
-                val: () => mockUsers
+            (get as any).mockImplementation(async (targetRef: { path?: string }) => {
+                if (targetRef?.path === 'deleted_users') {
+                    return {
+                        exists: () => true,
+                        val: () => mockUsers
+                    };
+                }
+                return { exists: () => false, val: () => null };
             });
 
-            // Mock remove to fail
-            (remove as any).mockRejectedValue(new Error('Database error'));
+            // Mock atomic update to fail
+            (update as any).mockRejectedValue(new Error('Database error'));
 
             const result = await scheduledHardDelete('system');
 

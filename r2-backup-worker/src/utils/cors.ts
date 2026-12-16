@@ -48,7 +48,7 @@ export function buildCorsHeaders(
         Vary: 'Origin',
         'Access-Control-Allow-Origin': origin,
         'Access-Control-Allow-Methods': methods,
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Request-Id',
     };
 }
 
@@ -98,7 +98,7 @@ export function withBackupCorsHeaders(
             headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         }
         if (!headers.has('Access-Control-Allow-Headers')) {
-            headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+            headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Request-Id');
         }
     }
     return new Response(response.body, {

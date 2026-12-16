@@ -83,7 +83,8 @@ export async function preloadAuthenticatedTarget(
   }
 
   if (role === 'super_admin') {
-    const isDefaultAdminDashboard = !pathname || pathname === '/admin/dashboard';
+    const isDefaultAdminDashboard =
+      !pathname || pathname === '/admin' || pathname === '/admin/overview' || pathname === '/admin/dashboard';
     const adminDashboardWarmup = isDefaultAdminDashboard
       ? import('../pages/AdminDashboardPage.tsx').catch(() => {})
       : null;

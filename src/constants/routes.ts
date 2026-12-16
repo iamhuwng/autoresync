@@ -47,6 +47,11 @@ export const ROUTES = {
   STUDENT_RESULTS: '/student-results/:gameSessionId',
 
   // Admin Routes (Super Admin Only)
+  ADMIN_OVERVIEW: '/admin/overview',
+  ADMIN_PEOPLE: '/admin/people',
+  ADMIN_ACADEMICS: '/admin/academics',
+  ADMIN_HEALTH: '/admin/health',
+  ADMIN_MIGRATION: '/admin/migration',
   ADMIN_DASHBOARD: '/admin/dashboard',
   ADMIN_MATERIALS: '/admin/materials',
   ADMIN_SESSIONS: '/admin/sessions',

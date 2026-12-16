@@ -18,10 +18,11 @@ const ALLOWED_HEADERS = [
   'Idempotency-Key',
   'X-Listening-V2-Client-Version',
   'X-Upload-Size',
+  'X-Request-Id',
 ];
 
 const DOCUMENT_METHODS = new Set(['OPTIONS', 'GET', 'HEAD']);
-const DOCUMENT_HEADERS = ['Authorization', 'Range'];
+const DOCUMENT_HEADERS = ['Authorization', 'Range', 'X-Request-Id'];
 const DOCUMENT_EXPOSED_HEADERS = [
   'Accept-Ranges',
   'Content-Length',

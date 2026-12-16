@@ -26,13 +26,14 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import {
     getAllUsersSecure,
     getTeacherStudents,
-    updateUserProfile,
-    deleteUserProfile,
+    updateUserProfileSecure,
+    updateUserRole,
     UserProfile
 } from '../../services/userService';
 import { useSecureService } from '../useSecureService';
 import type { UseUserManagementReturn, AssignmentFilter, AdminTab } from '../../types/admin.types';
 import type { StudentTeacherAssignment } from '../../types/assignment.types';
+import { logAuditEvent } from '../../services/auditService';
 
 interface UseUserManagementOptions {
     activeTab: AdminTab;
@@ -150,7 +151,15 @@ export function useUserManagement(options: UseUserManagementOptions): UseUserMan
 
     const updateUser = useCallback(async (userId: string, updates: Partial<UserProfile>): Promise<void> => {
         try {
-            await updateUserProfile(userId, updates as any);
+            const role = updates.role;
+            if (role) {
+                await updateUserRole(userId, role, authContext);
+                const { role: _role, ...profileUpdates } = updates as any;
+                if (Object.keys(profileUpdates).length) await updateUserProfileSecure(userId, profileUpdates, true);
+            } else {
+                await updateUserProfileSecure(userId, updates as any, true);
+            }
+            logAuditEvent({ action: 'UPDATE', target: 'user', targetId: userId, details: { updates } }, authContext);
             setSuccessMessage('User updated successfully');
             // Reload users after update
             await loadUsers();
@@ -159,24 +168,15 @@ export function useUserManagement(options: UseUserManagementOptions): UseUserMan
             setError('Failed to update user');
             throw err;
         }
-    }, [loadUsers]);
+    }, [authContext, loadUsers]);
 
     // ============================================================================
     // DELETE USER
     // ============================================================================
 
     const deleteUser = useCallback(async (userId: string): Promise<void> => {
-        try {
-            await deleteUserProfile(userId);
-            setSuccessMessage('User deleted successfully');
-            // Reload users after deletion
-            await loadUsers();
-        } catch (err) {
-            console.error('Error deleting user:', err);
-            setError('Failed to delete user');
-            throw err;
-        }
-    }, [loadUsers]);
+        throw new Error(`Direct deletion is disabled. Schedule account deletion for ${userId}.`);
+    }, []);
 
     // ============================================================================
     // CLEAR MESSAGES

@@ -1,968 +1,1379 @@
 /**
- * AdminBackupPage — Backup & Disaster Recovery Admin UI (PRD-0026 §5)
+ * AdminBackupPage — Warm-Matte Backup & Recovery Workspace
  *
- * Dashboard with: system health, backup history, manual actions,
- * media status, restore preview/execution, and progress tracking.
+ * Manages R2 snapshot backups, local media delta exports, system health,
+ * honest coverage boundaries, and guarded restore previews/execution.
+ *
+ * Route: /admin/backup
+ * Allowed Roles: super_admin (r2-backup-worker enforces ADMIN_UID owner match)
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import './AdminBackupPage.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  IconAlertTriangle,
+  IconArrowRight,
+  IconClock,
+  IconCloudDownload,
+  IconDatabase,
+  IconDownload,
+  IconHistory,
+  IconInfoCircle,
+  IconLock,
+  IconPhoto,
+  IconPlayerPlay,
+  IconRefresh,
+  IconRestore,
+  IconShieldCheck,
+} from '@tabler/icons-react';
 import * as backupService from '../services/backupService';
+import { logAuditEvent } from '../services/auditService';
 import { AdminLayout } from '../components/navigation';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
-
-// ─── Types ─────────────────────────────────────────────────────────────
+import { NativeDialog } from '../components/assignment/NativeDialog';
+import { Button, toast } from '../components/modern';
+import {
+  AdminDangerConfirmDialog,
+  AdminLedgerTable,
+  AdminPageHeader,
+  AdminStateBlock,
+  AdminStatusPill,
+} from '../components/admin/shell';
+import type { SecurityAuthContext } from '../types/security.types';
+import './AdminBackupPage.css';
 
 interface BackupEntry {
-    backupId: string;
-    type: string;
-    trigger: string;
-    createdAt: string;
-    status: string;
-    includesFirestore: boolean;
-    totalSizeBytes: number;
-    entityCounts: {
-        rtdb: Record<string, number>;
-        firestore: Record<string, number>;
-    };
-    firestoreSkipReason: string | null;
+  backupId: string;
+  type: string;
+  trigger: string;
+  createdAt: string;
+  status: string;
+  includesFirestore: boolean;
+  totalSizeBytes: number;
+  entityCounts: {
+    rtdb: Record<string, number>;
+    firestore: Record<string, number>;
+  };
+  firestoreSkipReason: string | null;
 }
 
 interface HealthStatus {
-    status: string;
-    primaryR2: boolean;
-    backupR2: boolean;
-    firebase: boolean;
-    quotaStatus: {
-        firestoreReadsToday: number;
-        rtdbBytesThisMonth: number;
-    };
-    mediaChain?: {
-        lastBackupId: string | null;
-        sequenceNumber: number;
-        lastBackupDate: string | null;
-        chainLength: number;
-        checkpointInterval: number;
-    };
+  status: string;
+  primaryR2: boolean;
+  backupR2: boolean;
+  firebase: boolean;
+  quotaStatus: {
+    firestoreReadsToday: number;
+    rtdbBytesThisMonth: number;
+  };
+  mediaChain?: {
+    lastBackupId: string | null;
+    sequenceNumber: number;
+    lastBackupDate: string | null;
+    chainLength: number;
+    checkpointInterval: number;
+  };
 }
 
 interface RestorePreview {
-    backupId: string;
-    backupDate: string;
-    categories: Array<{
-        name: string;
-        backupCount: number;
-        currentCount: number;
-        difference: number;
-        status: string;
-    }>;
-    includesFirestore: boolean;
-    firestoreMergeAvailable: {
-        available: boolean;
-        fromBackupId?: string;
-        fromDate?: string;
-    };
-    gdprExcludedCount: number;
-    warnings: string[];
+  backupId: string;
+  backupDate: string;
+  categories: Array<{
+    name: string;
+    backupCount: number;
+    currentCount: number;
+    difference: number;
+    status: string;
+  }>;
+  includesFirestore: boolean;
+  firestoreMergeAvailable: {
+    available: boolean;
+    fromBackupId?: string;
+    fromDate?: string;
+  };
+  gdprExcludedCount: number;
+  warnings: string[];
 }
 
-interface Toast {
-    id: number;
-    type: 'success' | 'error' | 'info';
-    message: string;
+interface MediaDeltaPlan {
+  type: string;
+  sequenceNumber: number;
+  files: Array<{ key: string; sizeBytes: number }>;
+  totalSizeBytes: number;
+  chainInfo: string;
 }
-
-// ─── Helper Functions ──────────────────────────────────────────────────
 
 function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
 function formatDate(iso: string): string {
-    return new Date(iso).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return 'Not recorded';
+  return new Date(parsed).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function timeAgo(iso: string): string {
-    const diff = Date.now() - new Date(iso).getTime();
-    const minutes = Math.floor(diff / 60000);
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-    const days = Math.floor(hours / 24);
-    return `${days}d ago`;
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return 'Unknown';
+  const diff = Math.max(0, Date.now() - parsed);
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
 }
 
-// ─── Component ─────────────────────────────────────────────────────────
+function isForbiddenBackupError(error: unknown): boolean {
+  if (!error) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b403\b|forbidden|admin_uid|not authorized/i.test(message);
+}
+
+function getNextMonday3AM(): string {
+  const now = new Date();
+  const day = now.getUTCDay();
+  const daysUntilMonday = day === 0 ? 1 : day === 1 ? 7 : 8 - day;
+  const next = new Date(now);
+  next.setUTCDate(now.getUTCDate() + daysUntilMonday);
+  next.setUTCHours(3, 0, 0, 0);
+  return `${next.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  })} 3:00 AM UTC`;
+}
 
 const AdminBackupPage: React.FC = () => {
-    // State
-    const [history, setHistory] = useState<BackupEntry[]>([]);
-    const [health, setHealth] = useState<HealthStatus | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [backupInProgress, setBackupInProgress] = useState(false);
-    const [backupProgress, setBackupProgress] = useState<{
-        phase: string; progress: number; currentNode: string;
-    } | null>(null);
-    const [restorePreview, setRestorePreview] = useState<RestorePreview | null>(null);
-    const [restoreInProgress, setRestoreInProgress] = useState(false);
-    const [restoreScope, setRestoreScope] = useState<Record<string, boolean>>({});
-    const [restoreMode, setRestoreMode] = useState<'smart_auto' | 'per_entity'>('smart_auto');
-    const [mediaDownloadInProgress, setMediaDownloadInProgress] = useState(false);
-    const [mediaDownloadProgress, setMediaDownloadProgress] = useState<{
-        current: number; total: number; currentFile: string;
-    } | null>(null);
-    const [toasts, setToasts] = useState<Toast[]>([]);
-    const toastIdRef = useRef(0);
-    const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
-    const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const [history, setHistory] = useState<BackupEntry[]>([]);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [forbiddenAlert, setForbiddenAlert] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-    // Auth & navigation (admin layout pattern)
-    const { profile, logout } = useAuth();
-    const { navigateTo } = useNavigation('admin');
+  const [backupInProgress, setBackupInProgress] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<{
+    phase: string;
+    progress: number;
+    currentNode: string;
+  } | null>(null);
 
-    const handleLogout = async () => {
-        await logout();
-        navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+  const [restorePreview, setRestorePreview] = useState<RestorePreview | null>(null);
+  const [restoreInProgress, setRestoreInProgress] = useState(false);
+  const [restoreScope, setRestoreScope] = useState<Record<string, boolean>>({});
+  const [restoreMode, setRestoreMode] = useState<'smart_auto' | 'per_entity'>('smart_auto');
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
+
+  const [pendingMediaDelta, setPendingMediaDelta] = useState<MediaDeltaPlan | null>(null);
+  const [mediaDownloadInProgress, setMediaDownloadInProgress] = useState(false);
+  const [mediaDownloadProgress, setMediaDownloadProgress] = useState<{
+    current: number;
+    total: number;
+    currentFile: string;
+  } | null>(null);
+
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  const { user, profile, logout } = useAuth();
+  const { navigateTo } = useNavigation('admin');
+
+  const authContext = useMemo<SecurityAuthContext | null>(() => {
+    if (!user?.uid || !profile?.role) return null;
+    return {
+      userId: user.uid,
+      userRole: profile.role,
+      activeRole: profile.role,
+      roles: [profile.role],
+      isActive: true,
     };
+  }, [user?.uid, profile?.role]);
 
-    const handleSidebarNavigate = (page: string) => {
-        const pageRoutes: Record<string, string> = {
-            dashboard: 'ADMIN_DASHBOARD',
-            materials: 'ADMIN_MATERIALS',
-            users: 'ADMIN_USERS',
-            courses: 'ADMIN_COURSES',
-            classes: 'ADMIN_CLASSES',
-            sessions: 'ADMIN_SESSIONS',
-            settings: 'ADMIN_SETTINGS',
-            backup: 'ADMIN_BACKUP',
-            reports: 'ADMIN_REPORTS',
-        };
-        const route = pageRoutes[page];
-        if (route) {
-            navigateTo(route as any, {}, { reason: `admin_nav_${page}` });
+  const handleLogout = async () => {
+    await logout();
+    navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+  };
+
+  const handleSidebarNavigate = (page: string) => {
+    const pageRoutes: Record<string, string> = {
+      dashboard: 'ADMIN_DASHBOARD',
+      materials: 'ADMIN_MATERIALS',
+      users: 'ADMIN_USERS',
+      courses: 'ADMIN_COURSES',
+      classes: 'ADMIN_CLASSES',
+      sessions: 'ADMIN_SESSIONS',
+      settings: 'ADMIN_SETTINGS',
+      backup: 'ADMIN_BACKUP',
+      reports: 'ADMIN_REPORTS',
+    };
+    const route = pageRoutes[page];
+    if (route) {
+      navigateTo(route as never, {}, { reason: `admin_nav_${page}` });
+    }
+  };
+
+  const recordWorkerError = useCallback((error: unknown, fallbackMessage: string) => {
+    const message = error instanceof Error ? error.message : fallbackMessage;
+    if (isForbiddenBackupError(error)) {
+      setForbiddenAlert(message);
+    }
+    return message;
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const [historyResult, healthResult] = await Promise.allSettled([
+        backupService.getBackupHistory(),
+        backupService.getHealthStatus(),
+      ]);
+
+      let sawForbidden: string | null = null;
+      let sawGenericError: string | null = null;
+
+      if (historyResult.status === 'fulfilled') {
+        setHistory(historyResult.value);
+      } else {
+        setHistory([]);
+        const msg =
+          historyResult.reason instanceof Error
+            ? historyResult.reason.message
+            : 'Failed to load backup history.';
+        if (isForbiddenBackupError(historyResult.reason)) {
+          sawForbidden = msg;
+        } else {
+          sawGenericError = msg;
         }
+      }
+
+      if (healthResult.status === 'fulfilled') {
+        setHealth(healthResult.value);
+      } else {
+        setHealth(null);
+        const msg =
+          healthResult.reason instanceof Error
+            ? healthResult.reason.message
+            : 'Failed to load backup worker health.';
+        if (isForbiddenBackupError(healthResult.reason)) {
+          sawForbidden = sawForbidden ?? msg;
+        } else {
+          sawGenericError = sawGenericError ?? msg;
+        }
+      }
+
+      setForbiddenAlert(sawForbidden);
+      if (!sawForbidden && sawGenericError) {
+        setLoadError(sawGenericError);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
     };
+  }, []);
 
-    // Toast helper
-    const showToast = useCallback((type: Toast['type'], message: string) => {
-        const id = ++toastIdRef.current;
-        setToasts(prev => [...prev, { id, type, message }]);
-        setTimeout(() => {
-            setToasts(prev => prev.filter(t => t.id !== id));
-        }, 5000);
-    }, []);
+  const acquireWakeLock = useCallback(async () => {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
+      }
+    } catch {
+      // Wake lock unavailable or denied; proceed without it.
+    }
+  }, []);
 
-    // Load data
-    const loadData = useCallback(async () => {
+  const releaseWakeLock = useCallback(async () => {
+    if (wakeLockRef.current) {
+      await wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  const handleTriggerBackup = async () => {
+    try {
+      setBackupInProgress(true);
+      setBackupProgress({ phase: 'Starting...', progress: 0, currentNode: '' });
+      toast.info('Manual backup started.');
+
+      const { backupId } = await backupService.triggerBackup();
+      logAuditEvent(
+        {
+          action: 'CREATE',
+          target: 'backup_snapshot',
+          targetId: backupId,
+          details: { trigger: 'manual' },
+        },
+        authContext,
+      );
+
+      pollingRef.current = setInterval(async () => {
         try {
-            const [historyData, healthData] = await Promise.all([
-                backupService.getBackupHistory().catch(() => []),
-                backupService.getHealthStatus().catch(() => null),
-            ]);
-            setHistory(historyData);
-            setHealth(healthData);
-        } catch (err) {
-            console.error('[AdminBackupPage] Error loading data:', err);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+          const status = await backupService.getBackupStatus(backupId);
+          setBackupProgress({
+            phase: status.phase,
+            progress: status.progress,
+            currentNode: status.currentNode,
+          });
 
-    useEffect(() => {
-        loadData();
-    }, [loadData]);
-
-    // Cleanup polling + wake lock on unmount
-    useEffect(() => {
-        return () => {
+          if (status.completedAt) {
             if (pollingRef.current) clearInterval(pollingRef.current);
-            if (wakeLockRef.current) {
-                wakeLockRef.current.release().catch(() => { });
-                wakeLockRef.current = null;
-            }
-        };
-    }, []);
-
-    // ── Wake Lock Helpers ────────────────────────────────────────────────
-
-    const acquireWakeLock = useCallback(async () => {
-        try {
-            if ('wakeLock' in navigator) {
-                wakeLockRef.current = await navigator.wakeLock.request('screen');
-                console.log('[WakeLock] Acquired');
-            }
-        } catch {
-            console.warn('[WakeLock] Not supported or denied');
-        }
-    }, []);
-
-    const releaseWakeLock = useCallback(async () => {
-        if (wakeLockRef.current) {
-            await wakeLockRef.current.release().catch(() => { });
-            wakeLockRef.current = null;
-            console.log('[WakeLock] Released');
-        }
-    }, []);
-
-    // ── Backup Actions ──────────────────────────────────────────────────
-
-    const handleTriggerBackup = async () => {
-        try {
-            setBackupInProgress(true);
-            setBackupProgress({ phase: 'Starting...', progress: 0, currentNode: '' });
-            showToast('info', 'Manual backup started...');
-
-            const { backupId } = await backupService.triggerBackup();
-
-            // Poll progress
-            pollingRef.current = setInterval(async () => {
-                try {
-                    const status = await backupService.getBackupStatus(backupId);
-                    setBackupProgress({
-                        phase: status.phase,
-                        progress: status.progress,
-                        currentNode: status.currentNode,
-                    });
-
-                    if (status.completedAt) {
-                        if (pollingRef.current) clearInterval(pollingRef.current);
-                        pollingRef.current = null;
-                        setBackupInProgress(false);
-                        setBackupProgress(null);
-
-                        if (status.error) {
-                            showToast('error', `Backup failed: ${status.error}`);
-                        } else {
-                            showToast('success', 'Backup completed successfully!');
-                        }
-                        loadData();
-                    }
-                } catch {
-                    // Status check failed — will retry next interval
-                }
-            }, 3000);
-        } catch (err: unknown) {
+            pollingRef.current = null;
             setBackupInProgress(false);
             setBackupProgress(null);
-            showToast('error', `Failed to start backup: ${err instanceof Error ? err.message : 'Unknown'}`);
-        }
-    };
 
-    const handleDownload = async (backupId: string) => {
-        try {
-            showToast('info', 'Downloading backup...');
-            const blob = await backupService.downloadBackup(backupId);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${backupId}.zip`;
-            a.click();
-            URL.revokeObjectURL(url);
-            showToast('success', 'Download complete!');
-        } catch (err: unknown) {
-            showToast('error', `Download failed: ${err instanceof Error ? err.message : 'Unknown'}`);
-        }
-    };
-
-    // ── Media Backup (Task 5.6) ──────────────────────────────────────────
-
-    const handleMediaBackup = async () => {
-        try {
-            setMediaDownloadInProgress(true);
-            await acquireWakeLock();
-            showToast('info', 'Calculating media delta...');
-
-            const delta = await backupService.getMediaDelta();
-
-            if (delta.files.length === 0) {
-                showToast('info', 'No new media files since last backup.');
-                setMediaDownloadInProgress(false);
-                await releaseWakeLock();
-                return;
-            }
-
-            const totalSize = formatBytes(delta.totalSizeBytes);
-            const confirmed = confirm(
-                `Media Backup (${delta.type} #${delta.sequenceNumber})\n\n` +
-                `${delta.files.length} files (${totalSize})\n` +
-                `Chain: ${delta.chainInfo}\n\n` +
-                `Proceed with download?`
-            );
-
-            if (!confirmed) {
-                setMediaDownloadInProgress(false);
-                await releaseWakeLock();
-                return;
-            }
-
-            // File System Access API if supported
-            if ('showDirectoryPicker' in window) {
-                try {
-                    const dirHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
-
-                    // Download in batches of 3
-                    for (let i = 0; i < delta.files.length; i += 3) {
-                        const batch = delta.files.slice(i, i + 3);
-                        await Promise.all(batch.map(async (file: any) => {
-                            const fileName = file.key.split('/').pop() || file.key;
-                            setMediaDownloadProgress({
-                                current: i + 1,
-                                total: delta.files.length,
-                                currentFile: fileName,
-                            });
-                            const blob = await backupService.downloadMediaFile(file.key);
-                            const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
-                            const writable = await fileHandle.createWritable();
-                            await writable.write(blob);
-                            await writable.close();
-                        }));
-                    }
-                } catch (err: unknown) {
-                    if ((err as any)?.name === 'AbortError') {
-                        showToast('info', 'Folder selection cancelled.');
-                        setMediaDownloadInProgress(false);
-                        setMediaDownloadProgress(null);
-                        await releaseWakeLock();
-                        return;
-                    }
-                    throw err;
-                }
+            if (status.error) {
+              toast.error(`Backup failed: ${status.error}`);
             } else {
-                // Fallback: individual file downloads
-                showToast('info', 'Your browser doesn\'t support folder selection. Files will download individually.');
-                for (let i = 0; i < delta.files.length; i++) {
-                    const file = delta.files[i] as { key: string; sizeBytes: number };
-                    if (!file) continue;
-                    const fileName = file.key.split('/').pop() || file.key;
-                    setMediaDownloadProgress({
-                        current: i + 1,
-                        total: delta.files.length,
-                        currentFile: fileName,
-                    });
-                    const blob = await backupService.downloadMediaFile(file.key);
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = fileName;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    await new Promise(r => setTimeout(r, 500));
-                }
+              toast.success('Backup completed.');
             }
-
-            setMediaDownloadInProgress(false);
-            setMediaDownloadProgress(null);
-            await releaseWakeLock();
-            showToast('success', `Media backup complete! ${delta.files.length} files downloaded.`);
-            showToast('info', '⚠️ Media backup stored on YOUR computer only. Consider copying to an external drive.');
-        } catch (err: unknown) {
-            setMediaDownloadInProgress(false);
-            setMediaDownloadProgress(null);
-            await releaseWakeLock();
-            showToast('error', `Media backup failed: ${err instanceof Error ? err.message : 'Unknown'}`);
+            void loadData();
+          }
+        } catch {
+          // Status check failed; will retry on next poll interval.
         }
-    };
+      }, 3000);
+    } catch (error) {
+      setBackupInProgress(false);
+      setBackupProgress(null);
+      const message = recordWorkerError(error, 'Failed to start backup.');
+      toast.error(`Failed to start backup: ${message}`);
+    }
+  };
 
-    // ── Restore Actions ─────────────────────────────────────────────────
+  const handleDownload = async (backupId: string) => {
+    try {
+      toast.info('Downloading backup archive...');
+      const blob = await backupService.downloadBackup(backupId);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${backupId}.zip`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast.success('Backup download complete.');
+    } catch (error) {
+      const message = recordWorkerError(error, 'Download failed.');
+      toast.error(`Download failed: ${message}`);
+    }
+  };
 
-    const handleRestorePreview = async (backupId: string) => {
-        try {
-            showToast('info', 'Generating restore preview...');
-            const preview = await backupService.getRestorePreview(backupId);
-            setRestorePreview(preview);
-            // Initialize scope: all categories checked, notifications unchecked by default
-            const initialScope: Record<string, boolean> = {};
-            preview.categories.forEach(cat => {
-                initialScope[cat.name] = cat.name !== 'notifications';
-            });
-            setRestoreScope(initialScope);
-            setRestoreMode('smart_auto');
-        } catch (err: unknown) {
-            showToast('error', `Preview failed: ${err instanceof Error ? err.message : 'Unknown'}`);
-        }
-    };
+  const handleCalculateMediaBackup = async () => {
+    try {
+      setMediaDownloadInProgress(true);
+      toast.info('Calculating media delta...');
 
-    const handleExecuteRestore = async () => {
-        if (!restorePreview) return;
+      const delta = await backupService.getMediaDelta();
+      if (delta.files.length === 0) {
+        toast.info('No new media files since last backup.');
+        setMediaDownloadInProgress(false);
+        return;
+      }
 
-        if (!confirm('⚠️ A pre-restore safety snapshot will be created first. This action will modify your live database. Continue?')) return;
+      setPendingMediaDelta(delta);
+    } catch (error) {
+      setMediaDownloadInProgress(false);
+      const message = recordWorkerError(error, 'Media delta calculation failed.');
+      toast.error(`Media backup failed: ${message}`);
+    }
+  };
 
-        try {
-            setRestoreInProgress(true);
-            await acquireWakeLock();
-            showToast('info', 'Restore started...');
-
-            const selectedScope = Object.entries(restoreScope)
-                .filter(([, v]) => v)
-                .map(([k]) => k);
-
-            const { restoreId } = await backupService.executeRestore({
-                backupId: restorePreview.backupId,
-                scope: selectedScope.length === restorePreview.categories.length ? ['all'] : selectedScope,
-                mode: restoreMode,
-                mergeFirestoreFromBackupId: restorePreview.firestoreMergeAvailable.fromBackupId,
-            });
-
-            setRestorePreview(null);
-
-            // Poll restore progress
-            pollingRef.current = setInterval(async () => {
-                try {
-                    const status = await backupService.getRestoreStatus(restoreId);
-
-                    if (status.completedAt) {
-                        if (pollingRef.current) clearInterval(pollingRef.current);
-                        pollingRef.current = null;
-                        setRestoreInProgress(false);
-
-                        if (status.error) {
-                            showToast('error', `Restore failed: ${status.error}`);
-                        } else {
-                            showToast('success', '✅ Restore complete.');
-                        }
-                        await releaseWakeLock();
-                        loadData();
-                    }
-                } catch {
-                    // Will retry next interval
-                }
-            }, 3000);
-        } catch (err: unknown) {
-            setRestoreInProgress(false);
-            await releaseWakeLock();
-            showToast('error', `Restore failed: ${err instanceof Error ? err.message : 'Unknown'}`);
-        }
-    };
-
-    // ── Computed Values ──────────────────────────────────────────────────
-
-    const getNextMonday3AM = (): string => {
-        const now = new Date();
-        const day = now.getUTCDay();
-        const daysUntilMonday = day === 0 ? 1 : day === 1 ? 7 : 8 - day;
-        const next = new Date(now);
-        next.setUTCDate(now.getUTCDate() + daysUntilMonday);
-        next.setUTCHours(3, 0, 0, 0);
-        return next.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' 3:00 AM UTC';
-    };
-
-    const anyOperationInProgress = backupInProgress || restoreInProgress || mediaDownloadInProgress;
-
-    // ── Render ───────────────────────────────────────────────────────────
-
-    if (loading) {
-        return (
-            <div className="backup-page">
-                <div style={{ textAlign: 'center', padding: '4rem 0', color: '#94a3b8' }}>
-                    <div style={{ fontSize: '2rem', marginBottom: '1rem' }}>⏳</div>
-                    Loading backup system...
-                </div>
-            </div>
-        );
+  const handleConfirmMediaDownload = async () => {
+    const delta = pendingMediaDelta;
+    setPendingMediaDelta(null);
+    if (!delta) {
+      setMediaDownloadInProgress(false);
+      return;
     }
 
-    const lastBackup = history.length > 0 ? history[0] : null;
-    const totalBackups = history.length;
-    const completedBackups = history.filter(b => b.status === 'complete').length;
-    const failedBackups = history.filter(b => b.status === 'failed').length;
+    try {
+      await acquireWakeLock();
 
-    return (
-        <AdminLayout
-            pageTitle="Backup & Recovery"
-            currentPage="backup"
-            onNavigate={handleSidebarNavigate}
-            onLogout={handleLogout}
-            userRole={profile?.role}
-        >
-            <div className="backup-page">
-                <h1>🛡️ Backup & Recovery</h1>
-                <p className="page-subtitle">
-                    Manage data backups, media snapshots, and disaster recovery
-                </p>
+      if ('showDirectoryPicker' in window) {
+        try {
+          const dirHandle = await (
+            window as unknown as {
+              showDirectoryPicker: (opts: { mode: string }) => Promise<{
+                getFileHandle: (
+                  name: string,
+                  opts: { create: boolean },
+                ) => Promise<{
+                  createWritable: () => Promise<{
+                    write: (data: Blob) => Promise<void>;
+                    close: () => Promise<void>;
+                  }>;
+                }>;
+              }>;
+            }
+          ).showDirectoryPicker({ mode: 'readwrite' });
 
-                {/* Dashboard Cards */}
-                <div className="backup-dashboard-grid">
-                    <div className="backup-dashboard-card">
-                        <div className="card-header">
-                            <div className="card-icon green">✅</div>
-                            {health && (
-                                <span className={`status-badge ${health.status}`}>
-                                    <span className={`health-dot ${health.status === 'ok' ? 'green' : 'red'}`} />
-                                    {health.status === 'ok' ? 'All Systems OK' : 'Issue Detected'}
-                                </span>
-                            )}
-                        </div>
-                        <div className="card-value">{health?.status === 'ok' ? 'Healthy' : 'Check Required'}</div>
-                        <div className="card-label">System Status</div>
-                    </div>
+          for (let i = 0; i < delta.files.length; i += 3) {
+            const batch = delta.files.slice(i, i + 3);
+            await Promise.all(
+              batch.map(async (file) => {
+                const fileName = file.key.split('/').pop() || file.key;
+                setMediaDownloadProgress({
+                  current: i + 1,
+                  total: delta.files.length,
+                  currentFile: fileName,
+                });
+                const blob = await backupService.downloadMediaFile(file.key);
+                const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+                const writable = await fileHandle.createWritable();
+                await writable.write(blob);
+                await writable.close();
+              }),
+            );
+          }
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            toast.info('Folder selection cancelled.');
+            return;
+          }
+          throw err;
+        }
+      } else {
+        toast.info('Folder selection is unsupported in this browser. Downloading files individually.');
+        for (let i = 0; i < delta.files.length; i++) {
+          const file = delta.files[i];
+          if (!file) continue;
+          const fileName = file.key.split('/').pop() || file.key;
+          setMediaDownloadProgress({
+            current: i + 1,
+            total: delta.files.length,
+            currentFile: fileName,
+          });
+          const blob = await backupService.downloadMediaFile(file.key);
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = fileName;
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
+          URL.revokeObjectURL(url);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
 
-                    <div className="backup-dashboard-card">
-                        <div className="card-header">
-                            <div className="card-icon blue">📊</div>
-                        </div>
-                        <div className="card-value">{totalBackups}</div>
-                        <div className="card-label">Total Backups ({completedBackups} ✓ / {failedBackups} ✗)</div>
-                    </div>
+      toast.success(
+        `Media export complete: ${delta.files.length} files saved locally (not stored in R2 archive).`,
+      );
+    } catch (error) {
+      const message = recordWorkerError(error, 'Media backup failed.');
+      toast.error(`Media backup failed: ${message}`);
+    } finally {
+      setMediaDownloadInProgress(false);
+      setMediaDownloadProgress(null);
+      await releaseWakeLock();
+    }
+  };
 
-                    <div className="backup-dashboard-card">
-                        <div className="card-header">
-                            <div className="card-icon amber">🕒</div>
-                        </div>
-                        <div className="card-value">
-                            {lastBackup ? timeAgo(lastBackup.createdAt) : 'Never'}
-                        </div>
-                        <div className="card-label">Last Backup</div>
-                    </div>
+  const handleRestorePreview = async (backupId: string) => {
+    try {
+      toast.info('Generating restore preview...');
+      const preview = await backupService.getRestorePreview(backupId);
+      setRestorePreview(preview);
+      const initialScope: Record<string, boolean> = {};
+      preview.categories.forEach((cat) => {
+        initialScope[cat.name] = cat.name !== 'notifications';
+      });
+      setRestoreScope(initialScope);
+      setRestoreMode('smart_auto');
+    } catch (error) {
+      const message = recordWorkerError(error, 'Preview failed.');
+      toast.error(`Preview failed: ${message}`);
+    }
+  };
 
-                    <div className="backup-dashboard-card">
-                        <div className="card-header">
-                            <div className="card-icon blue">📁</div>
-                        </div>
-                        <div className="card-value">
-                            {lastBackup ? formatBytes(lastBackup.totalSizeBytes) : '—'}
-                        </div>
-                        <div className="card-label">Last Backup Size</div>
-                    </div>
-                </div>
+  const confirmRestore = async () => {
+    const activePreview = restorePreview;
+    setRestoreConfirmOpen(false);
+    if (!activePreview) return;
 
-                {/* Health Details */}
-                {health && (
-                    <div className="backup-section">
-                        <h2>🔗 Connectivity</h2>
-                        <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
-                            <div className="health-indicator">
-                                <span className={`health-dot ${health.primaryR2 ? 'green' : 'red'}`} />
-                                Primary R2: {health.primaryR2 ? 'Connected' : 'Disconnected'}
-                            </div>
-                            <div className="health-indicator">
-                                <span className={`health-dot ${health.backupR2 ? 'green' : 'red'}`} />
-                                Backup R2: {health.backupR2 ? 'Connected' : 'Disconnected'}
-                            </div>
-                            <div className="health-indicator">
-                                <span className={`health-dot ${health.firebase ? 'green' : 'red'}`} />
-                                Firebase: {health.firebase ? 'Connected' : 'Disconnected'}
-                            </div>
-                            <div className="health-indicator" style={{ marginLeft: 'auto' }}>
-                                📖 Firestore reads today: {health.quotaStatus.firestoreReadsToday.toLocaleString()}
-                            </div>
-                        </div>
-                    </div>
-                )}
+    try {
+      setRestoreInProgress(true);
+      await acquireWakeLock();
+      toast.info('Restore started.');
 
-                {/* Actions Bar */}
-                <div className="backup-actions">
-                    <button
-                        className="backup-btn primary"
-                        onClick={handleTriggerBackup}
-                        disabled={anyOperationInProgress}
-                        id="backup-trigger-btn"
-                    >
-                        {backupInProgress ? '⏳ Backup Running...' : '📦 Run Manual Backup'}
-                    </button>
-                    <button
-                        className="backup-btn glass"
-                        onClick={handleMediaBackup}
-                        disabled={anyOperationInProgress}
-                        id="media-backup-btn"
-                    >
-                        {mediaDownloadInProgress ? '⏳ Downloading...' : '🖼️ Media Backup'}
-                    </button>
-                    <button
-                        className="backup-btn glass"
-                        onClick={loadData}
-                        disabled={anyOperationInProgress}
-                        id="backup-refresh-btn"
-                    >
-                        🔄 Refresh
-                    </button>
-                </div>
+      const selectedScope = Object.entries(restoreScope)
+        .filter(([, selected]) => selected)
+        .map(([name]) => name);
 
-                {/* Wake Lock Warning Banner */}
-                {anyOperationInProgress && (
-                    <div className="warning-banner" style={{ marginBottom: '1rem' }}>
-                        ⚠️ Please do not close this tab or put your computer to sleep until the process completes.
-                    </div>
-                )}
+      const scopePayload =
+        selectedScope.length === activePreview.categories.length ? ['all'] : selectedScope;
 
-                {/* Backup Progress */}
-                {backupProgress && (
-                    <div className="backup-section">
-                        <h2>⏳ Backup In Progress</h2>
-                        <div className="backup-progress-bar">
-                            <div
-                                className="backup-progress-fill"
-                                style={{ width: `${backupProgress.progress}%` }}
-                            />
-                        </div>
-                        <div className="backup-progress-text">
-                            <span>{backupProgress.phase}</span>
-                            <span>{backupProgress.progress}%</span>
-                        </div>
-                        {backupProgress.currentNode && (
-                            <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.25rem' }}>
-                                Processing: {backupProgress.currentNode}
-                            </div>
-                        )}
-                    </div>
-                )}
+      const { restoreId } = await backupService.executeRestore({
+        backupId: activePreview.backupId,
+        scope: scopePayload,
+        mode: restoreMode,
+        mergeFirestoreFromBackupId: activePreview.firestoreMergeAvailable.fromBackupId,
+      });
 
-                {/* Backup History */}
-                <div className="backup-section">
-                    <h2>📋 Backup History</h2>
-                    {history.length === 0 ? (
-                        <div className="backup-empty-state">
-                            <div className="empty-icon">📦</div>
-                            <p>No backups yet. Run your first backup to get started.</p>
-                        </div>
-                    ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                            <table className="backup-history-table">
-                                <thead>
-                                    <tr>
-                                        <th>Backup ID</th>
-                                        <th>Date</th>
-                                        <th>Trigger</th>
-                                        <th>Status</th>
-                                        <th>Size</th>
-                                        <th>Firestore</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {history.map(entry => (
-                                        <tr key={entry.backupId}>
-                                            <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                                                {entry.backupId}
-                                            </td>
-                                            <td>{formatDate(entry.createdAt)}</td>
-                                            <td>
-                                                <span className={`status-badge info`}>
-                                                    {entry.trigger === 'auto' ? '⏰ Auto' : '👤 Manual'}
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <span className={`status-badge ${entry.status}`}>
-                                                    {entry.status === 'complete' ? '✅' : entry.status === 'failed' ? '❌' : '⏳'}
-                                                    {' '}{entry.status}
-                                                </span>
-                                            </td>
-                                            <td>{formatBytes(entry.totalSizeBytes)}</td>
-                                            <td>
-                                                {entry.includesFirestore ? (
-                                                    <span className="status-badge ok">✅ Yes</span>
-                                                ) : (
-                                                    <span className="status-badge warning" title={entry.firestoreSkipReason || undefined}>
-                                                        ⚠️ Skipped
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td>
-                                                <div className="row-actions">
-                                                    <button
-                                                        className="row-action-btn"
-                                                        onClick={() => handleDownload(entry.backupId)}
-                                                        title="Download backup ZIP"
-                                                    >
-                                                        ⬇️ Download
-                                                    </button>
-                                                    {entry.status === 'complete' && (
-                                                        <button
-                                                            className="row-action-btn"
-                                                            onClick={() => handleRestorePreview(entry.backupId)}
-                                                            disabled={restoreInProgress}
-                                                            title="Preview restore from this backup"
-                                                        >
-                                                            🔄 Restore
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
+      logAuditEvent(
+        {
+          action: 'UPDATE',
+          target: 'backup_restore',
+          targetId: restoreId,
+          details: {
+            status: 'initiated',
+            backupId: activePreview.backupId,
+            mode: restoreMode,
+            scope: scopePayload,
+          },
+        },
+        authContext,
+      );
 
-                {/* Settings Section (5.10 — read-only) */}
-                <div className="backup-section">
-                    <h2>⚙️ Settings</h2>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem' }}>
-                        <div className="backup-dashboard-card" style={{ padding: '1rem' }}>
-                            <div style={{ fontWeight: 600 }}>Auto-Backup</div>
-                            <div style={{ color: '#10b981', fontSize: '0.9rem' }}>✅ Enabled</div>
-                        </div>
-                        <div className="backup-dashboard-card" style={{ padding: '1rem' }}>
-                            <div style={{ fontWeight: 600 }}>Schedule</div>
-                            <div style={{ fontSize: '0.9rem', color: '#64748b' }}>Every Monday at 3:00 AM UTC</div>
-                            <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.25rem' }}>Next: {getNextMonday3AM()}</div>
-                        </div>
-                        <div className="backup-dashboard-card" style={{ padding: '1rem' }}>
-                            <div style={{ fontWeight: 600 }}>Retention</div>
-                            <div style={{ fontSize: '0.9rem', color: '#64748b' }}>R2 lifecycle: 77 days</div>
-                        </div>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.75rem' }}>
-                        ℹ️ Schedule change requires Worker redeployment (wrangler.toml edit).
-                    </p>
-                </div>
+      setRestorePreview(null);
 
-                {/* Media Backup Status (Task 5.8) */}
-                <div className="backup-section">
-                    <h2>🖼️ Media Backup Status</h2>
-                    {health?.mediaChain && health.mediaChain.sequenceNumber > 0 ? (
-                        <>
-                            <div className="media-chain-pills">
-                                {Array.from(
-                                    { length: Math.min(health.mediaChain.sequenceNumber, 10) },
-                                    (_, i) => {
-                                        const n = i + 1;
-                                        const interval = health.mediaChain!.checkpointInterval || 6;
-                                        const isFull = n === 1 || n % interval === 0;
-                                        return (
-                                            <React.Fragment key={n}>
-                                                {i > 0 && <span className="media-chain-arrow">→</span>}
-                                                <span className={`media-chain-pill ${isFull ? 'full' : 'delta'}`}>
-                                                    {isFull ? 'Full' : 'Delta'}({n})
-                                                </span>
-                                            </React.Fragment>
-                                        );
-                                    }
-                                )}
-                                {health.mediaChain.sequenceNumber > 10 && (
-                                    <span className="media-chain-arrow">
-                                        … +{health.mediaChain.sequenceNumber - 10} more
-                                    </span>
-                                )}
-                            </div>
-                            <div className="media-chain-info">
-                                <div className="media-chain-stat">
-                                    Last Media Backup: <strong>
-                                        {health.mediaChain.lastBackupDate
-                                            ? timeAgo(health.mediaChain.lastBackupDate)
-                                            : 'Never'}
-                                    </strong>
-                                </div>
-                                <div className="media-chain-stat">
-                                    Chain Position: <strong>
-                                        #{health.mediaChain.sequenceNumber}
-                                    </strong>
-                                </div>
-                                <div className="media-chain-stat">
-                                    Next Full Backup: <strong>
-                                        in {(() => {
-                                            const interval = health.mediaChain!.checkpointInterval || 6;
-                                            const remaining = interval - (health.mediaChain!.sequenceNumber % interval);
-                                            return remaining === interval ? 'next backup' : `${remaining} backup${remaining !== 1 ? 's' : ''}`;
-                                        })()}
-                                    </strong>
-                                </div>
-                            </div>
-                        </>
-                    ) : (
-                        <div className="backup-empty-state" style={{ padding: '1.5rem 1rem' }}>
-                            <p>No media backups yet. Click &quot;Media Backup&quot; to start.</p>
-                        </div>
-                    )}
-                </div>
+      pollingRef.current = setInterval(async () => {
+        try {
+          const status = await backupService.getRestoreStatus(restoreId);
 
-                {/* Restore Preview Modal */}
-                {restorePreview && (
-                    <div className="restore-preview-overlay" onClick={() => setRestorePreview(null)}>
-                        <div className="restore-preview-modal" onClick={e => e.stopPropagation()}>
-                            <h2>🔄 Restore Preview — {restorePreview.backupId}</h2>
-                            <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1rem' }}>
-                                Backup from: {formatDate(restorePreview.backupDate)}
-                            </p>
+          if (status.completedAt) {
+            if (pollingRef.current) clearInterval(pollingRef.current);
+            pollingRef.current = null;
+            setRestoreInProgress(false);
 
-                            {/* Warnings */}
-                            {restorePreview.warnings.map((w, i) => (
-                                <div key={i} className="warning-banner">
-                                    ⚠️ {w}
-                                </div>
-                            ))}
+            if (status.error) {
+              toast.error(`Restore failed: ${status.error}`);
+            } else {
+              toast.success('Restore complete.');
+              logAuditEvent(
+                {
+                  action: 'UPDATE',
+                  target: 'backup_restore',
+                  targetId: restoreId,
+                  details: {
+                    status: 'completed',
+                    backupId: activePreview.backupId,
+                  },
+                },
+                authContext,
+              );
+            }
+            await releaseWakeLock();
+            void loadData();
+          }
+        } catch {
+          // Will retry on next poll interval.
+        }
+      }, 3000);
+    } catch (error) {
+      setRestoreInProgress(false);
+      await releaseWakeLock();
+      const message = recordWorkerError(error, 'Restore failed.');
+      toast.error(`Restore failed: ${message}`);
+    }
+  };
 
-                            {/* Firestore Merge */}
-                            {!restorePreview.includesFirestore && restorePreview.firestoreMergeAvailable.available && (
-                                <div className="warning-banner" style={{ borderColor: 'rgba(59, 130, 246, 0.25)', background: 'rgba(59, 130, 246, 0.05)', color: '#1e40af' }}>
-                                    💡 Firestore data available from backup {restorePreview.firestoreMergeAvailable.fromBackupId}
-                                    {' '}({formatDate(restorePreview.firestoreMergeAvailable.fromDate || '')}).
-                                    It will be merged automatically.
-                                </div>
-                            )}
+  const anyOperationInProgress =
+    backupInProgress || restoreInProgress || mediaDownloadInProgress;
 
-                            {/* Scope Selection (Task 5.7 §3) */}
-                            <div style={{ marginBottom: '1rem' }}>
-                                <h3 style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>Restore Scope</h3>
-                                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                                    <button
-                                        className="backup-btn glass"
-                                        style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-                                        onClick={() => {
-                                            const all: Record<string, boolean> = {};
-                                            restorePreview.categories.forEach(c => { all[c.name] = true; });
-                                            setRestoreScope(all);
-                                        }}
-                                    >
-                                        Select All
-                                    </button>
-                                    <button
-                                        className="backup-btn glass"
-                                        style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-                                        onClick={() => {
-                                            const none: Record<string, boolean> = {};
-                                            restorePreview.categories.forEach(c => { none[c.name] = false; });
-                                            setRestoreScope(none);
-                                        }}
-                                    >
-                                        Deselect All
-                                    </button>
-                                </div>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                                    {restorePreview.categories.map(cat => (
-                                        <label
-                                            key={cat.name}
-                                            style={{
-                                                display: 'flex', alignItems: 'center', gap: '0.3rem',
-                                                fontSize: '0.8rem', padding: '0.25rem 0.5rem',
-                                                background: restoreScope[cat.name] ? 'rgba(59, 130, 246, 0.08)' : 'rgba(0,0,0,0.02)',
-                                                borderRadius: '6px', cursor: 'pointer',
-                                            }}
-                                        >
-                                            <input
-                                                type="checkbox"
-                                                checked={restoreScope[cat.name] || false}
-                                                onChange={e => setRestoreScope(prev => ({ ...prev, [cat.name]: e.target.checked }))}
-                                            />
-                                            {cat.name}
-                                            {cat.name === 'notifications' && (
-                                                <span title="Excluded by default to prevent spamming students with old notifications" style={{ cursor: 'help' }}>ℹ️</span>
-                                            )}
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-                            {/* Category Grid */}
-                            <div className="category-grid">
-                                <div className="category-row header">
-                                    <span>Node/Collection</span>
-                                    <span>Backup</span>
-                                    <span>Current</span>
-                                    <span>Diff</span>
-                                    <span>Status</span>
-                                </div>
-                                {restorePreview.categories.map(cat => (
-                                    <div key={cat.name} className="category-row">
-                                        <span style={{ fontWeight: 500 }}>{cat.name}</span>
-                                        <span>{cat.backupCount.toLocaleString()}</span>
-                                        <span>{cat.currentCount.toLocaleString()}</span>
-                                        <span style={{
-                                            color: cat.difference > 0
-                                                ? '#10b981'
-                                                : cat.difference < 0
-                                                    ? '#ef4444'
-                                                    : '#64748b',
-                                            fontWeight: 600,
-                                        }}>
-                                            {cat.difference > 0 ? '+' : ''}{cat.difference}
-                                        </span>
-                                        <span>
-                                            <span className={`status-badge ${cat.status === 'match' ? 'ok' : cat.status === 'extra' ? 'info' : 'warning'}`}>
-                                                {cat.status}
-                                            </span>
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
+  const lastBackup = history.length > 0 ? history[0] : null;
+  const totalBackups = history.length;
+  const completedBackups = history.filter((entry) => entry.status === 'complete').length;
+  const failedBackups = history.filter((entry) => entry.status === 'failed').length;
+  const selectedScopeCount = Object.values(restoreScope).filter(Boolean).length;
 
-                            {restorePreview.gdprExcludedCount > 0 && (
-                                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                                    🔒 {restorePreview.gdprExcludedCount} GDPR-completed entities will be excluded
-                                </p>
-                            )}
-
-                            {/* Mode Selection (Task 5.7 §5) */}
-                            <div style={{ margin: '1rem 0', padding: '0.75rem', background: 'rgba(248, 250, 252, 0.6)', borderRadius: '8px' }}>
-                                <h3 style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>Restore Mode</h3>
-                                <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', marginBottom: '0.4rem', cursor: 'pointer', fontSize: '0.85rem' }}>
-                                    <input type="radio" name="restoreMode" value="smart_auto" checked={restoreMode === 'smart_auto'}
-                                        onChange={() => setRestoreMode('smart_auto')} />
-                                    <strong>Smart Auto</strong> — Skip entities that already exist, restore only missing ones. <em>(Recommended)</em>
-                                </label>
-                                <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', cursor: 'pointer', fontSize: '0.85rem' }}>
-                                    <input type="radio" name="restoreMode" value="per_entity" checked={restoreMode === 'per_entity'}
-                                        onChange={() => setRestoreMode('per_entity')} />
-                                    <strong>Per-Entity Manual</strong> — Choose what to do with each conflicting entity.
-                                </label>
-                            </div>
-                            {/* Actions */}
-                            <div className="modal-actions">
-                                <button
-                                    className="backup-btn glass"
-                                    onClick={() => setRestorePreview(null)}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    className="backup-btn danger"
-                                    onClick={handleExecuteRestore}
-                                    disabled={restoreInProgress}
-                                    id="restore-execute-btn"
-                                >
-                                    {restoreInProgress ? '⏳ Restoring...' : `🔄 Execute Restore (${restoreMode === 'smart_auto' ? 'Smart Auto' : 'Per-Entity'})`}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Media Download Progress */}
-                {mediaDownloadProgress && (
-                    <div className="backup-section">
-                        <h2>🖼️ Media Download In Progress</h2>
-                        <div className="backup-progress-bar">
-                            <div
-                                className="backup-progress-fill"
-                                style={{ width: `${(mediaDownloadProgress.current / mediaDownloadProgress.total) * 100}%` }}
-                            />
-                        </div>
-                        <div className="backup-progress-text">
-                            <span>Downloading: {mediaDownloadProgress.currentFile}</span>
-                            <span>{mediaDownloadProgress.current} / {mediaDownloadProgress.total}</span>
-                        </div>
-                    </div>
-                )}
-
-                {/* Toast Notifications */}
-                {toasts.map((toast, idx) => (
-                    <div
-                        key={toast.id}
-                        className={`backup-toast ${toast.type}`}
-                        style={{ bottom: `${2 + idx * 4}rem` }}
-                    >
-                        {toast.type === 'success' && '✅'}
-                        {toast.type === 'error' && '❌'}
-                        {toast.type === 'info' && 'ℹ️'}
-                        {' '}{toast.message}
-                    </div>
-                ))}
+  return (
+    <AdminLayout
+      pageTitle="Backup & Recovery"
+      currentPage="backup"
+      onNavigate={handleSidebarNavigate}
+      onLogout={handleLogout}
+      userRole={profile?.role}
+    >
+      <div className="admin-backup-page">
+        <AdminPageHeader
+          title="Backup & Recovery"
+          meta={
+            health ? (
+              <AdminStatusPill
+                tone={health.status === 'ok' ? 'healthy' : 'warning'}
+                label={health.status === 'ok' ? 'Worker healthy' : 'Check required'}
+              />
+            ) : null
+          }
+          actions={
+            <div className="admin-backup-actions">
+              <Button
+                variant="primary"
+                className="admin-backup-btn-touch"
+                icon={<IconPlayerPlay size={16} aria-hidden="true" />}
+                disabled={anyOperationInProgress || Boolean(forbiddenAlert)}
+                onClick={() => void handleTriggerBackup()}
+              >
+                {backupInProgress ? 'Backup Running…' : 'Run Manual Backup'}
+              </Button>
+              <Button
+                variant="outline"
+                className="admin-backup-btn-touch"
+                icon={<IconCloudDownload size={16} aria-hidden="true" />}
+                disabled={anyOperationInProgress || Boolean(forbiddenAlert)}
+                onClick={() => void handleCalculateMediaBackup()}
+              >
+                {mediaDownloadInProgress ? 'Exporting Media…' : 'Media Delta Export'}
+              </Button>
+              <Button
+                variant="outline"
+                className="admin-backup-btn-touch"
+                icon={<IconRefresh size={16} aria-hidden="true" />}
+                disabled={anyOperationInProgress}
+                onClick={() => void loadData()}
+              >
+                Refresh
+              </Button>
             </div>
-        </AdminLayout>
-    );
+          }
+        />
+
+        {/* Single-Owner Break-Glass 403 Alert */}
+        {forbiddenAlert && (
+          <div
+            className="admin-backup-alert admin-backup-alert--danger"
+            role="alert"
+            data-testid="backup-single-owner-alert"
+          >
+            <IconLock size={20} stroke={1.85} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <p className="admin-backup-alert__title">
+                Single-owner break-glass restriction (HTTP 403)
+              </p>
+              <p className="admin-backup-alert__body">
+                <code>r2-backup-worker</code> authorizes only the configured{' '}
+                <code>ADMIN_UID</code> owner account. Sign in with the primary owner account to
+                trigger snapshots, export media deltas, or execute restores. ({forbiddenAlert})
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Generic worker load error */}
+        {!forbiddenAlert && loadError && (
+          <AdminStateBlock
+            variant="error"
+            title="Backup worker status could not be loaded"
+            detail={loadError}
+            onRetry={() => void loadData()}
+          />
+        )}
+
+        {/* Wake lock active warning */}
+        {anyOperationInProgress && (
+          <div className="admin-backup-alert admin-backup-alert--warning" role="status">
+            <IconAlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>
+              Keep this tab open and prevent system sleep until the active backup or restore
+              operation completes.
+            </span>
+          </div>
+        )}
+
+        {/* Active Backup Progress */}
+        {backupProgress && (
+          <section className="admin-backup-sheet" aria-label="Backup progress">
+            <div className="admin-backup-sheet-header">
+              <h2 className="admin-backup-section-heading">
+                <IconDatabase size={18} aria-hidden="true" />
+                <span>Backup In Progress</span>
+              </h2>
+              <AdminStatusPill tone="info" label={`${backupProgress.progress}%`} />
+            </div>
+            <div className="admin-backup-progress-track">
+              <div
+                className="admin-backup-progress-fill"
+                style={{ width: `${Math.min(100, Math.max(0, backupProgress.progress))}%` }}
+              />
+            </div>
+            <div className="admin-backup-progress-meta">
+              <span>{backupProgress.phase}</span>
+              {backupProgress.currentNode && <span>Node: {backupProgress.currentNode}</span>}
+            </div>
+          </section>
+        )}
+
+        {/* Active Media Download Progress */}
+        {mediaDownloadProgress && (
+          <section className="admin-backup-sheet" aria-label="Media download progress">
+            <div className="admin-backup-sheet-header">
+              <h2 className="admin-backup-section-heading">
+                <IconPhoto size={18} aria-hidden="true" />
+                <span>Media Delta Export In Progress</span>
+              </h2>
+              <AdminStatusPill
+                tone="info"
+                label={`${mediaDownloadProgress.current} / ${mediaDownloadProgress.total}`}
+              />
+            </div>
+            <div className="admin-backup-progress-track">
+              <div
+                className="admin-backup-progress-fill"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    (mediaDownloadProgress.current / Math.max(1, mediaDownloadProgress.total)) * 100,
+                  )}%`,
+                }}
+              />
+            </div>
+            <div className="admin-backup-progress-meta">
+              <span>Downloading: {mediaDownloadProgress.currentFile}</span>
+              <span>
+                {mediaDownloadProgress.current} / {mediaDownloadProgress.total} files
+              </span>
+            </div>
+          </section>
+        )}
+
+        {loading ? (
+          <AdminStateBlock variant="loading" title="Loading backup worker state…" />
+        ) : (
+          <>
+            {/* Summary & Connectivity Sheet */}
+            <section className="admin-backup-sheet" aria-labelledby="backup-status-heading">
+              <div className="admin-backup-sheet-header">
+                <h2 id="backup-status-heading" className="admin-backup-section-heading">
+                  <IconShieldCheck size={18} aria-hidden="true" />
+                  <span>System Posture</span>
+                </h2>
+                <AdminStatusPill
+                  tone="neutral"
+                  label={`Next scheduled: ${getNextMonday3AM()}`}
+                />
+              </div>
+
+              <div className="admin-backup-summary-grid">
+                <div className="admin-backup-metric">
+                  <span className="admin-backup-metric__label">Worker Health</span>
+                  <span className="admin-backup-metric__value">
+                    {health?.status === 'ok' ? 'Healthy' : health ? 'Degraded' : 'Unavailable'}
+                  </span>
+                  <span className="admin-backup-metric__meta">R2 lifecycle: 77 days</span>
+                </div>
+
+                <div className="admin-backup-metric">
+                  <span className="admin-backup-metric__label">Snapshots Stored</span>
+                  <span className="admin-backup-metric__value">{totalBackups}</span>
+                  <span className="admin-backup-metric__meta">
+                    {completedBackups} complete · {failedBackups} failed
+                  </span>
+                </div>
+
+                <div className="admin-backup-metric">
+                  <span className="admin-backup-metric__label">Last Snapshot</span>
+                  <span className="admin-backup-metric__value">
+                    {lastBackup ? timeAgo(lastBackup.createdAt) : 'Never'}
+                  </span>
+                  <span className="admin-backup-metric__meta">
+                    {lastBackup ? formatDate(lastBackup.createdAt) : 'No completed runs'}
+                  </span>
+                </div>
+
+                <div className="admin-backup-metric">
+                  <span className="admin-backup-metric__label">Latest Archive Size</span>
+                  <span className="admin-backup-metric__value">
+                    {lastBackup ? formatBytes(lastBackup.totalSizeBytes) : '—'}
+                  </span>
+                  <span className="admin-backup-metric__meta">Every Monday 03:00 UTC</span>
+                </div>
+              </div>
+
+              {health && (
+                <div className="admin-backup-connectivity" aria-label="Storage connectivity">
+                  <AdminStatusPill
+                    tone={health.primaryR2 ? 'healthy' : 'danger'}
+                    label={`Primary R2: ${health.primaryR2 ? 'Connected' : 'Disconnected'}`}
+                  />
+                  <AdminStatusPill
+                    tone={health.backupR2 ? 'healthy' : 'danger'}
+                    label={`Backup R2: ${health.backupR2 ? 'Connected' : 'Disconnected'}`}
+                  />
+                  <AdminStatusPill
+                    tone={health.firebase ? 'healthy' : 'danger'}
+                    label={`Firebase: ${health.firebase ? 'Connected' : 'Disconnected'}`}
+                  />
+                  <span className="admin-backup-connectivity__quota">
+                    Firestore reads today:{' '}
+                    <strong>{health.quotaStatus.firestoreReadsToday.toLocaleString()}</strong>
+                  </span>
+                </div>
+              )}
+            </section>
+
+            {/* Honest Coverage Matrix Sheet */}
+            <section
+              className="admin-backup-sheet"
+              aria-labelledby="backup-coverage-heading"
+              data-testid="backup-coverage-matrix"
+            >
+              <div className="admin-backup-sheet-header">
+                <h2 id="backup-coverage-heading" className="admin-backup-section-heading">
+                  <IconInfoCircle size={18} aria-hidden="true" />
+                  <span>Coverage Matrix</span>
+                </h2>
+                <AdminStatusPill tone="info" label="Explicit backup boundaries" />
+              </div>
+
+              <div className="admin-backup-coverage-grid">
+                <div className="admin-backup-coverage-col">
+                  <div className="admin-backup-coverage-col__head">
+                    <h3 className="admin-backup-subheading" style={{ margin: 0 }}>
+                      R2 Snapshot ZIP
+                    </h3>
+                    <AdminStatusPill tone="healthy" label="In R2 archive" />
+                  </div>
+                  <ul className="admin-backup-coverage-list">
+                    <li>RTDB application roots (users, classes, courses, tests, results)</li>
+                    <li>
+                      Selective reporting nodes: <code>/reports/config</code> &amp;{' '}
+                      <code>/reports/result_visibility</code>
+                    </li>
+                    <li>
+                      Firestore collections excluding <code>parsingCache</code>
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="admin-backup-coverage-col">
+                  <div className="admin-backup-coverage-col__head">
+                    <h3 className="admin-backup-subheading" style={{ margin: 0 }}>
+                      Media Delta Export
+                    </h3>
+                    <AdminStatusPill tone="warning" label="Local device only" />
+                  </div>
+                  <ul className="admin-backup-coverage-list">
+                    <li>Downloaded directly to your local machine via delta chain</li>
+                    <li>Not stored inside the R2 snapshot ZIP archive</li>
+                    <li>Copy downloaded media folders to external storage for offline redundancy</li>
+                  </ul>
+                </div>
+
+                <div className="admin-backup-coverage-col">
+                  <div className="admin-backup-coverage-col__head">
+                    <h3 className="admin-backup-subheading" style={{ margin: 0 }}>
+                      Outside Archive
+                    </h3>
+                    <AdminStatusPill tone="neutral" label="Excluded" />
+                  </div>
+                  <ul className="admin-backup-coverage-list">
+                    <li>
+                      Worker DO/KV state (<code>thcs-gemma</code> model switches &amp; AI key pool)
+                    </li>
+                    <li>
+                      Ephemeral <code>system_flags</code> and transient restore locks
+                    </li>
+                    <li>
+                      Schedule changes require <code>wrangler.toml</code> Worker redeployment
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+
+            {/* Snapshot History Ledger */}
+            <section className="admin-backup-sheet" aria-labelledby="backup-history-heading">
+              <div className="admin-backup-sheet-header">
+                <h2 id="backup-history-heading" className="admin-backup-section-heading">
+                  <IconHistory size={18} aria-hidden="true" />
+                  <span>Snapshot Ledger</span>
+                </h2>
+                <AdminStatusPill tone="neutral" label={`${history.length} snapshots`} />
+              </div>
+
+              {history.length === 0 ? (
+                <AdminStateBlock
+                  variant="empty"
+                  title="No snapshots recorded yet"
+                  detail="Run a manual backup or wait for the scheduled Monday 03:00 UTC job."
+                />
+              ) : (
+                <AdminLedgerTable label="Backup snapshot history">
+                  <table style={{ minWidth: '760px' }}>
+                    <thead>
+                      <tr>
+                        <th>Backup ID</th>
+                        <th>Created</th>
+                        <th>Trigger</th>
+                        <th>Status</th>
+                        <th>Size</th>
+                        <th>Firestore</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.map((entry) => (
+                        <tr key={entry.backupId}>
+                          <td className="admin-backup-mono">{entry.backupId}</td>
+                          <td>{formatDate(entry.createdAt)}</td>
+                          <td>
+                            <AdminStatusPill
+                              tone={entry.trigger === 'auto' ? 'info' : 'neutral'}
+                              label={entry.trigger === 'auto' ? 'Scheduled' : 'Manual'}
+                            />
+                          </td>
+                          <td>
+                            <AdminStatusPill
+                              tone={
+                                entry.status === 'complete'
+                                  ? 'healthy'
+                                  : entry.status === 'failed'
+                                    ? 'danger'
+                                    : 'warning'
+                              }
+                              label={entry.status}
+                            />
+                          </td>
+                          <td>{formatBytes(entry.totalSizeBytes)}</td>
+                          <td>
+                            <AdminStatusPill
+                              tone={entry.includesFirestore ? 'healthy' : 'warning'}
+                              label={entry.includesFirestore ? 'Included' : 'Skipped'}
+                            />
+                          </td>
+                          <td>
+                            <div className="admin-backup-row-actions">
+                              <button
+                                type="button"
+                                className="admin-backup-row-btn"
+                                onClick={() => void handleDownload(entry.backupId)}
+                                disabled={anyOperationInProgress}
+                              >
+                                <IconDownload size={14} aria-hidden="true" />
+                                <span>Download ZIP</span>
+                              </button>
+                              {entry.status === 'complete' && (
+                                <button
+                                  type="button"
+                                  className="admin-backup-row-btn"
+                                  onClick={() => void handleRestorePreview(entry.backupId)}
+                                  disabled={anyOperationInProgress}
+                                >
+                                  <IconRestore size={14} aria-hidden="true" />
+                                  <span>Preview Restore</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </AdminLedgerTable>
+              )}
+            </section>
+
+            {/* Media Delta Chain Status */}
+            <section className="admin-backup-sheet" aria-labelledby="media-chain-heading">
+              <div className="admin-backup-sheet-header">
+                <h2 id="media-chain-heading" className="admin-backup-section-heading">
+                  <IconClock size={18} aria-hidden="true" />
+                  <span>Media Delta Chain</span>
+                </h2>
+                <AdminStatusPill
+                  tone={health?.mediaChain?.sequenceNumber ? 'info' : 'neutral'}
+                  label={
+                    health?.mediaChain?.sequenceNumber
+                      ? `Position #${health.mediaChain.sequenceNumber}`
+                      : 'No local exports'
+                  }
+                />
+              </div>
+
+              {health?.mediaChain && health.mediaChain.sequenceNumber > 0 ? (
+                <>
+                  <div className="admin-backup-chain-pills">
+                    {Array.from(
+                      { length: Math.min(health.mediaChain.sequenceNumber, 10) },
+                      (_, index) => {
+                        const n = index + 1;
+                        const interval = health.mediaChain?.checkpointInterval || 6;
+                        const isFull = n === 1 || n % interval === 0;
+                        return (
+                          <React.Fragment key={n}>
+                            {index > 0 && (
+                              <IconArrowRight
+                                size={14}
+                                className="admin-backup-chain-arrow"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <AdminStatusPill
+                              tone={isFull ? 'info' : 'warning'}
+                              label={`${isFull ? 'Full' : 'Delta'} #${n}`}
+                            />
+                          </React.Fragment>
+                        );
+                      },
+                    )}
+                    {health.mediaChain.sequenceNumber > 10 && (
+                      <span className="admin-backup-chain-arrow">
+                        +{health.mediaChain.sequenceNumber - 10} more
+                      </span>
+                    )}
+                  </div>
+                  <dl className="admin-kv-grid">
+                    <div>
+                      <dt>Last Media Export</dt>
+                      <dd>
+                        {health.mediaChain.lastBackupDate
+                          ? timeAgo(health.mediaChain.lastBackupDate)
+                          : 'Never'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Chain Position</dt>
+                      <dd>#{health.mediaChain.sequenceNumber}</dd>
+                    </div>
+                    <div>
+                      <dt>Next Full Checkpoint</dt>
+                      <dd>
+                        {(() => {
+                          const interval = health.mediaChain.checkpointInterval || 6;
+                          const remaining =
+                            interval - (health.mediaChain.sequenceNumber % interval);
+                          return remaining === interval
+                            ? 'Next export'
+                            : `In ${remaining} export${remaining !== 1 ? 's' : ''}`;
+                        })()}
+                      </dd>
+                    </div>
+                  </dl>
+                </>
+              ) : (
+                <AdminStateBlock
+                  variant="empty"
+                  compact
+                  title="No media delta exports recorded yet."
+                  detail="Use Media Delta Export above to save new R2 media files locally."
+                />
+              )}
+            </section>
+          </>
+        )}
+      </div>
+
+      {/* Restore Preview NativeDialog (320px-safe) */}
+      {restorePreview && (
+        <NativeDialog
+          opened={true}
+          onClose={() => {
+            if (!restoreInProgress) {
+              setRestorePreview(null);
+            }
+          }}
+          title={`Restore Preview: ${restorePreview.backupId}`}
+          subtitle={`Snapshot captured ${formatDate(restorePreview.backupDate)}`}
+          size="lg"
+          busy={restoreInProgress}
+          closeOnBackdropClick={false}
+          footer={
+            <div className="admin-backup-dialog-footer">
+              <Button
+                variant="outline"
+                className="admin-backup-btn-touch"
+                disabled={restoreInProgress}
+                onClick={() => setRestorePreview(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                className="admin-backup-btn-touch"
+                disabled={restoreInProgress || selectedScopeCount === 0}
+                onClick={() => setRestoreConfirmOpen(true)}
+              >
+                {restoreInProgress
+                  ? 'Restoring…'
+                  : `Continue to Restore (${restoreMode === 'smart_auto' ? 'Smart Auto' : 'Per-Entity'})`}
+              </Button>
+            </div>
+          }
+        >
+          <div className="admin-backup-preview-body">
+            {/* Automatic pre-restore safety snapshot notice */}
+            <div className="admin-backup-alert admin-backup-alert--info" role="note">
+              <IconShieldCheck size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>
+                An automatic pre-restore safety snapshot is captured before any writes begin.
+              </span>
+            </div>
+
+            {/* Warnings */}
+            {restorePreview.warnings.map((warning, index) => (
+              <div key={index} className="admin-backup-alert admin-backup-alert--warning" role="alert">
+                <IconAlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>{warning}</span>
+              </div>
+            ))}
+
+            {/* Firestore merge notice */}
+            {!restorePreview.includesFirestore && restorePreview.firestoreMergeAvailable.available && (
+              <div className="admin-backup-alert admin-backup-alert--info" role="note">
+                <IconInfoCircle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>
+                  Firestore data will be merged automatically from backup{' '}
+                  <code>{restorePreview.firestoreMergeAvailable.fromBackupId}</code> (
+                  {formatDate(restorePreview.firestoreMergeAvailable.fromDate || '')}).
+                </span>
+              </div>
+            )}
+
+            {/* Scope Selection */}
+            <div>
+              <div className="admin-backup-sheet-header" style={{ marginBottom: '0.6rem' }}>
+                <h3 className="admin-backup-subheading" style={{ margin: 0 }}>
+                  Restore Scope
+                </h3>
+                <div className="admin-backup-row-actions">
+                  <button
+                    type="button"
+                    className="admin-backup-row-btn"
+                    onClick={() => {
+                      const all: Record<string, boolean> = {};
+                      restorePreview.categories.forEach((cat) => {
+                        all[cat.name] = true;
+                      });
+                      setRestoreScope(all);
+                    }}
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-backup-row-btn"
+                    onClick={() => {
+                      const none: Record<string, boolean> = {};
+                      restorePreview.categories.forEach((cat) => {
+                        none[cat.name] = false;
+                      });
+                      setRestoreScope(none);
+                    }}
+                  >
+                    Deselect All
+                  </button>
+                </div>
+              </div>
+
+              <div className="admin-backup-scope-grid">
+                {restorePreview.categories.map((cat) => {
+                  const checked = Boolean(restoreScope[cat.name]);
+                  return (
+                    <label
+                      key={cat.name}
+                      className={`admin-backup-scope-chip${checked ? ' is-selected' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) =>
+                          setRestoreScope((prev) => ({
+                            ...prev,
+                            [cat.name]: event.target.checked,
+                          }))
+                        }
+                      />
+                      <span>{cat.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Responsive 320px-safe diff table */}
+            <AdminLedgerTable label="Restore category diff preview">
+              <table style={{ minWidth: '520px' }}>
+                <thead>
+                  <tr>
+                    <th>Node / Collection</th>
+                    <th>Backup</th>
+                    <th>Current</th>
+                    <th>Diff</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {restorePreview.categories.map((cat) => (
+                    <tr key={cat.name}>
+                      <td style={{ fontWeight: 600 }}>{cat.name}</td>
+                      <td>{cat.backupCount.toLocaleString()}</td>
+                      <td>{cat.currentCount.toLocaleString()}</td>
+                      <td
+                        className={
+                          cat.difference > 0
+                            ? 'admin-backup-diff-pos'
+                            : cat.difference < 0
+                              ? 'admin-backup-diff-neg'
+                              : undefined
+                        }
+                      >
+                        {cat.difference > 0 ? '+' : ''}
+                        {cat.difference}
+                      </td>
+                      <td>
+                        <AdminStatusPill
+                          tone={
+                            cat.status === 'match'
+                              ? 'healthy'
+                              : cat.status === 'extra'
+                                ? 'info'
+                                : 'warning'
+                          }
+                          label={cat.status}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </AdminLedgerTable>
+
+            {/* GDPR Exclusion Summary */}
+            {restorePreview.gdprExcludedCount > 0 && (
+              <div className="admin-backup-alert admin-backup-alert--info" role="note">
+                <IconShieldCheck size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>
+                  {restorePreview.gdprExcludedCount} GDPR-deleted{' '}
+                  {restorePreview.gdprExcludedCount === 1 ? 'entity' : 'entities'} will remain
+                  excluded from restore.
+                </span>
+              </div>
+            )}
+
+            {/* Restore Mode */}
+            <div className="admin-backup-mode-box">
+              <h3 className="admin-backup-subheading" style={{ margin: 0 }}>
+                Restore Mode
+              </h3>
+              <label className="admin-backup-mode-option">
+                <input
+                  type="radio"
+                  name="restoreMode"
+                  value="smart_auto"
+                  checked={restoreMode === 'smart_auto'}
+                  onChange={() => setRestoreMode('smart_auto')}
+                />
+                <span>
+                  <strong>Smart Auto</strong> — Skip entities that already exist and restore only
+                  missing ones (Recommended).
+                </span>
+              </label>
+              <label className="admin-backup-mode-option">
+                <input
+                  type="radio"
+                  name="restoreMode"
+                  value="per_entity"
+                  checked={restoreMode === 'per_entity'}
+                  onChange={() => setRestoreMode('per_entity')}
+                />
+                <span>
+                  <strong>Per-Entity Manual</strong> — Review conflicting entities individually.
+                </span>
+              </label>
+            </div>
+          </div>
+        </NativeDialog>
+      )}
+
+      {/* Tier-2 Restore Confirmation Dialog */}
+      <AdminDangerConfirmDialog
+        opened={restoreConfirmOpen}
+        onClose={() => setRestoreConfirmOpen(false)}
+        onConfirm={confirmRestore}
+        tier="high-impact"
+        title="Confirm disaster recovery restore"
+        description="This writes snapshot data back into Firebase RTDB/Firestore. Side-effect services are paused by restore-guard while active."
+        impactItems={
+          restorePreview
+            ? [
+                { label: 'Snapshot ID', value: restorePreview.backupId, tone: 'warning' },
+                { label: 'Restore mode', value: restoreMode, tone: 'neutral' },
+                {
+                  label: 'Selected categories',
+                  value: `${selectedScopeCount} / ${restorePreview.categories.length}`,
+                  tone: 'warning',
+                },
+                {
+                  label: 'GDPR exclusions',
+                  value: String(restorePreview.gdprExcludedCount),
+                  tone: 'success',
+                },
+              ]
+            : undefined
+        }
+        confirmationPhrase={`RESTORE ${restorePreview?.backupId ?? ''}`}
+        confirmLabel="Execute restore"
+        safetyNotice="An automatic pre-restore safety snapshot is created first, and this action is recorded in /audit_logs."
+        busy={restoreInProgress}
+        busyMessage="Executing restore…"
+      />
+
+      {/* Tier-1 Media Delta Download Confirmation Dialog (replaces window.confirm) */}
+      <AdminDangerConfirmDialog
+        opened={pendingMediaDelta !== null}
+        onClose={() => {
+          setPendingMediaDelta(null);
+          setMediaDownloadInProgress(false);
+        }}
+        onConfirm={handleConfirmMediaDownload}
+        tier="standard"
+        tone="primary"
+        title="Download local media delta"
+        description="Media files are exported directly to your local device and are not stored in the R2 snapshot archive."
+        impactItems={
+          pendingMediaDelta
+            ? [
+                {
+                  label: 'Export type',
+                  value: `${pendingMediaDelta.type} #${pendingMediaDelta.sequenceNumber}`,
+                  tone: 'neutral',
+                },
+                {
+                  label: 'Files to download',
+                  value: String(pendingMediaDelta.files.length),
+                  tone: 'warning',
+                },
+                {
+                  label: 'Total transfer size',
+                  value: formatBytes(pendingMediaDelta.totalSizeBytes),
+                  tone: 'neutral',
+                },
+                {
+                  label: 'Chain info',
+                  value: pendingMediaDelta.chainInfo,
+                  tone: 'neutral',
+                },
+              ]
+            : undefined
+        }
+        confirmLabel="Start local download"
+        safetyNotice="Keep this tab open until all files finish downloading."
+      />
+    </AdminLayout>
+  );
 };
 
 export default AdminBackupPage;

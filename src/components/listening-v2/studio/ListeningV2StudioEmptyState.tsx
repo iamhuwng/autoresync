@@ -68,7 +68,7 @@ export const ListeningV2StudioEmptyState: React.FC<ListeningV2StudioEmptyStatePr
                 Import from text or file
               </strong>
               <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>
-                Paste raw text or upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code>, or text-layer <code>.pdf</code> to extract Parts sequentially in-app.
+                Paste raw text or upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code>, or <code>.pdf</code> (text or scanned) to extract Parts sequentially in-app.
               </p>
             </div>
             <button

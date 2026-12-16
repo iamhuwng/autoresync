@@ -94,6 +94,37 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/components/writing-results/WritingResultDetailModal.tsx',
 ];
 
+export const MIGRATED_ADMIN_TARGETS = [
+    'src/context/AdminShellContext.tsx',
+    'src/config/adminCapabilityRegistry.ts',
+    'src/routes/AdminShellRoute.tsx',
+    'src/routes/AdminShellRoute.css',
+    'src/styles/admin-workspace.css',
+    'src/components/admin/shell',
+    'src/pages/AdminDashboardPage.tsx',
+    'src/pages/AdminUserManagementPage.jsx',
+    'src/pages/admin-people',
+    'src/pages/AdminClassesPage.tsx',
+    'src/pages/AdminCoursesPage.tsx',
+    'src/pages/admin-academics',
+    'src/pages/AdminMaterialsPage.tsx',
+    'src/pages/admin-materials',
+    'src/pages/AdminSessionsPage.tsx',
+    'src/pages/AdminReportsPage.tsx',
+    'src/pages/AdminReportsPage.css',
+    'src/pages/AdminBackupPage.tsx',
+    'src/pages/AdminBackupPage.css',
+    'src/pages/AdminSettingsPage.tsx',
+    'src/components/admin/InvitationsPanel.tsx',
+    'src/components/admin/RequestsPanel.tsx',
+    'src/components/admin/AdminCourseManagement.tsx',
+    'src/components/admin/PublicBookReviewPanel.tsx',
+    'src/components/admin/TestTypeAdminPanel.tsx',
+    'src/components/admin/CourseTypesPanel.tsx',
+    'src/components/admin/AdminTagManager.tsx',
+    'src/components/admin/AiGatewayControlsPanel.tsx',
+];
+
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
 const TEST_FILE_PATTERN = /\.(test|spec)\.[jt]sx?$/;
 
@@ -209,7 +240,7 @@ export function scanSourceForLegacyResidue(relPath, content) {
 
 export function runTeacherLegacyResidueCheck({
     repoRoot = process.cwd(),
-    targets = MIGRATED_TEACHER_TARGETS,
+    targets = [...MIGRATED_TEACHER_TARGETS, ...MIGRATED_ADMIN_TARGETS],
 } = {}) {
     const files = Array.from(
         new Set(targets.flatMap((target) => collectFilesFromTarget(repoRoot, target)))

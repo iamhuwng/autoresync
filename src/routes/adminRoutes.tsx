@@ -1,11 +1,11 @@
 import React from 'react';
-import type { RouteObject } from 'react-router-dom';
+import { Navigate, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
-import type { FeatureId } from '../config/featureRegistry.ts';
+import { FEATURE_IDS, type FeatureId } from '../config/featureRegistry.ts';
+import { ROUTES } from '../constants/routes.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
-const AdminMigrationPage = lazyWithRetry(() => import('../pages/AdminMigrationPage.tsx'));
 const AdminDashboardPage = lazyWithRetry(() => import('../pages/AdminDashboardPage.tsx'));
 const AdminMaterialsPage = lazyWithRetry(() => import('../pages/AdminMaterialsPage.tsx'));
 const AdminSessionsPage = lazyWithRetry(() => import('../pages/AdminSessionsPage.tsx'));
@@ -30,32 +30,30 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
   const normalized = normalizeAdminPathname(pathname);
   let target: { preload?: () => Promise<unknown> } = AdminDashboardPage;
 
-  if (!normalized || normalized === '/admin/dashboard') {
+  if (!normalized || normalized === ROUTES.ADMIN_OVERVIEW || normalized === ROUTES.ADMIN_DASHBOARD) {
     target = AdminDashboardPage;
-  } else if (normalized === '/admin/users') {
+  } else if (normalized === ROUTES.ADMIN_PEOPLE || normalized === ROUTES.ADMIN_USERS) {
     target = AdminUserManagementPage;
-  } else if (normalized === '/admin/courses') {
-    target = AdminCoursesPage;
-  } else if (normalized === '/admin/classes') {
+  } else if (normalized === ROUTES.ADMIN_ACADEMICS || normalized === ROUTES.ADMIN_CLASSES) {
     target = AdminClassesPage;
-  } else if (normalized === '/admin/materials') {
+  } else if (normalized === ROUTES.ADMIN_COURSES) {
+    target = AdminCoursesPage;
+  } else if (normalized === ROUTES.ADMIN_MATERIALS) {
     target = AdminMaterialsPage;
-  } else if (normalized === '/admin/sessions') {
+  } else if (normalized === ROUTES.ADMIN_SESSIONS) {
     target = AdminSessionsPage;
-  } else if (normalized === '/admin/settings') {
-    target = AdminSettingsPage;
-  } else if (normalized === '/admin/backup') {
-    target = AdminBackupPage;
-  } else if (normalized === '/admin/reports') {
+  } else if (normalized === ROUTES.ADMIN_HEALTH || normalized === ROUTES.ADMIN_REPORTS) {
     target = AdminReportsPage;
-  } else if (normalized === '/admin/migration') {
-    target = AdminMigrationPage;
+  } else if (normalized === ROUTES.ADMIN_BACKUP) {
+    target = AdminBackupPage;
+  } else if (normalized === ROUTES.ADMIN_SETTINGS || normalized === ROUTES.ADMIN_MIGRATION) {
+    target = AdminSettingsPage;
   }
 
   await Promise.resolve(target.preload?.()).catch(() => {});
 }
 
-function asAdminPage(children: React.ReactNode, featureName?: FeatureId) {
+function asAdminPage(children: React.ReactNode, featureName: FeatureId = FEATURE_IDS.adminPanel) {
   return (
     <PrivateRoute allowedRoles={['super_admin']}>
       {withTrackedRoute(children, featureName)}
@@ -65,43 +63,67 @@ function asAdminPage(children: React.ReactNode, featureName?: FeatureId) {
 
 export const adminRoutes: RouteObject[] = [
   {
-    path: '/admin/dashboard',
+    path: '/admin',
+    element: <Navigate to={ROUTES.ADMIN_OVERVIEW} replace />,
+  },
+  {
+    path: ROUTES.ADMIN_OVERVIEW,
     element: asAdminPage(<AdminDashboardPage />),
   },
   {
-    path: '/admin/materials',
-    element: asAdminPage(<AdminMaterialsPage />),
+    path: ROUTES.ADMIN_DASHBOARD,
+    element: asAdminPage(<AdminDashboardPage />),
   },
   {
-    path: '/admin/sessions',
-    element: asAdminPage(<AdminSessionsPage />),
-  },
-  {
-    path: '/admin/users',
+    path: ROUTES.ADMIN_PEOPLE,
     element: asAdminPage(<AdminUserManagementPage />),
   },
   {
-    path: '/admin/migration',
-    element: asAdminPage(<AdminMigrationPage />),
+    path: ROUTES.ADMIN_USERS,
+    element: asAdminPage(<AdminUserManagementPage />),
   },
   {
-    path: '/admin/courses',
-    element: asAdminPage(<AdminCoursesPage />),
-  },
-  {
-    path: '/admin/classes',
+    path: ROUTES.ADMIN_ACADEMICS,
     element: asAdminPage(<AdminClassesPage />),
   },
   {
-    path: '/admin/settings',
-    element: asAdminPage(<AdminSettingsPage />),
+    path: ROUTES.ADMIN_CLASSES,
+    element: asAdminPage(<AdminClassesPage />),
   },
   {
-    path: '/admin/backup',
+    path: ROUTES.ADMIN_COURSES,
+    element: asAdminPage(<AdminCoursesPage />),
+  },
+  {
+    path: ROUTES.ADMIN_MATERIALS,
+    element: asAdminPage(<AdminMaterialsPage />),
+  },
+  {
+    path: ROUTES.ADMIN_SESSIONS,
+    element: asAdminPage(<AdminSessionsPage />),
+  },
+  {
+    path: ROUTES.ADMIN_HEALTH,
+    element: asAdminPage(<AdminReportsPage />),
+  },
+  {
+    path: ROUTES.ADMIN_REPORTS,
+    element: asAdminPage(<AdminReportsPage />),
+  },
+  {
+    path: ROUTES.ADMIN_BACKUP,
     element: asAdminPage(<AdminBackupPage />),
   },
   {
-    path: '/admin/reports',
-    element: asAdminPage(<AdminReportsPage />),
+    path: ROUTES.ADMIN_SETTINGS,
+    element: asAdminPage(<AdminSettingsPage />),
+  },
+  {
+    path: ROUTES.ADMIN_MIGRATION,
+    element: <Navigate to={`${ROUTES.ADMIN_SETTINGS}?tab=maintenance`} replace />,
+  },
+  {
+    path: '*',
+    element: <Navigate to={ROUTES.ADMIN_OVERVIEW} replace />,
   },
 ];
