@@ -330,6 +330,10 @@ jobs:
         run: |
           set -euo pipefail
           trap 'rm -rf "$SOURCEMAPS_DIR"' EXIT
+          SENTRY_AUTH_TOKEN="$(printf '%s' "${SENTRY_AUTH_TOKEN:-}" | tr -d '\r\n')"
+          SENTRY_ORG="$(printf '%s' "${SENTRY_ORG:-}" | tr -d '\r\n')"
+          SENTRY_PROJECT="$(printf '%s' "${SENTRY_PROJECT:-}" | tr -d '\r\n')"
+          export SENTRY_AUTH_TOKEN
           if [ -n "$SENTRY_AUTH_TOKEN" ] && [ -n "$SENTRY_ORG" ] && [ -n "$SENTRY_PROJECT" ]; then
             if ! npx --yes @sentry/cli@2.43.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$RELEASE_SHA" "$SOURCEMAPS_DIR"; then
               echo "::warning::Sentry sourcemap upload failed; continuing Hosting publication."
