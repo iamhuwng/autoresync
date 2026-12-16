@@ -5,6 +5,7 @@ import { AdminTopBar } from './AdminTopBar';
 import { Breadcrumbs } from './Breadcrumbs';
 import { useNavigationContext } from '../../hooks/useNavigationContext';
 import { useScreenSize } from '../../core/platform';
+import { useOptionalAdminShell } from '../../context/AdminShellContext';
 import '../admin/admin-warm-matte.css';
 
 const FOCUSABLE_SELECTOR = [
@@ -90,6 +91,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     onLogout,
     userRole,
 }) => {
+    const adminShell = useOptionalAdminShell();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
     const { isMobile } = useScreenSize();
@@ -98,7 +100,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     const drawerCloseButtonRef = useRef<HTMLButtonElement | null>(null);
     const mainShellRef = useRef<HTMLDivElement | null>(null);
     const wasDrawerOpenRef = useRef(false);
-    const isMobileDrawerActive = isMobile && mobileDrawerOpen;
+    const isMobileDrawerActive = !adminShell && isMobile && mobileDrawerOpen;
+
+    useEffect(() => {
+        if (adminShell && pageTitle) {
+            adminShell.setPageTitle(pageTitle);
+        }
+    }, [adminShell, pageTitle]);
 
     // Close mobile drawer automatically if viewport widens beyond mobile breakpoint.
     useEffect(() => {
@@ -200,6 +208,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     // Get breadcrumb items from navigation context
     const { breadcrumbs } = useNavigationContext();
     const showBreadcrumbs = Boolean(breadcrumbs && breadcrumbs.length > 1);
+
+    // When mounted inside persistent AdminShellRoute, render content cleanly without duplicating shell chrome.
+    if (adminShell) {
+        return <div className="admin-wm-root">{children}</div>;
+    }
 
     return (
         <div

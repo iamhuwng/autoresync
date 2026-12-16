@@ -1,0 +1,265 @@
+/* Global Quick Finder styles layered on NativeDialog. */
+
+.assignment-dialog.admin-quick-finder {
+    --aqf-surface: var(--admin-surface, #fffefa);
+    --aqf-canvas: var(--admin-canvas, #faf8f3);
+    --aqf-subtle: var(--admin-subtle, #f3f1ea);
+    --aqf-border: var(--admin-border, #e7e3d8);
+    --aqf-border-soft: var(--admin-border-soft, #efece3);
+    --aqf-border-strong: var(--admin-border-strong, #d7d3c6);
+    --aqf-ink: var(--admin-ink, #2f3831);
+    --aqf-section-ink: var(--admin-section-ink, #263d31);
+    --aqf-muted: var(--admin-muted, #63685e);
+    --aqf-dim: var(--admin-dim, #77786d);
+    --aqf-accent: var(--admin-accent, #3f6a58);
+    --aqf-accent-soft: var(--admin-accent-soft, #e7f0e4);
+    --aqf-accent-border: var(--admin-accent-border, #c4dac0);
+    --aqf-warm: var(--admin-warm, #f4e4d8);
+    --aqf-warm-ink: var(--admin-warm-ink, #8c4a2f);
+    --aqf-danger: var(--admin-danger, #f5e2df);
+    --aqf-danger-ink: var(--admin-danger-ink, #9a3d34);
+    --aqf-info: var(--admin-info, #e6eff6);
+    --aqf-info-ink: var(--admin-info-ink, #2a5373);
+    --aqf-mono: var(--admin-mono, ui-monospace, 'SFMono-Regular', Menlo, monospace);
+}
+
+.admin-quick-finder__search-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 10px 18px;
+    background: var(--aqf-canvas);
+    border-block-end: 1px solid var(--aqf-border);
+}
+
+.admin-quick-finder__search-icon {
+    position: absolute;
+    inset-inline-start: 30px;
+    color: var(--aqf-dim);
+    pointer-events: none;
+}
+
+.admin-quick-finder__input {
+    inline-size: 100%;
+    min-block-size: 40px;
+    padding: 8px 12px 8px 36px;
+    border-radius: 9px;
+    border: 1px solid var(--aqf-border-strong);
+    background: var(--aqf-surface);
+    color: var(--aqf-ink);
+    font-family: inherit;
+    font-size: 0.9rem;
+    box-sizing: border-box;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.admin-quick-finder__input:focus {
+    outline: none;
+    border-color: var(--aqf-accent);
+    box-shadow: 0 0 0 3px rgba(63, 106, 88, 0.14);
+}
+
+.admin-quick-finder__results {
+    min-block-size: 180px;
+    max-block-size: min(400px, 56dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    background: var(--aqf-surface);
+}
+
+.admin-quick-finder__state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-block-size: 140px;
+    padding: 20px;
+    color: var(--aqf-muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.admin-quick-finder__state--error {
+    color: var(--aqf-danger-ink);
+}
+
+.admin-quick-finder__spinner {
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--aqf-accent-soft);
+    border-top-color: var(--aqf-accent);
+    flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .admin-quick-finder__spinner {
+        animation: admin-qf-spin 0.75s linear infinite;
+    }
+}
+
+@keyframes admin-qf-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.admin-quick-finder__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.admin-quick-finder__item {
+    margin: 0;
+    padding: 0;
+}
+
+.admin-quick-finder__row {
+    inline-size: 100%;
+    min-block-size: 46px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--aqf-ink);
+    font-family: inherit;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.admin-quick-finder__row.is-active {
+    background: var(--aqf-accent-soft);
+    border-color: var(--aqf-accent-border);
+}
+
+.admin-quick-finder__row:focus-visible {
+    outline: 2px solid var(--aqf-accent);
+    outline-offset: 1px;
+}
+
+.admin-quick-finder__kind-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    background: var(--aqf-subtle);
+    color: var(--aqf-muted);
+}
+
+.admin-quick-finder__kind-icon.is-workspace {
+    background: var(--aqf-accent-soft);
+    color: var(--aqf-accent);
+}
+
+.admin-quick-finder__kind-icon.is-action {
+    background: var(--aqf-warm);
+    color: var(--aqf-warm-ink);
+}
+
+.admin-quick-finder__kind-icon.is-session {
+    background: var(--aqf-info);
+    color: var(--aqf-info-ink);
+}
+
+.admin-quick-finder__row-main {
+    min-inline-size: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.admin-quick-finder__row-title {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--aqf-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-quick-finder__row-sub {
+    font-size: 0.75rem;
+    color: var(--aqf-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-quick-finder__row-tags {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.admin-quick-finder__badge {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--aqf-surface);
+    border: 1px solid var(--aqf-border-strong);
+    color: var(--aqf-section-ink);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.admin-quick-finder__kind-tag {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--aqf-dim);
+    white-space: nowrap;
+}
+
+.admin-quick-finder__footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.75rem;
+    color: var(--aqf-muted);
+}
+
+.admin-quick-finder__hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.admin-quick-finder__hint kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 20px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--aqf-border-strong);
+    background: var(--aqf-surface);
+    color: var(--aqf-ink);
+    font-family: var(--aqf-mono);
+    font-size: 0.6875rem;
+    line-height: 1.3;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .admin-quick-finder__input,
+    .admin-quick-finder__row {
+        min-block-size: 44px;
+    }
+}

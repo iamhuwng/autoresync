@@ -54,7 +54,7 @@
 .admin-wm-heading {
   font-family: var(--admin-serif);
   color: var(--admin-heading);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: -0.01em;
   margin: 0;
 }
@@ -63,7 +63,7 @@
   font-family: var(--admin-serif);
   color: var(--admin-section-ink);
   font-size: 1.125rem;
-  font-weight: 600;
+  font-weight: 400;
   margin: 0;
 }
 

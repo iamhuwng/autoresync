@@ -142,6 +142,10 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     // ===========================
 
     // Root: Admin Dashboard - no parent (super admin landing page)
+    ADMIN_OVERVIEW: { label: 'Operations' },
+    ADMIN_PEOPLE: { parent: 'ADMIN_OVERVIEW', label: 'People & Access' },
+    ADMIN_ACADEMICS: { parent: 'ADMIN_OVERVIEW', label: 'Classes & Courses' },
+    ADMIN_HEALTH: { parent: 'ADMIN_OVERVIEW', label: 'Health & Audit' },
     ADMIN_DASHBOARD: {
         label: 'Dashboard',
     },
@@ -170,6 +174,10 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         parent: 'ADMIN_DASHBOARD',
         label: 'Classes',
     },
+
+    ADMIN_SETTINGS: { parent: 'ADMIN_OVERVIEW', label: 'Platform Config' },
+    ADMIN_BACKUP: { parent: 'ADMIN_OVERVIEW', label: 'Backup & Recovery' },
+    ADMIN_REPORTS: { parent: 'ADMIN_HEALTH', label: 'Reports' },
 };
 
 /**

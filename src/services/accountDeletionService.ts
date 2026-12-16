@@ -9,8 +9,9 @@
  * - Scheduled cleanup
  */
 
-import { ref, get, update, remove } from 'firebase/database';
+import { ref, get, update } from 'firebase/database';
 import { database } from './firebase';
+import { withRestoreGuard } from './restoreGuard';
 
 export interface DeletedUser {
     userId: string;
@@ -134,58 +135,72 @@ export async function cancelDeletion(userId: string): Promise<void> {
 }
 
 /**
- * Permanently delete user account and all associated data (ADMIN ONLY)
- * This action is irreversible
- * 
+ * Permanently delete user RTDB account data atomically (ADMIN ONLY)
+ * Uses a single RTDB multi-location update behind `withRestoreGuard` so
+ * partial purges cannot occur mid-operation.
+ *
  * @param userId - User ID to permanently delete
  * @param adminId - Admin user ID performing the deletion
  * @returns Promise<void>
  */
+const executeHardDeleteAtomically = async (
+    userId: string,
+    adminId: string
+): Promise<void> => {
+    if (!userId) {
+        throw new Error('User ID is required');
+    }
+
+    if (!adminId) {
+        throw new Error('Admin ID is required');
+    }
+
+    if (userId === adminId) {
+        throw new Error('Administrators cannot hard-delete their own account.');
+    }
+
+    // Collect individual test_results_by_student child keys so each write hits
+    // the `$resultId/.write` rule rather than an unpermitted parent deletion.
+    const resultsSnapshot = await get(ref(database, `test_results_by_student/${userId}`));
+    const updates: Record<string, unknown> = {
+        [`users/${userId}`]: null,
+        [`academic_records/${userId}`]: null,
+        [`user_badges/${userId}`]: null,
+        [`notifications/${userId}`]: null,
+        [`deleted_users/${userId}/status`]: 'completed',
+        [`deleted_users/${userId}/completedAt`]: Date.now(),
+        [`deleted_users/${userId}/completedBy`]: adminId,
+    };
+
+    if (resultsSnapshot.exists()) {
+        const resultMap = resultsSnapshot.val();
+        if (resultMap && typeof resultMap === 'object' && !Array.isArray(resultMap)) {
+            for (const resultId of Object.keys(resultMap as Record<string, unknown>)) {
+                updates[`test_results_by_student/${userId}/${resultId}`] = null;
+            }
+        }
+    }
+
+    await update(ref(database), updates);
+};
+
+const guardedHardDelete = withRestoreGuard<boolean>(
+    'account-hard-delete',
+    false
+)(async (userId: string, adminId: string): Promise<boolean> => {
+    await executeHardDeleteAtomically(userId, adminId);
+    return true;
+});
+
 export async function hardDelete(
     userId: string,
     adminId: string
 ): Promise<void> {
     try {
-        if (!userId) {
-            throw new Error('User ID is required');
+        const committed = await guardedHardDelete(userId, adminId);
+        if (!committed) {
+            throw new Error('Account hard delete is blocked while a database restore is in progress.');
         }
-
-        if (!adminId) {
-            throw new Error('Admin ID is required');
-        }
-
-        // Verify admin permissions (in real implementation, check admin role)
-        console.log(`🔒 Admin ${adminId} performing hard delete for user ${userId}`);
-
-        // Delete user data
-        const userRef = ref(database, `users/${userId}`);
-        await remove(userRef);
-
-        // Delete all test results
-        const resultsByStudentRef = ref(database, `test_results_by_student/${userId}`);
-        await remove(resultsByStudentRef);
-
-        // Delete academic records
-        const academicRecordRef = ref(database, `academic_records/${userId}`);
-        await remove(academicRecordRef);
-
-        // Delete badges
-        const badgesRef = ref(database, `user_badges/${userId}`);
-        await remove(badgesRef);
-
-        // Delete notifications
-        const notificationsRef = ref(database, `notifications/${userId}`);
-        await remove(notificationsRef);
-
-        // Update deletion record
-        const deletionRef = ref(database, `deleted_users/${userId}`);
-        await update(deletionRef, {
-            status: 'completed',
-            completedAt: Date.now(),
-            completedBy: adminId
-        });
-
-        console.log(`✅ Hard delete completed for user ${userId}`);
     } catch (error) {
         console.error('Error performing hard delete:', error);
         throw error;

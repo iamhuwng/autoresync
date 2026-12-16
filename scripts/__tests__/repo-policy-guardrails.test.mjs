@@ -48,6 +48,30 @@ test('FEATURE_IDS and FEATURE_REGISTRY stay synchronized with unique IDs', () =>
   assert.deepEqual(missing, [], `FEATURE_IDS missing from FEATURE_REGISTRY: ${missing.join(', ')}`);
 });
 
+test('admin feature routes are explicit and governance covers every FeatureId', () => {
+  const featureSource = read('src/config/featureRegistry.ts');
+  assert.doesNotMatch(featureSource, /['"]\/admin\/\*['"]/);
+  const idsSource = featureSource.match(/export const FEATURE_IDS = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
+  const ids = [...idsSource.matchAll(/^\s*([a-zA-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => m[1]);
+  const governance = read('src/config/adminCapabilityRegistry.ts');
+  for (const key of ids) assert.match(governance, new RegExp(`^\\s*${key}:`, 'm'), `Missing admin governance for ${key}`);
+});
+
+test('admin navigation canonical paths and aliases are super_admin-only', () => {
+  const navSource = read('src/config/adminCapabilityRegistry.ts');
+  const securitySource = read('src/config/routeSecurity.ts');
+  const routesSource = read('src/constants/routes.ts');
+  const routeValues = new Map([...routesSource.matchAll(/^\s*([A-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => [m[1], m[2]]));
+  const routeNames = [...navSource.matchAll(/routeName:\s*'([A-Z0-9_]+)'/g)].map((m) => m[1]);
+  const aliases = [...navSource.matchAll(/aliases:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  for (const path of [...routeNames.map((name) => routeValues.get(name)), ...aliases]) {
+    assert.ok(path, 'admin nav route must resolve to a ROUTES entry');
+    const entry = securitySource.match(new RegExp(`['"]${String(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]\\s*:\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
+    assert.ok(entry, `missing route security policy for ${path}`);
+    assert.match(entry[1], /allowedRoles:\s*\['super_admin'\]/);
+  }
+});
+
 test('RTDB security rules and backup coverage enforce student_agenda, teacher_student_done, and reading_v2 audit invariants', () => {
   const rules = JSON.parse(read('database.rules.json'));
   const backupSrc = read('r2-backup-worker/src/backup/data-backup.ts');
