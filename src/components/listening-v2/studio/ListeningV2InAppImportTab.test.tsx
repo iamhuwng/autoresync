@@ -170,4 +170,130 @@ describe('ListeningV2InAppImportTab', () => {
       '1. Taylor\n2. Deluxe',
     );
   });
+
+  it('automatically structures scanned PDF OCR output into ready Listening V2 Parts usable directly by the modal', async () => {
+    const onApplyIr = vi.fn().mockResolvedValue(undefined);
+    const onReadyCountChange = vi.fn();
+
+    sessionMocks.extractListeningSourceFromFile.mockResolvedValueOnce({
+      ok: true,
+      channel: 'pdf-ocr',
+      ocrPageCount: 2,
+      text: [
+        '**PART 1**',
+        'Questions 1-2',
+        'Complete the notes below.',
+        '- Name: 1 ___',
+        '- City: 2 ___',
+        '**PART 2**',
+        'Questions 11-12',
+        'Label the map below.',
+        '[Visual diagram/map present]',
+        '11. Cafe',
+        '12. Library',
+        '**ANSWER KEY**',
+        '1. Taylor',
+        '2. Bristol',
+        '11. A',
+        '12. B',
+      ].join('\n'),
+    });
+
+    sessionMocks.runListeningV2SequentialImport.mockImplementationOnce(async ({ checkpoints, onCheckpointUpdate }) => {
+      const ready = checkpoints.map((cp) => ({
+        ...cp,
+        status: 'ready' as const,
+        attempts: 1,
+        questionCount: 2,
+        questionNumbers: cp.partNumber === 1 ? [1, 2] : [11, 12],
+        ir: {
+          schema: 'lisv2-import-v1' as const,
+          parts: [
+            {
+              partNumber: cp.partNumber,
+              groups: [
+                {
+                  taskType: 'sentence-completion' as const,
+                  instructions: 'Complete the sentences.',
+                  items:
+                    cp.partNumber === 1
+                      ? [
+                          { questionNumber: 1, template: 'Name: {{1}}' },
+                          { questionNumber: 2, template: 'City: {{2}}' },
+                        ]
+                      : [
+                          { questionNumber: 11, template: 'Cafe: {{11}}' },
+                          { questionNumber: 12, template: 'Library: {{12}}' },
+                        ],
+                },
+              ],
+            },
+          ],
+          answerKey:
+            cp.partNumber === 1
+              ? { '1': { accepted: ['Taylor'] }, '2': { accepted: ['Bristol'] } }
+              : { '11': { accepted: ['A'] }, '12': { accepted: ['B'] } },
+        },
+        source: 'workers-ai' as const,
+      }));
+      onCheckpointUpdate(ready);
+      return ready;
+    });
+
+    render(
+      <ListeningV2InAppImportTab
+        targetIntent={{ mode: 'full-test' }}
+        applying={false}
+        onBusyChange={vi.fn()}
+        onReadyCountChange={onReadyCountChange}
+        onSwitchToExternal={vi.fn()}
+        onApplyIr={onApplyIr}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const fileInput = screen.getByTestId('lisv2-inapp-file-input');
+    const pdfFile = new File(['%PDF-1.4'], 'scanned-listening.pdf', { type: 'application/pdf' });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
+    const runArg = sessionMocks.runListeningV2SequentialImport.mock.calls[0]?.[0];
+    // Both Part 1 and map-containing Part 2 are automatically structured without external-AI lockout
+    expect(runArg.checkpoints.map((c: { partNumber: number }) => c.partNumber)).toEqual([1, 2]);
+    expect(runArg.answerKeyText).toContain('1. Taylor');
+    expect(runArg.answerKeyText).toContain('11. A');
+
+    // Above-the-fold ready banner & Apply Ready Parts (2) are immediately usable
+    expect(await screen.findByTestId('lisv2-inapp-ready-banner')).toHaveTextContent(
+      'Ready for Studio: 2 Part(s) (4 questions) structured.',
+    );
+    const applyBtn = screen.getByTestId('lisv2-inapp-apply-btn');
+    expect(applyBtn).not.toBeDisabled();
+    expect(applyBtn).toHaveTextContent('Apply Ready Parts (2)');
+
+    fireEvent.click(applyBtn);
+    await waitFor(() => expect(onApplyIr).toHaveBeenCalledOnce());
+    expect(onApplyIr.mock.calls[0]?.[0]?.parts.map((p: { partNumber: number }) => p.partNumber)).toEqual([1, 2]);
+  });
+
+  it('scopes auto-structured multi-part scanned PDF to the chosen Single Empty Part slot', async () => {
+    sessionMocks.extractListeningSourceFromFile.mockResolvedValueOnce({
+      ok: true,
+      channel: 'pdf-ocr',
+      ocrPageCount: 2,
+      text: 'PART ONE\nQuestions 1-10\n1 ___\nPART TWO\nQuestions 11-20\n11 ___',
+    });
+    sessionMocks.runListeningV2SequentialImport.mockResolvedValueOnce([]);
+
+    renderTab({ mode: 'slot', targetSlot: 2 });
+
+    const fileInput = screen.getByTestId('lisv2-inapp-file-input');
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['%PDF-1.4'], 'full-scan.pdf', { type: 'application/pdf' })] },
+    });
+
+    await waitFor(() => expect(sessionMocks.runListeningV2SequentialImport).toHaveBeenCalledOnce());
+    const runArg = sessionMocks.runListeningV2SequentialImport.mock.calls[0]?.[0];
+    expect(runArg.checkpoints.map((c: { partNumber: number }) => c.partNumber)).toEqual([2]);
+  });
 });

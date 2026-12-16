@@ -87,7 +87,10 @@ export const routes: Readonly<Record<RouteName, readonly ModelId[]>> = Object.fr
     'cf/gemma-4-26b-a4b-it',
     'groq/qwen3.8-27b',
   ] as const),
-  listeningImport: Object.freeze(['cf/gemma-4-26b-a4b-it'] as const),
+  listeningImport: Object.freeze([
+    'cf/gemma-4-26b-a4b-it',
+    'gemini/gemini-3.5-flash-lite',
+  ] as const),
   listeningPdfOcr: Object.freeze([
     'gemini/gemini-3.5-flash-lite',
     'cf/gemma-4-26b-a4b-it',
