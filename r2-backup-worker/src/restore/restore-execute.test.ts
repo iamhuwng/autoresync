@@ -893,4 +893,118 @@ describe('registry restore drill', () => {
     const preRestoreZip = await extractBackupZip(r2.objects.get(preRestoreKey!)!);
     expect(preRestoreZip.rtdb).toHaveProperty('teacher_student_done.teacher-live.student-live', 1_700_000_111_000);
   });
+
+  it('captures only reports/config and reports/result_visibility in pre-restore snapshots without fetching full reports or telemetry nodes', async () => {
+    const backupRtdb = {
+      users: {
+        'teacher-1': { role: 'teacher' },
+      },
+    };
+    const manifest = buildBackupManifest({
+      backupId: 'BK-pre-restore-selective-reports',
+      trigger: 'manual',
+      createdAt: '2026-12-16T00:00:00.000Z',
+      completedAt: '2026-12-16T00:01:00.000Z',
+      durationMs: 60_000,
+      status: 'complete',
+      includesFirestore: false,
+      firestoreSkipReason: null,
+      firestoreCollectionsIncluded: [],
+      firebaseProject: 'project-selective-reports',
+      rtdbBytesRead: JSON.stringify(backupRtdb).length,
+      firestoreDocsRead: 0,
+      entityCounts: {
+        rtdb: { users: 1 },
+        firestore: {},
+      },
+      totalSizeBytes: 0,
+      checksums: {},
+      previousBackupId: null,
+    });
+    const { zipData } = await createBackupZip({
+      rtdb: backupRtdb,
+      firestore: null,
+      manifest,
+      mediaManifest: buildMediaManifest([], manifest.backupId),
+    });
+
+    const r2 = new FakeR2Client();
+    await r2.putObject(`backups/${manifest.backupId}.zip`, zipData);
+
+    const liveRtdb = new Map<string, unknown>([
+      ['users', { 'teacher-live': { role: 'teacher' } }],
+      ['reports/config', { mode: 'errors-only', categories: { errors: true, events: false } }],
+      ['reports/result_visibility', { 'evt-1': { resultId: 'res-1', reason: 'hidden_by_policy' } }],
+      ['system_flags', null],
+    ]);
+    const requestedGetPaths: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
+        liveRtdb.set('system_flags', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
+      if (path === '' && method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        return json({ users: true, reports: true, system_flags: true });
+      }
+      if (method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        const current = liveRtdb.get(path);
+        if (!current || typeof current !== 'object') return json(null);
+        return json(Object.fromEntries(Object.keys(current as Record<string, unknown>).map((key) => [key, true])));
+      }
+      if (method === 'GET') {
+        requestedGetPaths.push(path);
+        if (
+          path === 'reports'
+          || path === 'reports/errors'
+          || path === 'reports/events'
+          || path === 'reports/synthetic_status'
+        ) {
+          throw new Error(`Forbidden reports fetch during pre-restore snapshot: ${path}`);
+        }
+        return json(liveRtdb.get(path) ?? null);
+      }
+      if (method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const existing = (liveRtdb.get(path) as Record<string, unknown> | undefined) ?? {};
+        liveRtdb.set(path, { ...existing, ...body });
+        return json(body);
+      }
+      throw new Error(`Unexpected fetch ${method} ${url.toString()}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await executeRestore(
+      {
+        FIREBASE_PROJECT_ID: 'project-selective-reports',
+        FIREBASE_DB_URL: 'https://db.example.test',
+        GOOGLE_SA_KEY: '{}',
+      } as WorkerEnv,
+      r2 as never,
+      manifest.backupId,
+      { scope: ['all'], mode: 'smart_auto' },
+      new StatusTracker('restore'),
+    );
+
+    expect(result.status).toBe('complete');
+    expect(requestedGetPaths).toContain('reports/config');
+    expect(requestedGetPaths).toContain('reports/result_visibility');
+    expect(requestedGetPaths).not.toContain('reports');
+    expect(requestedGetPaths).not.toContain('reports/errors');
+    expect(requestedGetPaths).not.toContain('reports/events');
+    expect(requestedGetPaths).not.toContain('reports/synthetic_status');
+
+    const preRestoreKey = [...r2.objects.keys()].find((key) => key.startsWith('pre-restore/'));
+    expect(preRestoreKey).toBeTruthy();
+    const preRestoreZip = extractBackupZip(r2.objects.get(preRestoreKey!)!);
+    expect(preRestoreZip.rtdb.reports).toEqual({
+      config: { mode: 'errors-only', categories: { errors: true, events: false } },
+      result_visibility: { 'evt-1': { resultId: 'res-1', reason: 'hidden_by_policy' } },
+    });
+    expect(preRestoreZip.manifest.entityCounts.rtdb.reports).toBe(2);
+  });
 });
