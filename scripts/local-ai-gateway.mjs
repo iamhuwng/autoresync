@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
 import {
   INBOUND_MAX_BYTES,
+  INBOUND_MULTIMODAL_MAX_BYTES,
   MODEL_IDS,
   RELAY_MAX_BYTES,
   TASK_REGISTRY,
@@ -356,16 +357,16 @@ const sendJson = (request, response, body, status = 200) => {
   response.end(JSON.stringify(body));
 };
 
-const readBoundedBody = async (request) => {
+const readBoundedBody = async (request, maxBytes = INBOUND_MAX_BYTES) => {
   const claimed = Number(request.headers['content-length']);
-  if (Number.isFinite(claimed) && claimed > INBOUND_MAX_BYTES) {
+  if (Number.isFinite(claimed) && claimed > maxBytes) {
     return { status: 'too_large', bytes: claimed };
   }
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > INBOUND_MAX_BYTES) {
+    if (size > maxBytes) {
       return { status: 'too_large', bytes: size };
     }
     chunks.push(chunk);
@@ -517,16 +518,25 @@ export function createLocalAiGatewayServer({
       }
 
       if (pathname === '/ai/run' && request.method === 'POST') {
-        const parsed = await readBoundedBody(request);
+        const parsed = await readBoundedBody(request, INBOUND_MULTIMODAL_MAX_BYTES);
         if (parsed.status === 'too_large') {
           return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
         }
         if (parsed.status !== 'ok' || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+          if (parsed.bytes > INBOUND_MAX_BYTES) {
+            return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
+          }
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
         }
         const body = parsed.value;
         if (typeof body.taskId !== 'string' || !body.taskId.trim()) {
+          if (parsed.bytes > INBOUND_MAX_BYTES) {
+            return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
+          }
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
+        }
+        if (body.taskId !== 'listening.pdf_ocr' && parsed.bytes > INBOUND_MAX_BYTES) {
+          return sendJson(request, response, { error: 'too_large', meta: { attempts: [] } }, 413);
         }
         if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((item) => typeof item !== 'string'))) {
           return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);

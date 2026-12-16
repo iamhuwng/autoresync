@@ -196,7 +196,7 @@ describe('readingV2PassageExtraction.service', () => {
     expect(JSON.stringify(result.composition)).not.toMatch(/teacherAdminProvenance|importEvidence|acceptableAnswers/);
   });
 
-  it('uses the source passage title as the generated Reading Passage title while preserving source metadata', () => {
+  it('inherits the master test name when extracting a titled passage while preserving source metadata', () => {
     const baseDocument = buildFullTestDocument('IELTS Cambridge 10 - Test 02: Reading', [
       { taskType: 'sentence-completion', sectionTitle: 'Reading - Source unknown', reviewNumbers: [1, 13] },
     ]);
@@ -224,12 +224,189 @@ describe('readingV2PassageExtraction.service', () => {
       createdAt: NOW,
     });
 
-    expect(result.passages[0]?.material.title).toBe('The History of Coffee');
-    expect(result.passages[0]?.document.title).toBe('The History of Coffee');
+    expect(result.passages[0]?.material.title).toBe('IELTS Cambridge 10 - Test 02: Reading The History of Coffee');
+    expect(result.passages[0]?.document.title).toBe('IELTS Cambridge 10 - Test 02: Reading The History of Coffee');
+    expect(result.passages[0]?.stimulus.title).toBe('The History of Coffee');
     expect(result.passages[0]?.material.sourceTitleSnapshot).toBe('IELTS Cambridge 10 - Test 02: Reading');
     expect(result.passages[0]?.material.sourceFullTestId).toBe('cambridge-10-test-02');
     expect(result.passages[0]?.material.sourceSnapshotVersionId).toBe('snapshot-cambridge-10-test-02');
     expect(result.passages[0]?.material.sourceOrder.displaySnapshot).toBe('Passage unknown');
+  });
+
+  it('prefixes each split passage in a multi-passage full test with the master test name', () => {
+    const baseDocument = buildFullTestDocument('IELTS Cambridge 14 - Test 3: Reading', [
+      { taskType: 'sentence-completion', sectionTitle: 'Reading Passage 1', reviewNumbers: [1, 13] },
+      { taskType: 'true-false-not-given', sectionTitle: 'Reading Passage 2', reviewNumbers: [14, 26] },
+      { taskType: 'multiple-choice', sectionTitle: 'Reading Passage 3', reviewNumbers: [27, 40] },
+    ]);
+    const passageTitles = [
+      'The concept of intelligence',
+      'Saving bugs to find new drugs',
+      '  The power of play  ',
+    ];
+    const stimuli = { ...baseDocument.stimuli };
+    baseDocument.sectionIds.forEach((sectionId, index) => {
+      const stimulusId = baseDocument.sections[sectionId]!.stimulusIds[0]!;
+      stimuli[stimulusId] = {
+        ...stimuli[stimulusId]!,
+        title: passageTitles[index]!,
+      };
+    });
+    const document: ReadingV2Document = {
+      ...baseDocument,
+      stimuli,
+    };
+
+    const result = extractReadingV2PassageMaterials({
+      document,
+      ownerId: 'teacher-1',
+      sourceFullTestId: readingV2Ids.fullTestId('cambridge-14-test-3'),
+      testMaterialId: readingV2Ids.materialId('material-cambridge-14-test-3'),
+      sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-cambridge-14-test-3'),
+      sourceTitleSnapshot: '  IELTS Cambridge 14 - Test 3: Reading  ',
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      createdAt: NOW,
+    });
+
+    const expectedTitles = [
+      'IELTS Cambridge 14 - Test 3: Reading The concept of intelligence',
+      'IELTS Cambridge 14 - Test 3: Reading Saving bugs to find new drugs',
+      'IELTS Cambridge 14 - Test 3: Reading The power of play',
+    ];
+    expect(result.passages.map((candidate) => candidate.material.title)).toEqual(expectedTitles);
+    expect(result.passages.map((candidate) => candidate.document.title)).toEqual(expectedTitles);
+    expect(result.composition.passageRefs.map((ref) => ref.title)).toEqual(expectedTitles);
+    expect(result.composition.passageRefs.map((ref) => ref.titleSnapshot)).toEqual(expectedTitles);
+    expect(result.passages[2]?.stimulus.title).toBe('  The power of play  ');
+  });
+
+  it('avoids double-prefixing when a passage title already starts with the master test name', () => {
+    const baseDocument = buildFullTestDocument('IELTS Cambridge 14 - Test 3: Reading', [
+      { taskType: 'sentence-completion', sectionTitle: 'Reading Passage 1', reviewNumbers: [1, 13] },
+      { taskType: 'true-false-not-given', sectionTitle: 'Reading Passage 2', reviewNumbers: [14, 26] },
+      { taskType: 'multiple-choice', sectionTitle: 'Reading Passage 3', reviewNumbers: [27, 40] },
+    ]);
+    const passageTitles = [
+      'IELTS Cambridge 14 - Test 3: Reading The power of play',
+      'ielts cambridge 14 - test 3: reading: Saving bugs to find new drugs',
+      'IELTS Cambridge 14 - Test 3: Reading',
+    ];
+    const stimuli = { ...baseDocument.stimuli };
+    baseDocument.sectionIds.forEach((sectionId, index) => {
+      const stimulusId = baseDocument.sections[sectionId]!.stimulusIds[0]!;
+      stimuli[stimulusId] = {
+        ...stimuli[stimulusId]!,
+        title: passageTitles[index]!,
+      };
+    });
+
+    const result = extractReadingV2PassageMaterials({
+      document: { ...baseDocument, stimuli },
+      ownerId: 'teacher-1',
+      sourceFullTestId: readingV2Ids.fullTestId('cambridge-14-test-3-dedup'),
+      testMaterialId: readingV2Ids.materialId('material-cambridge-14-test-3-dedup'),
+      sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-cambridge-14-test-3-dedup'),
+      sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      createdAt: NOW,
+    });
+
+    expect(result.passages.map((candidate) => candidate.material.title)).toEqual(passageTitles);
+  });
+
+  it('does not treat a partial word match as an existing master test prefix', () => {
+    const baseDocument = buildFullTestDocument('IELTS Test 1', [
+      { taskType: 'sentence-completion', sectionTitle: 'Reading Passage 1', reviewNumbers: [1, 13] },
+      { taskType: 'true-false-not-given', sectionTitle: 'Reading Passage 2', reviewNumbers: [14, 26] },
+    ]);
+    const passageTitles = ['IELTS Test 10 Overview', 'IELTS Test 1'];
+    const stimuli = { ...baseDocument.stimuli };
+    baseDocument.sectionIds.forEach((sectionId, index) => {
+      const stimulusId = baseDocument.sections[sectionId]!.stimulusIds[0]!;
+      stimuli[stimulusId] = {
+        ...stimuli[stimulusId]!,
+        title: passageTitles[index]!,
+      };
+    });
+
+    const result = extractReadingV2PassageMaterials({
+      document: { ...baseDocument, stimuli },
+      ownerId: 'teacher-1',
+      sourceFullTestId: readingV2Ids.fullTestId('ielts-test-1-boundary'),
+      testMaterialId: readingV2Ids.materialId('material-ielts-test-1-boundary'),
+      sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-ielts-test-1-boundary'),
+      sourceTitleSnapshot: 'IELTS Test 1',
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      createdAt: NOW,
+    });
+
+    expect(result.passages.map((candidate) => candidate.material.title)).toEqual([
+      'IELTS Test 1 IELTS Test 10 Overview',
+      'IELTS Test 1',
+    ]);
+  });
+
+  it('keeps clean fallback titles for generic or empty passage titles and avoids untitled prefixes', () => {
+    const baseDocument = buildFullTestDocument('IELTS Cambridge 14 - Test 3: Reading', [
+      { taskType: 'sentence-completion', sectionTitle: 'Reading Passage 1', reviewNumbers: [1, 13] },
+      { taskType: 'true-false-not-given', sectionTitle: 'Reading Passage 2', reviewNumbers: [14, 26] },
+      { taskType: 'multiple-choice', sectionTitle: 'Reading Passage 3', reviewNumbers: [27, 40] },
+    ]);
+    const genericTitles = ['Reading Passage 1', 'Source unknown', '   '];
+    const stimuli = { ...baseDocument.stimuli };
+    baseDocument.sectionIds.forEach((sectionId, index) => {
+      const stimulusId = baseDocument.sections[sectionId]!.stimulusIds[0]!;
+      stimuli[stimulusId] = {
+        ...stimuli[stimulusId]!,
+        title: genericTitles[index]!,
+      };
+    });
+
+    const genericResult = extractReadingV2PassageMaterials({
+      document: { ...baseDocument, stimuli },
+      ownerId: 'teacher-1',
+      sourceFullTestId: readingV2Ids.fullTestId('cambridge-14-generic'),
+      testMaterialId: readingV2Ids.materialId('material-cambridge-14-generic'),
+      sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-cambridge-14-generic'),
+      sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      createdAt: NOW,
+    });
+
+    expect(genericResult.passages.map((candidate) => candidate.material.title)).toEqual([
+      'IELTS Cambridge 14 - Test 3: Reading: Passage 1',
+      'IELTS Cambridge 14 - Test 3: Reading: Passage 2',
+      'IELTS Cambridge 14 - Test 3: Reading: Passage 3',
+    ]);
+
+    const untitledStimuli = { ...baseDocument.stimuli };
+    const firstStimulusId = baseDocument.sections[baseDocument.sectionIds[0]!]!.stimulusIds[0]!;
+    const secondStimulusId = baseDocument.sections[baseDocument.sectionIds[1]!]!.stimulusIds[0]!;
+    const thirdStimulusId = baseDocument.sections[baseDocument.sectionIds[2]!]!.stimulusIds[0]!;
+    untitledStimuli[firstStimulusId] = { ...untitledStimuli[firstStimulusId]!, title: 'The power of play' };
+    untitledStimuli[secondStimulusId] = { ...untitledStimuli[secondStimulusId]!, title: 'Passage 2' };
+    untitledStimuli[thirdStimulusId] = { ...untitledStimuli[thirdStimulusId]!, title: '' };
+
+    const untitledResult = extractReadingV2PassageMaterials({
+      document: { ...baseDocument, title: '   ', stimuli: untitledStimuli },
+      ownerId: 'teacher-1',
+      sourceFullTestId: readingV2Ids.fullTestId('untitled-master'),
+      testMaterialId: readingV2Ids.materialId('material-untitled-master'),
+      sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('snapshot-untitled-master'),
+      primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+      testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+      createdAt: NOW,
+    });
+
+    expect(untitledResult.passages.map((candidate) => candidate.material.title)).toEqual([
+      'The power of play',
+      'Untitled Reading V2 source: Passage 2',
+      'Untitled Reading V2 source: Passage 3',
+    ]);
   });
 
   it('accepts a published snapshot package as source input', () => {

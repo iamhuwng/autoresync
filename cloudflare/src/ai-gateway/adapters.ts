@@ -380,8 +380,18 @@ async function invokeGemini(
         'Content-Type': 'application/json',
       };
 
+  const userParts: Array<
+    | { readonly text: string }
+    | { readonly inlineData: { readonly mimeType: string; readonly data: string } }
+  > = [{ text: prompt.user }];
+  if (prompt.images?.length) {
+    for (const img of prompt.images) {
+      userParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+    }
+  }
+
   const payload = {
-    contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
+    contents: [{ role: 'user', parts: userParts }],
     ...(prompt.system.trim()
       ? { systemInstruction: { parts: [{ text: prompt.system }] } }
       : {}),
@@ -550,11 +560,26 @@ async function invokeWorkersAi(
     return { ok: false, kind: 'config_error' };
   }
 
-  const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
+  type WorkersAiMessageContent =
+    | string
+    | Array<
+        | { readonly type: 'text'; readonly text: string }
+        | { readonly type: 'image_url'; readonly image_url: { readonly url: string } }
+      >;
+  const messages: Array<{ role: 'system' | 'user'; content: WorkersAiMessageContent }> = [];
   if (prompt.system.trim()) {
     messages.push({ role: 'system', content: prompt.system });
   }
-  messages.push({ role: 'user', content: prompt.user });
+  const userContent: WorkersAiMessageContent = prompt.images?.length
+    ? [
+        { type: 'text', text: prompt.user },
+        ...prompt.images.map((img) => ({
+          type: 'image_url' as const,
+          image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+        })),
+      ]
+    : prompt.user;
+  messages.push({ role: 'user', content: userContent });
 
   const input: Record<string, unknown> = {
     messages,

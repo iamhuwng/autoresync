@@ -795,4 +795,106 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(inactiveResp.status).toBe(404);
     expect(await inactiveResp.json()).toEqual({ error: 'key_unavailable' });
   });
+
+  it('sends multimodal inlineData to Gemini and image_url arrays to Workers AI, and applies 300 KB cap only to listening.pdf_ocr', async () => {
+    // 1. Adapter payload checks for Gemini and Workers AI with images
+    let geminiBody: Record<string, unknown> | null = null;
+    const geminiInvoke = createProviderInvoker({
+      geminiRelayToken: 'relay-secret',
+      fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        geminiBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return Response.json({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Transcribed page' }] } }],
+        });
+      }) as typeof fetch,
+    });
+    const geminiResult = await geminiInvoke({
+      model: models['gemini/gemini-3.5-flash-lite'],
+      apiKey: 'AIzaSyTest',
+      prompt: {
+        system: 'Transcribe',
+        user: 'Page 1',
+        images: [{ mimeType: 'image/jpeg', data: 'AQIDBA==' }],
+      },
+      responseFormat: 'text',
+      maxOutputTokens: 1024,
+    });
+    expect(geminiResult).toMatchObject({ ok: true, finish: 'stop', text: 'Transcribed page' });
+    expect((geminiBody as { contents?: Array<{ parts?: unknown[] }> } | null)?.contents?.[0]?.parts).toEqual([
+      { text: 'Page 1' },
+      { inlineData: { mimeType: 'image/jpeg', data: 'AQIDBA==' } },
+    ]);
+
+    const workersRun = vi.fn().mockResolvedValue({
+      choices: [{ finish_reason: 'stop', message: { content: 'Workers OCR' } }],
+    });
+    const workersInvoke = createProviderInvoker({ aiBinding: { run: workersRun } });
+    const workersResult = await workersInvoke({
+      model: models['cf/gemma-4-26b-a4b-it'],
+      apiKey: null,
+      prompt: {
+        system: 'Transcribe',
+        user: 'Page 1',
+        images: [{ mimeType: 'image/png', data: 'AAAA' }],
+      },
+      responseFormat: 'text',
+      maxOutputTokens: 1024,
+    });
+    expect(workersResult).toMatchObject({ ok: true, finish: 'stop', text: 'Workers OCR' });
+    expect(workersRun.mock.calls[0]?.[1]?.messages).toEqual([
+      { role: 'system', content: 'Transcribe' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Page 1' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+    ]);
+
+    // 2. Route inbound size cap: > 180 KB allowed for listening.pdf_ocr (up to 300 KB), rejected for text tasks
+    const defaultRegistryWorker = createThcsGemmaWorker({
+      firebaseVerifier: {
+        verifyAuthorizationHeader: async (header: string | null) =>
+          header === 'Bearer valid-token' ? { valid: true, uid: 'user-1' } : { valid: false },
+      },
+    });
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const baseEnv = {
+      FIREBASE_DB_URL: 'https://test.firebaseio.com',
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI: { run: vi.fn().mockResolvedValue({ choices: [{ finish_reason: 'stop', message: { content: 'OCR OK' } }] }) },
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_QUOTA_LEDGER: ledgerBinding,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
+
+    const ocrPayload = JSON.stringify({
+      taskId: 'listening.pdf_ocr',
+      input: {
+        pageNumber: 1,
+        mimeType: 'image/jpeg',
+        imageBase64: 'A'.repeat(200_000),
+      },
+    });
+    expect(ocrPayload.length).toBeGreaterThan(INBOUND_MAX_BYTES);
+    const ocrResp = await defaultRegistryWorker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: ocrPayload }),
+      baseEnv,
+    );
+    expect(ocrResp.status).toBe(200);
+    expect(await ocrResp.json()).toMatchObject({ text: 'OCR OK', meta: { model: 'cf/gemma-4-26b-a4b-it' } });
+
+    const worker = makeWorker();
+    const largeTextPayload = JSON.stringify({
+      taskId: 'demo.echo',
+      input: { text: 'X'.repeat(INBOUND_MAX_BYTES + 100) },
+    });
+    const textResp = await worker.fetch(
+      new Request('https://worker.example/ai/run', { method: 'POST', headers: baseHeaders, body: largeTextPayload }),
+      baseEnv,
+    );
+    expect(textResp.status).toBe(413);
+    expect(await textResp.json()).toEqual({ error: 'too_large', meta: { attempts: [] } });
+  });
 });

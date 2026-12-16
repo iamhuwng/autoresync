@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { IconUpload } from '@tabler/icons-react';
 import { toast } from '../../modern';
 import type { ListeningV2PartNumber } from '../../../types/listeningV2.types';
 import { getFileInputAccept } from '../../../services/file-extractor/file.extractor';
 import { buildListeningV2FixPrompt } from '../../../services/listening-v2/import/listeningV2ImportFixPrompt';
-import { analyzeListeningV2Source, type ListeningV2SourceChannel } from '../../../services/listening-v2/import/listeningV2ImportSourceZones';
+import {
+  analyzeListeningV2Source,
+  filterAnswerKeyRowsForRange,
+  getIeltsPartPriorRange,
+  type ListeningV2SourceChannel,
+} from '../../../services/listening-v2/import/listeningV2ImportSourceZones';
 import {
   applyExternalJsonToPartCheckpoint,
   extractListeningSourceFromFile,
@@ -12,6 +18,7 @@ import {
   runListeningV2SequentialImport,
   type ListeningV2ImportPartCheckpoint,
 } from '../../../services/listening-v2/import/listeningV2ImportSession';
+import type { ListeningV2PdfOcrProgress } from '../../../services/listening-v2/import/listeningV2PdfOcr';
 import type {
   ListeningV2ImportIRv1,
   ListeningV2ImportIssue,
@@ -30,8 +37,63 @@ export interface ListeningV2InAppImportTabProps {
   readonly onCancel: () => void;
 }
 
-function buildCheckpointsFromSource(rawText: string, defaultPartNumber: ListeningV2PartNumber, sourceChannel: ListeningV2SourceChannel, existingAnswerKey: string) {
-  const analysis = analyzeListeningV2Source(rawText, { defaultPartNumber, sourceChannel, externalAnswerKeyText: existingAnswerKey.trim() || undefined });
+function getAnswerKeyFieldMeta(targetIntent: ListeningV2ImportTargetIntent): {
+  readonly label: string;
+  readonly placeholder: string;
+} {
+  if (targetIntent.mode === 'slot') {
+    const { start, end } = getIeltsPartPriorRange(targetIntent.targetSlot);
+    return {
+      label: `Optional Part ${targetIntent.targetSlot} Answer Key (Q${start}–${end})`,
+      placeholder: `${start}. Taylor\n${start + 1}. Deluxe`,
+    };
+  }
+  if (targetIntent.mode === 'standalone-part') {
+    return {
+      label: 'Optional Part 1 Answer Key (Q1–10)',
+      placeholder: '1. Taylor\n2. Deluxe',
+    };
+  }
+  return {
+    label: 'Optional Full Test Answer Key (Q1–40)',
+    placeholder: '1. Taylor\n2. Deluxe\n11. B\n31. climate',
+  };
+}
+
+function computeScopedAnswerKeyForCheckpoint(
+  checkpoint: Pick<ListeningV2ImportPartCheckpoint, 'partNumber' | 'expectedRange'>,
+  answerKeyText: string,
+  totalParts: number,
+  scopeSinglePartToPriorRange: boolean,
+): string | undefined {
+  const trimmed = answerKeyText.trim();
+  if (!trimmed) return undefined;
+  if (checkpoint.expectedRange) {
+    return filterAnswerKeyRowsForRange(trimmed, checkpoint.expectedRange);
+  }
+  if (totalParts > 1) {
+    return filterAnswerKeyRowsForRange(trimmed, getIeltsPartPriorRange(checkpoint.partNumber));
+  }
+  if (scopeSinglePartToPriorRange) {
+    const priorScoped = filterAnswerKeyRowsForRange(trimmed, getIeltsPartPriorRange(checkpoint.partNumber));
+    return priorScoped ?? trimmed;
+  }
+  return filterAnswerKeyRowsForRange(trimmed, null);
+}
+
+function buildCheckpointsFromSource(
+  rawText: string,
+  defaultPartNumber: ListeningV2PartNumber,
+  sourceChannel: ListeningV2SourceChannel,
+  existingAnswerKey: string,
+  scopeSinglePartToPriorRange: boolean,
+) {
+  const analysis = analyzeListeningV2Source(rawText, {
+    defaultPartNumber,
+    sourceChannel,
+    externalAnswerKeyText: existingAnswerKey.trim() || undefined,
+    scopeSinglePartToPriorRange,
+  });
   const checkpoints: ListeningV2ImportPartCheckpoint[] = analysis.parts.map((part, idx) => ({
     cardId: `inapp-${idx}-p${part.partNumber}`,
     partNumber: part.partNumber, sourceText: part.text, status: 'pending', attempts: 0,
@@ -40,7 +102,13 @@ function buildCheckpointsFromSource(rawText: string, defaultPartNumber: Listenin
     routingHint: part.routingHint,
   }));
   const defaultSelected = new Set<ListeningV2PartNumber>(checkpoints.filter((c) => c.routingHint?.route !== 'external-ai').map((c) => c.partNumber));
-  return { checkpoints, defaultSelected, detectedAnswerKey: analysis.answerKeyZone, detectedAudioscript: analysis.audioscriptZone };
+  return {
+    checkpoints,
+    defaultSelected,
+    detectedAnswerKey: analysis.answerKeyZone,
+    detectedAudioscript: analysis.audioscriptZone,
+    usedExplicitMultiPartHeadings: analysis.usedExplicitHeadings && analysis.parts.length > 1,
+  };
 }
 
 function reassignCheckpointPart(checkpoints: readonly ListeningV2ImportPartCheckpoint[], selectedParts: ReadonlySet<ListeningV2PartNumber>, from: ListeningV2PartNumber, to: ListeningV2PartNumber) {
@@ -50,14 +118,41 @@ function reassignCheckpointPart(checkpoints: readonly ListeningV2ImportPartCheck
   return { checkpoints: checkpoints.map((item) => (item.partNumber === from ? { ...item, partNumber: to } : item)), selectedParts: nextSelected };
 }
 
-function resetStaleCheckpoints(prev: readonly ListeningV2ImportPartCheckpoint[]): readonly ListeningV2ImportPartCheckpoint[] {
-  return prev.map((cp) => (cp.status === 'ready' || cp.status === 'failed'
-    ? { cardId: cp.cardId, partNumber: cp.partNumber, sourceText: cp.sourceText, status: 'pending', attempts: 0, expectedRange: cp.expectedRange, routingHint: cp.routingHint }
-    : cp));
+function resetStaleCheckpointsWithAnswerKey(
+  prev: readonly ListeningV2ImportPartCheckpoint[],
+  answerKeyText: string,
+  scopeSinglePartToPriorRange: boolean,
+): readonly ListeningV2ImportPartCheckpoint[] {
+  return prev.map((cp) => {
+    const filteredAnswerKey = computeScopedAnswerKeyForCheckpoint(
+      cp,
+      answerKeyText,
+      prev.length,
+      scopeSinglePartToPriorRange,
+    );
+    const base = cp.status === 'ready' || cp.status === 'failed'
+      ? {
+          cardId: cp.cardId,
+          partNumber: cp.partNumber,
+          sourceText: cp.sourceText,
+          status: 'pending' as const,
+          attempts: 0,
+          expectedRange: cp.expectedRange,
+          routingHint: cp.routingHint,
+        }
+      : { ...cp };
+    if (filteredAnswerKey) {
+      return { ...base, filteredAnswerKey };
+    }
+    const { filteredAnswerKey: _removed, ...withoutKey } = base;
+    return withoutKey;
+  });
 }
 
 const InAppSourceCard: React.FC<{
   readonly busy: boolean;
+  readonly extractingFile: boolean;
+  readonly fileOcrProgress: ListeningV2PdfOcrProgress | null;
   readonly uploadedFileName: string | null;
   readonly fileError: string | null;
   readonly rawSourceText: string;
@@ -66,23 +161,67 @@ const InAppSourceCard: React.FC<{
   readonly quotaHalted: boolean;
   readonly readyCount: number;
   readonly answerKeyText: string;
+  readonly answerKeyLabel: string;
+  readonly answerKeyPlaceholder: string;
   readonly onFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  readonly onStopFileOcr: () => void;
   readonly onSourceChange: (value: string) => void;
   readonly onDetectParts: () => void;
   readonly onAnswerKeyChange: (value: string) => void;
   readonly onQuotaSwitchExternal: () => void;
   readonly onFileErrorSwitchExternal: () => void;
 }> = ({
-  busy, uploadedFileName, fileError, rawSourceText, stagedCount, detectedAudioscript, quotaHalted, readyCount,
-  answerKeyText, onFileChange, onSourceChange, onDetectParts, onAnswerKeyChange, onQuotaSwitchExternal,
+  busy, extractingFile, fileOcrProgress, uploadedFileName, fileError, rawSourceText, stagedCount,
+  detectedAudioscript, quotaHalted, readyCount, answerKeyText, answerKeyLabel, answerKeyPlaceholder,
+  onFileChange, onStopFileOcr, onSourceChange, onDetectParts, onAnswerKeyChange, onQuotaSwitchExternal,
   onFileErrorSwitchExternal,
 }) => (
   <>
     <div className="lisv2-studio-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <label htmlFor="lisv2-inapp-file-input" style={{ fontWeight: 600, fontSize: '0.8125rem' }}>Source File (.txt, .md, .docx, .pdf)</label>
-        <input id="lisv2-inapp-file-input" data-testid="lisv2-inapp-file-input" type="file" accept={getFileInputAccept()} disabled={busy} onChange={onFileChange} style={{ fontSize: '0.75rem' }} />
+      <div className="lisv2-studio-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <span style={{ fontWeight: 600, fontSize: '0.8125rem' }}>Source File (.txt, .md, .docx, .pdf)</span>
+        <div className="lisv2-file-picker">
+          <input
+            id="lisv2-inapp-file-input"
+            data-testid="lisv2-inapp-file-input"
+            className="lisv2-sr-only"
+            type="file"
+            accept={getFileInputAccept()}
+            disabled={busy}
+            onChange={onFileChange}
+          />
+          <label
+            htmlFor="lisv2-inapp-file-input"
+            className="lisv2-file-silver-btn"
+            data-testid="lisv2-inapp-file-trigger"
+            data-disabled={busy ? 'true' : undefined}
+          >
+            <IconUpload size={15} stroke={1.9} aria-hidden="true" />
+            <span>{extractingFile ? 'Reading file…' : uploadedFileName ? 'Change file' : 'Choose file'}</span>
+          </label>
+        </div>
       </div>
+      {extractingFile && fileOcrProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="lisv2-inapp-ocr-progress"
+          className="lisv2-studio-row"
+          style={{ justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.75rem', color: 'var(--accent-text)' }}
+        >
+          <span>
+            Reading scanned PDF with AI (page {fileOcrProgress.currentPage} of {fileOcrProgress.totalPages})…
+          </span>
+          <button
+            type="button"
+            className="lisv2-studio-btn lisv2-studio-btn-compact"
+            data-testid="lisv2-inapp-ocr-stop-btn"
+            onClick={onStopFileOcr}
+          >
+            Stop
+          </button>
+        </div>
+      )}
       {uploadedFileName && <div data-testid="lisv2-inapp-file-name" style={{ fontSize: '0.75rem', color: 'var(--accent-text)' }}>Loaded: <strong>{uploadedFileName}</strong></div>}
       {fileError && (
         <div
@@ -137,8 +276,8 @@ const InAppSourceCard: React.FC<{
       </div>
     )}
     <div className="lisv2-studio-field">
-      <label htmlFor="lisv2-inapp-answer-key" style={{ fontWeight: 600, fontSize: '0.8125rem' }}>Optional Answer Key (filtered per Part)</label>
-      <textarea id="lisv2-inapp-answer-key" data-testid="lisv2-inapp-answer-key-input" rows={3} className="lisv2-studio-textarea" style={{ fontSize: '0.75rem', fontFamily: 'monospace' }} placeholder="1. Taylor&#10;2. Deluxe" value={answerKeyText} disabled={busy} onChange={(e) => onAnswerKeyChange(e.target.value)} />
+      <label htmlFor="lisv2-inapp-answer-key" style={{ fontWeight: 600, fontSize: '0.8125rem' }}>{answerKeyLabel}</label>
+      <textarea id="lisv2-inapp-answer-key" data-testid="lisv2-inapp-answer-key-input" rows={3} className="lisv2-studio-textarea" style={{ fontSize: '0.75rem', fontFamily: 'monospace' }} placeholder={answerKeyPlaceholder} value={answerKeyText} disabled={busy} onChange={(e) => onAnswerKeyChange(e.target.value)} />
     </div>
   </>
 );
@@ -217,7 +356,11 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   targetIntent, applying, onBusyChange, onReadyCountChange, onSwitchToExternal, onApplyIr, onTrackAction, onCancel,
 }) => {
   const defaultPart: ListeningV2PartNumber = targetIntent.mode === 'slot' ? targetIntent.targetSlot : 1;
+  const scopeSinglePartToPriorRange = targetIntent.mode === 'slot';
+  const answerKeyFieldMeta = useMemo(() => getAnswerKeyFieldMeta(targetIntent), [targetIntent]);
   const abortRef = useRef<AbortController | null>(null);
+  const fileAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const [rawSourceText, setRawSourceText] = useState('');
   const [sourceChannel, setSourceChannel] = useState<ListeningV2SourceChannel>('paste');
   const [answerKeyText, setAnswerKeyText] = useState('');
@@ -226,10 +369,21 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [extractingFile, setExtractingFile] = useState(false);
+  const [fileOcrProgress, setFileOcrProgress] = useState<ListeningV2PdfOcrProgress | null>(null);
   const [runningAi, setRunningAi] = useState(false);
   const [checkpoints, setCheckpoints] = useState<readonly ListeningV2ImportPartCheckpoint[]>([]);
+  const [usedExplicitMultiPartHeadings, setUsedExplicitMultiPartHeadings] = useState(false);
   const [selectedParts, setSelectedParts] = useState<ReadonlySet<ListeningV2PartNumber>>(new Set([1, 2, 3, 4]));
   const busy = extractingFile || runningAi || applying;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      fileAbortRef.current?.abort();
+    };
+  }, []);
 
   const readyCount = checkpoints.filter((c) => c.status === 'ready').length;
   const failedCount = checkpoints.filter((c) => c.status === 'failed').length;
@@ -237,10 +391,21 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   const mergedReadyIr = useMemo(() => mergeListeningV2CheckpointsToIR(checkpoints), [checkpoints]);
   useEffect(() => { onReadyCountChange(readyCount); }, [readyCount, onReadyCountChange]);
 
+  // Keep staged single-part checkpoints and filtered answer key aligned when targetIntent changes
+  const prevIntentKeyRef = useRef(`${targetIntent.mode}:${defaultPart}`);
+  useEffect(() => {
+    const intentKey = `${targetIntent.mode}:${defaultPart}`;
+    if (prevIntentKeyRef.current === intentKey) return;
+    prevIntentKeyRef.current = intentKey;
+    if (busy || usedExplicitMultiPartHeadings || checkpoints.length === 0 || !rawSourceText.trim()) return;
+    const built = buildCheckpointsFromSource(rawSourceText, defaultPart, sourceChannel, answerKeyOrigin === 'manual' ? answerKeyText : '', scopeSinglePartToPriorRange);
+    setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setUsedExplicitMultiPartHeadings(built.usedExplicitMultiPartHeadings);
+  }, [targetIntent.mode, defaultPart, scopeSinglePartToPriorRange, busy, usedExplicitMultiPartHeadings, checkpoints.length, rawSourceText, sourceChannel, answerKeyOrigin, answerKeyText]);
+
   const syncDetectedParts = (text: string, channel: ListeningV2SourceChannel, replaceDetectedKey: boolean, trackManual = false) => {
     setFileError(null);
-    const built = buildCheckpointsFromSource(text, defaultPart, channel, answerKeyOrigin === 'manual' ? answerKeyText : '');
-    setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setDetectedAudioscript(built.detectedAudioscript ?? null);
+    const built = buildCheckpointsFromSource(text, defaultPart, channel, answerKeyOrigin === 'manual' ? answerKeyText : '', scopeSinglePartToPriorRange);
+    setCheckpoints(built.checkpoints); setSelectedParts(built.defaultSelected); setUsedExplicitMultiPartHeadings(built.usedExplicitMultiPartHeadings); setDetectedAudioscript(built.detectedAudioscript ?? null);
     if (replaceDetectedKey && answerKeyOrigin !== 'manual') {
       setAnswerKeyText(built.detectedAnswerKey ?? ''); setAnswerKeyOrigin(built.detectedAnswerKey ? 'detected' : 'none');
     }
@@ -249,16 +414,35 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const inputEl = event.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
-    setFileError(null); setExtractingFile(true); onBusyChange(true);
+    fileAbortRef.current?.abort();
+    const controller = new AbortController();
+    fileAbortRef.current = controller;
+    setFileError(null); setFileOcrProgress(null); setExtractingFile(true); onBusyChange(true);
     try {
-      const result = await extractListeningSourceFromFile(file);
-      onTrackAction?.('listeningV2StudioInAppImportUploadFile', { extension: file.name.split('.').pop()?.toLowerCase() ?? 'unknown', ok: result.ok });
-      if (!result.ok) { setFileError(result.error); toast.error(result.error); return; }
+      const result = await extractListeningSourceFromFile(file, { signal: controller.signal, onOcrProgress: setFileOcrProgress });
+      if (!mountedRef.current) return;
+      onTrackAction?.('listeningV2StudioInAppImportUploadFile', {
+        extension: file.name.split('.').pop()?.toLowerCase() ?? 'unknown', ok: result.ok,
+        ...(result.ok && result.channel === 'pdf-ocr' ? { ocrPageCount: result.ocrPageCount } : {}),
+      });
+      if (!result.ok) {
+        if (result.code === 'aborted') { toast.info('Scanned PDF OCR stopped.'); return; }
+        setFileError(result.error); toast.error(result.error); return;
+      }
       setUploadedFileName(file.name); setSourceChannel(result.channel); setRawSourceText(result.text); syncDetectedParts(result.text, result.channel, true);
-      toast.success(`Extracted text from "${file.name}".`);
-    } finally { setExtractingFile(false); onBusyChange(false); event.target.value = ''; }
+      toast.success(result.channel === 'pdf-ocr' && result.ocrPageCount
+        ? `Extracted text from "${file.name}" (${result.ocrPageCount} scanned page(s) read with AI).`
+        : `Extracted text from "${file.name}".`);
+    } finally {
+      if (fileAbortRef.current === controller) fileAbortRef.current = null;
+      if (mountedRef.current) {
+        setFileOcrProgress(null); setExtractingFile(false); onBusyChange(false);
+      }
+      inputEl.value = '';
+    }
   };
 
   const handleRunExtraction = async () => {
@@ -310,14 +494,26 @@ export const ListeningV2InAppImportTab: React.FC<ListeningV2InAppImportTabProps>
 
   return (
     <div data-testid="lisv2-inapp-import-tab" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-      <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>Upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code> (tables preserved), or text-layer <code>.pdf</code>, or paste raw text. Audioscripts are separated automatically.</p>
+      <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--studio-muted)' }}>Upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code> (tables preserved), or <code>.pdf</code> (text or scanned), or paste raw text. Audioscripts are separated automatically.</p>
       <InAppSourceCard
-        busy={busy} uploadedFileName={uploadedFileName} fileError={fileError} rawSourceText={rawSourceText}
-        stagedCount={checkpoints.length} detectedAudioscript={detectedAudioscript} quotaHalted={quotaHalted}
-        readyCount={readyCount} answerKeyText={answerKeyText} onFileChange={(e) => void handleFileChange(e)}
-        onSourceChange={(v) => { setFileError(null); setRawSourceText(v); setSourceChannel('paste'); if (checkpoints.length > 0) setCheckpoints([]); setDetectedAudioscript(null); if (answerKeyOrigin === 'detected') { setAnswerKeyText(''); setAnswerKeyOrigin('none'); } }}
+        busy={busy}
+        extractingFile={extractingFile}
+        fileOcrProgress={fileOcrProgress}
+        uploadedFileName={uploadedFileName}
+        fileError={fileError}
+        rawSourceText={rawSourceText}
+        stagedCount={checkpoints.length}
+        detectedAudioscript={detectedAudioscript}
+        quotaHalted={quotaHalted}
+        readyCount={readyCount}
+        answerKeyText={answerKeyText}
+        answerKeyLabel={answerKeyFieldMeta.label}
+        answerKeyPlaceholder={answerKeyFieldMeta.placeholder}
+        onFileChange={(e) => void handleFileChange(e)}
+        onStopFileOcr={() => fileAbortRef.current?.abort()}
+        onSourceChange={(v) => { setFileError(null); setRawSourceText(v); setSourceChannel('paste'); if (checkpoints.length > 0) setCheckpoints([]); setUsedExplicitMultiPartHeadings(false); setDetectedAudioscript(null); if (answerKeyOrigin === 'detected') { setAnswerKeyText(''); setAnswerKeyOrigin('none'); } }}
         onDetectParts={() => syncDetectedParts(rawSourceText, sourceChannel, answerKeyOrigin !== 'manual', true)}
-        onAnswerKeyChange={(v) => { setAnswerKeyText(v); setAnswerKeyOrigin(v.trim() ? 'manual' : 'none'); setCheckpoints(resetStaleCheckpoints); }}
+        onAnswerKeyChange={(v) => { setAnswerKeyText(v); setAnswerKeyOrigin(v.trim() ? 'manual' : 'none'); setCheckpoints((prev) => resetStaleCheckpointsWithAnswerKey(prev, v, scopeSinglePartToPriorRange)); }}
         onQuotaSwitchExternal={() => { onTrackAction?.('listeningV2StudioImportRouteExternal', { reason: 'quota_exhausted' }); onSwitchToExternal(); }}
         onFileErrorSwitchExternal={() => { onTrackAction?.('listeningV2StudioImportRouteExternal', { reason: 'file_extract_failed' }); onSwitchToExternal(); }}
       />

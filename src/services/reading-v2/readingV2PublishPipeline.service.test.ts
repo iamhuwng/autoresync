@@ -871,6 +871,82 @@ describe('readingV2PublishPipeline.service', () => {
     );
   });
 
+  it('writes inherited master-prefixed passage titles across metadata, catalog indexes, and composition refs on multi-passage publish', () => {
+    const repository = createReadingV2Repository();
+    const materialId = readingV2Ids.materialId('material-cambridge-14-test-3');
+    const snapshotVersionId = readingV2Ids.snapshotVersionId('snapshot-cambridge-14-test-3');
+    const baseDocument = twoPassageDocument();
+    const firstStimulusId = baseDocument.sections[baseDocument.sectionIds[0]!]!.stimulusIds[0]!;
+    const secondStimulusId = baseDocument.sections[baseDocument.sectionIds[1]!]!.stimulusIds[0]!;
+    const document: ReadingV2Document = {
+      ...baseDocument,
+      title: 'IELTS Cambridge 14 - Test 3: Reading',
+      stimuli: {
+        ...baseDocument.stimuli,
+        [firstStimulusId]: {
+          ...baseDocument.stimuli[firstStimulusId]!,
+          title: 'The concept of intelligence',
+        },
+        [secondStimulusId]: {
+          ...baseDocument.stimuli[secondStimulusId]!,
+          title: 'The power of play',
+        },
+      },
+    };
+
+    const result = publishReadingV2Material({
+      repository,
+      materialId,
+      ownerId: 'teacher-1',
+      document,
+      publishedBy: 'teacher-1',
+      snapshotVersionId,
+      publishedAt: '2026-06-01T00:00:00.000Z',
+      metadata: {
+        title: 'IELTS Cambridge 14 - Test 3: Reading',
+        materialKind: 'full-test',
+        primaryTestTypeId: materialCatalogIds.testTypeId('ielts'),
+        testTypeIds: [materialCatalogIds.testTypeId('ielts')],
+        testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
+        visibility: 'public' as any,
+      },
+    });
+    const storageWrites = result.commitPlan.operations.filter((operation) => operation.kind === 'storage-write');
+    const byPath = Object.fromEntries(storageWrites.map((operation) => [operation.path, operation.value]));
+    const secondPassageId = 'material-cambridge-14-test-3-passage-section-true-false-not-given';
+    const expectedSecondTitle = 'IELTS Cambridge 14 - Test 3: Reading The power of play';
+
+    expect(byPath[readingV2StoragePaths.readingPassageMaterials(secondPassageId)]).toMatchObject({
+      title: expectedSecondTitle,
+      sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
+    });
+    expect(byPath[readingV2StoragePaths.materialMetadata(secondPassageId)]).toMatchObject({
+      title: expectedSecondTitle,
+      sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
+    });
+    expect(byPath[`material_catalog/material_indexes/by_owner/teacher-1/${secondPassageId}`]).toMatchObject({
+      materialId: secondPassageId,
+      title: expectedSecondTitle,
+    });
+    expect(byPath[`material_catalog/material_indexes/by_visibility/public/${secondPassageId}`]).toMatchObject({
+      materialId: secondPassageId,
+      title: expectedSecondTitle,
+    });
+    expect(byPath[readingV2StoragePaths.fullTestCompositions(result.readingPassageExtraction!.composition.compositionId)])
+      .toMatchObject({
+        passageRefs: [
+          expect.objectContaining({
+            title: 'IELTS Cambridge 14 - Test 3: Reading The concept of intelligence',
+            titleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading The concept of intelligence',
+          }),
+          expect.objectContaining({
+            title: expectedSecondTitle,
+            titleSnapshot: expectedSecondTitle,
+          }),
+        ],
+      });
+  });
+
   it.each([false, true])('publishes standalone passage indexes with prior publication: %s', (previouslyPublished) => {
     const repository = createReadingV2Repository();
     const materialId = readingV2Ids.materialId('material-standalone-passage');
@@ -895,6 +971,7 @@ describe('readingV2PublishPipeline.service', () => {
         testTypeConfigs: DEFAULT_MATERIAL_TEST_TYPES,
         sourceFullTestId: readingV2Ids.materialId('source-full-test'),
         sourceSnapshotVersionId: readingV2Ids.snapshotVersionId('source-snapshot'),
+        sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
         sourceQuestionRange: '1-13',
         visibility: 'library-eligible',
       },
@@ -911,7 +988,12 @@ describe('readingV2PublishPipeline.service', () => {
       title: 'Standalone Passage',
       sourceFullTestId: 'source-full-test',
       sourceSnapshotVersionId: 'source-snapshot',
+      sourceTitleSnapshot: 'IELTS Cambridge 14 - Test 3: Reading',
       sourceQuestionRange: '1-13',
+    });
+    expect(byPath[`material_catalog/material_indexes/by_visibility/public/${materialId}`]).toMatchObject({
+      materialId,
+      title: 'Standalone Passage',
     });
     expect(result.metadata).toMatchObject({
       visibility: 'public',

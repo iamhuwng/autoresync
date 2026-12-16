@@ -198,7 +198,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                                 onOpenDetail={onOpenDetail}
                             />
                         </div>
-                        <span className={`hw-agenda-due-badge hw-agenda-due-badge--${status.tone}`}>
+                        <span className={`hw-status-ink hw-status-ink--${status.tone} hw-agenda-due-status`}>
                             <span
                                 className={`hw-dot hw-dot--${status.tone}${status.liveDot ? ' is-live' : ''}`}
                                 aria-hidden="true"
@@ -209,34 +209,38 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
 
                     <div className="hw-agenda-item__context">
                         <span
-                            className={`hw-recipient-chip${isClassTarget ? ' is-class' : ' is-student'}`}
+                            className={`hw-recipient-inline${isClassTarget ? ' is-class' : ' is-student'}`}
                             title={isClassTarget ? `Class: ${recipient.label}` : `Student: ${recipient.label}`}
                         >
                             {isClassTarget
-                                ? <IconUsers size={13} stroke={1.9} className="hw-recipient-chip__icon" aria-hidden="true" />
-                                : <IconUser size={13} stroke={1.9} className="hw-recipient-chip__icon" aria-hidden="true" />}
-                            <span className="hw-recipient-chip__text">{recipient.label}</span>
+                                ? <IconUsers size={13} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />
+                                : <IconUser size={13} stroke={1.85} className="hw-recipient-inline__icon" aria-hidden="true" />}
+                            <span className="hw-recipient-inline__text">{recipient.label}</span>
                         </span>
-                        <span className="hw-material-tag">{formatMaterialLabel(hw)}</span>
+                        <span className="hw-meta-sep" aria-hidden="true">·</span>
+                        <span className="hw-agenda-material">{formatMaterialLabel(hw)}</span>
 
                         {!isBook && (isHydrating || metrics.averageScore !== null) ? (
-                            <span className="hw-score-chip" data-testid={`hw-score-${hw.id}`}>
-                                {isHydrating ? (
-                                    <>
-                                        <span className="hw-dim">Scores</span>
-                                        <span className="hw-shimmer" aria-label="Loading scores" />
-                                    </>
-                                ) : (
-                                    <>
-                                        <span>Avg <strong>{metrics.averageScore}%</strong></span>
-                                        {metrics.highestScore !== null && metrics.lowestScore !== null ? (
-                                            <span className="hw-score-chip__range">
-                                                ({metrics.lowestScore}–{metrics.highestScore}%)
-                                            </span>
-                                        ) : null}
-                                    </>
-                                )}
-                            </span>
+                            <>
+                                <span className="hw-meta-sep" aria-hidden="true">·</span>
+                                <span className="hw-score-whisper" data-testid={`hw-score-${hw.id}`}>
+                                    {isHydrating ? (
+                                        <>
+                                            <span className="hw-dim">Scores</span>
+                                            <span className="hw-shimmer" aria-label="Loading scores" />
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span>Avg <strong>{metrics.averageScore}%</strong></span>
+                                            {metrics.highestScore !== null && metrics.lowestScore !== null ? (
+                                                <span className="hw-score-whisper__range">
+                                                    ({metrics.lowestScore}–{metrics.highestScore}%)
+                                                </span>
+                                            ) : null}
+                                        </>
+                                    )}
+                                </span>
+                            </>
                         ) : null}
                     </div>
 
@@ -281,7 +285,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                             {!isBook && remainingCount > 0 ? (
                                 <button
                                     type="button"
-                                    className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn"
+                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-agenda-action-btn"
                                     disabled={remindingHomeworkId === hw.id}
                                     onClick={() => onQuickRemind(hw)}
                                 >
@@ -296,7 +300,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                             {!isBook ? (
                                 <button
                                     type="button"
-                                    className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn"
+                                    className="hw-ws-btn hw-ws-btn--ghost hw-ws-btn--sm hw-agenda-action-btn"
                                     onClick={() => onQuickExtend(hw)}
                                 >
                                     <IconCalendarPlus size={13} stroke={1.85} aria-hidden="true" />
@@ -305,7 +309,7 @@ export const TodayCalendarWorkspace: React.FC<TodayCalendarWorkspaceProps> = ({
                             ) : null}
                             <button
                                 type="button"
-                                className="hw-ws-btn hw-ws-btn--sm hw-agenda-action-btn hw-agenda-open-btn"
+                                className="hw-ws-btn hw-ws-btn--sage-soft hw-ws-btn--sm hw-agenda-action-btn hw-agenda-open-btn"
                                 onClick={() => onOpenDetail(hw)}
                             >
                                 <span>Open</span>

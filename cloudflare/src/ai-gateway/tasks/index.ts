@@ -1,5 +1,6 @@
-import { listeningImportTask } from './app-wide.ts';
-export { listeningImportTask } from './app-wide.ts';
+import { listeningImportTask, listeningPdfOcrTask } from './app-wide.ts';
+export { listeningImportTask, listeningPdfOcrTask } from './app-wide.ts';
+export type { ListeningImportInput, ListeningPdfOcrInput } from './app-wide.ts';
 import type { TaskDefinition } from './types.ts';
 import {
   answerKeyInferTask,
@@ -73,6 +74,7 @@ export type {
   AiUserRole,
   AttemptOutcome,
   AttemptRecord,
+  PromptImage,
   RenderedPrompt,
   ResponseFormat,
   TaskDefinition,
@@ -83,6 +85,7 @@ export type {
 
 export {
   INBOUND_MAX_BYTES,
+  INBOUND_MULTIMODAL_MAX_BYTES,
   MODEL_IDS,
   RELAY_MAX_BYTES,
   TOKENS_PER_BYTE,
@@ -118,6 +121,7 @@ export const TASK_REGISTRY: Readonly<Record<string, TaskDefinition<unknown>>> = 
   [formativeFeedbackTask.id]: formativeFeedbackTask as TaskDefinition<unknown>,
   [progressiveFeedbackTask.id]: progressiveFeedbackTask as TaskDefinition<unknown>,
   [listeningImportTask.id]: listeningImportTask as TaskDefinition<unknown>,
+  [listeningPdfOcrTask.id]: listeningPdfOcrTask as TaskDefinition<unknown>,
 });
 
 export function getTask(

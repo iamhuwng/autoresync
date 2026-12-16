@@ -405,4 +405,180 @@ describe('DraftAudioChooser', () => {
         fireEvent.pointerUp(dialog, { clientX: 20, clientY: 20 });
         await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
     });
+
+    it('shows Switching… (not Attaching…) on the primary button while switching accounts', async () => {
+        const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'archived', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
+        const connB = { id: '22222222-2222-4222-8222-222222222222', label: 'Account B', state: 'active', bucketName: 'bucket-b', prefix: '', health: 'healthy', checkedAt: 2000 };
+        let resolveSelect!: (response: Response) => void;
+        vi.stubGlobal('fetch', vi.fn((url: string) => {
+            if (url.endsWith('/external-audio/connections')) {
+                return Promise.resolve(Response.json({ generation: 2, activeConnectionId: connB.id, connections: [connA, connB] }));
+            }
+            if (url.endsWith('/external-audio/select')) {
+                return new Promise<Response>((resolve) => {
+                    resolveSelect = resolve;
+                });
+            }
+            if (url.endsWith('/external-audio/list')) {
+                return Promise.resolve(Response.json({ files: [], nextCursor: null }));
+            }
+            return Promise.resolve(Response.json({ error: 'unexpected' }, { status: 400 }));
+        }));
+
+        render(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="1"
+                onChange={vi.fn()}
+                track={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Choose external audio' }));
+        const selector = await screen.findByLabelText('Authoring account');
+
+        fireEvent.change(selector, { target: { value: connA.id } });
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Switching…' })).toBeDisabled();
+        });
+        expect(screen.queryByRole('button', { name: 'Attaching…' })).not.toBeInTheDocument();
+
+        resolveSelect(Response.json({
+            generation: 3,
+            activeConnectionId: connA.id,
+            connections: [{ ...connA, state: 'active' }, { ...connB, state: 'archived' }],
+        }));
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Attach audio' })).toBeInTheDocument();
+        });
+    });
+
+    it('lets Cancel abort an in-flight attachDraft, closes the dialog, resets busy state on reopen, and never invokes onChange', async () => {
+        const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'active', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
+        const file = { objectKey: 'section1.mp3', providerVersionId: 'ver-1', contentType: 'audio/mpeg', sizeBytes: 42000 };
+        const attached = { assetId: '33333333-3333-4333-8333-333333333333', scope: 'section' as const };
+        let attachSignal: AbortSignal | undefined;
+        let resolveAttach!: (response: Response) => void;
+
+        vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+            if (url.endsWith('/external-audio/connections')) {
+                return Promise.resolve(Response.json({ generation: 1, activeConnectionId: connA.id, connections: [connA] }));
+            }
+            if (url.endsWith('/external-audio/list')) {
+                return Promise.resolve(Response.json({ files: [file], nextCursor: null }));
+            }
+            if (url.endsWith('/external-audio/inspect')) {
+                return Promise.resolve(Response.json(file));
+            }
+            if (url.endsWith('/external-audio/attach-draft')) {
+                attachSignal = init?.signal ?? undefined;
+                return new Promise<Response>((resolve) => {
+                    resolveAttach = resolve;
+                });
+            }
+            return Promise.resolve(Response.json({ error: 'unexpected' }, { status: 400 }));
+        }));
+
+        const onChange = vi.fn();
+        render(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId="draft-1"
+                sectionId="1"
+                onChange={onChange}
+                track={vi.fn()}
+            />,
+        );
+
+        const trigger = screen.getByRole('button', { name: 'Choose external audio' });
+        fireEvent.click(trigger);
+        const card = await screen.findByRole('button', { name: /section1\.mp3/i });
+        fireEvent.click(card);
+        const attachBtn = screen.getByRole('button', { name: 'Attach audio' });
+        await waitFor(() => expect(attachBtn).toBeEnabled());
+
+        fireEvent.click(attachBtn);
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Attaching…' })).toBeDisabled();
+        });
+
+        const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+        expect(cancelBtn).toBeEnabled();
+        fireEvent.click(cancelBtn);
+
+        const dialog = screen.getByRole('heading', { level: 1, name: 'Choose audio', hidden: true }).closest('dialog') as HTMLDialogElement;
+        await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
+        expect(attachSignal?.aborted).toBe(true);
+
+        // Even if the stale fetch later resolves, onChange and success toast must NOT fire
+        resolveAttach(Response.json(attached));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(onChange).not.toHaveBeenCalled();
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+
+        // Reopening must show a clean Attach audio button (not stuck on Attaching…)
+        fireEvent.click(trigger);
+        await screen.findByRole('button', { name: /section1\.mp3/i });
+        expect(screen.getByRole('button', { name: 'Attach audio' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Attaching…' })).not.toBeInTheDocument();
+    });
+
+    it('clears Attaching… and shows an error alert when attachDraft or onEnsureDraft rejects so the user can retry or cancel', async () => {
+        const connA = { id: '11111111-1111-4111-8111-111111111111', label: 'Account A', state: 'active', bucketName: 'bucket-a', prefix: '', health: 'healthy', checkedAt: 1000 };
+        const file = { objectKey: 'section2.mp3', providerVersionId: 'ver-2', contentType: 'audio/mpeg', sizeBytes: 51200 };
+
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.endsWith('/external-audio/connections')) {
+                return Response.json({ generation: 1, activeConnectionId: connA.id, connections: [connA] });
+            }
+            if (url.endsWith('/external-audio/list')) {
+                return Response.json({ files: [file], nextCursor: null });
+            }
+            if (url.endsWith('/external-audio/inspect')) {
+                return Response.json(file);
+            }
+            if (url.endsWith('/external-audio/attach-draft')) {
+                return Response.json({ error: 'provider_unavailable' }, { status: 503 });
+            }
+            return Response.json({ error: 'unexpected' }, { status: 400 });
+        }));
+
+        const onEnsureDraft = vi.fn().mockRejectedValueOnce(new Error('Draft save failed')).mockResolvedValueOnce('draft-1');
+        const onChange = vi.fn();
+
+        render(
+            <DraftAudioChooser
+                testType="ielts-listening"
+                draftId={null}
+                sectionId="2"
+                onEnsureDraft={onEnsureDraft}
+                onChange={onChange}
+                track={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Choose external audio' }));
+        const card = await screen.findByRole('button', { name: /section2\.mp3/i });
+        fireEvent.click(card);
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Attach audio' })).toBeEnabled());
+
+        // First attempt: onEnsureDraft rejects
+        fireEvent.click(screen.getByRole('button', { name: 'Attach audio' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable/i);
+        expect(screen.getByRole('button', { name: 'Attach audio' })).toBeEnabled();
+        expect(onChange).not.toHaveBeenCalled();
+
+        // Second attempt: onEnsureDraft succeeds, attachDraft returns 503 provider_unavailable
+        fireEvent.click(screen.getByRole('button', { name: 'Attach audio' }));
+        await waitFor(() => {
+            expect(screen.getByRole('alert')).toHaveTextContent(/Backblaze is temporarily unavailable/i);
+        });
+        expect(screen.getByRole('button', { name: 'Attach audio' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+        expect(onChange).not.toHaveBeenCalled();
+    });
 });

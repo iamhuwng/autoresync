@@ -264,7 +264,7 @@ describe('TeacherGradingPage overhaul', () => {
         expect(screen.getByRole('button', { name: 'Import submission' })).toBeTruthy();
     });
 
-    it('opens Quick-Preview Inspector on row click, auto-hides FAB, and enters WritingGradingPage in 1 click with TeacherOriginState', async () => {
+    it('opens Quick-Preview Inspector on row click without shifting the docked import action, and enters WritingGradingPage in 1 click with TeacherOriginState', async () => {
         const user = userEvent.setup();
         mockGetPendingSubmissions.mockResolvedValue({
             success: true,
@@ -296,9 +296,10 @@ describe('TeacherGradingPage overhaul', () => {
         expect(within(inspector).getByText('Task 1 excerpt')).toBeTruthy();
         expect(within(inspector).getByText('Task 2 excerpt')).toBeTruthy();
         expect(within(inspector).getByText(/Transcribed from paper script/)).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Import submission' })).toBeNull();
+        // Docked import button stays mounted so the header does not shift behind the overlay scrim
+        expect(screen.getByRole('button', { name: 'Import submission' })).toBeTruthy();
 
-        // Close inspector with Escape and confirm FAB returns
+        // Close inspector with Escape
         fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(screen.queryByRole('dialog', { name: 'Nguyen Minh Anh' })).toBeNull();

@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { IconArrowRight } from '@tabler/icons-react';
+import { IconArrowRight, IconArrowUpRight } from '@tabler/icons-react';
 import { TeacherContextualInspector } from '../../components/teacher-ui';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import {
@@ -24,6 +24,7 @@ export interface WritingInspectorPanelProps {
     readonly currentTeacherId?: string;
     readonly onClose: () => void;
     readonly onOpenGrading: (submission: WritingSubmission, source: 'inspector') => void;
+    readonly onOpenStudent?: (studentId: string, studentName: string) => void;
 }
 
 export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
@@ -31,9 +32,14 @@ export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
     currentTeacherId,
     onClose,
     onOpenGrading,
+    onOpenStudent,
 }) => {
     const open = Boolean(submission);
     const student = submission ? getStudentDisplayInfo(submission) : null;
+    const trimmedStudentId = submission?.studentId?.trim() ?? '';
+    const canOpenStudent = Boolean(
+        submission && student && !student.isDeleted && trimmedStudentId && onOpenStudent
+    );
     const status = submission ? getWritingQueueStatus(submission, currentTeacherId) : null;
     const submitted = submission ? formatVietnamSubmittedTime(submission.submittedAt) : null;
     const sourceLabel = submission ? getWritingSourceLabel(submission.context?.type) : '';
@@ -96,6 +102,17 @@ export const WritingInspectorPanel: React.FC<WritingInspectorPanelProps> = ({
             {submission && status && (
                 <div className="tg-inspector-content">
                     <div className="tg-inspector-section">
+                        {canOpenStudent && student && (
+                            <button
+                                type="button"
+                                className="tg-inspector-student-link"
+                                title={`Open ${student.name}'s page`}
+                                onClick={() => onOpenStudent?.(trimmedStudentId, student.name)}
+                            >
+                                <span>Open student page</span>
+                                <IconArrowUpRight size={14} stroke={1.9} aria-hidden="true" />
+                            </button>
+                        )}
                         <p className="tg-inspector-prompt-title">
                             {submission.testMeta?.testTitle || 'Untitled writing test'}
                         </p>

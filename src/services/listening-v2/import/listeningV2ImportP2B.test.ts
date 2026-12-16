@@ -19,8 +19,14 @@ import {
 } from './listeningV2ImportSession';
 import { parsePlainTextTranscriptToIr } from './listeningV2TranscriptPlainText';
 import {
+  MAX_SCANNED_PDF_OCR_PAGES,
+  ocrScannedPdfPages,
+  type ListeningV2PdfOcrProgress,
+} from './listeningV2PdfOcr';
+import {
   DEFAULT_LISTENING_V2_EXTRACT_TIMEOUT_MS,
   requestListeningV2ImportExtract,
+  requestListeningV2PdfPageOcr,
 } from './listeningV2ImportWorkerClient';
 import type { ListeningV2ImportIRv1 } from './listeningV2Import.types';
 
@@ -590,5 +596,124 @@ describe('Listening V2 Phase 2H Sequential Runner, Repair & Quota Halt', () => {
       'Part 2: Map image must be uploaded manually.',
       'Part 4: Check spelling variant on Q7.',
     ]);
+  });
+
+  it('runs client-driven multi-step OCR for scanned PDFs, merges mixed pages in order, respects 20-page cap, halts on quota, and allows pdf-ocr tables', async () => {
+    const progressEvents: ListeningV2PdfOcrProgress[] = [];
+    const requestPageOcr = vi.fn(async ({ pageNumber }: { readonly pageNumber: number }) => ({
+      ok: true as const,
+      pageNumber,
+      text: pageNumber === 2
+        ? 'PART 2\nQuestions 11-15\nComplete the table below.\n| Day | Activity |\n| --- | --- |\n| Tue | 11 ___ |'
+        : 'PART 3\nQuestions 21-25\n21. Topic: ___',
+      model: 'gemini/gemini-3.5-flash-lite',
+    }));
+
+    const mixedResult = await ocrScannedPdfPages(
+      new File(['pdf'], 'scanned.pdf', { type: 'application/pdf' }),
+      {
+        pageCount: 3,
+        pages: [
+          { pageNumber: 1, text: 'PART 1\nQuestions 1-10\n1. Name: ___', nonWhitespaceCharCount: 30, hasImageContent: false, needsOcr: false },
+          { pageNumber: 2, text: '', nonWhitespaceCharCount: 0, hasImageContent: true, needsOcr: true },
+          { pageNumber: 3, text: 'Page 3', nonWhitespaceCharCount: 5, hasImageContent: true, needsOcr: true },
+        ],
+      },
+      {
+        onProgress: (p) => progressEvents.push(p),
+        deps: {
+          renderPageToImage: async () => ({ mimeType: 'image/jpeg', imageBase64: 'AAAA' }),
+          requestPageOcr,
+        },
+      },
+    );
+
+    expect(mixedResult).toMatchObject({ ok: true, ocrPageCount: 2 });
+    if (!mixedResult.ok) return;
+    expect(progressEvents).toEqual([
+      { currentPage: 2, totalPages: 3, ocrPageIndex: 1, totalOcrPages: 2 },
+      { currentPage: 3, totalPages: 3, ocrPageIndex: 2, totalOcrPages: 2 },
+    ]);
+    expect(mixedResult.text).toContain('PART 1');
+    expect(mixedResult.text).toContain('| Tue | 11 ___ |');
+    expect(mixedResult.text).toContain('PART 3');
+    expect(mixedResult.text.indexOf('PART 1')).toBeLessThan(mixedResult.text.indexOf('PART 2'));
+    expect(mixedResult.text.indexOf('PART 2')).toBeLessThan(mixedResult.text.indexOf('PART 3'));
+
+    // pdf-ocr channel must NOT trigger pdf_flattened_grid, while visual labelling still routes external-ai
+    const analyzedOcr = analyzeListeningV2Source(mixedResult.text, { sourceChannel: 'pdf-ocr' });
+    expect(analyzedOcr.parts[1]?.routingHint.route).toBe('in-app');
+    const ocrMap = analyzeListeningV2Source('PART 2\nQuestions 11-15\nLabel the map below.\n[Visual diagram/map present]', { sourceChannel: 'pdf-ocr' });
+    expect(ocrMap.parts[0]?.routingHint.code).toBe('visual_labelling_image_required');
+
+    // Enforces 20-page scan cap honestly
+    const tooManyPages = await ocrScannedPdfPages(
+      new File(['pdf'], 'huge.pdf', { type: 'application/pdf' }),
+      {
+        pageCount: MAX_SCANNED_PDF_OCR_PAGES + 1,
+        pages: Array.from({ length: MAX_SCANNED_PDF_OCR_PAGES + 1 }, (_, idx) => ({
+          pageNumber: idx + 1,
+          text: '',
+          nonWhitespaceCharCount: 0,
+          hasImageContent: true,
+          needsOcr: true,
+        })),
+      },
+    );
+    expect(tooManyPages).toMatchObject({ ok: false, code: 'too_many_scanned_pages' });
+
+    // Halts immediately on fatal quota error without requesting later pages
+    const quotaSpy = vi.fn().mockResolvedValueOnce({
+      ok: false as const,
+      status: 429,
+      code: 'ai_quota_exhausted' as const,
+      message: 'Daily AI quota exhausted.',
+    });
+    const halted = await ocrScannedPdfPages(
+      new File(['pdf'], 'scan.pdf', { type: 'application/pdf' }),
+      {
+        pageCount: 2,
+        pages: [
+          { pageNumber: 1, text: '', nonWhitespaceCharCount: 0, hasImageContent: true, needsOcr: true },
+          { pageNumber: 2, text: '', nonWhitespaceCharCount: 0, hasImageContent: true, needsOcr: true },
+        ],
+      },
+      {
+        deps: {
+          renderPageToImage: async () => ({ mimeType: 'image/jpeg', imageBase64: 'AAAA' }),
+          requestPageOcr: quotaSpy,
+        },
+      },
+    );
+    expect(halted).toEqual({ ok: false, code: 'ai_quota_exhausted', error: 'Daily AI quota exhausted.' });
+    expect(quotaSpy).toHaveBeenCalledOnce();
+
+    // requestListeningV2PdfPageOcr calls /api/listening-v2/import-ocr cleanly
+    const ocrFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true, pageNumber: 1, text: 'OCR text', model: 'gemini' }), { status: 200 }));
+    const clientRes = await requestListeningV2PdfPageOcr(
+      { pageNumber: 1, totalPages: 2, mimeType: 'image/jpeg', imageBase64: 'AAAA' },
+      { fetchImpl: ocrFetch as unknown as typeof fetch, getAuthToken: async () => 'tok', workerBaseUrl: 'https://worker.example' },
+    );
+    expect(clientRes).toEqual({ ok: true, pageNumber: 1, text: 'OCR text', model: 'gemini' });
+    expect(ocrFetch).toHaveBeenCalledWith('https://worker.example/api/listening-v2/import-ocr', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('scopes single-slot Part N answer keys to Part N prior range when Full Test key is pasted, falling back to 1-10 keys', () => {
+    const fullKey = ['1. Alpha', '2. Beta', '21. Gamma', '22. Delta', '31. Omega'].join('\n');
+    const scopedToPart3 = analyzeListeningV2Source('Lecture discussion notes\nTopic: ___', {
+      defaultPartNumber: 3,
+      scopeSinglePartToPriorRange: true,
+      externalAnswerKeyText: fullKey,
+    });
+    expect(scopedToPart3.parts[0]?.partNumber).toBe(3);
+    expect(scopedToPart3.parts[0]?.filteredAnswerKey).toBe('21. Gamma\n22. Delta');
+
+    const localOneToTenKey = ['1. Alpha', '2. Beta'].join('\n');
+    const fallbackForPart3 = analyzeListeningV2Source('Lecture discussion notes\nTopic: ___', {
+      defaultPartNumber: 3,
+      scopeSinglePartToPriorRange: true,
+      externalAnswerKeyText: localOneToTenKey,
+    });
+    expect(fallbackForPart3.parts[0]?.filteredAnswerKey).toBe('1. Alpha\n2. Beta');
   });
 });

@@ -1,5 +1,6 @@
 import {
   INBOUND_MAX_BYTES,
+  INBOUND_MULTIMODAL_MAX_BYTES,
   RELAY_MAX_BYTES,
   TASK_REGISTRY,
   getTask,
@@ -20,6 +21,7 @@ import {
 
 const KEY_PREFIX = 'ai-key:';
 const MAX_REQUEST_BYTES = INBOUND_MAX_BYTES;
+const LISTENING_ONLY_TASKS = new Set(['listening.import', 'listening.pdf_ocr']);
 const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000];
 const USER_RATE_LIMIT_RETRY_AFTER = 60;
 const LEGACY_MODELS = {
@@ -46,14 +48,14 @@ function getLedgerStub(env) {
   return env.AI_QUOTA_LEDGER.get(id);
 }
 
-async function readBoundedJson(request) {
+async function readBoundedJson(request, maxBytes = MAX_REQUEST_BYTES) {
   const contentLength = request.headers.get('Content-Length');
-  if (contentLength !== null && Number(contentLength) > MAX_REQUEST_BYTES) {
+  if (contentLength !== null && Number(contentLength) > maxBytes) {
     return { status: 'too_large', bytes: Number(contentLength) };
   }
   const raw = await request.text();
   const bytes = new TextEncoder().encode(raw).byteLength;
-  if (bytes > MAX_REQUEST_BYTES) {
+  if (bytes > maxBytes) {
     return { status: 'too_large', bytes };
   }
   try {
@@ -322,23 +324,32 @@ async function handleAiRun(request, env, auth, profile, ledger, options = {}) {
     return aiRunError('rate_limited', 429, USER_RATE_LIMIT_RETRY_AFTER);
   }
 
-  const parsedBody = await readBoundedJson(request);
+  const parsedBody = await readBoundedJson(request, INBOUND_MULTIMODAL_MAX_BYTES);
   if (parsedBody.status === 'too_large') {
     return aiRunError('too_large', 413);
   }
   if (parsedBody.status !== 'ok' || !parsedBody.value || typeof parsedBody.value !== 'object' || Array.isArray(parsedBody.value)) {
+    if (parsedBody.bytes > INBOUND_MAX_BYTES) {
+      return aiRunError('too_large', 413);
+    }
     return aiRunError('invalid_request', 400);
   }
 
   const body = parsedBody.value;
   if (typeof body.taskId !== 'string' || !body.taskId.trim()) {
+    if (parsedBody.bytes > INBOUND_MAX_BYTES) {
+      return aiRunError('too_large', 413);
+    }
     return aiRunError('invalid_request', 400);
+  }
+  if (body.taskId !== 'listening.pdf_ocr' && parsedBody.bytes > INBOUND_MAX_BYTES) {
+    return aiRunError('too_large', 413);
   }
   if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((item) => typeof item !== 'string'))) {
     return aiRunError('invalid_request', 400);
   }
 
-  if (env.AI_LISTENING_ONLY === 'true' && body.taskId !== 'listening.import') {
+  if (env.AI_LISTENING_ONLY === 'true' && !LISTENING_ONLY_TASKS.has(body.taskId)) {
     return aiRunError('denied', 403);
   }
   if (body.taskId === 'ai.status') {

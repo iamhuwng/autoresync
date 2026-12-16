@@ -383,16 +383,17 @@
 
 .tactile-fan-deck {
     position: relative;
-    min-block-size: 162px;
+    padding-block-start: 28px;
+    padding-block-end: 8px;
     perspective: 760px;
 }
 
 .tactile-fan-deck[data-count='1'] {
-    min-block-size: 132px;
+    padding-block-start: 0;
 }
 
 .tactile-fan-deck[data-count='2'] {
-    min-block-size: 148px;
+    padding-block-start: 16px;
 }
 
 .tactile-fan-card {
@@ -410,6 +411,8 @@
 
 .tactile-fan-card[data-pos='2'] {
     top: 0;
+    max-block-size: calc(100% - 36px);
+    overflow: hidden;
     transform: translateY(0) scale(0.93) rotate(-1.5deg);
     opacity: 0.84;
     background: #f7f4ec;
@@ -418,6 +421,8 @@
 
 .tactile-fan-card[data-pos='1'] {
     top: 14px;
+    max-block-size: calc(100% - 36px);
+    overflow: hidden;
     transform: translateY(0) scale(0.965) rotate(1deg);
     opacity: 0.93;
     background: #fcfbf6;
@@ -425,23 +430,18 @@
 }
 
 .tactile-fan-card[data-pos='0'] {
-    top: 28px;
+    position: relative;
+    inset-inline: auto;
+    top: auto;
     transform: translateY(0) scale(1) rotate(0deg);
     border-color: rgba(63, 106, 88, 0.36);
     box-shadow: 0 12px 28px rgba(47, 56, 49, 0.11), inset 0 1px 0 #fff;
     z-index: 3;
 }
 
-.tactile-fan-deck[data-count='1'] .tactile-fan-card[data-pos='0'] {
-    top: 0;
-}
-
 .tactile-fan-deck[data-count='2'] .tactile-fan-card[data-pos='1'] {
     top: 0;
-}
-
-.tactile-fan-deck[data-count='2'] .tactile-fan-card[data-pos='0'] {
-    top: 16px;
+    max-block-size: calc(100% - 24px);
 }
 
 .tactile-fan-card[data-pos='0'][data-tone='terra'] {

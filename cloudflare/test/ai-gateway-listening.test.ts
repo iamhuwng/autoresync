@@ -1,7 +1,10 @@
 import { env } from 'cloudflare:test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createThcsGemmaWorker } from '../thcs-gemma-worker.js';
-import { createListeningV2ImportWorkerHandler } from '../src/upload-worker/listening-v2-import.ts';
+import {
+  createListeningV2ImportWorkerHandler,
+  createListeningV2PdfOcrWorkerHandler,
+} from '../src/upload-worker/listening-v2-import.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -78,4 +81,51 @@ it('limits keyless qualification to Listening and fails closed for production an
     expect((await call('/ai/run', 'listening.import', override)).status).toBe(503);
   }
   expect(run).not.toHaveBeenCalled();
+});
+
+it('allows listening.pdf_ocr in AI_LISTENING_ONLY qualification mode and sends multimodal image_url to Workers AI', async () => {
+  const { run, gateway, worker } = fixture();
+  const ocrHandler = createListeningV2PdfOcrWorkerHandler({
+    read: async (path) => (path.startsWith('users/') ? { role: 'teacher' } : null),
+  });
+  run.mockResolvedValue({
+    choices: [{ finish_reason: 'stop', message: { content: 'PART 1\nQuestions 1-10\n1. Name: ___' } }],
+    usage: { prompt_tokens: 1120, completion_tokens: 42 },
+  });
+
+  const result = await ocrHandler({
+    request: new Request('https://upload.example/api/listening-v2/import-ocr', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pageNumber: 1,
+        totalPages: 4,
+        mimeType: 'image/jpeg',
+        imageBase64: 'AAAA',
+      }),
+    }),
+    env: {
+      FIREBASE_DB_URL: gateway.FIREBASE_DB_URL,
+      THCS_GEMMA: { fetch: (url, init) => worker.fetch(new Request(url, init), gateway) },
+    },
+    uid: 'teacher1',
+  });
+
+  expect(result).toMatchObject({
+    status: 200,
+    payload: {
+      ok: true,
+      pageNumber: 1,
+      text: 'PART 1\nQuestions 1-10\n1. Name: ___',
+      model: 'cf/gemma-4-26b-a4b-it',
+      usage: { promptTokens: 1120, completionTokens: 42 },
+    },
+  });
+  expect(run).toHaveBeenCalledOnce();
+  const messages = run.mock.calls[0][1].messages;
+  expect(messages[1].role).toBe('user');
+  expect(messages[1].content).toEqual([
+    { type: 'text', text: expect.stringContaining('page 1 of 4') },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+  ]);
 });

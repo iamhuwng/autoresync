@@ -5,7 +5,11 @@ import { record } from './external-audio/protocol.ts';
 
 export const LISTENING_V2_IMPORT_MODEL = '@cf/google/gemma-4-26b-a4b-it' as const;
 export const LISTENING_V2_IMPORT_RATE_LIMIT_GROUP = 'listening_v2_import' as const;
+export const LISTENING_V2_PDF_OCR_RATE_LIMIT_GROUP = 'listening_v2_pdf_ocr' as const;
 export const LISTENING_V2_IMPORT_MAX_BODY_BYTES = 100_000;
+export const LISTENING_V2_PDF_OCR_MAX_BODY_BYTES = 300_000;
+export const LISTENING_V2_PDF_OCR_MAX_PAGES = 50;
+export const LISTENING_V2_PDF_OCR_MAX_BASE64_CHARS = 240_000;
 export const LISTENING_V2_IMPORT_MAX_SOURCE_CHARS = 24_000;
 export const LISTENING_V2_IMPORT_MAX_ANSWER_KEY_CHARS = 4_000;
 export const LISTENING_V2_IMPORT_MAX_PREVIOUS_OUTPUT_CHARS = 24_000;
@@ -13,6 +17,9 @@ export const LISTENING_V2_IMPORT_MAX_COMPLETION_TOKENS = 8_192;
 export const LISTENING_V2_IMPORT_MAX_REPAIR_ERRORS = 10;
 const MAX_REPAIR_ERROR_CHARS = 300;
 const ALLOWED_BODY_KEYS = new Set(['partNumber', 'sourceText', 'answerKeyText', 'expectedQuestions', 'repairErrors', 'previousOutput']);
+const ALLOWED_OCR_BODY_KEYS = new Set(['pageNumber', 'totalPages', 'mimeType', 'imageBase64']);
+const ALLOWED_OCR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export interface AiGatewayBinding {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -29,6 +36,13 @@ interface ValidatedImportRequest {
   readonly previousOutput?: string;
 }
 
+interface ValidatedPdfOcrRequest {
+  readonly pageNumber: number;
+  readonly totalPages?: number;
+  readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  readonly imageBase64: string;
+}
+
 type ImportWorkerErrorCode =
   | 'invalid_request' | 'body_too_large' | 'teacher_required' | 'restore_in_progress'
   | 'ai_quota_exhausted' | 'rate_limited' | 'ai_busy' | 'ai_timeout' | 'ai_incomplete' | 'ai_unavailable';
@@ -39,13 +53,17 @@ class ImportWorkerError extends Error {
   }
 }
 
-async function readBoundedJsonBody(request: Request): Promise<unknown> {
+async function readBoundedJsonBody(
+  request: Request,
+  maxBytes: number = LISTENING_V2_IMPORT_MAX_BODY_BYTES,
+  limitLabel: string = '100 KB',
+): Promise<unknown> {
   if (!request.headers.get('content-type')?.toLowerCase().includes('application/json')) {
     throw new ImportWorkerError(400, 'invalid_request', 'Content-Type must be application/json.');
   }
   const claimedLength = request.headers.get('content-length');
-  if (claimedLength !== null && (!/^\d+$/u.test(claimedLength.trim()) || Number(claimedLength) > LISTENING_V2_IMPORT_MAX_BODY_BYTES)) {
-    throw new ImportWorkerError(413, 'body_too_large', 'Request payload exceeds the 100 KB limit.');
+  if (claimedLength !== null && (!/^\d+$/u.test(claimedLength.trim()) || Number(claimedLength) > maxBytes)) {
+    throw new ImportWorkerError(413, 'body_too_large', `Request payload exceeds the ${limitLabel} limit.`);
   }
   if (!request.body) throw new ImportWorkerError(400, 'invalid_request', 'Request body is required.');
   const reader = request.body.getReader();
@@ -56,9 +74,9 @@ async function readBoundedJsonBody(request: Request): Promise<unknown> {
       const next = await reader.read();
       if (next.done) break;
       totalBytes += next.value.byteLength;
-      if (totalBytes > LISTENING_V2_IMPORT_MAX_BODY_BYTES) {
+      if (totalBytes > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new ImportWorkerError(413, 'body_too_large', 'Request payload exceeds the 100 KB limit.');
+        throw new ImportWorkerError(413, 'body_too_large', `Request payload exceeds the ${limitLabel} limit.`);
       }
       chunks.push(next.value);
     }
@@ -175,27 +193,126 @@ function classifyWorkersAiError(error: unknown): ImportWorkerError {
   return new ImportWorkerError(503, 'ai_unavailable', 'In-app AI extraction provider is temporarily unavailable.');
 }
 
+function validatePdfOcrRequestBody(raw: unknown): ValidatedPdfOcrRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ImportWorkerError(400, 'invalid_request', 'Request body must be a JSON object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!ALLOWED_OCR_BODY_KEYS.has(key)) {
+      throw new ImportWorkerError(400, 'invalid_request', `Unsupported request field "${key}".`);
+    }
+  }
+  const { pageNumber, totalPages, mimeType, imageBase64 } = obj;
+  if (
+    typeof pageNumber !== 'number'
+    || !Number.isInteger(pageNumber)
+    || pageNumber < 1
+    || pageNumber > LISTENING_V2_PDF_OCR_MAX_PAGES
+  ) {
+    throw new ImportWorkerError(400, 'invalid_request', `pageNumber must be an integer between 1 and ${LISTENING_V2_PDF_OCR_MAX_PAGES}.`);
+  }
+  let parsedTotalPages: number | undefined;
+  if (totalPages !== undefined) {
+    if (
+      typeof totalPages !== 'number'
+      || !Number.isInteger(totalPages)
+      || totalPages < pageNumber
+      || totalPages > LISTENING_V2_PDF_OCR_MAX_PAGES
+    ) {
+      throw new ImportWorkerError(400, 'invalid_request', `totalPages must be an integer between pageNumber and ${LISTENING_V2_PDF_OCR_MAX_PAGES}.`);
+    }
+    parsedTotalPages = totalPages;
+  }
+  if (typeof mimeType !== 'string' || !ALLOWED_OCR_MIME_TYPES.has(mimeType)) {
+    throw new ImportWorkerError(400, 'invalid_request', 'mimeType must be image/jpeg, image/png, or image/webp.');
+  }
+  if (typeof imageBase64 !== 'string') {
+    throw new ImportWorkerError(400, 'invalid_request', 'imageBase64 must be a base64 string.');
+  }
+  const trimmedBase64 = imageBase64.trim();
+  if (!trimmedBase64) {
+    throw new ImportWorkerError(400, 'invalid_request', 'imageBase64 must be non-empty.');
+  }
+  if (trimmedBase64.length > LISTENING_V2_PDF_OCR_MAX_BASE64_CHARS) {
+    throw new ImportWorkerError(413, 'body_too_large', `imageBase64 exceeds the ${LISTENING_V2_PDF_OCR_MAX_BASE64_CHARS}-character cap.`);
+  }
+  if (trimmedBase64.length % 4 !== 0 || !BASE64_PATTERN.test(trimmedBase64)) {
+    throw new ImportWorkerError(400, 'invalid_request', 'imageBase64 must be valid base64.');
+  }
+  return {
+    pageNumber,
+    ...(parsedTotalPages !== undefined ? { totalPages: parsedTotalPages } : {}),
+    mimeType: mimeType as ValidatedPdfOcrRequest['mimeType'],
+    imageBase64: trimmedBase64,
+  };
+}
+
+function throwGatewayFailure(
+  gatewayResponse: Response,
+  gatewayPayload: Record<string, unknown> | null,
+  context: { readonly limitLabel: string; readonly invalidMessage: string },
+): never {
+  const error = typeof gatewayPayload?.error === 'string' ? gatewayPayload.error : 'unavailable';
+  const attempts = (gatewayPayload?.meta as Record<string, unknown> | undefined)?.attempts;
+  const hasAttemptOutcome = (outcome: string): boolean => Array.isArray(attempts)
+    && attempts.some((attempt) => attempt && typeof attempt === 'object' && (attempt as Record<string, unknown>).outcome === outcome);
+  if (error === 'denied') throw new ImportWorkerError(403, 'teacher_required', 'An active teacher account is required.');
+  if (error === 'invalid_request') throw new ImportWorkerError(400, 'invalid_request', context.invalidMessage);
+  if (hasAttemptOutcome('busy')) throw new ImportWorkerError(503, 'ai_busy', 'AI is temporarily at capacity. Retry shortly or use External AI.');
+  if (error === 'rate_limited' && hasAttemptOutcome('daily_exhausted')) {
+    throw new ImportWorkerError(429, 'ai_quota_exhausted', 'Daily AI quota is exhausted. Completed work is preserved — use External AI for the remaining content.');
+  }
+  if (error === 'rate_limited') {
+    const retryAfter = gatewayPayload?.retryAfter;
+    const retryMessage = typeof retryAfter === 'number' && retryAfter > 0
+      ? ` Retry after ${Math.ceil(retryAfter)} seconds.` : '';
+    throw new ImportWorkerError(429, 'rate_limited', `In-app AI extraction is rate limited. Retry shortly or use External AI.${retryMessage}`, typeof retryAfter === 'number' && retryAfter > 0 ? Math.ceil(retryAfter) : undefined);
+  }
+  if (error === 'too_large') throw new ImportWorkerError(413, 'body_too_large', `Request payload exceeds the ${context.limitLabel} limit.`);
+  if (error === 'truncated' || error === 'blocked') throw new ImportWorkerError(502, 'ai_incomplete', 'AI response was incomplete or truncated. Retry or use External AI.');
+  throw new ImportWorkerError(gatewayResponse.status === 504 ? 504 : 503, gatewayResponse.status === 504 ? 'ai_timeout' : 'ai_unavailable', 'In-app AI extraction provider is temporarily unavailable.');
+}
+
+function extractUsageFromGateway(result: unknown): { readonly promptTokens?: number; readonly completionTokens?: number } | undefined {
+  const resObj = (result ?? {}) as { meta?: { usage?: Record<string, unknown> } };
+  const usageSource = resObj.meta?.usage;
+  if (!usageSource || typeof usageSource !== 'object') return undefined;
+  const pt = usageSource.prompt_tokens ?? usageSource.promptTokens;
+  const ct = usageSource.completion_tokens ?? usageSource.completionTokens;
+  const promptTokens = typeof pt === 'number' && Number.isFinite(pt) ? pt : undefined;
+  const completionTokens = typeof ct === 'number' && Number.isFinite(ct) ? ct : undefined;
+  if (promptTokens === undefined && completionTokens === undefined) return undefined;
+  return {
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+    ...(completionTokens !== undefined ? { completionTokens } : {}),
+  };
+}
+
 function extractGatewayResponse(result: unknown): {
   readonly rawText: string;
   readonly usage?: { readonly promptTokens?: number; readonly completionTokens?: number };
 } {
-  const resObj = (result ?? {}) as { text?: unknown; meta?: { usage?: Record<string, unknown> } };
+  const resObj = (result ?? {}) as { text?: unknown };
   const content = resObj.text;
   if (typeof content !== 'string' || content.trim().length <= 10) {
     throw new ImportWorkerError(502, 'ai_incomplete', 'AI response was incomplete or truncated. Retry this Part or paste External AI JSON.');
   }
-  let usage: { promptTokens?: number; completionTokens?: number } | undefined;
-  const usageSource = resObj.meta?.usage;
-  if (usageSource && typeof usageSource === 'object') {
-    const pt = usageSource.prompt_tokens ?? usageSource.promptTokens;
-    const ct = usageSource.completion_tokens ?? usageSource.completionTokens;
-    const promptTokens = typeof pt === 'number' && Number.isFinite(pt) ? pt : undefined;
-    const completionTokens = typeof ct === 'number' && Number.isFinite(ct) ? ct : undefined;
-    if (promptTokens !== undefined || completionTokens !== undefined) {
-      usage = { ...(promptTokens !== undefined ? { promptTokens } : {}), ...(completionTokens !== undefined ? { completionTokens } : {}) };
-    }
-  }
+  const usage = extractUsageFromGateway(result);
   return { rawText: content, ...(usage ? { usage } : {}) };
+}
+
+function extractOcrGatewayResponse(result: unknown): {
+  readonly text: string;
+  readonly usage?: { readonly promptTokens?: number; readonly completionTokens?: number };
+} {
+  const resObj = (result ?? {}) as { text?: unknown };
+  const content = resObj.text;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new ImportWorkerError(502, 'ai_incomplete', 'AI OCR returned empty text for this page. Retry or use External AI.');
+  }
+  const usage = extractUsageFromGateway(result);
+  return { text: content.trim(), ...(usage ? { usage } : {}) };
 }
 
 export function createListeningV2ImportWorkerHandler(deps?: {
@@ -204,7 +321,7 @@ export function createListeningV2ImportWorkerHandler(deps?: {
 }) {
   return async ({ request, env, uid }: { readonly request: Request; readonly env: ListeningV2ImportWorkerEnv; readonly uid: string }): Promise<{ readonly status: number; readonly payload: Record<string, unknown> }> => {
     try {
-      const rawBody = await readBoundedJsonBody(request);
+      const rawBody = await readBoundedJsonBody(request, LISTENING_V2_IMPORT_MAX_BODY_BYTES, '100 KB');
       const rtdb = new FirebaseRtdbRestClient({ env, fetchImpl: deps?.fetchImpl ?? fetch });
       await assertActiveTeacherNotRestoring(deps?.read ?? rtdb.readValue.bind(rtdb), uid);
       const validated = validateImportRequestBody(rawBody);
@@ -231,23 +348,10 @@ export function createListeningV2ImportWorkerHandler(deps?: {
 
       const gatewayPayload = await gatewayResponse.json().catch(() => null) as Record<string, unknown> | null;
       if (!gatewayResponse.ok) {
-        const error = typeof gatewayPayload?.error === 'string' ? gatewayPayload.error : 'unavailable';
-        const attempts = (gatewayPayload?.meta as Record<string, unknown> | undefined)?.attempts;
-        const hasAttemptOutcome = (outcome: string): boolean => Array.isArray(attempts)
-          && attempts.some((attempt) => attempt && typeof attempt === 'object' && (attempt as Record<string, unknown>).outcome === outcome);
-        if (error === 'denied') throw new ImportWorkerError(403, 'teacher_required', 'An active teacher account is required.');
-        if (error === 'invalid_request') throw new ImportWorkerError(400, 'invalid_request', 'Invalid Listening import request.');
-        if (hasAttemptOutcome('busy')) throw new ImportWorkerError(503, 'ai_busy', 'AI is temporarily at capacity. Retry this Part shortly or paste External AI JSON.');
-        if (error === 'rate_limited' && hasAttemptOutcome('daily_exhausted')) throw new ImportWorkerError(429, 'ai_quota_exhausted', 'Daily AI quota is exhausted. Completed Parts are preserved — use External AI for the remaining Parts.');
-        if (error === 'rate_limited') {
-          const retryAfter = gatewayPayload?.retryAfter;
-          const retryMessage = typeof retryAfter === 'number' && retryAfter > 0
-            ? ` Retry after ${Math.ceil(retryAfter)} seconds.` : '';
-          throw new ImportWorkerError(429, 'rate_limited', `In-app AI extraction is rate limited. Retry this Part shortly or paste External AI JSON.${retryMessage}`, typeof retryAfter === 'number' && retryAfter > 0 ? Math.ceil(retryAfter) : undefined);
-        }
-        if (error === 'too_large') throw new ImportWorkerError(413, 'body_too_large', 'Request payload exceeds the 100 KB limit.');
-        if (error === 'truncated' || error === 'blocked') throw new ImportWorkerError(502, 'ai_incomplete', 'AI response was incomplete or truncated. Retry this Part or paste External AI JSON.');
-        throw new ImportWorkerError(gatewayResponse.status === 504 ? 504 : 503, gatewayResponse.status === 504 ? 'ai_timeout' : 'ai_unavailable', 'In-app AI extraction provider is temporarily unavailable.');
+        throwGatewayFailure(gatewayResponse, gatewayPayload, {
+          limitLabel: '100 KB',
+          invalidMessage: 'Invalid Listening import request.',
+        });
       }
 
       const extracted = extractGatewayResponse(gatewayPayload);
@@ -258,6 +362,72 @@ export function createListeningV2ImportWorkerHandler(deps?: {
     } catch (error) {
       if (error instanceof ImportWorkerError) return { status: error.status, payload: { error: error.code, message: error.message, ...(error.retryAfter !== undefined ? { retryAfter: error.retryAfter } : {}) } };
       return { status: 503, payload: { error: 'ai_unavailable', message: 'In-app AI extraction failed.' } };
+    }
+  };
+}
+
+export function createListeningV2PdfOcrWorkerHandler(deps?: {
+  readonly read?: FirebaseRtdbRestClient['readValue'];
+  readonly fetchImpl?: typeof fetch;
+}) {
+  return async ({ request, env, uid }: { readonly request: Request; readonly env: ListeningV2ImportWorkerEnv; readonly uid: string }): Promise<{ readonly status: number; readonly payload: Record<string, unknown> }> => {
+    try {
+      const rawBody = await readBoundedJsonBody(request, LISTENING_V2_PDF_OCR_MAX_BODY_BYTES, '300 KB');
+      const rtdb = new FirebaseRtdbRestClient({ env, fetchImpl: deps?.fetchImpl ?? fetch });
+      await assertActiveTeacherNotRestoring(deps?.read ?? rtdb.readValue.bind(rtdb), uid);
+      const validated = validatePdfOcrRequestBody(rawBody);
+      if (!env.THCS_GEMMA || typeof env.THCS_GEMMA.fetch !== 'function') {
+        throw new ImportWorkerError(503, 'ai_unavailable', 'In-app AI PDF OCR is currently unavailable.');
+      }
+
+      let gatewayResponse: Response;
+      try {
+        gatewayResponse = await env.THCS_GEMMA.fetch('https://thcs-gemma.internal/ai/run', {
+          method: 'POST',
+          headers: {
+            Authorization: request.headers.get('Authorization') ?? '',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            taskId: 'listening.pdf_ocr',
+            input: validated,
+          }),
+        });
+      } catch (error) {
+        throw classifyWorkersAiError(error);
+      }
+
+      const gatewayPayload = await gatewayResponse.json().catch(() => null) as Record<string, unknown> | null;
+      if (!gatewayResponse.ok) {
+        throwGatewayFailure(gatewayResponse, gatewayPayload, {
+          limitLabel: '300 KB',
+          invalidMessage: 'Invalid Listening PDF OCR request.',
+        });
+      }
+
+      const extracted = extractOcrGatewayResponse(gatewayPayload);
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          pageNumber: validated.pageNumber,
+          text: extracted.text,
+          model: (gatewayPayload?.meta as Record<string, unknown> | undefined)?.model ?? 'gateway',
+          ...(extracted.usage ? { usage: extracted.usage } : {}),
+        },
+      };
+    } catch (error) {
+      if (error instanceof ImportWorkerError) {
+        return {
+          status: error.status,
+          payload: {
+            error: error.code,
+            message: error.message,
+            ...(error.retryAfter !== undefined ? { retryAfter: error.retryAfter } : {}),
+          },
+        };
+      }
+      return { status: 503, payload: { error: 'ai_unavailable', message: 'In-app AI PDF OCR failed.' } };
     }
   };
 }

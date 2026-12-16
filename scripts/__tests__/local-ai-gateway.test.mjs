@@ -192,3 +192,50 @@ test('qualification upload targets a private Workers AI gateway with an independ
   assert.equal(qa.ratelimits[0].namespace_id, upload.ratelimits[0].namespace_id);
   assert.notEqual(qa.ratelimits[0].namespace_id, production.ratelimits[0].namespace_id);
 });
+
+test('local /ai/run permits multimodal listening.pdf_ocr payloads up to 300 KB while keeping 180 KB cap for text tasks', async (t) => {
+  let capturedGeminiBody = null;
+  const { server } = createLocalAiGatewayServer({
+    keys: [{ id: 'fixture-gem', provider: 'gemini', key: 'fixture-gemini-key' }],
+    authenticateFn: async () => ({ uid: 'teacher', role: 'teacher' }),
+    fetchImpl: async (_url, init) => {
+      capturedGeminiBody = JSON.parse(String(init?.body ?? '{}'));
+      return Response.json({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'PART 1\n1. Name: ___' }] } }],
+      });
+    },
+  });
+  const gateway = `http://${await listen(t, server)}`;
+
+  const ocrBody = JSON.stringify({
+    taskId: 'listening.pdf_ocr',
+    input: {
+      pageNumber: 1,
+      totalPages: 2,
+      mimeType: 'image/jpeg',
+      imageBase64: 'A'.repeat(200_000),
+    },
+  });
+  assert.ok(Buffer.byteLength(ocrBody) > 180_000 && Buffer.byteLength(ocrBody) < 300_000);
+  const ocrRes = await fetch(`${gateway}/ai/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: ocrBody,
+  });
+  assert.equal(ocrRes.status, 200);
+  const ocrJson = await ocrRes.json();
+  assert.equal(ocrJson.text, 'PART 1\n1. Name: ___');
+  assert.equal(capturedGeminiBody?.contents?.[0]?.parts?.[1]?.inlineData?.mimeType, 'image/jpeg');
+
+  const oversizedText = JSON.stringify({
+    taskId: 'listening.import',
+    input: { partNumber: 1, sourceText: 'X'.repeat(185_000) },
+  });
+  const textRes = await fetch(`${gateway}/ai/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: oversizedText,
+  });
+  assert.equal(textRes.status, 413);
+  assert.deepEqual(await textRes.json(), { error: 'too_large', meta: { attempts: [] } });
+});

@@ -120,7 +120,7 @@
     .teacher-inspector-panel {
         position: relative;
         z-index: 1;
-        inline-size: min(420px, calc(100vw - 32px));
+        inline-size: min(420px, calc(100% - 32px));
         block-size: 100dvh;
         max-block-size: 100dvh;
         border-radius: 14px 0 0 14px;
@@ -132,7 +132,7 @@
 /* Mobile full-screen sheet (< 700px) */
 @container teacher-workspace (max-width: 699px) {
     .teacher-inspector-panel {
-        inline-size: 100vw;
+        inline-size: 100%;
         border-radius: 0;
         border: 0;
         padding-block-end: env(safe-area-inset-bottom, 0px);
