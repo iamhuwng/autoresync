@@ -7,7 +7,7 @@ description: Use this skill when preparing, assessing, deploying, recovering, or
 
 Executable commands for Hosting, Cloudflare Workers, Firebase rules/indexes, and Spare QA. Read [`AGENTS.md`](../../../AGENTS.md) and [`release-and-environments.md`](../../../documentation/ops/release-and-environments.md) before mutating or claiming deployed state.
 
-## Hosting (`temp-a1437` / `https://kahut1.web.app`)
+## Hosting (`temp-a1437` / `https://hocthem.net` via Cloudflare `luyentap-web-prod`)
 
 ```powershell
 git status --short --branch
@@ -21,7 +21,7 @@ node scripts/release-check.mjs --mode release --target hosting --base <live_sha>
 - Roll back Hosting FIRST (before any Worker rollback):
 
 ```powershell
-firebase hosting:clone temp-a1437:kahut1@<prior-version-id> temp-a1437:kahut1:live --project temp-a1437
+node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy <prior-version-id>@100% --config cloudflare/wrangler.web.jsonc --message rollback:<prior-version-id> --yes
 ```
 
 ## Cloudflare Workers

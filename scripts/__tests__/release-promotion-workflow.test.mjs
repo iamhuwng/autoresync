@@ -53,25 +53,29 @@ test('workflow retires split release cards, changelog PRs, and write permissions
   }
 });
 
-test('preflight job covers read-only health and plan with read-only federation', () => {
+test('preflight job covers read-only health and plan with read-only federation and Cloudflare read token only', () => {
   const preflight = jobSection('preflight', 'publish');
   assert.match(preflight, /github\.repository == 'iamhuwng\/autoresync' && github\.ref == 'refs\/heads\/main' && \(inputs\.operation == 'health' \|\| inputs\.operation == 'plan'\)/u);
   assert.doesNotMatch(preflight, /environment:\s*\n\s+name: production/u);
-  assert.doesNotMatch(preflight, /LUYENTAP_PRODUCTION_|deploy:hosting|build:production/u);
+  assert.doesNotMatch(preflight, /LUYENTAP_PRODUCTION_|LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN|deploy:hosting|build:production/u);
   assert.match(preflight, /LUYENTAP_RELEASE_GOOGLE_WORKLOAD_IDENTITY_PROVIDER/u);
   assert.match(preflight, /LUYENTAP_RELEASE_GOOGLE_SERVICE_ACCOUNT/u);
+  assert.match(preflight, /LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN/u);
   assert.match(preflight, /release-plan\.mjs --dependency-health/u);
-  assert.match(preflight, /firebase hosting:sites:list --project temp-a1437 --json/u);
+  assert.match(preflight, /observeHostingProvider\(\)/u);
   assert.match(preflight, /release-plan\.mjs --json --env-file/u);
 });
 
-test('publish is a single serialized job with preflight observation, localhost readback, single deploy, and rollback summary', () => {
+test('publish is a single serialized job with preflight observation, localhost readback, Cloudflare versioned deploy, and rollback summary', () => {
   const publish = jobSection('publish', 'recover');
   assert.match(publish, /github\.repository == 'iamhuwng\/autoresync' && github\.ref == 'refs\/heads\/main' && inputs\.operation == 'publish'/u);
   assert.match(publish, /permissions:\n\s+contents: read\n\s+id-token: write/u);
-  assert.match(publish, /# Post-launch, the repo owner can add a human-only required reviewer in GitHub Settings -> Environments -> production without modifying this workflow\.\n\s+environment:\n\s+name: production\n\s+url: https:\/\/kahut1\.web\.app/u);
+  assert.match(publish, /# Post-launch, the repo owner can add a human-only required reviewer in GitHub Settings -> Environments -> production without modifying this workflow\.\n\s+environment:\n\s+name: production\n\s+url: https:\/\/hocthem\.net/u);
+  assert.match(publish, /npm --prefix cloudflare ci --no-audit --no-fund/u);
+  assert.match(publish, /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN: \$\{\{ secrets\.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN \}\}/u);
   assert.match(publish, /live_fingerprint=\$\{observation\.fingerprint\}/u);
   assert.equal((publish.match(/observeHosting\(\)/gu) || []).length, 1);
+  assert.match(publish, /await observeHostingProvider\(\)/u);
   assert.match(publish, /liveProviderIdentity = `\$\{provider\.provider\.version\}@\$\{provider\.provider\.releaseTime\}`/u);
   assert.doesNotMatch(publish, /live_fingerprint: observation\.manifest\?\.envFingerprint/u);
   assert.match(publish, /assess\(\{[\s\S]*target: 'hosting'/u);
@@ -85,7 +89,7 @@ test('publish is a single serialized job with preflight observation, localhost r
   assert.match(publish, /LUYENTAP_RELEASE_ASSESSMENT_FILE: tmp\/release-receipts\/ci-\$\{\{ github\.run_id \}\}\.json/u);
   assert.doesNotMatch(publish, /Require protected main to remain the checked-out source/u);
   assert.match(publish, /GITHUB_STEP_SUMMARY/u);
-  assert.match(publish, /firebase hosting:clone temp-a1437:kahut1@/u);
+  assert.match(publish, /cloudflare-wrangler versions deploy <prior-version-id>@100% --config cloudflare\/wrangler\.web\.jsonc/u);
   assert.match(publish, /retention-days: 14/u);
 });
 
@@ -120,14 +124,15 @@ test('publish saves hidden sourcemaps outside dist, uploads after artifact valid
 test('recover validates optional bindings and verifies live Hosting without rebuilding or redeploying', () => {
   const recover = jobSection('recover');
   assert.match(recover, /github\.repository == 'iamhuwng\/autoresync' && github\.ref == 'refs\/heads\/main' && inputs\.operation == 'verify-existing'/u);
-  assert.match(recover, /environment:\n\s+name: production/u);
+  assert.match(recover, /environment:\n\s+name: production\n\s+url: https:\/\/hocthem\.net/u);
   assert.match(recover, /\[\[ "\$OPERATION_ID" =~ \^\[0-9a-f\]\{8\}-/u);
   assert.match(recover, /\[\[ "\$EXPECTED_MANIFEST" =~ \^\[0-9a-f\]\{64\}\$ \]\]/u);
   assert.match(recover, /\[\[ "\$EXPECTED_REVISION" =~ \^\[0-9a-f\]\{40\}\$ \]\]/u);
   assert.match(recover, /if \[ "\$\{#args\[@\]\}" -eq 0 \]; then\n\s+args\+=\(--expected-revision "\$GITHUB_SHA" --expected-tree "\$\(git rev-parse 'HEAD\^\{tree\}'\)"\)/u);
   assert.doesNotMatch(recover, /args=\(--expected-revision "\$GITHUB_SHA"/u);
+  assert.match(recover, /LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN/u);
   assert.match(recover, /npm run release:verify-existing --/u);
-  assert.doesNotMatch(recover, /build:production|deploy:hosting|firebase deploy|LUYENTAP_PRODUCTION_ENV/u);
+  assert.doesNotMatch(recover, /build:production|deploy:hosting|firebase deploy|wrangler.*versions deploy|LUYENTAP_PRODUCTION_ENV|LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u);
   assert.match(recover, /retention-days: 14/u);
 });
 

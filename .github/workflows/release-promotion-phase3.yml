@@ -1,5 +1,6 @@
 name: Release Promotion
-# Manual dispatch is the protected-main entry point for serialized Hosting publication.
+# Manual dispatch is the protected-main entry point for serialized Hosting publication
+# to Cloudflare Workers Static Assets (luyentap-web-prod on https://hocthem.net).
 
 on:
   workflow_dispatch:
@@ -64,14 +65,16 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Require the read-only Firebase federation configuration
+      - name: Require the read-only Firebase federation and Cloudflare readback configuration
         env:
           WORKLOAD_IDENTITY_PROVIDER: ${{ vars.LUYENTAP_RELEASE_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
           SERVICE_ACCOUNT: ${{ vars.LUYENTAP_RELEASE_GOOGLE_SERVICE_ACCOUNT }}
+          CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$WORKLOAD_IDENTITY_PROVIDER"
           test -n "$SERVICE_ACCOUNT"
+          test -n "$CLOUDFLARE_READ_TOKEN"
       - uses: ./.github/actions/assert-oidc-cleanup
         with:
           path: ${{ runner.temp }}/gha-creds.json
@@ -97,12 +100,14 @@ jobs:
           printf 'GOOGLE_OAUTH_ACCESS_TOKEN=%s\n' "$GOOGLE_OAUTH_ACCESS_TOKEN" >> "$GITHUB_ENV"
       - name: Keep federation credentials outside the checkout
         run: node scripts/relocate-oidc-credentials.mjs
-      - name: Verify relocated federation with Google and Firebase CLIs
+      - name: Verify relocated federation and Cloudflare Hosting readback
         if: ${{ inputs.operation == 'plan' }}
+        env:
+          LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
         run: |
           set -euo pipefail
           gcloud auth print-access-token --quiet >/dev/null
-          node scripts/tooling-where.mjs --exec firebase hosting:sites:list --project temp-a1437 --json >/dev/null
+          node --input-type=module -e "import { observeHostingProvider } from './scripts/release-evidence.mjs'; const obs = await observeHostingProvider(); console.log(obs.identity, obs.provider.version);"
       - name: Exercise all Hosting dependency reads with preflight federation
         if: ${{ inputs.operation == 'health' }}
         env:
@@ -113,8 +118,8 @@ jobs:
           set -euo pipefail
           status=0
           node scripts/release-plan.mjs --dependency-health || status=$?
-          if ! node scripts/tooling-where.mjs --exec firebase hosting:sites:list --project temp-a1437 --json >/dev/null 2>&1; then
-            echo 'Firebase Hosting sites inventory failed. Check the federated Firebase CLI identity and firebasehosting.sites.get.'
+          if ! node --input-type=module -e "import { observeHostingProvider } from './scripts/release-evidence.mjs'; const obs = await observeHostingProvider(); console.log('Cloudflare Hosting active version:', obs.provider.version);"; then
+            echo 'Cloudflare Workers Static Assets readback for luyentap-web-prod failed. Check LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN and confirm luyentap-web-prod is bootstrapped.'
             status=2
           fi
           exit "$status"
@@ -170,7 +175,7 @@ jobs:
     # Post-launch, the repo owner can add a human-only required reviewer in GitHub Settings -> Environments -> production without modifying this workflow.
     environment:
       name: production
-      url: https://kahut1.web.app
+      url: https://hocthem.net
     steps:
       - uses: actions/checkout@v4
         with:
@@ -192,14 +197,20 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Require the production Firebase federation configuration
+      - name: Install Cloudflare Wrangler toolchain
+        run: npm --prefix cloudflare ci --no-audit --no-fund
+      - name: Require production federation and least-privilege Cloudflare tokens
         env:
           WORKLOAD_IDENTITY_PROVIDER: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
           SERVICE_ACCOUNT: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+          CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
+          CLOUDFLARE_WEB_DEPLOY_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$WORKLOAD_IDENTITY_PROVIDER"
           test -n "$SERVICE_ACCOUNT"
+          test -n "$CLOUDFLARE_READ_TOKEN"
+          test -n "$CLOUDFLARE_WEB_DEPLOY_TOKEN"
       - uses: ./.github/actions/assert-oidc-cleanup
         with:
           path: ${{ runner.temp }}/gha-creds.json
@@ -225,8 +236,6 @@ jobs:
           printf 'GOOGLE_OAUTH_ACCESS_TOKEN=%s\n' "$GOOGLE_OAUTH_ACCESS_TOKEN" >> "$GITHUB_ENV"
       - name: Keep federation credentials outside the checkout
         run: node scripts/relocate-oidc-credentials.mjs
-      - name: Prove the pinned Firebase CLI identity before mutation
-        run: node scripts/tooling-where.mjs --exec firebase hosting:sites:list --project temp-a1437 --json >/dev/null
       - name: Materialize the isolated production environment
         env:
           PRODUCTION_ENV: ${{ secrets.LUYENTAP_PRODUCTION_ENV }}
@@ -256,7 +265,7 @@ jobs:
           import { assess } from './scripts/release-check.mjs';
           import { observeHosting, observeHostingProvider } from './scripts/release-evidence.mjs';
           const observation = await observeHosting();
-          const provider = observeHostingProvider();
+          const provider = await observeHostingProvider();
           const liveProviderIdentity = `${provider.provider.version}@${provider.provider.releaseTime}`;
           if (observation.revision === process.env.GITHUB_SHA
             && observation.tree === process.env.EXPECTED_TREE
@@ -354,6 +363,7 @@ jobs:
           LUYENTAP_RELEASE_OBJECTIVE: ${{ inputs.objective }}
           LUYENTAP_RELEASE_OUTCOME_FILE: ${{ runner.temp }}/release-outcome.json
           LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
+          LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN }}
           LUYENTAP_HOSTING_READBACK_GOOGLE_ACCOUNT: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
           LUYENTAP_HOSTING_READBACK_GOOGLE_PROVIDER: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
         run: npm run deploy:hosting -- --deploy-built
@@ -370,7 +380,7 @@ jobs:
           const outcome = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
           const lines = [
             '## Hosting publication outcome',
-            `- Site URL: ${outcome.siteUrl || 'https://kahut1.web.app'}`,
+            `- Site URL: ${outcome.siteUrl || 'https://hocthem.net'}`,
             `- Source SHA: \`${outcome.revision || process.env.GITHUB_SHA}\``,
             `- Prior live SHA: \`${process.env.LIVE_SHA || 'unavailable'}\``,
             `- Manifest SHA-256: \`${outcome.manifestSha256 || process.env.ARTIFACT_SHA256 || 'unavailable'}\``,
@@ -380,7 +390,7 @@ jobs:
             `- Operation ID: \`${outcome.operationId || outcome.id || 'unavailable'}\``,
             `- Status: \`${outcome.status || 'not-run'}\``,
             ...(outcome.error ? [`- Error: ${outcome.error}`] : []),
-            `- Rollback command: \`${outcome.rollbackCommand || 'firebase hosting:clone temp-a1437:kahut1@<prior-version-id> temp-a1437:kahut1:live --project temp-a1437'}\``,
+            `- Rollback command: \`${outcome.rollbackCommand || 'node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy <prior-version-id>@100% --config cloudflare/wrangler.web.jsonc --message rollback:<prior-version-id> --yes'}\``,
             `- Verify-existing command: \`${outcome.verifyCommand || 'npm run release:verify-existing -- --operation-id <operation-id> --expected-manifest <manifest-sha256> --expected-revision <git-sha>'}\``,
           ];
           if (process.env.GITHUB_STEP_SUMMARY) {
@@ -404,10 +414,9 @@ jobs:
     timeout-minutes: 30
     environment:
       name: production
-      url: https://kahut1.web.app
+      url: https://hocthem.net
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -438,44 +447,18 @@ jobs:
             echo "Invalid expected_revision Git SHA: $EXPECTED_REVISION" >&2
             exit 1
           fi
-      - name: Require the production Firebase federation configuration
+      - name: Require read-only Cloudflare Hosting readback token
         env:
-          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
+          CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$WORKLOAD_IDENTITY_PROVIDER"
-          test -n "$SERVICE_ACCOUNT"
-      - uses: ./.github/actions/assert-oidc-cleanup
-        with:
-          path: ${{ runner.temp }}/gha-creds.json
-      - id: google-auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.LUYENTAP_PRODUCTION_GOOGLE_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_scopes: |
-            https://www.googleapis.com/auth/cloud-platform
-            https://www.googleapis.com/auth/firebase.database
-            https://www.googleapis.com/auth/userinfo.email
-          create_credentials_file: true
-          export_environment_variables: true
-          cleanup_credentials: true
-      - name: Export scoped Firebase REST token
-        env:
-          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
-        run: |
-          set -euo pipefail
-          test -n "$GOOGLE_OAUTH_ACCESS_TOKEN"
-          printf 'GOOGLE_OAUTH_ACCESS_TOKEN=%s\n' "$GOOGLE_OAUTH_ACCESS_TOKEN" >> "$GITHUB_ENV"
-      - name: Keep federation credentials outside the checkout
-        run: node scripts/relocate-oidc-credentials.mjs
+          test -n "$CLOUDFLARE_READ_TOKEN"
       - name: Verify existing live Hosting without rebuilding or redeploying
         env:
           OPERATION_ID: ${{ inputs.operation_id }}
           EXPECTED_MANIFEST: ${{ inputs.expected_manifest_sha256 }}
           EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: ${{ secrets.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN }}
           LUYENTAP_RELEASE_OUTCOME_FILE: ${{ runner.temp }}/recovery-outcome.json
         run: |
           set -euo pipefail
@@ -500,7 +483,7 @@ jobs:
           const outcome = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
           const lines = [
             '## Hosting verify-existing outcome',
-            `- Site URL: ${outcome.siteUrl || 'https://kahut1.web.app'}`,
+            `- Site URL: ${outcome.siteUrl || 'https://hocthem.net'}`,
             `- Source SHA: \`${outcome.revision || process.env.EXPECTED_REVISION || 'unavailable'}\``,
             `- Manifest SHA-256: \`${outcome.manifestSha256 || 'unavailable'}\``,
             `- Live version: \`${outcome.providerVersion || 'unavailable'}\``,

@@ -8,7 +8,7 @@
  *
  * Options:
  *   --check <1a|1b|1|2|3>       Probe check to execute (default: 1)
- *   --origin <url>              Target origin (default: https://kahut1.web.app)
+ *   --origin <url>              Target origin (default: https://hocthem.net)
  *   --expected-project <id>     Expected Firebase project in release manifest (default: temp-a1437)
  *   --timeout-ms <ms>           Timeout in milliseconds (default: 5000 for 1a/1b, 15000 for 2, 20000 for 3)
  *   --material-id <id>          Canonical Reading V2 fixture material ID for Check 2/3
@@ -23,7 +23,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
-export const CANONICAL_PROD_ORIGIN = 'https://kahut1.web.app';
+export const CANONICAL_PROD_ORIGIN = 'https://hocthem.net';
 export const DEFAULT_EXPECTED_PROJECT = 'temp-a1437';
 export const DEFAULT_DATABASE_URL = 'https://temp-a1437-default-rtdb.firebaseio.com';
 export const DEFAULT_READING_V2_SUBMIT_URL = 'https://r2-backup-worker.iamhuwng.workers.dev/api/reading-v2/submit';

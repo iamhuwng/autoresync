@@ -14,6 +14,7 @@ import {
   assertProductionBundle,
   assertQualificationFirebaseValues,
   buildProductionBundle,
+  buildWranglerWebDeployEnv,
   cleanParentEnv,
   deployHosting,
   findForbiddenBundleMarker,
@@ -527,7 +528,7 @@ async function fixture() {
   const tree = source.tree;
   const artifactHash = hash('candidate artifact');
   const manifest = {
-    schemaVersion: 1, environment: 'production', project: 'temp-a1437', site: 'kahut1',
+    schemaVersion: 1, environment: 'production', project: 'temp-a1437', site: 'luyentap-web-prod',
     revision: source.revision, tree, envFingerprint,
     files: [{ path: '/index.html', sha256: artifactHash }],
   };
@@ -535,23 +536,30 @@ async function fixture() {
   await writeFile(path.join(cwd, 'dist/index.html'), 'candidate artifact');
   await writeFile(path.join(cwd, 'dist/.well-known/luyentap-release.json'), `${JSON.stringify(manifest)}\n`);
   const observation = {
-    service: 'hosting', identity: 'temp-a1437/kahut1', revision: source.baseRevision,
+    service: 'hosting', identity: 'cloudflare/luyentap-web-prod', revision: source.baseRevision,
     tree: git(cwd, 'rev-parse', `${base}^{tree}`), fingerprint: 'o'.repeat(64),
     manifest: { envFingerprint }, sourceKnown: true, evidenceRef: 'fixture://hosting',
   };
   return { cwd, base, source, envFingerprint, manifest, observation, cleanup: () => rm(cwd, { recursive: true, force: true }) };
 }
 
+const OLD_VERSION_UUID = '11111111-1111-4111-8111-111111111111';
+const NEW_VERSION_UUID = '22222222-2222-4222-8222-222222222222';
+const OTHER_VERSION_UUID = '33333333-3333-4333-8333-333333333333';
+
 const provider = (version, message = '') => ({
-  provider: { version: `projects/temp-a1437/sites/kahut1/versions/${version}`, releaseTime: `${version}-time`, message },
+  provider: { version, releaseTime: `${version}-time`, message, versions: [{ version_id: version, percentage: 100 }] },
   evidenceRef: 'fixture://provider',
 });
 
 test('hosting artifact validates exact files and rollback command', async t => {
   const f = await fixture(); t.after(f.cleanup);
   await assertHostingArtifact(f.cwd, f.manifest);
-  assert.equal(hostingRollbackCommand('projects/temp-a1437/sites/kahut1/versions/abc123'), 'firebase hosting:clone temp-a1437:kahut1@abc123 temp-a1437:kahut1:live --project temp-a1437');
-  assert.throws(() => hostingRollbackCommand('projects/other/sites/kahut1/versions/abc'), /Invalid/u);
+  assert.equal(
+    hostingRollbackCommand(OLD_VERSION_UUID),
+    `node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy ${OLD_VERSION_UUID}@100% --config cloudflare/wrangler.web.jsonc --message rollback:${OLD_VERSION_UUID} --yes`,
+  );
+  assert.throws(() => hostingRollbackCommand('projects/temp-a1437/sites/kahut1/versions/abc'), /Invalid/u);
   await writeFile(path.join(f.cwd, 'dist/extra.txt'), 'unexpected');
   await assert.rejects(() => assertHostingArtifact(f.cwd, f.manifest), /unexpected/u);
   await unlink(path.join(f.cwd, 'dist/extra.txt'));
@@ -560,18 +568,22 @@ test('hosting artifact validates exact files and rollback command', async t => {
 });
 
 test('live Hosting manifest fingerprint readback validates identity and response status', async () => {
-  const manifest = { schemaVersion: 1, environment: 'production', project: 'temp-a1437', site: 'kahut1',
+  const manifest = { schemaVersion: 1, environment: 'production', project: 'temp-a1437', site: 'luyentap-web-prod',
     revision: 'a'.repeat(40), tree: 'b'.repeat(40), envFingerprint: 'c'.repeat(64), hotfixes: [] };
-  const response = (overrides = {}) => ({ ok: true, url: 'https://kahut1.web.app/.well-known/luyentap-release.json', json: async () => manifest, ...overrides });
+  const response = (overrides = {}) => ({ ok: true, url: 'https://hocthem.net/.well-known/luyentap-release.json', json: async () => manifest, ...overrides });
   const result = await readLiveHostingManifestFingerprint({ fetchImpl: async () => response() });
   assert.equal(result.revision, manifest.revision);
   assert.equal(result.tree, manifest.tree);
   assert.equal(result.envFingerprint, manifest.envFingerprint);
   assert.deepEqual(result.hotfixes, []);
   assert.equal(result.fingerprint, hash(JSON.stringify(manifest)));
+  // Pre-cutover manifests with site: 'kahut1' remain readable during Stage 2 cutover.
+  const preCutover = await readLiveHostingManifestFingerprint({ fetchImpl: async () => response({ json: async () => ({ ...manifest, site: 'kahut1' }) }) });
+  assert.equal(preCutover.revision, manifest.revision);
   await assert.rejects(() => readLiveHostingManifestFingerprint({ fetchImpl: async () => response({ ok: false, status: 503 }) }), /HTTP 503/u);
   await assert.rejects(() => readLiveHostingManifestFingerprint({ fetchImpl: async () => response({ url: 'https://redirect.example/.well-known/luyentap-release.json' }) }), /redirected|unexpected origin/u);
   await assert.rejects(() => readLiveHostingManifestFingerprint({ fetchImpl: async () => response({ json: async () => ({ ...manifest, revision: 'invalid' }) }) }), /Invalid production Hosting manifest/u);
+  await assert.rejects(() => readLiveHostingManifestFingerprint({ fetchImpl: async () => response({ json: async () => ({ ...manifest, site: 'unexpected-site' }) }) }), /Invalid production Hosting manifest/u);
 });
 
 test('built artifact binds revision, tree, environment, and digest and rejects unexpected entries', async t => {
@@ -610,11 +622,66 @@ test('built artifact binds revision, tree, environment, and digest and rejects u
   await assert.rejects(() => assertBuiltArtifact({ cwd: f.cwd, artifactSha256, source: f.source, envFingerprint: f.envFingerprint }), /artifact hash|hash differs/u);
 });
 
-test('deployHosting publishes and returns uniform outcome plus rollback and verify commands', async t => {
+test('buildWranglerWebDeployEnv separates write deploy token from read-only token, honors explicit baseEnv isolation, and fails closed in GitHub Actions', async t => {
+  const prevGha = process.env.GITHUB_ACTIONS;
+  const prevDeploy = process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN;
+  try {
+    process.env.GITHUB_ACTIONS = 'true';
+    delete process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN;
+
+    // Explicit baseEnv isolation: passing {} does not leak ambient process.env.GITHUB_ACTIONS.
+    const isolatedEnv = buildWranglerWebDeployEnv({});
+    assert.equal(isolatedEnv.CLOUDFLARE_API_TOKEN, undefined);
+    assert.equal(isolatedEnv.CLOUDFLARE_ACCOUNT_ID, 'e41db829dabe9993f03674afdfd56510');
+    assert.equal(isolatedEnv.WRANGLER_SEND_METRICS, 'false');
+
+    // Default call (using process.env) fails closed under GitHub Actions without the write token.
+    assert.throws(
+      () => buildWranglerWebDeployEnv(),
+      /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u,
+    );
+
+    const deployedEnv = buildWranglerWebDeployEnv({
+      LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-secret',
+      LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN: 'web-write-secret',
+      GITHUB_ACTIONS: 'true',
+    });
+    assert.equal(deployedEnv.CLOUDFLARE_API_TOKEN, 'web-write-secret');
+    assert.equal(deployedEnv.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN, undefined);
+    assert.equal(deployedEnv.CLOUDFLARE_ACCOUNT_ID, 'e41db829dabe9993f03674afdfd56510');
+    assert.equal(deployedEnv.WRANGLER_SEND_METRICS, 'false');
+
+    assert.throws(
+      () => buildWranglerWebDeployEnv({ GITHUB_ACTIONS: 'true', LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-only' }),
+      /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u,
+    );
+
+    const f = await fixture(); t.after(f.cleanup);
+    let deployCalls = 0;
+    await assert.rejects(() => deployHosting({
+      cwd: f.cwd, base: f.base,
+      env: { GITHUB_ACTIONS: 'true', LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN: 'read-only-only' },
+      assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
+      observeSource: async () => f.observation,
+      readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
+      observeProvider: () => provider(OLD_VERSION_UUID),
+      runDeploy: () => { deployCalls += 1; },
+    }), /LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN/u);
+    assert.equal(deployCalls, 0);
+  } finally {
+    if (prevGha === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = prevGha;
+    if (prevDeploy === undefined) delete process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN;
+    else process.env.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN = prevDeploy;
+  }
+});
+
+test('deployHosting uploads, drift-checks, promotes via Cloudflare Wrangler versions, and returns uniform outcome plus rollback and verify commands', async t => {
   const f = await fixture(); t.after(f.cleanup);
   let deployed = false;
   let operationId;
   let sourceReads = 0;
+  const calls = [];
   const result = await deployHosting({
     cwd: f.cwd, base: f.base, env: {}, objective: 'candidate release',
     assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
@@ -625,19 +692,39 @@ test('deployHosting publishes and returns uniform outcome plus rollback and veri
         : { ...f.observation, revision: f.source.revision, tree: f.source.tree, fingerprint: hash(JSON.stringify(f.manifest)), manifest: f.manifest, evidenceRef: 'fixture://live' };
     },
     readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, envFingerprint: f.envFingerprint, hotfixes: [] }),
-    observeProvider: () => deployed ? provider('new123', `[luyentap:${operationId}] candidate release`) : provider('old123'),
-    runDeploy: async args => { deployed = true; operationId = args[args.indexOf('--message') + 1].match(/\[luyentap:([0-9a-f-]+)\]/u)[1]; assert(args.includes('firebase')); },
+    observeProvider: () => deployed ? provider(NEW_VERSION_UUID, `[luyentap:${operationId}] candidate release`) : provider(OLD_VERSION_UUID),
+    runDeploy: async (args, deployEnv) => {
+      calls.push({ args, deployEnv });
+      assert(args.includes('cloudflare-wrangler'));
+      assert(args.includes('cloudflare/wrangler.web.jsonc'));
+      if (args.includes('upload')) {
+        operationId = args[args.indexOf('--message') + 1].match(/\[luyentap:([0-9a-f-]+)\]/u)[1];
+        return { stdout: `Worker Version ID: ${NEW_VERSION_UUID}\n`, stderr: '' };
+      }
+      if (args.includes('deploy')) {
+        assert(args.includes(`${NEW_VERSION_UUID}@100%`));
+        assert(args.includes('--yes'));
+        deployed = true;
+        return { stdout: 'Deployed', stderr: '' };
+      }
+      throw new Error(`Unexpected wrangler invocation: ${args.join(' ')}`);
+    },
     poll: { timeoutMs: 10, initialDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
   });
+  assert.equal(calls.length, 2);
   assert.equal(result.id, operationId);
   assert.equal(result.operationId, operationId);
   assert.equal(result.status, 'verified');
   assert.equal(sourceReads, 2);
-  assert.equal(result.siteUrl, 'https://kahut1.web.app');
+  assert.equal(result.siteUrl, 'https://hocthem.net');
   assert.equal(result.revision, f.source.revision);
-  assert.equal(result.priorVersion, 'projects/temp-a1437/sites/kahut1/versions/old123');
-  assert.equal(result.liveVersion, 'projects/temp-a1437/sites/kahut1/versions/new123');
-  assert.match(result.rollbackCommand, /firebase hosting:clone temp-a1437:kahut1@old123 temp-a1437:kahut1:live --project temp-a1437/u);
+  assert.equal(result.priorVersion, OLD_VERSION_UUID);
+  assert.equal(result.uploadedVersionId, NEW_VERSION_UUID);
+  assert.equal(result.liveVersion, NEW_VERSION_UUID);
+  assert.equal(
+    result.rollbackCommand,
+    `node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy ${OLD_VERSION_UUID}@100% --config cloudflare/wrangler.web.jsonc --message rollback:${OLD_VERSION_UUID} --yes`,
+  );
   assert.match(result.verifyCommand, /npm run release:verify-existing -- --operation-id/u);
 });
 
@@ -684,30 +771,30 @@ test('deployHosting rejects duplicate publication, tampered artifacts, caller de
     observed: { ...f.observation, revision: f.source.revision, tree: f.source.tree, manifest: f.manifest },
     productionEnvFingerprint: f.envFingerprint,
   };
-  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.source.revision, env: {}, assessment: duplicateAssessment, observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; } }), /already published/u);
-  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.base, env: {}, assessment: { schemaVersion: 1, mode: 'release', target: 'all', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint }, observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; } }), /exact-source assessment/u);
-  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.base, env: {}, assessment: { schemaVersion: 1, mode: 'acceptance', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint }, observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; } }), /exact-source assessment/u);
+  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.source.revision, env: {}, assessment: duplicateAssessment, observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; } }), /already published/u);
+  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.base, env: {}, assessment: { schemaVersion: 1, mode: 'release', target: 'all', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint }, observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; } }), /exact-source assessment/u);
+  await assert.rejects(() => deployHosting({ cwd: f.cwd, base: f.base, env: {}, assessment: { schemaVersion: 1, mode: 'acceptance', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint }, observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; } }), /exact-source assessment/u);
 
   const tampered = await fixture(); t.after(tampered.cleanup);
   await writeFile(path.join(tampered.cwd, 'dist/index.html'), 'tampered');
   await assert.rejects(() => deployHosting({
     cwd: tampered.cwd, base: tampered.base, env: {},
     assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: tampered.source, observed: tampered.observation, productionEnvFingerprint: tampered.envFingerprint },
-    observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; },
+    observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; },
   }), /hash differs|artifact/u);
 
   const staleHotfixes = await fixture(); t.after(staleHotfixes.cleanup);
   await assert.rejects(() => deployHosting({
     cwd: staleHotfixes.cwd, base: staleHotfixes.base, env: {},
     assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: staleHotfixes.source, observed: staleHotfixes.observation, productionEnvFingerprint: staleHotfixes.envFingerprint, hotfixes: [{ revision: 'd'.repeat(40) }] },
-    observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; },
+    observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; },
   }), /hotfix metadata differs/u);
 
   const callerDeps = await fixture(); t.after(callerDeps.cleanup);
   await assert.rejects(() => deployHosting({
     cwd: callerDeps.cwd, base: callerDeps.base, env: {},
     assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: callerDeps.source, observed: callerDeps.observation, productionEnvFingerprint: callerDeps.envFingerprint, hostingDependencies: { scope: 'hosting-dependencies' } },
-    observeProvider: () => provider('old123'), runDeploy: () => { deploys += 1; },
+    observeProvider: () => provider(OLD_VERSION_UUID), runDeploy: () => { deploys += 1; },
   }), /caller-supplied Hosting dependency/u);
 
   const drift = await fixture(); t.after(drift.cleanup);
@@ -721,7 +808,7 @@ test('deployHosting rejects duplicate publication, tampered artifacts, caller de
         assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: drift.source, observed: drift.observation, productionEnvFingerprint: drift.envFingerprint },
         observeSource: async () => { throw new Error('observeSource must only run after deployment'); },
         readLiveManifest: async () => ({ revision: drift.observation.revision, tree: drift.observation.tree, fingerprint: 'changed-live', hotfixes: [] }),
-        observeProvider: () => provider('old123'),
+        observeProvider: () => provider(OLD_VERSION_UUID),
         runDeploy: () => { deploys += 1; },
       }),
       error => {
@@ -747,7 +834,7 @@ test('deployHosting rejects an unexpected approved provider identity before publ
       cwd: f.cwd, base: f.base, env: {},
       assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
       expectedPriorProviderIdentity: 'unexpected@identity',
-      observeProvider: () => provider('old123'),
+      observeProvider: () => provider(OLD_VERSION_UUID),
       readLiveManifest: async () => { throw new Error('manifest readback must not run'); },
       runDeploy: () => { deploys += 1; },
     }), /production changed while preparing publication/u);
@@ -760,7 +847,7 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
   const f = await fixture(); t.after(f.cleanup);
   const receiptPath = path.join(os.tmpdir(), `luyentap-receipt-${crypto.randomUUID()}.json`);
   t.after(() => rm(receiptPath, { force: true }));
-  const observedProviderIdentity = 'projects/temp-a1437/sites/kahut1/versions/old123@old123-time';
+  const observedProviderIdentity = `${OLD_VERSION_UUID}@${OLD_VERSION_UUID}-time`;
   const receipt = {
     schemaVersion: 1, mode: 'release', target: 'hosting',
     decision: 'PASS', source: f.source, observed: f.observation, observedProviderIdentity,
@@ -773,7 +860,7 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
   const reused = await resolveBuiltDeploymentAssessment({ cwd: f.cwd, loaded, assessmentFile: receiptPath,
     observedFingerprint: f.observation.fingerprint, observedProviderIdentity,
     observeSource: async () => { throw new Error('observeHosting should be skipped for a clean Hosting receipt'); },
-    observeProvider: () => provider('old123'), readLiveManifest });
+    observeProvider: () => provider(OLD_VERSION_UUID), readLiveManifest });
   assert.equal(reused.reused, true);
   assert.equal(reused.assessment.decision, 'PASS');
 
@@ -786,7 +873,7 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
       cwd: f.cwd, loaded, assessmentFile: unboundPath,
       observedFingerprint: f.observation.fingerprint, observedProviderIdentity,
       observeSource: async () => { unboundObserve += 1; return f.observation; },
-      observeProvider: () => provider('old123'), readLiveManifest,
+      observeProvider: () => provider(OLD_VERSION_UUID), readLiveManifest,
       assessRelease: async () => ({ schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS',
         source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint, findings: [] }),
     });
@@ -797,11 +884,11 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
   await assert.rejects(() => resolveBuiltDeploymentAssessment({ cwd: f.cwd, loaded, assessmentFile: receiptPath,
     observedFingerprint: f.observation.fingerprint, observedProviderIdentity,
     observeSource: async () => { throw new Error('observeHosting should be skipped on drift'); },
-    observeProvider: () => provider('new123'), readLiveManifest }), /production Hosting changed since the approved observation/u);
+    observeProvider: () => provider(NEW_VERSION_UUID), readLiveManifest }), /production Hosting changed since the approved observation/u);
   await assert.rejects(() => resolveBuiltDeploymentAssessment({ cwd: f.cwd, loaded, assessmentFile: receiptPath,
     observedFingerprint: f.observation.fingerprint, observedProviderIdentity,
     observeSource: async () => { throw new Error('observeHosting should be skipped on drift'); },
-    observeProvider: () => provider('old123'), readLiveManifest: async () => ({ ...await readLiveManifest(), fingerprint: 'd'.repeat(64) }) }), /production Hosting changed since the approved observation/u);
+    observeProvider: () => provider(OLD_VERSION_UUID), readLiveManifest: async () => ({ ...await readLiveManifest(), fingerprint: 'd'.repeat(64) }) }), /production Hosting changed since the approved observation/u);
 
   const migrationRoot = await fixture(); t.after(migrationRoot.cleanup);
   await mkdir(path.join(migrationRoot.cwd, 'scripts/migrations'), { recursive: true });
@@ -821,7 +908,7 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
     cwd: migrationRoot.cwd, loaded: { envFingerprint: migrationRoot.envFingerprint, envFile: 'unused' },
     assessmentFile: migrationReceiptPath, observedFingerprint: migrationRoot.observation.fingerprint, observedProviderIdentity,
     observeSource: async () => { fallbackCalls += 1; return migrationRoot.observation; },
-    observeProvider: () => provider('old123'),
+    observeProvider: () => provider(OLD_VERSION_UUID),
     readLiveManifest: async () => ({ revision: migrationRoot.observation.revision, tree: migrationRoot.observation.tree,
       fingerprint: migrationRoot.observation.fingerprint, envFingerprint: migrationRoot.envFingerprint, hotfixes: [] }),
     assessRelease: async () => ({ schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'REVIEW_REQUIRED', source: migrationSource, observed: migrationRoot.observation,
@@ -832,19 +919,19 @@ test('resolveBuiltDeploymentAssessment reuses a clean Hosting receipt and fails 
   assert.equal(fallbackResult.assessment.decision, 'REVIEW_REQUIRED');
 });
 
-test('deployHosting separates CLI spawn failures, deploy failures, and post-deploy readback failures', async t => {
+test('deployHosting separates spawn failures, upload failures, pre-promotion drift, deploy failures, and post-deploy readback failures', async t => {
   const f = await fixture(); t.after(f.cleanup);
   const spawnErrors = [];
   const original = console.error;
   console.error = value => spawnErrors.push(String(value));
   try {
-    const enoent = Object.assign(new Error('spawn firebase ENOENT'), { code: 'ENOENT' });
+    const enoent = Object.assign(new Error('spawn wrangler ENOENT'), { code: 'ENOENT' });
     await assert.rejects(() => deployHosting({
       cwd: f.cwd, base: f.base, env: {},
       assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
       observeSource: async () => f.observation,
       readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
-      observeProvider: () => provider('old123'),
+      observeProvider: () => provider(OLD_VERSION_UUID),
       runDeploy: () => { throw enoent; },
     }), error => {
       assert.equal(error.code, 'ENOENT');
@@ -855,6 +942,42 @@ test('deployHosting separates CLI spawn failures, deploy failures, and post-depl
     });
     assert.equal(spawnErrors.length, 0);
 
+    // Upload failure does not claim a live rollback because traffic has not changed.
+    await assert.rejects(() => deployHosting({
+      cwd: f.cwd, base: f.base, env: {},
+      assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
+      observeSource: async () => f.observation,
+      readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
+      observeProvider: () => provider(OLD_VERSION_UUID),
+      runDeploy: () => { throw new Error('upload exited with 1'); },
+    }), error => {
+      assert.equal(error.phase, 'upload');
+      assert.equal(error.rollbackCommand, undefined);
+      return true;
+    });
+
+    // Drift between versions upload and versions deploy aborts promotion without rollback spam.
+    let providerChecks = 0;
+    let promoted = false;
+    await assert.rejects(() => deployHosting({
+      cwd: f.cwd, base: f.base, env: {},
+      assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
+      observeSource: async () => f.observation,
+      readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
+      observeProvider: () => (++providerChecks <= 2 ? provider(OLD_VERSION_UUID) : provider(OTHER_VERSION_UUID)),
+      runDeploy: args => {
+        if (args.includes('upload')) return { stdout: `Worker Version ID: ${NEW_VERSION_UUID}\n`, stderr: '' };
+        promoted = true;
+        return { stdout: '', stderr: '' };
+      },
+    }), error => {
+      assert.equal(error.phase, 'pre-deploy-drift');
+      assert.equal(error.uploadedVersionId, NEW_VERSION_UUID);
+      assert.equal(error.rollbackCommand, undefined);
+      return true;
+    });
+    assert.equal(promoted, false);
+
     const deployErrors = [];
     console.error = value => deployErrors.push(String(value));
     await assert.rejects(() => deployHosting({
@@ -862,16 +985,20 @@ test('deployHosting separates CLI spawn failures, deploy failures, and post-depl
       assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
       observeSource: async () => f.observation,
       readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
-      observeProvider: () => provider('old123'),
-      runDeploy: () => { throw new Error('deploy exited with 1'); },
+      observeProvider: () => provider(OLD_VERSION_UUID),
+      runDeploy: args => {
+        if (args.includes('upload')) return { stdout: `Worker Version ID: ${NEW_VERSION_UUID}\n`, stderr: '' };
+        throw new Error('deploy exited with 1');
+      },
     }), error => {
       assert.equal(error.phase, 'deploy');
-      assert.match(error.rollbackCommand, /firebase hosting:clone/u);
+      assert.equal(error.uploadedVersionId, NEW_VERSION_UUID);
+      assert.match(error.rollbackCommand, /cloudflare-wrangler versions deploy/u);
       assert.match(error.verifyCommand, /release:verify-existing/u);
       return true;
     });
     assert(deployErrors.some(value => /verify live state before retrying/u.test(value)));
-    assert(deployErrors.some(value => /Rollback command: firebase hosting:clone/u.test(value)));
+    assert(deployErrors.some(value => /Rollback command: node scripts\/tooling-where\.mjs --exec cloudflare-wrangler versions deploy/u.test(value)));
 
     const readbackErrors = [];
     console.error = value => readbackErrors.push(String(value));
@@ -880,18 +1007,18 @@ test('deployHosting separates CLI spawn failures, deploy failures, and post-depl
       assessment: { schemaVersion: 1, mode: 'release', target: 'hosting', decision: 'PASS', source: f.source, observed: f.observation, productionEnvFingerprint: f.envFingerprint },
       observeSource: async () => f.observation,
       readLiveManifest: async () => ({ revision: f.observation.revision, tree: f.observation.tree, fingerprint: f.observation.fingerprint, hotfixes: [] }),
-      observeProvider: () => provider('old123'),
-      runDeploy: () => {},
+      observeProvider: () => provider(OLD_VERSION_UUID),
+      runDeploy: args => (args.includes('upload') ? { stdout: `Worker Version ID: ${NEW_VERSION_UUID}\n`, stderr: '' } : { stdout: '', stderr: '' }),
       poll: { timeoutMs: 0, initialDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
     }), error => {
       assert.equal(error.phase, 'readback');
       assert.match(error.message, /verification|timed out/u);
-      assert.match(error.rollbackCommand, /firebase hosting:clone/u);
+      assert.match(error.rollbackCommand, /cloudflare-wrangler versions deploy/u);
       assert.match(error.verifyCommand, /release:verify-existing/u);
       return true;
     });
     assert(readbackErrors.some(value => /live readback did not confirm/u.test(value)));
-    assert(readbackErrors.some(value => /Rollback command: firebase hosting:clone/u.test(value)));
+    assert(readbackErrors.some(value => /Rollback command: node scripts\/tooling-where\.mjs --exec cloudflare-wrangler versions deploy/u.test(value)));
     assert(readbackErrors.some(value => /Verify command: npm run release:verify-existing/u.test(value)));
   } finally { console.error = original; }
 });
@@ -902,7 +1029,7 @@ test('verifyExistingHosting polls and validates operation, manifest, revision, a
   const sleeps = [];
   const result = await verifyExistingHosting({
     operationId, expectedManifestSha256: 'a'.repeat(64), expectedRevision: 'b'.repeat(40), expectedTree: 'c'.repeat(40),
-    observeProvider: () => provider('live123', `[luyentap:${operationId}] candidate`),
+    observeProvider: () => provider(NEW_VERSION_UUID, `[luyentap:${operationId}] candidate`),
     observeSource: async () => {
       sourceAttempts += 1;
       return {
@@ -918,7 +1045,7 @@ test('verifyExistingHosting polls and validates operation, manifest, revision, a
   assert.equal(result.id, operationId);
   assert.equal(result.operationId, operationId);
   assert.equal(result.status, 'verified');
-  assert.equal(result.siteUrl, 'https://kahut1.web.app');
+  assert.equal(result.siteUrl, 'https://hocthem.net');
   assert.equal(result.verifiedFiles, 1);
   assert.deepEqual(sleeps, [50]);
 });
@@ -930,7 +1057,7 @@ test('verifyExistingHosting verifies an earlier operation when main advances wit
   const earlierManifest = 'f'.repeat(64);
   const byOpOnly = await verifyExistingHosting({
     operationId: earlierOp,
-    observeProvider: () => provider('live-a', `[luyentap:${earlierOp}] release A`),
+    observeProvider: () => provider(NEW_VERSION_UUID, `[luyentap:${earlierOp}] release A`),
     observeSource: async () => ({
       revision: earlierRevision,
       tree: earlierTree,
@@ -947,7 +1074,7 @@ test('verifyExistingHosting verifies an earlier operation when main advances wit
     operationId: earlierOp,
     expectedManifestSha256: earlierManifest,
     expectedRevision: earlierRevision,
-    observeProvider: () => provider('live-a', `[luyentap:${earlierOp}] release A`),
+    observeProvider: () => provider(NEW_VERSION_UUID, `[luyentap:${earlierOp}] release A`),
     observeSource: async () => ({
       revision: earlierRevision,
       tree: earlierTree,
@@ -962,7 +1089,7 @@ test('verifyExistingHosting verifies an earlier operation when main advances wit
   await assert.rejects(() => verifyExistingHosting({
     operationId: earlierOp,
     expectedRevision: '1'.repeat(40),
-    observeProvider: () => provider('live-a', `[luyentap:${earlierOp}] release A`),
+    observeProvider: () => provider(NEW_VERSION_UUID, `[luyentap:${earlierOp}] release A`),
     observeSource: async () => ({
       revision: earlierRevision,
       tree: earlierTree,
@@ -981,13 +1108,13 @@ test('verifyExistingHosting rejects mismatch, mid-read change, invalid inputs, a
   let providerRead = 0;
   await assert.rejects(() => verifyExistingHosting({
     operationId,
-    observeProvider: () => provider(++providerRead === 1 ? 'v1' : 'v2', `[luyentap:${operationId}] x`),
+    observeProvider: () => provider(++providerRead === 1 ? OLD_VERSION_UUID : NEW_VERSION_UUID, `[luyentap:${operationId}] x`),
     observeSource: async () => ({ fingerprint: 'a'.repeat(64), revision: 'b'.repeat(40), tree: 'c'.repeat(40), manifest: { files: [{}] } }),
     poll: { timeoutMs: 0, initialDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
   }), /provider release changed/u);
   await assert.rejects(() => verifyExistingHosting({
     expectedManifestSha256: 'a'.repeat(64),
-    observeProvider: () => provider('live123', `[luyentap:${operationId}] x`),
+    observeProvider: () => provider(NEW_VERSION_UUID, `[luyentap:${operationId}] x`),
     observeSource: async () => ({ fingerprint: 'b'.repeat(64), revision: 'c'.repeat(40), tree: 'd'.repeat(40) }),
     poll: { timeoutMs: 0, initialDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
   }), /timed out/u);
@@ -1005,8 +1132,8 @@ test('verifyExistingHosting rejects mismatch, mid-read change, invalid inputs, a
 test('operation outcome writes configured structured JSON', async t => {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'outcome-test-')); t.after(() => rm(cwd, { recursive: true, force: true }));
   const file = path.join(cwd, 'outcome.json');
-  await writeOperationOutcome({ file, outcome: { id: 'op', operationId: 'op', status: 'verified', siteUrl: 'https://kahut1.web.app' }, cwd });
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { id: 'op', operationId: 'op', status: 'verified', siteUrl: 'https://kahut1.web.app' });
+  await writeOperationOutcome({ file, outcome: { id: 'op', operationId: 'op', status: 'verified', siteUrl: 'https://hocthem.net' }, cwd });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { id: 'op', operationId: 'op', status: 'verified', siteUrl: 'https://hocthem.net' });
 });
 
 test('missing production environment is rejected before build and duplicate --build-only flag is accepted', async () => {

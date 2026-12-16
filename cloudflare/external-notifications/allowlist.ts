@@ -17,7 +17,7 @@ export const PRODUCTION_FIREBASE_PROJECT_ID = 'temp-a1437';
 
 export const PRODUCTION_RTDB_ORIGIN = 'https://temp-a1437-default-rtdb.firebaseio.com';
 
-export const PRODUCTION_APP_ORIGIN = 'https://kahut1.web.app';
+export const PRODUCTION_APP_ORIGIN = 'https://hocthem.net';
 
 const PRODUCTION_ZALO_CHAT_ID_PATTERN = /^[A-Za-z0-9._:-]{3,128}$/u;
 
