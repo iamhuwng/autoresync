@@ -150,7 +150,7 @@ describe('bookValidation.service', () => {
     const result = validateMaterialBookNodes(
       metadata(),
       [
-        node({ nodeId: materialCatalogIds.nodeId('bad-type'), type: 'unit' as any, order: 1 }),
+        node({ nodeId: materialCatalogIds.nodeId('bad-type'), type: 'invalid-type' as any, order: 1 }),
         node({ nodeId: materialCatalogIds.nodeId('self'), parentNodeId: materialCatalogIds.nodeId('self'), order: 2 }),
         node({ nodeId: materialCatalogIds.nodeId('a'), parentNodeId: materialCatalogIds.nodeId('b'), order: 1 }),
         node({ nodeId: materialCatalogIds.nodeId('b'), parentNodeId: materialCatalogIds.nodeId('a'), order: 1 }),

@@ -20,6 +20,9 @@ const mockEqualTo = vi.fn((value: any) => ({ equalTo: value }));
 const mockGetAuth = vi.fn(() => ({ currentUser: { uid: 'teacher-test-456' } as { uid: string } | null }));
 
 vi.mock('firebase/database', () => ({
+    getDatabase: () => ({}),
+    connectDatabaseEmulator: vi.fn(),
+    onValue: vi.fn(),
     ref: (db: any, path?: string) => mockRef(db, path),
     set: (refArg: any, value: any) => mockSet(refArg, value),
     get: (refArg: any) => mockGet(refArg),
@@ -33,10 +36,18 @@ vi.mock('firebase/database', () => ({
 
 vi.mock('firebase/auth', () => ({
     getAuth: () => mockGetAuth(),
+    GoogleAuthProvider: vi.fn(),
+    connectAuthEmulator: vi.fn(),
 }));
 
 vi.mock('./firebase', () => ({
     database: {},
+}));
+
+vi.mock('./firebaseCore', () => ({
+    database: {},
+    auth: { currentUser: { uid: 'teacher-test-456' } },
+    googleProvider: {},
 }));
 
 describe('Release Student Integration Tests', () => {

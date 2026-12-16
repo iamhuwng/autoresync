@@ -24,6 +24,9 @@ export default defineConfig({
       'test/thcs-gemma-worker.test.ts',
       'test/ai-gateway-*.test.ts',
       'test/ai-quota-ledger*.test.ts',
+      'test/external-notifications*.test.ts',
+      'test/student-agenda-*.test.ts',
+      'test/teacher-schedule.test.ts',
     ],
     deps: {
       optimizer: {
