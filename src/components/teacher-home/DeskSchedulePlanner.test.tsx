@@ -448,5 +448,29 @@ describe('DeskSchedulePlanner', () => {
             />,
         );
         expect(document.activeElement?.getAttribute('data-day-key')).toBe('2027-02-28');
+
+        // Activating Today from another month restores keyboard focus onto todayKey once the grid switches back
+        fireEvent.click(screen.getByLabelText('Jump to today'));
+        expect(onSelectDay).toHaveBeenCalledWith('2026-12-31');
+
+        rerender(
+            <DeskSchedulePlanner
+                monthAnchor="2026-12-01"
+                todayKey="2026-12-31"
+                selectedDay="2026-12-31"
+                agenda={emptyAgenda}
+                occurrencesByDay={new Map()}
+                deadlinesByDay={new Map()}
+                scheduleStatus="ready"
+                hasSchedulePayload
+                onShiftMonth={onShiftMonth}
+                onSelectDay={onSelectDay}
+                onRunAction={vi.fn()}
+                onAddEvent={vi.fn()}
+                onOpenFullSchedule={vi.fn()}
+                onRetrySchedule={vi.fn()}
+            />,
+        );
+        expect(document.activeElement?.getAttribute('data-day-key')).toBe('2026-12-31');
     });
 });

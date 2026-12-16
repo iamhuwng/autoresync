@@ -212,7 +212,18 @@ export function DeskCalendarCard({
                             type="button"
                             className="tactile-link-btn"
                             aria-label="Jump to today"
-                            onClick={() => onSelectDay(todayKey)}
+                            onClick={() => {
+                                setFocusedDay(todayKey);
+                                const todayBtn = gridRef.current?.querySelector<HTMLButtonElement>(
+                                    `button.desk-cal-day[data-day-key="${todayKey}"]`,
+                                );
+                                if (todayBtn) {
+                                    todayBtn.focus();
+                                } else {
+                                    pendingFocusDayRef.current = todayKey;
+                                }
+                                onSelectDay(todayKey);
+                            }}
                         >
                             Today
                         </button>
