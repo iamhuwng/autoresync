@@ -30,8 +30,14 @@ export default defineConfig(({ mode, command, isPreview }) => {
     Object.entries(bookEnv).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
   );
   const enableBundleVisualizer = process.env.VITE_BUNDLE_ANALYZE === 'true';
+  const previewPolicyEnv = {
+    ...loadEnv(mode, sharedEnvRoot, 'VITE_'),
+    ...loadEnv(mode, mode === 'acceptance' ? acceptanceEnvDir : repoRoot, 'VITE_'),
+    ...process.env,
+    ...bookEnv,
+  };
   const bookSourcePreviewCsp = command === 'build' || isPreview
-    ? createBookSourcePreviewCsp({ ...process.env, ...bookEnv })
+    ? createBookSourcePreviewCsp(previewPolicyEnv)
     : undefined;
 
   return {
@@ -93,6 +99,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     }
   },
   build: {
+    sourcemap: process.env.LUYENTAP_BUILD_SOURCEMAPS === 'hidden' ? 'hidden' : false,
     rollupOptions: {
       output: {
         manualChunks: {

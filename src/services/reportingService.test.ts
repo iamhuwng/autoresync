@@ -47,6 +47,12 @@ import {
   reportingService,
   type ErrorRecord,
 } from './reportingService';
+import {
+  __resetSentryClientForTests,
+  getSentryTelemetryMode,
+  initSentry,
+  type SentrySdkLike,
+} from './sentryClient';
 
 function resetReportingServiceState() {
   const service = ReportingService.getInstance() as unknown as {
@@ -63,6 +69,8 @@ function resetReportingServiceState() {
     roleUnsubscribe: (() => void) | null;
     modeUnsubscribe: (() => void) | null;
     beforeUnloadHandler: (() => void) | null;
+    windowErrorHandler: ((event: ErrorEvent) => void) | null;
+    unhandledRejectionHandler: ((event: PromiseRejectionEvent) => void) | null;
     eventQueue: unknown[];
     _flushIntervalId: ReturnType<typeof setInterval> | null;
     currentMode: 'full' | 'errors-only' | 'off';
@@ -98,6 +106,14 @@ function resetReportingServiceState() {
     window.removeEventListener('beforeunload', service.beforeUnloadHandler);
   }
   service.beforeUnloadHandler = null;
+  if (service.windowErrorHandler) {
+    window.removeEventListener('error', service.windowErrorHandler);
+  }
+  service.windowErrorHandler = null;
+  if (service.unhandledRejectionHandler) {
+    window.removeEventListener('unhandledrejection', service.unhandledRejectionHandler);
+  }
+  service.unhandledRejectionHandler = null;
   service.eventQueue = [];
   service._flushIntervalId = null;
   service.currentMode = 'errors-only';
@@ -131,6 +147,7 @@ describe('ReportingService', () => {
     let pushCounter = 0;
 
     resetReportingServiceState();
+    __resetSentryClientForTests();
     vi.clearAllMocks();
     localStorage.clear();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -149,6 +166,7 @@ describe('ReportingService', () => {
 
   afterEach(() => {
     resetReportingServiceState();
+    __resetSentryClientForTests();
     localStorage.clear();
     vi.restoreAllMocks();
   });
@@ -166,6 +184,181 @@ describe('ReportingService', () => {
     reportingService.initCore();
 
     expect(localStorage.getItem(LEGACY_DIAGNOSTIC_STORAGE_KEY)).toBeNull();
+  });
+
+  it('attaches fallback global error handlers ONLY when Sentry is disabled and omits them when Sentry is enabled (H1)', async () => {
+    const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
+    const service = ReportingService.getInstance() as unknown as {
+      eventQueue: Array<{ type: string; data: ErrorRecord }>;
+    };
+
+    // Case 1: Sentry disabled -> fallback handlers ARE attached so Production never goes blind
+    reportingService.initCore();
+    const disabledEvents = addEventListenerSpy.mock.calls.map(([eventName]) => eventName);
+    expect(disabledEvents).toContain('beforeunload');
+    expect(disabledEvents).toContain('error');
+    expect(disabledEvents).toContain('unhandledrejection');
+
+    const fallbackEvent = new ErrorEvent('error', { message: 'fallback boom', cancelable: true });
+    fallbackEvent.preventDefault();
+    window.dispatchEvent(fallbackEvent);
+    expect(service.eventQueue).toHaveLength(1);
+    expect(service.eventQueue[0]?.data.message).toBe('fallback boom');
+
+    // Case 2: Sentry enabled -> ZERO duplicate error/unhandledrejection handlers attached
+    resetReportingServiceState();
+    addEventListenerSpy.mockClear();
+
+    await initSentry({
+      env: {
+        MODE: 'spare',
+        DEV: true,
+        VITE_SENTRY_DSN: 'https://abc@o450000.ingest.de.sentry.io/42',
+      },
+      loadSdk: async () => ({
+        init: () => ({}),
+        captureException: () => 'e-1',
+        captureMessage: () => 'm-1',
+        setUser: () => {},
+        setTag: () => {},
+      }),
+    });
+
+    addEventListenerSpy.mockClear();
+    reportingService.initCore();
+    const enabledEvents = addEventListenerSpy.mock.calls.map(([eventName]) => eventName);
+    expect(enabledEvents).toContain('beforeunload');
+    expect(enabledEvents).not.toContain('error');
+    expect(enabledEvents).not.toContain('unhandledrejection');
+    const sentryOwnedEvent = new ErrorEvent('error', { message: 'sentry owns this', cancelable: true });
+    sentryOwnedEvent.preventDefault();
+    window.dispatchEvent(sentryOwnedEvent);
+    expect(service.eventQueue).toHaveLength(0);
+  });
+
+  it('resets currentUserRole to unknown on a direct user-to-user auth switch before role snapshot arrives (L3)', async () => {
+    const syncedRoles: Array<string | number | boolean | null | undefined> = [];
+    await initSentry({
+      env: {
+        MODE: 'spare',
+        DEV: true,
+        VITE_SENTRY_DSN: 'https://abc@o450000.ingest.de.sentry.io/42',
+      },
+      loadSdk: async () => ({
+        init: () => ({}),
+        captureException: () => 'e-1',
+        captureMessage: () => 'm-1',
+        setUser: () => {},
+        setTag: (key, value) => {
+          if (key === 'user_role') syncedRoles.push(value);
+        },
+      }),
+    });
+
+    let authStateCallback: ((user: unknown) => void) | null = null;
+    const roleCallbacks: Record<string, (snap: { val: () => unknown }) => void> = {};
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authStateCallback = cb;
+      return () => {};
+    });
+    mockOnValue.mockImplementation((target: { path?: string }, onData?: (snap: { val: () => unknown }) => void) => {
+      if (target.path?.includes('/role') && onData) {
+        roleCallbacks[target.path] = onData;
+      }
+      return () => {};
+    });
+
+    await reportingService.initAuthenticated({ currentUser: null } as never, { app: 'mock-db' } as never);
+    authStateCallback?.({ uid: 'teacher-1' });
+    roleCallbacks['users/teacher-1/role']?.({ val: () => 'teacher' });
+    expect(syncedRoles[syncedRoles.length - 1]).toBe('teacher');
+
+    // Direct switch to student-2 without intermediate null sign-out
+    syncedRoles.length = 0;
+    authStateCallback?.({ uid: 'student-2' });
+    expect(syncedRoles[0]).toBe('unknown');
+
+    roleCallbacks['users/student-2/role']?.({ val: () => 'student' });
+    expect(syncedRoles[syncedRoles.length - 1]).toBe('student');
+  });
+
+  it('propagates /reports/config/mode changes and safe user scope to sentryClient', async () => {
+    const userUpdates: Array<{ id?: string } | null> = [];
+    const tags: Record<string, string | number | boolean | null | undefined> = {};
+    const fakeSdk: SentrySdkLike = {
+      init() {
+        return {};
+      },
+      captureException() {
+        return 'e-1';
+      },
+      captureMessage() {
+        return 'm-1';
+      },
+      setUser(user) {
+        userUpdates.push(user ? { ...user } : null);
+      },
+      setTag(key, value) {
+        tags[key] = value;
+      },
+    };
+
+    await initSentry({
+      env: {
+        MODE: 'spare',
+        DEV: true,
+        VITE_SENTRY_DSN: 'https://abc@o450000.ingest.de.sentry.io/42',
+      },
+      loadSdk: async () => fakeSdk,
+    });
+
+    let authStateCallback: ((user: unknown) => void) | null = null;
+    let modeCallback: ((snap: { val: () => unknown }) => void) | null = null;
+    let roleCallback: ((snap: { val: () => unknown }) => void) | null = null;
+
+    mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authStateCallback = cb;
+      return () => {};
+    });
+    mockOnValue.mockImplementation(
+      (target: { path?: string }, onData?: (snap: { val: () => unknown }) => void) => {
+        if (target.path?.includes('/role')) {
+          roleCallback = onData ?? null;
+          onData?.({ val: () => 'teacher' });
+        }
+        if (target.path === '/reports/config/mode') {
+          modeCallback = onData ?? null;
+          onData?.({ val: () => 'full' });
+        }
+        return () => {};
+      },
+    );
+
+    const fakeAuth = { currentUser: null as { uid: string; displayName?: string } | null };
+    const fakeDb = { app: 'mock-db' };
+    await reportingService.initAuthenticated(fakeAuth as never, fakeDb as never);
+
+    const signedIn = { uid: 'teacher-55', displayName: 'Le Van Cuong' };
+    fakeAuth.currentUser = signedIn;
+    authStateCallback?.(signedIn);
+
+    expect(getSentryTelemetryMode()).toBe('full');
+    expect(userUpdates.at(-1)).toEqual({ id: 'teacher-55' });
+    expect(tags.user_role).toBe('teacher');
+
+    // Kill switch propagates immediately
+    modeCallback?.({ val: () => 'off' });
+    expect(getSentryTelemetryMode()).toBe('off');
+
+    // Guest role clears Sentry user scope
+    roleCallback?.({ val: () => 'guest' });
+    expect(userUpdates.at(-1)).toBeNull();
+
+    // Sign-out resets Sentry mode to errors-only and clears user scope
+    fakeAuth.currentUser = null;
+    authStateCallback?.(null);
+    expect(getSentryTelemetryMode()).toBe('errors-only');
+    expect(userUpdates.at(-1)).toBeNull();
   });
 
   it('stops trackAction and trackPageView from queuing or writing /reports/events/*', async () => {

@@ -1,5 +1,8 @@
 ﻿import assert from 'node:assert/strict';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { requiredProductionModes } from '../deploy-live.mjs';
 import {
@@ -11,7 +14,8 @@ import {
   spareUploadWorker,
   spareAiGatewayWorker,
 } from '../spare-dev-config.mjs';
-import { allocateFreePort, parseSpareDevArgs, resolveSparePort, SPARE_AUTO_PORT_POOL } from '../spare-dev.mjs';
+import { allocateFreePort, finalizeSpareSourcemaps, parseSpareDevArgs, resolveSparePort, SPARE_AUTO_PORT_POOL } from '../spare-dev.mjs';
+import spareViteConfig from '../spare-vite.config.mjs';
 import { isLocalhostSpareOrigin } from '../release-spare-readback.mjs';
 
 const spareBrowserConfig = {
@@ -230,5 +234,140 @@ test('spare readback accepts arbitrary valid localhost origins only', () => {
   for (const origin of ['http://localhost:1', 'http://localhost:5173', 'http://localhost:65535']) assert.equal(isLocalhostSpareOrigin(origin), true);
   for (const origin of ['http://127.0.0.1:5173', 'https://localhost:5173', 'http://localhost:5173/', 'http://localhost:5173/path', 'http://localhost:5173?x=1', 'http://localhost:0', 'http://localhost:05173', 'http://localhost:65536']) {
     assert.equal(isLocalhostSpareOrigin(origin), false);
+  }
+});
+
+test('spare development passes through validated VITE_SENTRY_DSN and VITE_RELEASE_SHA only when provided', () => {
+  const defaultEnv = spareDevelopmentEnv(spareBrowserConfig, { PATH: 'native' });
+  assert.equal('VITE_SENTRY_DSN' in defaultEnv, false);
+  assert.equal('VITE_RELEASE_SHA' in defaultEnv, false);
+
+  const blankEnv = spareDevelopmentEnv(spareBrowserConfig, {
+    VITE_SENTRY_DSN: '   ',
+    VITE_RELEASE_SHA: '  ',
+  });
+  assert.equal('VITE_SENTRY_DSN' in blankEnv, false);
+  assert.equal('VITE_RELEASE_SHA' in blankEnv, false);
+
+  const configured = spareDevelopmentEnv(spareBrowserConfig, {
+    VITE_SENTRY_DSN: ' https://pubkey@o450123.ingest.us.sentry.io/450999 ',
+    VITE_RELEASE_SHA: ' a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 ',
+  });
+  assert.equal(configured.VITE_SENTRY_DSN, 'https://pubkey@o450123.ingest.us.sentry.io/450999');
+  assert.equal(configured.VITE_RELEASE_SHA, 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678');
+
+  for (const invalidDsn of [
+    'http://pubkey@o450123.ingest.us.sentry.io/450999',
+    'https://pubkey@*.ingest.sentry.io/450999',
+    'not-a-dsn',
+  ]) {
+    assert.throws(
+      () => spareDevelopmentEnv(spareBrowserConfig, { VITE_SENTRY_DSN: invalidDsn }),
+      /VITE_SENTRY_DSN must be a valid HTTPS URL/u,
+    );
+  }
+});
+
+test('finalizeSpareSourcemaps fails on zero .map files and otherwise copies and removes all .map files', async t => {
+  const emptyOutDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-spare-nomaps-'));
+  t.after(() => rm(emptyOutDir, { recursive: true, force: true }));
+  await mkdir(path.join(emptyOutDir, 'assets'), { recursive: true });
+  await writeFile(path.join(emptyOutDir, 'assets', 'index-abc.js'), 'console.log(1);');
+
+  await assert.rejects(
+    () => finalizeSpareSourcemaps({ outDir: emptyOutDir }),
+    /did not emit any hidden source maps/u,
+  );
+
+  const outDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-spare-maps-'));
+  const saveDir = await mkdtemp(path.join(os.tmpdir(), 'luyentap-spare-saved-'));
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+  t.after(() => rm(saveDir, { recursive: true, force: true }));
+  await mkdir(path.join(outDir, 'assets'), { recursive: true });
+  await writeFile(path.join(outDir, 'assets', 'index-abc.js'), 'console.log("spare");');
+  const mapBody = '{"version":3,"file":"index-abc.js","sources":["src/main.tsx"],"mappings":""}';
+  await writeFile(path.join(outDir, 'assets', 'index-abc.js.map'), mapBody);
+
+  const uploadedCommands = [];
+  const result = await finalizeSpareSourcemaps({
+    outDir,
+    saveSourcemapsDir: saveDir,
+    releaseSha: 'a'.repeat(40),
+    env: {
+      SENTRY_AUTH_TOKEN: 'sntrys_test',
+      SENTRY_ORG: 'luyentap',
+      SENTRY_PROJECT: 'luyentap-spare',
+    },
+    runCommand: (args) => {
+      uploadedCommands.push(args);
+    },
+  });
+  assert.equal(result.removedCount, 1);
+  assert.equal(result.injectedCount, 1);
+  assert.equal(result.uploaded, true);
+  assert.equal(result.savedDir, path.resolve(saveDir));
+  const savedMap = JSON.parse(await readFile(path.join(saveDir, 'assets', 'index-abc.js.map'), 'utf8'));
+  const spareJs = await readFile(path.join(outDir, 'assets', 'index-abc.js'), 'utf8');
+  assert.match(savedMap.debugId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+  assert.equal(spareJs.includes(`//# debugId=${savedMap.debugId}`), true);
+  assert.equal(spareJs.includes(`_sentryDebugIds[n]=${JSON.stringify(savedMap.debugId)}`), true);
+  assert.equal(uploadedCommands.length, 1);
+  assert.deepEqual(uploadedCommands[0], [
+    '--yes',
+    '@sentry/cli@2.43.0',
+    'sourcemaps',
+    'upload',
+    '--org',
+    'luyentap',
+    '--project',
+    'luyentap-spare',
+    '--release',
+    'a'.repeat(40),
+    path.resolve(saveDir),
+  ]);
+  await assert.rejects(() => access(path.join(outDir, 'assets', 'index-abc.js.map')), { code: 'ENOENT' });
+  await assert.doesNotReject(() => access(path.join(outDir, 'assets', 'index-abc.js')));
+});
+
+test('spare-vite.config.mjs applies preview CSP parity on build/preview and enables hidden sourcemaps only when opted in', () => {
+  const envKeys = [
+    'VITE_BOOK_SOURCE_CONTROL_WORKER_URL',
+    'VITE_BOOK_SOURCE_RECONCILIATION_WORKER_URL',
+    'VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN',
+    'VITE_SENTRY_DSN',
+    'VITE_STUDENT_AGENDA_WORKER_URL',
+    'VITE_R2_PUBLIC_ORIGIN',
+    'LUYENTAP_SPARE_SOURCEMAPS',
+  ];
+  const previous = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
+  try {
+    process.env.VITE_BOOK_SOURCE_CONTROL_WORKER_URL = spareUploadWorker;
+    process.env.VITE_BOOK_SOURCE_RECONCILIATION_WORKER_URL = spareUploadWorker;
+    process.env.VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN = spareBookSourceB2UploadOrigin;
+    process.env.VITE_SENTRY_DSN = 'https://key123@o450123.ingest.us.sentry.io/450999';
+    process.env.VITE_STUDENT_AGENDA_WORKER_URL = 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev';
+    process.env.VITE_R2_PUBLIC_ORIGIN = spareMediaOrigin;
+    delete process.env.LUYENTAP_SPARE_SOURCEMAPS;
+
+    const devConfig = spareViteConfig({ command: 'serve', isPreview: false, mode: 'spare' });
+    assert.deepEqual(devConfig.preview, {});
+    assert.equal(devConfig.build.sourcemap, false);
+
+    const previewConfig = spareViteConfig({ command: 'serve', isPreview: true, mode: 'spare' });
+    const previewCsp = previewConfig.preview.headers['Content-Security-Policy'];
+    assert.match(previewCsp, /https:\/\/o450123\.ingest\.us\.sentry\.io\b/u);
+    assert.doesNotMatch(previewCsp, /key123|450999/u);
+    assert.match(previewCsp, /https:\/\/luyentap-student-agenda-spare\.iamhuwng\.workers\.dev\b/u);
+    assert.equal(previewConfig.build.sourcemap, false);
+
+    process.env.LUYENTAP_SPARE_SOURCEMAPS = '1';
+    const buildConfig = spareViteConfig({ command: 'build', isPreview: false, mode: 'spare' });
+    assert.equal(buildConfig.build.sourcemap, 'hidden');
+    assert.equal(buildConfig.preview.headers['Content-Security-Policy'], previewCsp);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

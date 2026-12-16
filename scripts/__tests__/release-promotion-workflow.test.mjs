@@ -89,6 +89,32 @@ test('publish is a single serialized job with preflight observation, localhost r
   assert.match(publish, /retention-days: 14/u);
 });
 
+test('publish saves hidden sourcemaps outside dist, uploads after artifact validation when configured, and always cleans up', () => {
+  const publish = jobSection('publish', 'recover');
+  assert.match(publish, /Build the production artifact once[\s\S]*LUYENTAP_SAVE_SOURCEMAPS_DIR: \$\{\{ runner\.temp \}\}\/sourcemaps[\s\S]*run: npm run build:production/u);
+  const artifactStepIndex = publish.indexOf('- name: Test and validate the exact production artifact over localhost HTTP');
+  const uploadStepIndex = publish.indexOf('- name: Upload hidden source maps to Sentry when configured');
+  const publishStepIndex = publish.indexOf('- name: Publish the verified artifact');
+  assert.notEqual(artifactStepIndex, -1);
+  assert.notEqual(uploadStepIndex, -1);
+  assert.notEqual(publishStepIndex, -1);
+  assert.ok(artifactStepIndex < uploadStepIndex, 'Sentry sourcemap upload must run after localhost artifact verification');
+  assert.ok(uploadStepIndex < publishStepIndex, 'Sentry sourcemap upload must run before Hosting publication');
+
+  const uploadSection = publish.slice(uploadStepIndex, publishStepIndex);
+  assert.match(uploadSection, /continue-on-error: true/u);
+  assert.match(uploadSection, /SENTRY_AUTH_TOKEN: \$\{\{ secrets\.SENTRY_AUTH_TOKEN \}\}/u);
+  assert.match(uploadSection, /SENTRY_ORG: \$\{\{ vars\.SENTRY_ORG \}\}/u);
+  assert.match(uploadSection, /SENTRY_PROJECT: \$\{\{ vars\.SENTRY_PROJECT \}\}/u);
+  assert.match(uploadSection, /SOURCEMAPS_DIR: \$\{\{ runner\.temp \}\}\/sourcemaps/u);
+  assert.match(uploadSection, /RELEASE_SHA: \$\{\{ github\.sha \}\}/u);
+  assert.match(uploadSection, /trap 'rm -rf "\$SOURCEMAPS_DIR"' EXIT/u);
+  assert.match(uploadSection, /npx --yes @sentry\/cli@2\.43\.0 sourcemaps upload --org "\$SENTRY_ORG" --project "\$SENTRY_PROJECT" --release "\$RELEASE_SHA" "\$SOURCEMAPS_DIR"/u);
+  assert.match(uploadSection, /Skipping sourcemap upload because SENTRY_AUTH_TOKEN\/SENTRY_ORG\/SENTRY_PROJECT are not configured\./u);
+  assert.match(uploadSection, /Clean up temporary source maps[\s\S]*if: \$\{\{ always\(\) \}\}[\s\S]*rm -rf "\$\{\{ runner\.temp \}\}\/sourcemaps"/u);
+  assert.doesNotMatch(publish, /runner\.temp\}\/sourcemaps[\s\S]*upload-artifact/u);
+});
+
 test('recover validates optional bindings and verifies live Hosting without rebuilding or redeploying', () => {
   const recover = jobSection('recover');
   assert.match(recover, /github\.repository == 'iamhuwng\/autoresync' && github\.ref == 'refs\/heads\/main' && inputs\.operation == 'verify-existing'/u);

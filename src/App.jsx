@@ -4,6 +4,7 @@ import { ToastContainer, VanillaLoader } from './components/modern';
 import { initBreadcrumbs } from './hooks/useBreadcrumbs';
 import { reportingService } from './services/reportingService';
 import { ConfirmDialog } from './components/modals/ConfirmDialog.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import PublicRoutes from './routes/PublicRoutes.tsx';
 import { formatDocumentTitle } from './core/platform';
 
@@ -52,7 +53,9 @@ function App() {
 
   return (
     <BrowserRouter>
-      <RoutedAppContent />
+      <ErrorBoundary>
+        <RoutedAppContent />
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }
