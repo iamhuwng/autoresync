@@ -187,7 +187,7 @@ export function selectRetryTargets(
 export interface BuildTeacherFailureAlertInput {
     readonly homeworkId: string;
     readonly homeworkTitle: string;
-    readonly runType: 'assignment' | 'deadline_reminder';
+    readonly runType: 'assignment' | 'deadline_reminder' | 'update';
     readonly runId?: string;
     readonly summary: AssignmentNotificationSummary;
     /** Set true if a summary alert was already emitted for this dispatch/reminder run. */
@@ -223,7 +223,9 @@ export function buildTeacherFailureAlert(
     const title =
         input.runType === 'deadline_reminder'
             ? 'Homework reminder delivery issue'
-            : 'Homework notification delivery issue';
+            : input.runType === 'update'
+                ? 'Homework update notification delivery issue'
+                : 'Homework notification delivery issue';
 
     const label = input.homeworkTitle.trim() || 'Homework';
     const outcomeLabel =

@@ -55,7 +55,9 @@ function DeliveryRunCard({
           <span className="ext-delivery-run__kind">
             {run.runType === 'deadline_reminder'
               ? '24-hour deadline reminder'
-              : 'Assignment notification'}
+              : run.runType === 'update'
+                ? 'Assignment update'
+                : 'Assignment notification'}
           </span>
           <span
             className={`ext-notif-pill ext-notif-pill--${run.summary.status}`}

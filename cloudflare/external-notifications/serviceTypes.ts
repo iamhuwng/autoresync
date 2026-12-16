@@ -26,7 +26,7 @@ export interface DispatchServiceInput extends Omit<CheckReadinessServiceInput, '
     readonly eventId: string;
     readonly homeworkId: string;
     readonly homeworkTitle: string;
-    readonly runType?: 'assignment' | 'deadline_reminder';
+    readonly runType?: 'assignment' | 'deadline_reminder' | 'update';
     readonly templateValues?: TemplateValues;
 }
 

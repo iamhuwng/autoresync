@@ -31,8 +31,10 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
     const [homeworkReadId, setHomeworkReadId] = useState<string | null>(null);
     const [homeworkReadMode, setHomeworkReadMode] = useState<HomeworkReadMode>(null);
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const loadSeqRef = useRef(0);
 
     const loadHomework = useCallback(async () => {
+        const reqSeq = ++loadSeqRef.current;
         const normalizedHomeworkId = homeworkId?.trim();
 
         if (!normalizedHomeworkId) {
@@ -52,6 +54,7 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
         try {
             const homeworkRef = doc(db, HOMEWORK_COLLECTION, normalizedHomeworkId);
             const homeworkSnapshot = await getDoc(homeworkRef);
+            if (loadSeqRef.current !== reqSeq) return;
 
             if (!homeworkSnapshot.exists()) {
                 setHomework(null);
@@ -68,17 +71,23 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
                 );
             }
         } catch (err) {
+            if (loadSeqRef.current !== reqSeq) return;
             console.error('Error loading homework detail:', err);
             setError(err instanceof Error ? err.message : 'Failed to load homework');
             setHomeworkReadMode('ordinary');
         } finally {
-            setHomeworkLoading(false);
-            setHomeworkReadId(normalizedHomeworkId);
+            if (loadSeqRef.current === reqSeq) {
+                setHomeworkLoading(false);
+                setHomeworkReadId(normalizedHomeworkId);
+            }
         }
     }, [homeworkId]);
 
     useEffect(() => {
         loadHomework();
+        return () => {
+            loadSeqRef.current += 1;
+        };
     }, [loadHomework]);
 
     useEffect(() => {
@@ -147,11 +156,14 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
         await loadHomework();
     }, [loadHomework]);
 
+    const normalizedHomeworkId = homeworkId?.trim() || null;
+    const homeworkMatchesRequest = normalizedHomeworkId === homeworkReadId;
+
     return {
-        homework,
-        submissions,
-        loading: homeworkLoading || submissionsLoading,
-        error,
+        homework: homeworkMatchesRequest ? homework : null,
+        submissions: homeworkMatchesRequest ? submissions : [],
+        loading: Boolean(normalizedHomeworkId) && (!homeworkMatchesRequest || homeworkLoading || submissionsLoading),
+        error: homeworkMatchesRequest ? error : null,
         refetch,
     };
 }

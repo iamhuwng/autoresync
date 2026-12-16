@@ -180,7 +180,7 @@ export function attemptPreloadChunkReload(
 
   const reload = options.reload ?? reloadCurrentPage;
   try {
-    reloadInitiatedInCurrentPageLoad = true;
+    markChunkReloadInFlight();
     console.log('[preloadErrorRecovery] Reloading page to fetch updated chunks...');
     reload();
     return 'reloading';
@@ -189,6 +189,16 @@ export function attemptPreloadChunkReload(
     console.error('[preloadErrorRecovery] Failed to reload page after preload error.', reloadError);
     return 'failed';
   }
+}
+
+/** True after a Vite preload handler has synchronously committed to a reload. */
+export function isChunkReloadInFlight(): boolean {
+  return reloadInitiatedInCurrentPageLoad;
+}
+
+/** Shared with lazyWithRetry so the rejected import cannot reach an error boundary. */
+export function markChunkReloadInFlight(): void {
+  reloadInitiatedInCurrentPageLoad = true;
 }
 
 export function registerVitePreloadErrorHandler(

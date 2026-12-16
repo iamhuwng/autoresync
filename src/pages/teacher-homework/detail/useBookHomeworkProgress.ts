@@ -20,6 +20,7 @@ export function useBookHomeworkProgress(
     const [bookProgressLoading, setBookProgressLoading] = useState(false);
     const [bookProgressError, setBookProgressError] = useState<string | null>(null);
     const [bookProgressAttempted, setBookProgressAttempted] = useState(false);
+    const [settledRequestKey, setSettledRequestKey] = useState<string | null>(null);
     const [bookProgressRetry, setBookProgressRetry] = useState(0);
     const [selectedBookEvaluation, setSelectedBookEvaluation] = useState<{
         locator: BookActivityEvaluationLocator;
@@ -46,18 +47,21 @@ export function useBookHomeworkProgress(
     );
     const isBookHomework = isBookCompatibilityHomework || isExistingBookHomework;
     const bookEvaluationPresentationEnabled = isBookActivityEvaluationPresentationEnabled();
+    const requestId = homeworkId?.trim() || null;
+    const shouldCheckBookProgress = Boolean(
+        requestId && (isBookHomework || error === 'Homework not found'),
+    );
+    const activeRequestKey = shouldCheckBookProgress ? `${requestId}:${bookProgressRetry}` : null;
+    const pendingBookCheck = Boolean(activeRequestKey && settledRequestKey !== activeRequestKey);
 
     useEffect(() => {
-        const shouldLoadBookProgress = Boolean(
-            homeworkId && (isBookHomework || error === 'Homework not found'),
-        );
-
-        if (!shouldLoadBookProgress) {
+        if (!shouldCheckBookProgress || !activeRequestKey) {
             bookProgressRequestRef.current = null;
             setBookProgressRows(null);
             setBookProgressError(null);
             setBookProgressLoading(false);
             setBookProgressAttempted(false);
+            setSettledRequestKey(null);
             return;
         }
 
@@ -100,13 +104,16 @@ export function useBookHomeworkProgress(
                 }
             })
             .finally(() => {
-                if (!cancelled) setBookProgressLoading(false);
+                if (!cancelled) {
+                    setSettledRequestKey(activeRequestKey);
+                    setBookProgressLoading(false);
+                }
             });
 
         return () => {
             cancelled = true;
         };
-    }, [bookProgressRetry, error, homeworkId, isBookHomework]);
+    }, [activeRequestKey, homeworkId, shouldCheckBookProgress]);
 
     const retryBookProgress = useCallback(() => {
         bookProgressRequestRef.current = null;
@@ -123,12 +130,14 @@ export function useBookHomeworkProgress(
     const bookResultBookId = bookManifest?.book?.bookId
         ?? (isBookCompatibilityHomework ? homework?.materialId : null);
 
+    const effectiveLoading = bookProgressLoading || pendingBookCheck;
+
     return {
-        isBookProgressSurface: isBookHomework || (bookProgressAttempted && error === 'Homework not found'),
-        bookProgressRows,
-        bookProgressLoading,
-        bookProgressError,
-        bookProgressAttempted,
+        isBookProgressSurface: isBookHomework || (shouldCheckBookProgress && (effectiveLoading || bookProgressAttempted)),
+        bookProgressRows: pendingBookCheck ? null : bookProgressRows,
+        bookProgressLoading: effectiveLoading,
+        bookProgressError: pendingBookCheck ? null : bookProgressError,
+        bookProgressAttempted: bookProgressAttempted || pendingBookCheck,
         bookManifest,
         bookResultBookId,
         bookEvaluationPresentationEnabled,

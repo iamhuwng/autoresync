@@ -44,7 +44,7 @@ export interface ClientDeliveryRun {
     readonly runId: string;
     readonly eventId: string;
     readonly eventKind: ExternalNotificationEventKind;
-    readonly runType: 'assignment' | 'deadline_reminder';
+    readonly runType: 'assignment' | 'deadline_reminder' | 'update';
     readonly homeworkId: string;
     readonly homeworkTitle: string;
     readonly teacherId: string;

@@ -10,7 +10,8 @@ import type { HomeworkSubmissionStatus } from '@/types/homework.types';
 
 export type HomeworkNotificationEventKind =
     | 'homework_assigned'
-    | 'homework_deadline_reminder';
+    | 'homework_deadline_reminder'
+    | 'homework_updated';
 
 export type FutureNotificationEventKind =
     | 'announcement'
@@ -278,7 +279,7 @@ export interface AssignmentNotificationSummary {
 export interface TeacherFailureAlert {
     readonly dedupeKey: string;
     readonly homeworkId: string;
-    readonly runType: 'assignment' | 'deadline_reminder';
+    readonly runType: 'assignment' | 'deadline_reminder' | 'update';
     readonly summaryStatus: 'partial' | 'failed';
     readonly title: string;
     readonly message: string;
@@ -301,6 +302,7 @@ export interface ExternalNotificationDispatchRequest {
     readonly recipients: readonly StudentRecipientProfile[];
     readonly groupConnection?: GroupConnection;
     readonly requestedAt: number;
+    readonly runType?: 'assignment' | 'deadline_reminder' | 'update';
 }
 
 export interface ExternalNotificationRetryRequest {

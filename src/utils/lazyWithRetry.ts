@@ -6,6 +6,7 @@ import {
     type ComponentType,
     type ReactElement,
 } from 'react';
+import { isChunkReloadInFlight, markChunkReloadInFlight } from './preloadErrorRecovery';
 
 /**
  * lazyWithRetry — Drop-in replacement for React.lazy()
@@ -88,6 +89,9 @@ export function lazyWithRetry<M extends { default: ComponentType<any> }>(
 
     const loadWithRetry = (): Promise<M> =>
         load().catch((error: unknown) => {
+            if (isChunkReloadInFlight()) {
+                return new Promise<M>(() => {});
+            }
             // Only handle chunk load errors, re-throw everything else
             if (!isChunkLoadError(error)) {
                 throw error;
@@ -117,6 +121,7 @@ export function lazyWithRetry<M extends { default: ComponentType<any> }>(
             }
 
             // Mark that we're retrying, then force reload
+            markChunkReloadInFlight();
             sessionStorage.setItem(RETRY_KEY, JSON.stringify({
                 timestamp: Date.now(),
                 scope: retryScope,

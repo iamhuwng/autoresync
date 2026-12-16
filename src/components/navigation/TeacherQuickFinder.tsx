@@ -1,6 +1,5 @@
-﻿/* Filter menu interaction pattern adapted from @tavrixui/filter-menu (MIT, Florian Höller / adfects). */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
-import { IconAdjustmentsHorizontal, IconChevronDown, IconCheck, IconX } from '@tabler/icons-react';
+﻿import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { IconX } from '@tabler/icons-react';
 import { matchPath, useLocation } from 'react-router-dom';
 import { useNavigation } from '../../hooks/useNavigation';
 import { ROUTES } from '../../constants/routes';
@@ -10,11 +9,10 @@ import type { TeacherSearchGroup, TeacherSearchKind, TeacherSearchResult } from 
 import {
   EMPTY_SEARCH_FILTERS,
   groupDisplayedSearchRows,
-  searchFilterSources,
-  searchFilterTypes,
   searchRowKey,
   SearchRows,
   useSearchResults,
+  type Kind,
   type TeacherSearchFilterSelection,
 } from './TeacherSearchResults';
 
@@ -22,17 +20,17 @@ export interface TeacherQuickFinderActions {
   getRowCount: () => number;
   openRowAt: (index: number) => void;
   submitAll: () => void;
-  isFilterOpen: () => boolean;
-  closeFilter: () => void;
 }
 
 type Props = Pick<TeacherHeaderProps, 'workspaceRoute' | 'pageTitle' | 'beforeNavigate'> & {
+  open: boolean;
   anchor: HTMLElement | null;
   panelId: string;
   listboxId: string;
   query: string;
   filters: TeacherSearchFilterSelection;
   onFiltersChange: (next: TeacherSearchFilterSelection) => void;
+  onResetAll: () => void;
   activeIndex: number;
   onActiveIndexChange: (index: number) => void;
   onActiveOptionIdChange: (optionId: string | undefined) => void;
@@ -40,30 +38,19 @@ type Props = Pick<TeacherHeaderProps, 'workspaceRoute' | 'pageTitle' | 'beforeNa
   dismiss: (restoreFocus?: boolean) => void;
 };
 
-type FilterGroupId = 'types' | 'sources';
+const COMPACT_TYPE_PILLS: readonly Kind[] = ['All', 'Students', 'Classes', 'Courses', 'Materials', 'Homework'];
 
-interface FilterGroupConfig {
-  readonly id: FilterGroupId;
+type SourceOption = {
+  readonly id: 'all' | 'my' | 'public';
   readonly label: string;
-  readonly options: readonly { readonly id: string; readonly label: string }[];
-}
+  readonly value: readonly TeacherSearchGroup[];
+};
 
-const FILTER_GROUPS: readonly FilterGroupConfig[] = [
-  {
-    id: 'types',
-    label: 'Type',
-    options: searchFilterTypes.map(item => ({ id: item, label: item })),
-  },
-  {
-    id: 'sources',
-    label: 'Source',
-    options: searchFilterSources.map(item => ({ id: item, label: item })),
-  },
+const SOURCE_OPTIONS: readonly SourceOption[] = [
+  { id: 'all', label: 'All', value: [] },
+  { id: 'my', label: 'My', value: ['Your work'] },
+  { id: 'public', label: 'Public', value: ['Public Library'] },
 ];
-
-type FilterRow =
-  | { kind: 'group'; group: FilterGroupConfig; gi: number }
-  | { kind: 'option'; group: FilterGroupConfig; option: { readonly id: string; readonly label: string }; gi: number; oi: number };
 
 export function resolveTeacherSearchParentOrigin(locationState: unknown) {
   const current = readTeacherOriginState(locationState);
@@ -72,12 +59,14 @@ export function resolveTeacherSearchParentOrigin(locationState: unknown) {
 }
 
 export default function TeacherQuickFinder({
+  open,
   anchor,
   panelId,
   listboxId,
   query,
   filters,
   onFiltersChange,
+  onResetAll,
   activeIndex,
   onActiveIndexChange,
   onActiveOptionIdChange,
@@ -90,17 +79,11 @@ export default function TeacherQuickFinder({
   const location = useLocation();
   const { navigateTo } = useNavigation('teacher');
   const panelRef = useRef<HTMLDivElement>(null);
-  const filterTriggerRef = useRef<HTMLButtonElement>(null);
-  const filterListRef = useRef<HTMLDivElement>(null);
   const uid = useId();
   const rowIdPrefix = `${uid}-opt`;
-  const filterPanelId = `${uid}-filter-menu`;
+  const deferredQuery = useDeferredValue(query);
 
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Set<FilterGroupId>>(() => new Set<FilterGroupId>(['types']));
-  const [filterFocusKey, setFilterFocusKey] = useState<string | null>(null);
-
-  const search = useSearchResults(query, 'All', filters);
+  const search = useSearchResults(deferredQuery, 'All', filters);
   const { orderedRows } = useMemo(() => groupDisplayedSearchRows(search.results, 5), [search.results]);
 
   const clampedIndex = activeIndex >= 0 && activeIndex < orderedRows.length ? activeIndex : -1;
@@ -115,12 +98,13 @@ export default function TeacherQuickFinder({
   }, [activeOptionId, onActiveOptionIdChange]);
 
   useEffect(() => {
-    if (!activeOptionId) return;
+    if (!open || !activeOptionId) return;
     const node = document.getElementById(activeOptionId);
     node?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeOptionId]);
+  }, [open, activeOptionId]);
 
   useLayoutEffect(() => {
+    if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
     function syncMetrics() {
@@ -133,106 +117,37 @@ export default function TeacherQuickFinder({
     syncMetrics();
     window.addEventListener('resize', syncMetrics);
     return () => { window.removeEventListener('resize', syncMetrics); };
-  }, [anchor, filterOpen]);
+  }, [open, anchor]);
 
-  const activeChips = useMemo(() => {
-    const chips: { key: string; groupId: FilterGroupId; optionId: string; label: string }[] = [];
-    for (const type of filters.types) {
-      chips.push({ key: `types:${type}`, groupId: 'types', optionId: type, label: type });
-    }
-    for (const source of filters.sources) {
-      chips.push({ key: `sources:${source}`, groupId: 'sources', optionId: source, label: source });
-    }
-    return chips;
-  }, [filters]);
+  const activeType: Kind = filters.types.length === 1 ? filters.types[0] : 'All';
+  const activeSourceId: SourceOption['id'] =
+    filters.sources.length === 1
+      ? filters.sources[0] === 'Your work'
+        ? 'my'
+        : 'public'
+      : 'all';
+  const hasActiveFilters = filters.types.length > 0 || filters.sources.length > 0;
 
-  const toggleFilterOption = (groupId: FilterGroupId, optionId: string) => {
-    if (groupId === 'types') {
-      const target = optionId as TeacherSearchKind;
-      const nextTypes = filters.types.includes(target)
-        ? filters.types.filter(item => item !== target)
-        : [...filters.types, target];
-      onFiltersChange({ ...filters, types: nextTypes });
-      search.trackAction('filterResults', { kind: nextTypes.length === 1 ? nextTypes[0] : nextTypes.length === 0 ? 'All' : nextTypes.join(',') });
+  const selectType = (kind: Kind) => {
+    if (kind === 'All' || (filters.types.length === 1 && filters.types[0] === kind)) {
+      onFiltersChange({ ...filters, types: [] });
+      search.trackAction('filterResults', { kind: 'All' });
       return;
     }
-    const target = optionId as TeacherSearchGroup;
-    const nextSources = filters.sources.includes(target)
-      ? filters.sources.filter(item => item !== target)
-      : [...filters.sources, target];
-    onFiltersChange({ ...filters, sources: nextSources });
-    search.trackAction('filterResults', { source: nextSources.join(',') || 'All' });
+    const target = kind as TeacherSearchKind;
+    onFiltersChange({ ...filters, types: [target] });
+    search.trackAction('filterResults', { kind: target });
   };
 
-  const clearAllFilters = () => {
-    if (!activeChips.length) return;
+  const selectSource = (option: SourceOption) => {
+    onFiltersChange({ ...filters, sources: option.value });
+    search.trackAction('filterResults', { source: option.value.join(',') || 'All' });
+  };
+
+  const resetFilters = () => {
+    if (!hasActiveFilters) return;
     onFiltersChange(EMPTY_SEARCH_FILTERS);
     search.trackAction('filterResults', { kind: 'All' });
-  };
-
-  const toggleGroup = (groupId: FilterGroupId) => {
-    setOpenGroups(prev => {
-      const next = new Set(prev);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
-  };
-
-  const filterRows: FilterRow[] = useMemo(
-    () => FILTER_GROUPS.flatMap((group, gi) => [
-      { kind: 'group', group, gi } as FilterRow,
-      ...(openGroups.has(group.id)
-        ? group.options.map((option, oi) => ({ kind: 'option', group, option, gi, oi }) as FilterRow)
-        : []),
-    ]),
-    [openGroups],
-  );
-
-  const keyOfFilterRow = (row: FilterRow) => (row.kind === 'group' ? `g:${row.gi}` : `o:${row.gi}:${row.oi}`);
-
-  const moveFilterFocus = (key: string) => {
-    setFilterFocusKey(key);
-    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(key) : key;
-    filterListRef.current?.querySelector<HTMLElement>(`[data-key="${escaped}"]`)?.focus();
-  };
-
-  const handleFilterMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      event.stopPropagation();
-      setFilterOpen(false);
-      filterTriggerRef.current?.focus();
-      return;
-    }
-    const targetKey = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-key]')?.dataset.key ?? filterFocusKey;
-    const idx = filterRows.findIndex(row => keyOfFilterRow(row) === targetKey);
-    const current = filterRows[idx];
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const targetIndex = idx < 0
-        ? 0
-        : Math.max(0, Math.min(filterRows.length - 1, idx + (event.key === 'ArrowDown' ? 1 : -1)));
-      const next = filterRows[targetIndex] ?? filterRows[0];
-      if (next) moveFilterFocus(keyOfFilterRow(next));
-    } else if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault();
-      const target = filterRows[event.key === 'Home' ? 0 : filterRows.length - 1];
-      if (target) moveFilterFocus(keyOfFilterRow(target));
-    } else if (current && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
-      event.preventDefault();
-      const groupId = current.group.id;
-      if (event.key === 'ArrowRight' && !openGroups.has(groupId)) {
-        toggleGroup(groupId);
-      } else if (event.key === 'ArrowLeft') {
-        if (openGroups.has(groupId)) toggleGroup(groupId);
-        moveFilterFocus(`g:${current.gi}`);
-      }
-    } else if (current && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault();
-      if (current.kind === 'group') toggleGroup(current.group.id);
-      else toggleFilterOption(current.group.id, current.option.id);
-    }
   };
 
   async function go(row?: TeacherSearchResult) {
@@ -306,11 +221,6 @@ export default function TeacherQuickFinder({
       }
     },
     submitAll: () => { void go(); },
-    isFilterOpen: () => filterOpen,
-    closeFilter: () => {
-      setFilterOpen(false);
-      filterTriggerRef.current?.focus();
-    },
   };
 
   useEffect(() => () => {
@@ -328,162 +238,66 @@ export default function TeacherQuickFinder({
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
-          if (filterOpen) {
-            setFilterOpen(false);
-            filterTriggerRef.current?.focus();
-          } else {
-            dismiss(true);
-          }
+          dismiss(true);
         }
       }}
     >
       <div className="teacher-search-filter-bar">
-        <div className="teacher-search-filter-controls">
-          <button
-            ref={filterTriggerRef}
-            type="button"
-            className="teacher-search-filter-trigger"
-            aria-expanded={filterOpen}
-            aria-controls={filterPanelId}
-            data-active={activeChips.length > 0 ? 'true' : undefined}
-            onClick={() => setFilterOpen(prev => !prev)}
-          >
-            <IconAdjustmentsHorizontal size={14} stroke={1.9} aria-hidden="true" />
-            <span>Filter</span>
-            {activeChips.length > 0 && (
-              <span className="teacher-search-filter-badge" aria-label={`${activeChips.length} active`}>
-                {activeChips.length}
-              </span>
-            )}
-          </button>
-
-          {activeChips.map(chip => (
-            <span key={chip.key} className="teacher-search-filter-chip">
-              <span className="teacher-search-filter-chip-label" title={chip.label}>{chip.label}</span>
+        <div className="teacher-search-filter-pills" role="group" aria-label="Filter by type">
+          {COMPACT_TYPE_PILLS.map(kind => {
+            const pressed = activeType === kind;
+            return (
               <button
+                key={kind}
                 type="button"
-                className="teacher-search-filter-chip-x"
-                aria-label={`Remove ${chip.label} filter`}
-                onClick={() => toggleFilterOption(chip.groupId, chip.optionId)}
+                className="teacher-search-type-pill"
+                aria-pressed={pressed}
+                onClick={() => selectType(kind)}
               >
-                <IconX size={11} stroke={2.1} aria-hidden="true" />
+                <span>{kind}</span>
+                {pressed && !search.pending && (
+                  <span className="teacher-search-type-pill-count" aria-hidden="true">
+                    {search.typeCounts[kind]}
+                  </span>
+                )}
               </button>
-            </span>
+            );
+          })}
+        </div>
+
+        <span className="teacher-search-filter-sep" aria-hidden="true" />
+
+        <div className="teacher-search-source-seg" role="group" aria-label="Filter by source">
+          {SOURCE_OPTIONS.map(option => (
+            <button
+              key={option.id}
+              type="button"
+              className="teacher-search-source-btn"
+              aria-pressed={activeSourceId === option.id}
+              onClick={() => selectSource(option)}
+            >
+              {option.label}
+            </button>
           ))}
-
-          {activeChips.length > 0 && (
-            <button
-              type="button"
-              className="teacher-search-filter-clear"
-              onClick={clearAllFilters}
-            >
-              Clear
-            </button>
-          )}
         </div>
 
-        <p className="teacher-global-search-count" role="status">
-          {search.count}
-          {search.results.length > 5 && ' · Top 5 shown'}
-        </p>
-      </div>
-
-      {filterOpen && (
-        <div
-          id={filterPanelId}
-          className="teacher-search-fmc"
-          role="region"
-          aria-label="Filter results"
-          onKeyDown={handleFilterMenuKeyDown}
+        <button
+          type="button"
+          className="teacher-search-filter-reset"
+          aria-label="Reset active filters"
+          title="Reset filters"
+          hidden={!hasActiveFilters}
+          onClick={resetFilters}
         >
-          <div className="teacher-search-fmc-head">
-            <span className="teacher-search-fmc-title">Filter results</span>
-            <button
-              type="button"
-              className="teacher-search-fmc-clear"
-              disabled={activeChips.length === 0}
-              onClick={clearAllFilters}
-            >
-              Clear all
-            </button>
-          </div>
-          <div className="teacher-search-fmc-groups" ref={filterListRef}>
-            {FILTER_GROUPS.map((group, gi) => {
-              const isOpen = openGroups.has(group.id);
-              const pickedValues: readonly string[] = group.id === 'types' ? filters.types : filters.sources;
-              const pickedCount = pickedValues.length;
-              const gKey = `g:${gi}`;
-              return (
-                <section
-                  key={group.id}
-                  className="teacher-search-fmc-group"
-                  data-open={isOpen ? 'true' : undefined}
-                >
-                  <button
-                    type="button"
-                    className="teacher-search-fmc-group-head"
-                    data-key={gKey}
-                    tabIndex={filterFocusKey === gKey || (filterFocusKey === null && gi === 0) ? 0 : -1}
-                    aria-expanded={isOpen}
-                    aria-controls={`${uid}-fg-${gi}`}
-                    onFocus={() => setFilterFocusKey(gKey)}
-                    onClick={() => toggleGroup(group.id)}
-                  >
-                    <IconChevronDown size={13} stroke={2} className="teacher-search-fmc-chevron" aria-hidden="true" />
-                    <span className="teacher-search-fmc-group-label">{group.label}</span>
-                    <span className="teacher-search-fmc-group-count">{group.options.length}</span>
-                    {pickedCount > 0 && (
-                      <span className="teacher-search-fmc-group-picked">
-                        {`${pickedCount} filter${pickedCount === 1 ? '' : 's'}`}
-                      </span>
-                    )}
-                  </button>
-                  {isOpen && (
-                    <div
-                      id={`${uid}-fg-${gi}`}
-                      className="teacher-search-fmc-options"
-                      role="group"
-                      aria-label={group.label}
-                    >
-                      {group.options.map((option, oi) => {
-                        const oKey = `o:${gi}:${oi}`;
-                        const checked = pickedValues.includes(option.id);
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            role="checkbox"
-                            aria-checked={checked}
-                            className="teacher-search-fmc-option"
-                            data-key={oKey}
-                            tabIndex={filterFocusKey === oKey ? 0 : -1}
-                            onFocus={() => setFilterFocusKey(oKey)}
-                            onClick={() => toggleFilterOption(group.id, option.id)}
-                          >
-                            <span className="teacher-search-fmc-box" aria-hidden="true">
-                              {checked && <IconCheck size={11} stroke={2.6} />}
-                            </span>
-                            <span className="teacher-search-fmc-option-label">{option.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
-          <div className="teacher-search-fmc-hints" aria-hidden="true">
-            <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
-            <span><kbd>Space</kbd> Toggle</span>
-            <span><kbd>Esc</kbd> Close</span>
-          </div>
-        </div>
-      )}
+          <IconX size={12} stroke={2.2} aria-hidden="true" />
+        </button>
+      </div>
 
       <SearchRows
         search={search}
         limit={5}
+        query={query}
+        onReset={query.trim().length > 0 || hasActiveFilters ? onResetAll : undefined}
         open={row => void go(row)}
         activeRowKey={activeRowKey}
         rowIdPrefix={rowIdPrefix}
@@ -494,13 +308,27 @@ export default function TeacherQuickFinder({
         }}
       />
 
-      <button
-        type="button"
-        className="teacher-global-search-view-all"
-        onClick={() => void go()}
-      >
-        View all results →
-      </button>
+      <div className="teacher-search-footer">
+        <div className="teacher-search-footer-meta">
+          <span className="teacher-global-search-count" role="status">
+            {search.count}
+            {search.results.length > 5 && ' · Top 5'}
+          </span>
+          <span className="teacher-search-kbd-hints" aria-hidden="true">
+            <kbd>↑</kbd>
+            <kbd>↓</kbd>
+            <kbd>↵</kbd>
+            <kbd>Esc</kbd>
+          </span>
+        </div>
+        <button
+          type="button"
+          className="teacher-global-search-view-all"
+          onClick={() => void go()}
+        >
+          View all results →
+        </button>
+      </div>
     </div>
   );
 }

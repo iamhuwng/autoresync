@@ -22,6 +22,7 @@ export interface ExternalNotificationPreviewProps {
   readonly customTemplate?: string;
   readonly onCustomTemplateChange: (value: string | undefined) => void;
   readonly onTemplateEdited?: () => void;
+  readonly changeSummary?: string;
 }
 
 type StudioTab = 'preview' | 'edit';
@@ -64,6 +65,7 @@ export function ExternalNotificationPreview({
   customTemplate,
   onCustomTemplateChange,
   onTemplateEdited,
+  changeSummary,
 }: ExternalNotificationPreviewProps) {
   const { trackAction } = useFeatureTracking(FEATURE_IDS.homework, { trackPageView: false });
   const [studio, setStudio] = useState<{ open: boolean; tab: StudioTab }>({ open: false, tab: 'preview' });
@@ -96,10 +98,11 @@ export function ExternalNotificationPreview({
     homeworkTitle,
     audience: plan.audience,
     effectiveDeadlineAt: plan.effectiveDeadlineAt,
+    changeSummary,
   });
 
   const renderForScope = (scope: TemplateScope, markup: string | undefined) => renderNotificationTemplate({
-    eventKind: 'homework_assigned',
+    eventKind: plan.eventKind === 'homework_updated' ? 'homework_updated' : 'homework_assigned',
     scope,
     customTemplate: markup,
     values,
@@ -117,7 +120,7 @@ export function ExternalNotificationPreview({
     };
   };
 
-  const defaultTemplate = getDefaultHomeworkTemplate('homework_assigned', primaryScope);
+  const defaultTemplate = getDefaultHomeworkTemplate(plan.eventKind === 'homework_updated' ? 'homework_updated' : 'homework_assigned', primaryScope);
   const markup = hasDraft ? draft.value : customTemplate;
   const rendered = renderForDelivery(markup);
   const isCustomized = markup !== undefined;
