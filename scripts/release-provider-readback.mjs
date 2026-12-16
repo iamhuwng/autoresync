@@ -12,6 +12,7 @@ import { collectProviderReads, describeGoogleToken, hasGoogleAuthFailure, provid
 
 export const CLOUDFLARE_ACCOUNT_ID = 'e41db829dabe9993f03674afdfd56510';
 export const CLOUDFLARE_ZONE_ID = '1aae6fb9889672cf695927eb575a5bbe';
+export const WEB_HOSTING_WORKER_NAME = 'luyentap-web-prod';
 export const FIREBASE_PROJECT_ID = 'temp-a1437';
 export const FIREBASE_DATABASE_URL = 'https://temp-a1437-default-rtdb.firebaseio.com';
 export const PRIVATE_AUDIO_BUCKET_NAME = 'luyentap-listening-audio-private';

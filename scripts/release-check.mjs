@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { observeHosting, observeHostingProvider, isObserved } from './release-evidence.mjs';
+import { HOSTING_WRANGLER_CONFIG, isObserved, observeHosting, observeHostingProvider, parseJsonc, validateCloudflareWebConfig } from './release-evidence.mjs';
 import { hasHostingDependencyProbes, observeHostingDependencies, isHostingDependenciesObserved, selectHostingDependencyScope } from './release-hosting-dependencies.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,9 +35,9 @@ export const sharedHomeworkInputs = Object.freeze([
   'src/types/readingV2Taxonomy.ts',
 ]);
 const rules = [
-  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|\.firebaserc|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
+  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|firebase\.kahut1-redirect\.json|\.firebaserc|cloudflare\/(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
   ['firebase-rules', p => /^(database\.rules\.json|firestore\.rules|firestore\.indexes\.json|functions\/|scripts\/(?:import-live-firebase|local-firebase)\.mjs)/.test(p)],
-  ['worker', p => /^(cloudflare\/|scripts\/local-book-source-worker\.mjs)/.test(p)],
+  ['worker', p => /^(?:cloudflare\/(?!(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)$)|scripts\/local-book-source-worker\.mjs)/.test(p)],
   ['backup-worker', p => /^r2-backup-worker\//u.test(p) || sharedHomeworkInputs.includes(p)],
   ['migrations', p => !/^documentation\//u.test(p) && /(^|\/)(migrations?\/|[^/]*(?:migrate|backfill|reconciliation)[^/]*\.(?:mjs|ts|js)$)/iu.test(p)],
   // The local launcher generates a disposable Worker config; its filename does
@@ -230,13 +230,21 @@ const workerFindings = async (cwd, files) => {
   return findings;
 };
 
-const firebaseFindings = async cwd => {
+const hostingAndFirebaseFindings = async (cwd, services) => {
   const findings = [];
-  try {
-    const config = JSON.parse(await readFile(path.join(cwd, 'firebase.json'), 'utf8'));
-    const hosting = (Array.isArray(config.hosting) ? config.hosting : [config.hosting]).filter(Boolean);
-    findings.push(hosting.some(entry => entry.target === 'kahut1' && entry.public === 'dist') ? { status: STATUS.PASS, message: 'Hosting target kahut1 publishes dist.' } : { status: STATUS.BLOCKED, message: 'Hosting target kahut1/dist is not configured.' });
-  } catch (error) { findings.push({ status: STATUS.UNVERIFIED, message: `Firebase configuration unavailable: ${error.message}` }); }
+  if (services.includes('hosting')) {
+    try {
+      const webConfig = parseJsonc(await readFile(path.join(cwd, HOSTING_WRANGLER_CONFIG), 'utf8'));
+      try {
+        validateCloudflareWebConfig(webConfig);
+        findings.push({ status: STATUS.PASS, message: 'Cloudflare static-assets Hosting target luyentap-web-prod publishes ../dist on hocthem.net.' });
+      } catch (error) {
+        findings.push({ status: STATUS.BLOCKED, message: error.message });
+      }
+    } catch (error) {
+      findings.push({ status: STATUS.UNVERIFIED, message: `Cloudflare Hosting configuration unavailable: ${error.message}` });
+    }
+  }
   try {
     const rc = JSON.parse(await readFile(path.join(cwd, '.firebaserc'), 'utf8'));
     findings.push(rc.projects?.default === 'temp-a1437' ? { status: STATUS.PASS, message: 'Firebase default project is temp-a1437.' } : { status: STATUS.BLOCKED, message: 'Firebase default project is not temp-a1437.' });
@@ -292,7 +300,7 @@ export async function assess({ cwd = repoRoot, mode = 'release', target = 'all',
     : { status: STATUS.UNVERIFIED, message: 'Verify B2 bucket/prefix ownership and credential capabilities; local and production mutable prefixes must not overlap.' });
   findings.push(services.length ? { status: STATUS.PASS, message: `Affected services: ${services.join(', ')}.` } : { status: STATUS.REVIEW_REQUIRED, message: 'No changed service paths were identified.' });
   if (services.includes('worker') && target !== 'hosting') findings.push(...await workerFindings(cwd, source.files));
-  if (services.includes('hosting') || services.includes('firebase-rules')) findings.push(...await firebaseFindings(cwd));
+  if (services.includes('hosting') || services.includes('firebase-rules')) findings.push(...await hostingAndFirebaseFindings(cwd, services));
   if (services.includes('firebase-rules') && target !== 'hosting') findings.push({ status: STATUS.UNVERIFIED, message: 'Firebase rules, indexes and Functions changes require their own native provider qualification; Hosting observation cannot verify those service scopes.' });
   if (target === 'hosting' && impactPaths.includes('database.rules.json')) findings.push({ status: STATUS.PASS, message: 'RTDB rules changes (database.rules.json) are qualified and deployed separately via npm run deploy:rules; Hosting preflight does not read /.settings/rules.json.' });
   if (services.includes('hosting') && services.includes('worker') && target !== 'hosting') findings.push({ status: STATUS.REVIEW_REQUIRED, message: 'Frontend and Worker changed together; verify endpoint and payload compatibility.' });
@@ -301,12 +309,12 @@ export async function assess({ cwd = repoRoot, mode = 'release', target = 'all',
   if (baselinePath) try { const raw = await readFile(path.resolve(cwd, baselinePath), 'utf8'); baseline = JSON.parse(raw); baselineFingerprint = sha256(raw); findings.push(...validateBaseline(baseline, services, source.files)); } catch (error) { findings.push({ status: STATUS.UNVERIFIED, message: `Baseline evidence unavailable: ${error.message}` }); }
   else if (!hostingObservation && !observe) findings.push({ status: STATUS.UNVERIFIED, message: 'No deployed baseline evidence supplied; Git branches are not production truth.' });
   let observation = hostingObservation;
-  if (observe || observeProvider) try { observation = observeProvider ? observeHostingProvider() : await observeHosting({ originOverride: hostingOrigin, expectedEnvironment: mode === 'acceptance' ? 'acceptance' : 'production' }); } catch (error) { findings.push({ status: STATUS.UNVERIFIED, message: `${mode === 'acceptance' ? 'Acceptance' : 'Production'} readback: ${error.message}` }); }
+  if (observe || observeProvider) try { observation = observeProvider ? await observeHostingProvider({ cwd }) : await observeHosting({ originOverride: hostingOrigin, expectedEnvironment: mode === 'acceptance' ? 'acceptance' : 'production' }); } catch (error) { findings.push({ status: STATUS.UNVERIFIED, message: `${mode === 'acceptance' ? 'Acceptance' : 'Production'} readback: ${error.message}` }); }
   if (observation) {
     if (!isObserved(observation)) findings.push({ status: STATUS.BLOCKED, message: 'Untrusted observation object rejected.' });
     else {
-      findings.push({ status: STATUS.PASS, message: observation.sourceKnown === false ? `Firebase Hosting live release ${observation.provider.version} independently read back; source provenance is unavailable.` : 'Production Hosting source manifest and deployed file hashes independently read back.' });
-      if (observation.sourceKnown === false) findings.push({ status: STATUS.UNVERIFIED, message: 'Firebase Hosting provider metadata does not identify the deployed Git revision or content tree.' });
+      findings.push({ status: STATUS.PASS, message: observation.sourceKnown === false ? `Cloudflare Hosting live release ${observation.provider.version} independently read back; source provenance is unavailable.` : 'Production Hosting source manifest and deployed file hashes independently read back.' });
+      if (observation.sourceKnown === false) findings.push({ status: STATUS.UNVERIFIED, message: 'Cloudflare Hosting provider metadata does not identify the deployed Git revision or content tree.' });
       else if (observation.revision !== source.baseRevision) findings.push({ status: STATUS.BLOCKED, message: 'Reviewed base does not match observed production Hosting revision.' });
       else if (observation.tree !== git(['rev-parse', `${source.baseRevision}^{tree}`], cwd).trim()) findings.push({ status: STATUS.BLOCKED, message: 'Reviewed base tree does not match observed production Hosting tree.' });
       if (baseline?.observed?.fingerprint && baseline.observed.fingerprint !== observation.fingerprint) findings.push({ status: STATUS.BLOCKED, message: 'Production Hosting changed since the reviewed observation.' });

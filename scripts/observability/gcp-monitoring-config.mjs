@@ -9,7 +9,7 @@
  * Options:
  *   --dry-run                             Print the validated Regime A monitoring plan as JSON (0 mutations)
  *   --project <id>                        GCP/Firebase project ID (default: temp-a1437)
- *   --origin <url>                        Canonical production probe origin (default: https://kahut1.web.app)
+ *   --origin <url>                        Canonical production probe origin (default: https://hocthem.net)
  *   --check2-id <id>                      Real GCP-generated Check 2 check_id (default: <RECORD_REAL_CHECK_2_ID>)
  *   --check3-id <id>                      Real GCP-generated Check 3 check_id (default: <RECORD_REAL_CHECK_3_ID>)
  *   --synthetic-metric-mode <mode>        'gcp-uptime' (default; requires GCP Synthetic Monitors) or 'gha-custom' (custom Cloud Monitoring metrics published by GHA)
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_GCP_PROJECT_ID = 'temp-a1437';
-export const DEFAULT_CANONICAL_ORIGIN = 'https://kahut1.web.app';
+export const DEFAULT_CANONICAL_ORIGIN = 'https://hocthem.net';
 export const DEFAULT_CHECK2_PLACEHOLDER_ID = '<RECORD_REAL_CHECK_2_ID>';
 export const DEFAULT_CHECK3_PLACEHOLDER_ID = '<RECORD_REAL_CHECK_3_ID>';
 export const SYNTHETIC_METRIC_MODES = Object.freeze(['gcp-uptime', 'gha-custom']);

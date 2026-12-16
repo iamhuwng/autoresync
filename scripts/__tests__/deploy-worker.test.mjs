@@ -22,8 +22,15 @@ const result = (stdout = '') => ({ stdout, stderr: '' });
 const whoamiJson = (id = CLOUDFLARE_ACCOUNT_ID) => JSON.stringify({ accounts: [{ id, name: 'LuyenTap' }] });
 
 test('worker registry covers production workers and qualification service', () => {
-  for (const name of PRODUCTION_WORKER_NAMES) assert(Object.hasOwn(WORKER_REGISTRY, name));
+  for (const name of PRODUCTION_WORKER_NAMES) {
+    assert(Object.hasOwn(WORKER_REGISTRY, name));
+    const entry = WORKER_REGISTRY[name];
+    if (entry.deployable) {
+      assert.equal(entry.smokeProbe?.headers?.Origin, 'https://hocthem.net', `${name} smoke probe should use https://hocthem.net`);
+    }
+  }
   assert(Object.hasOwn(WORKER_REGISTRY, 'luyentap-qualification-upload-signer'));
+  assert.equal(WORKER_REGISTRY['luyentap-qualification-upload-signer'].smokeProbe.headers.Origin, 'http://localhost:5173');
 });
 
 test('notification Worker config and smoke probe match the live entrypoint', async () => {

@@ -21,11 +21,11 @@ on:
       target_origin:
         description: 'Canonical origin to probe (allowlisted production origins only)'
         required: true
-        default: 'https://kahut1.web.app'
+        default: 'https://hocthem.net'
         type: choice
         options:
-          - 'https://kahut1.web.app'
           - 'https://hocthem.net'
+          - 'https://kahut1.web.app'
 
 permissions:
   contents: read
@@ -146,7 +146,7 @@ jobs:
       - name: Run authenticated shadow probe (writes only /reports/synthetic_status/{check2,check3})
         env:
           CHECK: ${{ github.event_name == 'schedule' && 'all' || inputs.check }}
-          ORIGIN: ${{ github.event_name == 'schedule' && 'https://kahut1.web.app' || inputs.target_origin }}
+          ORIGIN: ${{ github.event_name == 'schedule' && 'https://hocthem.net' || inputs.target_origin }}
           SYNTHETIC_STUDENT_EMAIL: ${{ secrets.SYNTHETIC_STUDENT_EMAIL }}
           SYNTHETIC_STUDENT_PASSWORD: ${{ secrets.SYNTHETIC_STUDENT_PASSWORD }}
           SYNTHETIC_MATERIAL_ID: ${{ vars.LUYENTAP_SYNTHETIC_MATERIAL_ID }}

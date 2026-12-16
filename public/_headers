@@ -1,0 +1,35 @@
+# Cloudflare Workers Static Assets response headers (parsed by Wrangler at deploy, never served publicly).
+# Rules evaluate top-to-bottom; every override MUST detach (`! Cache-Control`) before setting a new value
+# so Cloudflare never appends a duplicate Cache-Control header.
+
+# Tier 1: HTML shell & SPA fallback routes revalidate on every load.
+/*
+  Cache-Control: no-cache, must-revalidate
+
+# Tier 4: Release manifest and 404 page are strictly no-store.
+/.well-known/luyentap-release.json
+  ! Cache-Control
+  Cache-Control: no-store
+
+/404.html
+  ! Cache-Control
+  Cache-Control: no-store
+
+# Tier 2: Vite content-hashed bundles & versioned 3D packs (/assets/student-world/*) cache immutably for 1 year.
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Tier 3: Unhashed static assets under /assets/material-test-types/* MUST appear after /assets/*
+# because Cloudflare's `/assets/*` splat matches recursively.
+/assets/material-test-types/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/vite.svg
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

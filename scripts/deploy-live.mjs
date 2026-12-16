@@ -8,14 +8,27 @@ import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { assess, classifyPaths, collectSourceState, hostingImpactPaths, parseCompatibilityReviewBinding } from './release-check.mjs';
 import { hasHostingDependencyProbes, isHostingDependenciesObserved, observeHostingDependencies, selectHostingDependencyScope } from './release-hosting-dependencies.mjs';
-import { writeHostingManifest, observeHosting, observeHostingProvider, readLiveHostingManifestFingerprint, isObserved, waitForHostingLive, assertHostingArtifact, hostingRollbackCommand } from './release-evidence.mjs';
-import { assertProtectedMain } from './release-provider-readback.mjs';
+import {
+  PRODUCTION_HOSTING_ORIGIN,
+  HOSTING_WRANGLER_CONFIG,
+  parseJsonc,
+  validateCloudflareWebConfig,
+  writeHostingManifest,
+  observeHosting,
+  observeHostingProvider,
+  readLiveHostingManifestFingerprint,
+  isObserved,
+  waitForHostingLive,
+  assertHostingArtifact,
+  hostingRollbackCommand,
+} from './release-evidence.mjs';
+import { CLOUDFLARE_ACCOUNT_ID, assertProtectedMain } from './release-provider-readback.mjs';
+import { parseUploadedVersionId } from './deploy-worker.mjs';
 import { copyAndRemoveSourcemaps, injectSentryDebugIds } from './sentry-sourcemaps.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 const expectedProjectId = 'temp-a1437';
-const expectedHostingTarget = 'kahut1';
 export const hostingReleaseMessage = value => value.length <= 255 ? value : `${value.slice(0, 252)}...`;
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 export const writeOperationOutcome = async ({ file, outcome, cwd = repoRoot } = {}) => {
@@ -213,24 +226,22 @@ export const readProductionEnv = async (cwd = repoRoot) => {
   try {
     firebaseRc = JSON.parse(await readFile(path.join(cwd, '.firebaserc'), 'utf8'));
   } catch {
-    fail('cannot read .firebaserc to verify the Hosting target.');
+    fail('cannot read .firebaserc to verify the Firebase backend project.');
   }
-  const hostingTargets = firebaseRc.targets?.[expectedProjectId]?.hosting || {};
-  if (firebaseRc.projects?.default !== expectedProjectId
-    || JSON.stringify(hostingTargets[expectedHostingTarget]) !== JSON.stringify([expectedHostingTarget])) {
-    fail(`.firebaserc must map ${expectedProjectId} to Hosting target ${expectedHostingTarget}.`);
+  if (firebaseRc.projects?.default !== expectedProjectId) {
+    fail(`.firebaserc must set default Firebase project to ${expectedProjectId}.`);
   }
 
-  let firebaseConfig;
+  let webConfig;
   try {
-    firebaseConfig = JSON.parse(await readFile(path.join(cwd, 'firebase.json'), 'utf8'));
+    webConfig = parseJsonc(await readFile(path.join(cwd, HOSTING_WRANGLER_CONFIG), 'utf8'));
   } catch {
-    fail('cannot read firebase.json to verify the Hosting public directory.');
+    fail(`cannot read ${HOSTING_WRANGLER_CONFIG} to verify the Cloudflare static-assets Hosting config.`);
   }
-  const hostingEntries = Array.isArray(firebaseConfig.hosting) ? firebaseConfig.hosting : [firebaseConfig.hosting];
-  const hostingConfigs = hostingEntries.filter((entry) => entry?.target === expectedHostingTarget);
-  if (hostingConfigs.length !== 1 || hostingConfigs[0].public !== 'dist') {
-    fail(`firebase.json must map Hosting target ${expectedHostingTarget} to public directory dist.`);
+  try {
+    validateCloudflareWebConfig(webConfig);
+  } catch (error) {
+    fail(error.message);
   }
 
   let tempEnvDir;
@@ -269,6 +280,38 @@ const run = (commandArgs, env, cwd = repoRoot) => {
   if (result.status !== 0) {
     throw new Error(`Command failed with exit code ${result.status ?? 'unknown'}.`);
   }
+};
+
+const runCapture = (commandArgs, env, cwd = repoRoot) => {
+  const result = spawnSync(process.execPath, commandArgs, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`Command failed with exit code ${result.status ?? 'unknown'}.`);
+  }
+  return { stdout: result.stdout || '', stderr: result.stderr || '' };
+};
+
+export const buildWranglerWebDeployEnv = (baseEnv = process.env) => {
+  const deployEnv = { ...baseEnv };
+  delete deployEnv.LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN;
+  const webDeployToken = deployEnv.LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN?.trim() || '';
+  if (deployEnv.GITHUB_ACTIONS === 'true' && !webDeployToken) {
+    fail('Production Hosting publication requires the LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN secret.');
+  }
+  deployEnv.CLOUDFLARE_ACCOUNT_ID = CLOUDFLARE_ACCOUNT_ID;
+  deployEnv.WRANGLER_SEND_METRICS = 'false';
+  if (webDeployToken) {
+    deployEnv.CLOUDFLARE_API_TOKEN = webDeployToken;
+  }
+  return deployEnv;
 };
 
 const defaultSleep = delay => new Promise(resolve => setTimeout(resolve, delay));
@@ -335,7 +378,7 @@ export async function verifyExistingHosting({ operationId, expectedManifestSha25
       if (expectedTree !== undefined && source.tree !== expectedTree) throw new Error('live Hosting tree differs from expected.');
       const after = await observeProvider();
       if (providerIdentity(after) !== providerIdentity(provider)) throw new Error('provider release changed during verification.');
-      return { id: operationId || null, status: 'verified', siteUrl: 'https://kahut1.web.app', operationId: operationId || null, providerVersion: provider.provider.version,
+      return { id: operationId || null, status: 'verified', siteUrl: PRODUCTION_HOSTING_ORIGIN, operationId: operationId || null, providerVersion: provider.provider.version,
         releaseTime: provider.provider.releaseTime, providerMessage: provider.provider.message,
         revision: source.revision, tree: source.tree, manifestSha256: source.fingerprint,
         verifiedFiles: source.manifest?.files?.length || 0, evidenceRefs: [provider.evidenceRef, source.evidenceRef] };
@@ -348,7 +391,7 @@ export async function verifyExistingHosting({ operationId, expectedManifestSha25
 
 export const deployHosting = async ({ cwd = repoRoot, base, env, assessment, objective,
   expectedPriorProviderIdentity, observeSource = observeHosting, observeProvider = observeHostingProvider,
-  readLiveManifest = readLiveHostingManifestFingerprint, runDeploy = run,
+  readLiveManifest = readLiveHostingManifestFingerprint, runDeploy = runCapture,
   poll = { timeoutMs: 90_000, initialDelayMs: 2_000, maxDelayMs: 10_000 } } = {}) => {
   const source = await collectSourceState(cwd, base);
   if (source.dirty) fail('deployment requires a clean candidate source.');
@@ -389,31 +432,65 @@ export const deployHosting = async ({ cwd = repoRoot, base, env, assessment, obj
     const currentDependencies = await observeHostingDependencies({ cwd, source, hostingObservation, envFingerprint: assessment.productionEnvFingerprint });
     if (!isHostingDependenciesObserved(currentDependencies) || currentDependencies.fingerprint !== assessment.hostingDependencies.fingerprint) fail('backend dependencies changed while preparing publication.');
   }
+  const wranglerEnv = buildWranglerWebDeployEnv(env);
   const id = crypto.randomUUID();
   const description = String(objective || `Hosting release ${source.revision.slice(0, 12)}`).trim() || `Hosting release ${source.revision.slice(0, 12)}`;
+  const message = hostingReleaseMessage(`[luyentap:${id}] ${description}`);
   const verifyCommand = `npm run release:verify-existing -- --operation-id ${id} --expected-manifest ${expectedManifestSha256} --expected-revision ${expected.revision}`;
-  const failWithRecovery = (phase, label, error) => {
+  const failWithRecovery = (phase, label, error, extra = {}) => {
     const target = error instanceof Error ? error : new Error(String(error));
     console.error(label);
     console.error(`Rollback command: ${rollbackCommand}`);
     console.error(`Verify command: ${verifyCommand}`);
-    Object.assign(target, { operationId: id, phase, rollbackCommand, verifyCommand, priorVersion: before.provider.version, manifestSha256: expectedManifestSha256, revision: expected.revision });
+    Object.assign(target, { operationId: id, phase, rollbackCommand, verifyCommand, priorVersion: before.provider.version, manifestSha256: expectedManifestSha256, revision: expected.revision, ...extra });
     throw target;
   };
+  let uploadedVersionId;
   try {
-    await runDeploy([path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'firebase', 'deploy', '--only', `hosting:${expectedHostingTarget}`, '--project', expectedProjectId, '--non-interactive', '--message', hostingReleaseMessage(`[luyentap:${id}] ${description}`)], env, cwd);
+    const uploadOutput = await runDeploy(
+      [path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'cloudflare-wrangler', 'versions', 'upload', '--config', HOSTING_WRANGLER_CONFIG, '--message', message],
+      wranglerEnv,
+      cwd,
+    );
+    uploadedVersionId = parseUploadedVersionId(uploadOutput);
   } catch (error) {
     if (error?.code === 'ENOENT' || error?.code === 'EACCES') throw error;
-    return failWithRecovery('deploy', 'Firebase deploy failed; verify live state before retrying (rollback is only needed if the live version changed).', error);
+    const target = error instanceof Error ? error : new Error(String(error));
+    Object.assign(target, { operationId: id, phase: 'upload', priorVersion: before.provider.version, manifestSha256: expectedManifestSha256, revision: expected.revision });
+    throw target;
   }
   try {
-    const result = await waitForHostingLive({ expectedManifestFingerprint: expectedManifestSha256, beforeProviderIdentity: providerIdentity(before), operationId: id, observeProvider, observeSource, ...poll });
+    const recheckedProvider = await observeProvider();
+    const recheckedLiveHead = await readLiveManifest();
+    if (providerIdentity(recheckedProvider) !== providerIdentity(before)
+      || recheckedLiveHead.fingerprint !== assessment.observed.fingerprint
+      || recheckedLiveHead.revision !== assessment.observed.revision
+      || recheckedLiveHead.tree !== assessment.observed.tree) {
+      fail('production changed before promoting uploaded Hosting version.');
+    }
+  } catch (error) {
+    const target = error instanceof Error ? error : new Error(String(error));
+    Object.assign(target, { operationId: id, phase: 'pre-deploy-drift', priorVersion: before.provider.version, uploadedVersionId, manifestSha256: expectedManifestSha256, revision: expected.revision });
+    throw target;
+  }
+  try {
+    await runDeploy(
+      [path.join(cwd, 'scripts/tooling-where.mjs'), '--exec', 'cloudflare-wrangler', 'versions', 'deploy', `${uploadedVersionId}@100%`, '--config', HOSTING_WRANGLER_CONFIG, '--message', message, '--yes'],
+      wranglerEnv,
+      cwd,
+    );
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'EACCES') throw error;
+    return failWithRecovery('deploy', 'Cloudflare Workers deploy failed; verify live state before retrying (rollback is only needed if the live version changed).', error, { uploadedVersionId });
+  }
+  try {
+    const result = await waitForHostingLive({ expectedManifestFingerprint: expectedManifestSha256, beforeProviderIdentity: providerIdentity(before), expectedVersionId: uploadedVersionId, operationId: id, observeProvider, observeSource, ...poll });
     if (result.verification !== 'passed') throw new Error(`Hosting verification ${result.verification || 'failed'}: ${result.lastError || 'live readback did not match.'}`);
-    return { id, operationId: id, status: 'verified', siteUrl: 'https://kahut1.web.app', revision: expected.revision, tree: expected.tree, manifestSha256: expectedManifestSha256,
-      priorVersion: before.provider.version, liveVersion: result.provider.provider.version, releaseTime: result.provider.provider.releaseTime,
+    return { id, operationId: id, status: 'verified', siteUrl: PRODUCTION_HOSTING_ORIGIN, revision: expected.revision, tree: expected.tree, manifestSha256: expectedManifestSha256,
+      priorVersion: before.provider.version, uploadedVersionId, liveVersion: result.provider.provider.version, releaseTime: result.provider.provider.releaseTime,
       verifiedFiles: result.source.manifest.files.length, attempts: result.attempts, rollbackCommand, verifyCommand };
   } catch (error) {
-    return failWithRecovery('readback', 'Hosting deployment completed; live readback did not confirm.', error);
+    return failWithRecovery('readback', 'Hosting deployment completed; live readback did not confirm.', error, { uploadedVersionId });
   }
 };
 
@@ -572,7 +649,7 @@ const main = async () => {
       await writeOperationOutcome({ outcome: result, cwd: repoRoot });
       console.log(JSON.stringify(result));
     } catch (error) {
-      const outcome = { id: inputs?.operationId || null, operationId: inputs?.operationId || null, status: 'failed', siteUrl: 'https://kahut1.web.app', error: error.message, ...(error.rollbackCommand ? { rollbackCommand: error.rollbackCommand } : {}) };
+      const outcome = { id: inputs?.operationId || null, operationId: inputs?.operationId || null, status: 'failed', siteUrl: PRODUCTION_HOSTING_ORIGIN, error: error.message, ...(error.rollbackCommand ? { rollbackCommand: error.rollbackCommand } : {}) };
       await writeOperationOutcome({ outcome, cwd: repoRoot });
       console.error(error.message);
       process.exitCode = 1;
@@ -657,7 +734,7 @@ const main = async () => {
     await writeOperationOutcome({ outcome: result, cwd });
     console.log(`[Release] liveVersion=${result.liveVersion} manifestSha256=${result.manifestSha256} rollback=${result.rollbackCommand}`);
   } catch (error) {
-    const outcome = { id: error.operationId || null, operationId: error.operationId || null, phase: error.phase || null, status: 'failed', siteUrl: 'https://kahut1.web.app', error: error.message, rollbackCommand: error.rollbackCommand || null, verifyCommand: error.verifyCommand || null, priorVersion: error.priorVersion || null, manifestSha256: error.manifestSha256 || null, revision: error.revision || null };
+    const outcome = { id: error.operationId || null, operationId: error.operationId || null, phase: error.phase || null, status: 'failed', siteUrl: PRODUCTION_HOSTING_ORIGIN, error: error.message, rollbackCommand: error.rollbackCommand || null, verifyCommand: error.verifyCommand || null, priorVersion: error.priorVersion || null, uploadedVersionId: error.uploadedVersionId || null, manifestSha256: error.manifestSha256 || null, revision: error.revision || null };
     await writeOperationOutcome({ outcome, cwd });
     console.error(error.message);
     process.exitCode = 1;

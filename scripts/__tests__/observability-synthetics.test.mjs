@@ -19,6 +19,7 @@ import {
   writeSyntheticStatus,
 } from '../observability/synthetics.mjs';
 import {
+  DEFAULT_CANONICAL_ORIGIN,
   GHA_CUSTOM_METRIC_TYPES,
   REGIME_A_ALERTING,
   SENTRY_METRIC_ALERT_SPEC,
@@ -232,7 +233,9 @@ test('runCheck1a passes on HTTP 200 shell HTML and fails on missing root marker,
   assert.equal(passResult.check, 'check1a');
   assert.equal(passResult.ok, true);
   assert.equal(passResult.status, 200);
-  assert.equal(passResult.url, 'https://kahut1.web.app/');
+  assert.equal(passResult.url, 'https://hocthem.net/');
+  assert.equal(CANONICAL_PROD_ORIGIN, 'https://hocthem.net');
+  assert.equal(DEFAULT_CANONICAL_ORIGIN, 'https://hocthem.net');
   assert.equal(seenInits[0].init.redirect, 'error');
   assert.ok(seenInits[0].init.signal instanceof AbortSignal);
 
@@ -267,7 +270,7 @@ test('runCheck1b validates release manifest schemaVersion, project, revision hex
     origin: CANONICAL_PROD_ORIGIN,
     expectedProject: 'temp-a1437',
     fetchImpl: async (url, init) => {
-      assert.equal(url, 'https://kahut1.web.app/.well-known/luyentap-release.json');
+      assert.equal(url, 'https://hocthem.net/.well-known/luyentap-release.json');
       assert.equal(init.redirect, 'error');
       return new Response(
         JSON.stringify({ schemaVersion: 1, project: 'temp-a1437', revision: VALID_SHA1 }),
@@ -851,11 +854,13 @@ test('runCheck3 verifies JWT UID, resolves reading_v2/material_metadata currentV
 test('buildGcpMonitoringPlan encodes exact SLO math, 3-region checks, conditionAbsent heartbeat, Regime A, dual metric modes, and Sentry alert', () => {
   const plan = buildGcpMonitoringPlan({
     projectId: 'temp-a1437',
-    canonicalOrigin: 'https://kahut1.web.app',
+    canonicalOrigin: 'https://hocthem.net',
     check2Id: 'luyentap-check2-real-id',
     check3Id: 'luyentap-check3-real-id',
     notificationChannels: ['projects/temp-a1437/notificationChannels/12345'],
   });
+  assert.equal(plan.canonicalOrigin, 'https://hocthem.net');
+  assert.equal(buildGcpMonitoringPlan().canonicalOrigin, 'https://hocthem.net');
 
   // SLO 1/2/3 rolling 28-day math
   assert.equal(SLO_DEFINITIONS.slo1.targetRatio, 0.995);
@@ -916,7 +921,7 @@ test('buildGcpMonitoringPlan encodes exact SLO math, 3-region checks, conditionA
   // gha-custom metric mode maps Check 2/3 & Heartbeat to custom Cloud Monitoring metric types
   const ghaPlan = buildGcpMonitoringPlan({
     projectId: 'temp-a1437',
-    canonicalOrigin: 'https://kahut1.web.app',
+    canonicalOrigin: 'https://hocthem.net',
     syntheticMetricMode: 'gha-custom',
   });
   assert.equal(ghaPlan.syntheticMetricMode, 'gha-custom');
@@ -981,7 +986,8 @@ test('synthetics-shadow workflow enforces scheduled 10m soak, workflow_dispatch,
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?github\.event_name == 'schedule' && github\.ref == 'refs\/heads\/main'/u);
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?runs-on: ubuntu-24\.04/u);
   assert.match(yaml, /authenticated-shadow-probe:[\s\S]*?permissions:\r?\n      contents: read\r?\n      id-token: write/u);
-  assert.match(yaml, /target_origin:[\s\S]*?type: choice\r?\n        options:\r?\n          - 'https:\/\/kahut1\.web\.app'\r?\n          - 'https:\/\/hocthem\.net'/u);
+  assert.match(yaml, /target_origin:[\s\S]*?default: 'https:\/\/hocthem\.net'\r?\n        type: choice\r?\n        options:\r?\n          - 'https:\/\/hocthem\.net'\r?\n          - 'https:\/\/kahut1\.web\.app'/u);
+  assert.match(yaml, /ORIGIN: \$\{\{ github\.event_name == 'schedule' && 'https:\/\/hocthem\.net' \|\| inputs\.target_origin \}\}/u);
   assert.match(yaml, /group: luyentap-synthetics-shadow/u);
   assert.match(yaml, /cancel-in-progress: false/u);
   assert.match(yaml, /node scripts\/observability\/synthetics\.mjs --check "\$CHECK" --origin "\$ORIGIN" > "\$out_file" \|\| status=\$\?/u);
