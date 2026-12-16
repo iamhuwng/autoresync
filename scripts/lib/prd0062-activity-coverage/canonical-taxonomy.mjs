@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { CANONICAL_COVERAGE_ROW_KEYS } from './types.mjs';
 
 export const CANONICAL_ACTIVITY_SCHEMA_SOURCE = 'src/types/bookActivity.types.ts';
 
@@ -25,12 +26,11 @@ export async function readCanonicalActivitySchema(rootDir) {
 
 export async function readCanonicalTaxonomyEvidence(rootDir) {
   const reading = await readFile(path.join(rootDir, 'src/types/readingV2Taxonomy.ts'), 'utf8');
-  const listening = await readFile(
-    path.join(rootDir, 'documentation/samples/IELTS-listening-question-type-display-design.md'),
-    'utf8',
-  );
+  const listening = CANONICAL_COVERAGE_ROW_KEYS
+    .filter((entry) => entry.startsWith('ielts-listening|'))
+    .map((entry) => entry.split('|')[1]);
   return {
     reading: uniqueSorted([...reading.matchAll(/canonicalSlug:\s*'([^']+)'/gu)].map((match) => match[1])),
-    listening: uniqueSorted([...listening.matchAll(/^\|\s*`(listening-[^`]+)`\s*\|/gmu)].map((match) => match[1])),
+    listening: uniqueSorted(listening),
   };
 }

@@ -18,7 +18,6 @@ on:
       - 'src/services/book-activity/activitySchema.service.ts'
       - 'src/services/book-activity/runtime/**'
       - 'src/types/readingV2Taxonomy.ts'
-      - 'documentation/samples/IELTS-listening-question-type-display-design.md'
   push:
     branches: [main]
     paths:
@@ -34,7 +33,6 @@ on:
       - 'src/services/book-activity/activitySchema.service.ts'
       - 'src/services/book-activity/runtime/**'
       - 'src/types/readingV2Taxonomy.ts'
-      - 'documentation/samples/IELTS-listening-question-type-display-design.md'
 
 jobs:
   validate:

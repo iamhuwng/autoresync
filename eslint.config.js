@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import luyentapPlugin from './scripts/eslint-plugin-luyentap.mjs'
 
 const sharedGlobals = {
   ...globals.browser,
@@ -52,9 +53,12 @@ const plugins = {
 export default defineConfig([
   globalIgnores([
     'artifacts/**',
+    'book-pdf-preview/**',
     'cloudflare/.wrangler/**',
     'coverage/**',
     'dist/**',
+    'dist-spare/**',
+    'dist-zalo/**',
     'functions/lib/**',
     'logs/**',
     'node_modules/**',
@@ -103,6 +107,20 @@ export default defineConfig([
     rules: {
       'max-lines': ['warn', { max: 550, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['warn', { max: 120, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', 'src/test/**'],
+    plugins: {
+      luyentap: luyentapPlugin,
+    },
+    rules: {
+      'luyentap/no-dangerously-set-inner-html': 'error',
+      'luyentap/no-direct-notifications-rtdb-write': 'error',
+      'luyentap/no-users-teacher-student-done': 'error',
+      'luyentap/no-raw-student-session-route': 'error',
+      'luyentap/prefer-with-restore-guard': 'error',
     },
   },
 ])

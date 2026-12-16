@@ -1,0 +1,15 @@
+{
+  "_note": "Downward-only legacy allowlists for high-signal luyentap/* ESLint rules. Never add new files; remove entries as callers migrate.",
+  "no-raw-student-session-route": [
+    "src/components/thcs-student/THCSTestLayout.tsx",
+    "src/hooks/test/useTeacherEndRedirect.ts",
+    "src/hooks/test/useTestCompletionCheck.ts",
+    "src/hooks/test/useTestSubmission.ts"
+  ],
+  "prefer-with-restore-guard": [
+    "src/services/externalNotifications/clientTransport.ts",
+    "src/services/homeworkManager.ts",
+    "src/services/listening-v2/listeningV2Repository.service.ts",
+    "src/services/notificationProducerClient.ts"
+  ]
+}

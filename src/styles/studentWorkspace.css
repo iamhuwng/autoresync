@@ -827,11 +827,11 @@
   }
 }
 
-/* Reduced motion override */
+/* Reduced motion override across all student workspace surfaces */
 @media (prefers-reduced-motion: reduce) {
-  .student-view-root.student-workspace-shell *,
-  .student-view-root.student-workspace-shell *::before,
-  .student-view-root.student-workspace-shell *::after {
+  .student-view-root *,
+  .student-view-root *::before,
+  .student-view-root *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

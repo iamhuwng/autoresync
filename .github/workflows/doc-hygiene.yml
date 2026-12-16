@@ -1,0 +1,31 @@
+name: Doc Hygiene & Policy Guardrails
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run doc-hygiene and policy guardrail unit tests
+        run: >
+          node --test
+          scripts/__tests__/check-doc-links.test.mjs
+          scripts/__tests__/check-doc-hygiene.test.mjs
+          scripts/__tests__/eslint-plugin-luyentap.test.mjs
+          scripts/__tests__/repo-policy-guardrails.test.mjs
+      - name: Enforce zero banned plan/archive/screenshot folders, broken links, or orphan docs
+        run: node scripts/check-doc-hygiene.mjs
+      - name: Run ESLint policy plugin and legacy boundaries
+        run: npx eslint src scripts && npm run check:teacher-legacy

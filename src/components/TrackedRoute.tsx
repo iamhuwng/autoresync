@@ -12,11 +12,12 @@
  */
 
 import React from 'react';
+import type { FeatureId } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 
 interface TrackedRouteProps {
   children: React.ReactNode;
-  featureName?: string;
+  featureName?: FeatureId;
 }
 
 export function TrackedRoute({ children, featureName }: TrackedRouteProps) {

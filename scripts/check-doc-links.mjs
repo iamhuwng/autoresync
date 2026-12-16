@@ -1,23 +1,10 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_ENTRIES = [
-  'README.md', 'AGENTS.md', 'DESIGN.md', 'GLOSSARY.md',
-  '.agents/skills/*/SKILL.md', '.agent/skills/*/SKILL.md',
-  'documentation/README.md',
-  'documentation/result-visibility-producer-consumer-contract.md',
-  'documentation/rules/*.md',
-  'documentation/design/*.md',
-  'documentation/teacher-view/*.md',
-  'documentation/student-view/*.md',
-  'documentation/architecture',
-  'documentation/prd/*.md',
-  'documentation/SOP/*.md',
-  'documentation/system/*.md',
-];
 
 export function stripFencedCodeBlocks(markdown) {
   let fence;
@@ -33,16 +20,35 @@ export function stripFencedCodeBlocks(markdown) {
   }).join('\n');
 }
 
-export function collectMarkdownFiles(entries = DEFAULT_ENTRIES) {
+export function collectMarkdownFiles(entries, root = REPO_ROOT) {
   const files = new Set();
-  for (const entry of entries) {
-    const matches = entry.includes('*') ? fs.globSync(entry, { cwd: REPO_ROOT }) : [entry];
-    if (!matches.length) throw new Error(`No matching documents for ${entry}`);
-    for (const match of matches) {
-      const absolute = path.resolve(REPO_ROOT, match);
-      if (fs.statSync(absolute).isDirectory()) {
-        for (const child of fs.globSync('**/*.md', { cwd: absolute })) files.add(path.join(absolute, child));
-      } else files.add(absolute);
+  if (!entries || entries.length === 0) {
+    const tracked = execFileSync('git', ['ls-files', '*.md'], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+    }).split(/\r?\n/).filter(Boolean);
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '*.md'], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+    }).split(/\r?\n/).filter((rel) => rel && !rel.startsWith('book-pdf-preview/'));
+    for (const rel of new Set([...tracked, ...untracked])) {
+      const absolute = path.resolve(root, rel);
+      if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) files.add(absolute);
+    }
+  } else {
+    for (const entry of entries) {
+      const matches = entry.includes('*') ? fs.globSync(entry, { cwd: root }) : [entry];
+      if (!matches.length) throw new Error(`No matching documents for ${entry}`);
+      for (const match of matches) {
+        const absolute = path.resolve(root, match);
+        if (fs.statSync(absolute).isDirectory()) {
+          for (const child of fs.globSync('**/*.md', { cwd: absolute })) files.add(path.join(absolute, child));
+        } else files.add(absolute);
+      }
     }
   }
   if (!files.size) throw new Error('No Markdown documents selected');
@@ -88,7 +94,7 @@ export function checkDocumentLinks(files, root = REPO_ROOT) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const entries = process.argv.slice(2);
-  const files = collectMarkdownFiles(entries.length ? entries : DEFAULT_ENTRIES);
+  const files = collectMarkdownFiles(entries.length ? entries : undefined);
   const errors = checkDocumentLinks(files);
   if (errors.length) {
     console.error(`Found ${errors.length} broken local Markdown link(s):`);

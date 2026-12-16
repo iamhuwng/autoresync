@@ -2,6 +2,7 @@ import React from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import type { FeatureId } from '../config/featureRegistry.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
 const AdminMigrationPage = lazyWithRetry(() => import('../pages/AdminMigrationPage.tsx'));
@@ -54,7 +55,7 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
   await Promise.resolve(target.preload?.()).catch(() => {});
 }
 
-function asAdminPage(children: React.ReactNode, featureName?: string) {
+function asAdminPage(children: React.ReactNode, featureName?: FeatureId) {
   return (
     <PrivateRoute allowedRoles={['super_admin']}>
       {withTrackedRoute(children, featureName)}

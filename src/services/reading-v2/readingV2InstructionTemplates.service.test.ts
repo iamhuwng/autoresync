@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  READING_V2_INSTRUCTION_DISPLAY_SOURCE,
-  READING_V2_INSTRUCTION_TEXT_SOURCE,
   getReadingV2InstructionText,
   readReadingV2InstructionFacts,
   updateReadingV2InstructionLimits,
@@ -17,10 +15,6 @@ describe('readingV2InstructionTemplates.service', () => {
     expect(readReadingV2InstructionFacts('Choose ONE WORD OR A NUMBER.')).toMatchObject({ wordLimit: 1, numberAllowance: 'alternative' });
     expect(updateReadingV2InstructionLimits('Choose ONE WORD AND/OR A NUMBER from the passage.', { wordLimit: 2 }))
       .toBe('Choose NO MORE THAN TWO WORDS AND/OR A NUMBER from the passage.');
-  });
-  it('anchors standard instructions to the repo IELTS reading source docs', () => {
-    expect(READING_V2_INSTRUCTION_TEXT_SOURCE).toBe('documentation/samples/IELTS-question-task-type-samples.md');
-    expect(READING_V2_INSTRUCTION_DISPLAY_SOURCE).toBe('documentation/samples/IELTS-reading-question-type-display-design.md');
   });
 
   it('renders TFNG definitions once from the canonical task type', () => {

@@ -3,25 +3,26 @@
  * PRD-0037: Production Reporting & Observability System (FR-12)
  *
  * Usage:
- *   const { trackAction } = useFeatureTracking('testTaking');
+ *   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
  *   trackAction('submitAnswer', { questionId: '123' });
  *
  * If featureName is not provided, auto-resolves from current route.
  */
 
 import { useEffect, useRef, useCallback } from 'react';
-import { resolveFeatureFromRoute, validateFeatureId } from '../config/featureRegistry';
+import { resolveFeatureFromRoute, validateFeatureId, type FeatureId } from '../config/featureRegistry';
 import { reportingService } from '../services/reportingService';
 import { addNavigationBreadcrumb } from './useBreadcrumbs';
 
-export function useFeatureTracking(featureName?: string, { trackPageView = true } = {}) {
+export function useFeatureTracking(featureName?: FeatureId, { trackPageView = true } = {}) {
   const resolvedFeatureRef = useRef<string>('unregistered');
 
   useEffect(() => {
-    let feature = featureName;
+    let feature: string;
 
-    if (feature) {
-      validateFeatureId(feature);
+    if (featureName) {
+      validateFeatureId(featureName);
+      feature = featureName;
     } else {
       feature = resolveFeatureFromRoute(window.location.pathname) || 'unregistered';
     }

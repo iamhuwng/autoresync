@@ -12,7 +12,7 @@ import ts from 'typescript';
 
 const SOURCE_FILE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
 const ASSESSMENT_PRODUCTION_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.css']);
-const FINDINGS_PATH = 'documentation/architecture/ielts-reading-v2-listening-unification.md';
+const BUDGET_EXCEPTIONS_PATH = 'config/assessment-line-budget-exceptions.json';
 
 const SHARED_BOUNDARY_ROOTS = 'components\\/reading-v2|services\\/reading-v2|skills\\/listening|services\\/listeningTestStorage|services\\/r2Storage|hooks\\/audio|hooks\\/monitor';
 const LISTENING_READING_ROOTS = 'components\\/reading-v2|services\\/reading-v2|reading-v2';
@@ -624,104 +624,69 @@ function shouldSkipLineBudget(filePath, content) {
   return hasLineBudgetPathExemption(filePath) || hasGeneratedHeaderNearFileStart(content);
 }
 
-function parseBudgetExceptionBlocks(findings) {
-  const exceptions = [];
-  const blockPattern = /<!-- assessment-line-budget-exception\r?\n([\s\S]*?)\r?\n-->/g;
-  let match;
-
-  while ((match = blockPattern.exec(findings)) !== null) {
-    const lines = match[1].split(/\r?\n/);
-    const fields = {};
-    let valid = true;
-
-    for (const line of lines) {
-      const fieldMatch = /^([a-z-]+): (.+)$/.exec(line);
-      if (!fieldMatch || Object.hasOwn(fields, fieldMatch[1])) {
-        valid = false;
-        break;
-      }
-      fields[fieldMatch[1]] = fieldMatch[2].trim();
-    }
-
-    const expectedKeys = [
-      'path',
-      'line-count',
-      'responsibilities',
-      'split-alternatives',
-      'rejection-reason',
-      'approver',
-      'approver-role',
-      'status',
-    ];
-    const responsibilities = fields.responsibilities?.split(';').map((entry) => entry.trim()).filter(Boolean) ?? [];
-    const splitAlternatives = fields['split-alternatives']?.split(';').map((entry) => entry.trim()).filter(Boolean) ?? [];
-    const rejectionReasons = fields['rejection-reason']?.split(';').map((entry) => entry.trim()).filter(Boolean) ?? [];
-    const rejectionEntries = rejectionReasons.map((entry) => {
-      const rejectionMatch = /^(.+?) => (.+)$/.exec(entry);
-      if (!rejectionMatch) {
-        return undefined;
-      }
-
-      return {
-        alternative: rejectionMatch[1].trim(),
-        reason: rejectionMatch[2].trim(),
-      };
-    });
-    const alternativeSet = new Set(splitAlternatives);
-    const rejectionAlternativeSet = new Set(rejectionEntries.filter(Boolean).map((entry) => entry.alternative));
-    const hasStructuredText = (value) => value.length >= 8
-      && !PLACEHOLDER_BUDGET_TEXT_PATTERN.test(value)
-      && !GENERIC_BUDGET_TEXT_PATTERN.test(value);
-    const path = fields.path ? normalizePath(fields.path) : undefined;
-    const lineCount = /^[1-9]\d*$/.test(fields['line-count'])
-      ? Number(fields['line-count'])
-      : undefined;
-
-    if (
-      !valid
-      || Object.keys(fields).length !== expectedKeys.length
-      || !expectedKeys.every((key) => Object.hasOwn(fields, key))
-      || !/^[1-9]\d*$/.test(fields['line-count'])
-      || responsibilities.length < 1
-      || new Set(responsibilities).size !== responsibilities.length
-      || responsibilities.some((entry) => !hasStructuredText(entry))
-      || splitAlternatives.length < 2
-      || new Set(splitAlternatives).size !== splitAlternatives.length
-      || splitAlternatives.some((entry) => !hasStructuredText(entry))
-      || rejectionReasons.length !== splitAlternatives.length
-      || rejectionEntries.some((entry) => !entry || !hasStructuredText(entry.reason))
-      || rejectionAlternativeSet.size !== splitAlternatives.length
-      || alternativeSet.size !== splitAlternatives.length
-      || splitAlternatives.some((entry) => !rejectionAlternativeSet.has(entry))
-      || !isNamedBudgetApprover(fields.approver)
-      || !isReviewerRole(fields['approver-role'])
-      || fields.status !== 'approved'
-    ) {
-      exceptions.push({
-        path,
-        lineCount,
-        structured: false,
-      });
-      continue;
-    }
-
-    exceptions.push({
-      path,
-      lineCount,
-      structured: true,
-    });
+function parseBudgetExceptionRecords(rawJson) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return [];
   }
+  const records = Array.isArray(parsed?.exceptions) ? parsed.exceptions : [];
+  const hasStructuredText = (value) => typeof value === 'string'
+    && value.trim().length >= 8
+    && !PLACEHOLDER_BUDGET_TEXT_PATTERN.test(value)
+    && !GENERIC_BUDGET_TEXT_PATTERN.test(value);
 
-  return exceptions;
+  return records.map((entry) => {
+    const filePath = typeof entry?.path === 'string' ? normalizePath(entry.path) : undefined;
+    const lineCount = Number.isInteger(entry?.lineCount) && entry.lineCount > 0
+      ? entry.lineCount
+      : undefined;
+    const responsibilities = Array.isArray(entry?.responsibilities)
+      ? entry.responsibilities.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+      : [];
+    const splitAlternatives = Array.isArray(entry?.splitAlternatives)
+      ? entry.splitAlternatives.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+      : [];
+    const rejectionEntries = Array.isArray(entry?.rejectionReasons)
+      ? entry.rejectionReasons.map((item) => (
+        item && typeof item.alternative === 'string' && typeof item.reason === 'string'
+          ? { alternative: item.alternative.trim(), reason: item.reason.trim() }
+          : undefined
+      ))
+      : [];
+    const alternativeSet = new Set(splitAlternatives);
+    const rejectionAlternativeSet = new Set(
+      rejectionEntries.filter(Boolean).map((item) => item.alternative),
+    );
+    const structured = Boolean(
+      filePath
+      && lineCount !== undefined
+      && responsibilities.length >= 1
+      && new Set(responsibilities).size === responsibilities.length
+      && responsibilities.every(hasStructuredText)
+      && splitAlternatives.length >= 2
+      && alternativeSet.size === splitAlternatives.length
+      && splitAlternatives.every(hasStructuredText)
+      && rejectionEntries.length === splitAlternatives.length
+      && rejectionEntries.every((item) => item && hasStructuredText(item.reason))
+      && rejectionAlternativeSet.size === splitAlternatives.length
+      && splitAlternatives.every((alt) => rejectionAlternativeSet.has(alt))
+      && typeof entry?.approver === 'string' && isNamedBudgetApprover(entry.approver)
+      && typeof entry?.approverRole === 'string' && isReviewerRole(entry.approverRole)
+      && entry?.status === 'approved',
+    );
+    return { path: filePath, lineCount, structured };
+  });
 }
 
 function findingsHasBudgetJustification(repoRoot, relativePath, lineCount) {
-  const findingsPath = toAbsolutePath(repoRoot, FINDINGS_PATH);
-  if (!existsSync(findingsPath)) {
+  const exceptionsPath = toAbsolutePath(repoRoot, BUDGET_EXCEPTIONS_PATH);
+  if (!existsSync(exceptionsPath)) {
     return false;
   }
 
-  const matchingExceptions = parseBudgetExceptionBlocks(readUtf8(findingsPath)).filter(
+  const matchingExceptions = parseBudgetExceptionRecords(readUtf8(exceptionsPath)).filter(
     (exception) => exception.path === normalizePath(relativePath),
   );
 
@@ -774,7 +739,7 @@ export function evaluateLineBudget(repoRoot = process.cwd(), changedFiles = []) 
         rule: 'assessment-line-budget',
         file,
         line: lineCount,
-        message: `${file} has ${lineCount} lines and needs exactly one approved findings block for the 400-line soft budget: assessment-line-budget-exception with path, line-count, responsibilities, split-alternatives, rejection-reason, approver, approver-role, and status.`,
+        message: `${file} has ${lineCount} lines and needs exactly one approved entry in config/assessment-line-budget-exceptions.json for the 400-line soft budget.`,
       });
     }
   }

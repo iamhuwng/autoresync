@@ -9,7 +9,7 @@ Activate when the user writes `$imamanager`, says "invoke imamanager," or explic
 
 ## Operating model
 
-Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize independent slices and stop exploring once the direction is ready to build. After each slice, update the authoritative plan and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
+Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize independent slices and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
 
 ## Model assignment
 
