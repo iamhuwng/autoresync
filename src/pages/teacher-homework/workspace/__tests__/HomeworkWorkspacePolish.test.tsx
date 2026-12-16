@@ -138,8 +138,8 @@ describe('Homework Workspace Polish (Annotations 1, 8, 9)', () => {
         mockRosterHealthState.totalAssignmentCount = 2;
     });
 
-    describe('TodayCalendarWorkspace overdue hairline ledger (Annotation 1)', () => {
-        it('renders overdue section with hairline metadata, testids, progressbar ARIA, actions, and disclosure', () => {
+    describe('TodayCalendarWorkspace silent paper sheet & floating action dock (Option D)', () => {
+        it('renders quiet silent rows at rest, lifts selected row into a card with floating dock actions, supports multi-select & Escape clear, and preserves disclosure', () => {
             const todayKey = '2026-12-16';
             const todayDueMs = dayKeyToUtcNoon(todayKey).getTime() + 6 * 60 * 60 * 1000;
             const pastDueMs = dayKeyToUtcNoon('2026-12-10').getTime();
@@ -190,6 +190,8 @@ describe('Homework Workspace Polish (Annotations 1, 8, 9)', () => {
             const onOpenDetail = vi.fn();
             const onQuickExtend = vi.fn();
             const onQuickRemind = vi.fn();
+            const onBatchExtend = vi.fn();
+            const onBatchRemind = vi.fn();
 
             const { container } = render(
                 <TodayCalendarWorkspace
@@ -203,6 +205,8 @@ describe('Homework Workspace Polish (Annotations 1, 8, 9)', () => {
                     onOpenDetail={onOpenDetail}
                     onQuickExtend={onQuickExtend}
                     onQuickRemind={onQuickRemind}
+                    onBatchExtend={onBatchExtend}
+                    onBatchRemind={onBatchRemind}
                     onCreateHomework={vi.fn()}
                 />,
             );
@@ -215,19 +219,21 @@ describe('Homework Workspace Polish (Annotations 1, 8, 9)', () => {
             expect(within(overdueSection).getByTestId('hw-day-row-hw-overdue-1')).toBeTruthy();
             expect(within(overdueSection).queryByTestId('hw-day-row-hw-overdue-6')).toBeNull();
 
-            // Uses quiet hairline inline metadata instead of chunky pill chips
+            // Uses quiet silent paper rows instead of chunky pill chips or per-row button walls
             expect(container.querySelector('.hw-agenda-due-badge')).toBeNull();
             expect(container.querySelector('.hw-recipient-chip')).toBeNull();
             expect(container.querySelector('.hw-material-tag')).toBeNull();
             expect(container.querySelector('.hw-score-chip')).toBeNull();
             expect(overdueSection.querySelector('.hw-status-ink')).not.toBeNull();
             expect(overdueSection.querySelector('.hw-recipient-inline')).not.toBeNull();
-            expect(overdueSection.querySelector('.hw-score-whisper')).not.toBeNull();
+            expect(screen.queryByTestId('hw-day-action-dock')).toBeNull();
 
-            // Row testids, progressbar ARIA, and action callbacks intact
+            // Row testids & progressbar ARIA intact at rest with zero per-row Remind/Extend/Open buttons
             const firstOverdueRow = within(overdueSection).getByTestId('hw-day-row-hw-overdue-1');
+            expect(firstOverdueRow.getAttribute('data-selected')).toBe('false');
             expect(within(firstOverdueRow).getByTestId('hw-ratio-hw-overdue-1').textContent).toBe('3 / 5');
-            expect(within(firstOverdueRow).getByTestId('hw-score-hw-overdue-1').textContent).toContain('84%');
+            expect(within(firstOverdueRow).queryByRole('button', { name: /Remind|Extend|Open/i })).toBeNull();
+            expect(within(firstOverdueRow).queryByTestId('hw-score-hw-overdue-1')).toBeNull();
 
             const progressBar = within(firstOverdueRow).getByRole('progressbar', {
                 name: 'Submission progress for Overdue Essay 1',
@@ -235,27 +241,70 @@ describe('Homework Workspace Polish (Annotations 1, 8, 9)', () => {
             expect(progressBar.getAttribute('aria-valuenow')).toBe('3');
             expect(progressBar.getAttribute('aria-valuemax')).toBe('5');
 
-            fireEvent.click(within(firstOverdueRow).getByRole('button', { name: 'Remind (2)' }));
+            // Clicking the title trigger still jumps directly to detail without lifting the row
+            fireEvent.click(within(firstOverdueRow).getByRole('button', { name: 'Overdue Essay 1' }));
+            expect(onOpenDetail).toHaveBeenCalledWith(overdueAssignments[0]);
+            expect(screen.queryByTestId('hw-day-action-dock')).toBeNull();
+
+            // Clicking the row body lifts it, reveals progressive details/score, and opens the floating dock
+            fireEvent.click(firstOverdueRow);
+            expect(firstOverdueRow.getAttribute('data-selected')).toBe('true');
+            expect(within(firstOverdueRow).getByTestId('hw-day-details-hw-overdue-1')).toBeTruthy();
+            expect(within(firstOverdueRow).getByTestId('hw-score-hw-overdue-1').textContent).toContain('84%');
+
+            const dock = screen.getByTestId('hw-day-action-dock');
+            expect(dock.getAttribute('role')).toBe('toolbar');
+            expect(within(dock).getByText('1 selected')).toBeTruthy();
+
+            fireEvent.click(within(dock).getByRole('button', { name: 'Remind (2)' }));
             expect(onQuickRemind).toHaveBeenCalledWith(overdueAssignments[0]);
 
-            fireEvent.click(within(firstOverdueRow).getByRole('button', { name: 'Extend' }));
+            fireEvent.click(within(dock).getByRole('button', { name: 'Extend' }));
             expect(onQuickExtend).toHaveBeenCalledWith(overdueAssignments[0]);
 
-            fireEvent.click(within(firstOverdueRow).getByRole('button', { name: 'Open' }));
-            expect(onOpenDetail).toHaveBeenCalledWith(overdueAssignments[0]);
+            fireEvent.click(within(dock).getByRole('button', { name: 'Open detail' }));
+            expect(onOpenDetail).toHaveBeenLastCalledWith(overdueAssignments[0]);
 
-            // Disclosure reveals remaining overdue items and collapses cleanly
+            // Toggling the pie-ring button on a second row enters multi-select batch dock mode
+            const secondOverdueRow = within(overdueSection).getByTestId('hw-day-row-hw-overdue-2');
+            fireEvent.click(within(secondOverdueRow).getByRole('button', { name: 'Select Overdue Essay 2' }));
+            expect(secondOverdueRow.getAttribute('data-selected')).toBe('true');
+            expect(within(dock).getByText('2 selected')).toBeTruthy();
+
+            fireEvent.click(within(dock).getByRole('button', { name: 'Remind (4)' }));
+            expect(onBatchRemind).toHaveBeenCalledWith([overdueAssignments[0], overdueAssignments[1]]);
+
+            fireEvent.click(within(dock).getByRole('button', { name: 'Extend (2)' }));
+            expect(onBatchExtend).toHaveBeenCalledWith([overdueAssignments[0], overdueAssignments[1]]);
+
+            // Escape clears selection and dismisses the floating dock
+            fireEvent.keyDown(document, { key: 'Escape' });
+            expect(screen.queryByTestId('hw-day-action-dock')).toBeNull();
+            expect(firstOverdueRow.getAttribute('data-selected')).toBe('false');
+            expect(secondOverdueRow.getAttribute('data-selected')).toBe('false');
+
+            // Disclosure reveals remaining overdue items and collapses cleanly (pruning hidden selections)
             const expandBtn = within(overdueSection).getByRole('button', {
                 name: 'Show 1 more overdue assignments',
             });
             expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
             fireEvent.click(expandBtn);
 
-            expect(within(overdueSection).getByTestId('hw-day-row-hw-overdue-6')).toBeTruthy();
+            const sixthRow = within(overdueSection).getByTestId('hw-day-row-hw-overdue-6');
+            expect(sixthRow).toBeTruthy();
+            fireEvent.click(sixthRow);
+            expect(screen.getByTestId('hw-day-action-dock')).toBeTruthy();
+
             const collapseBtn = within(overdueSection).getByRole('button', { name: 'Show fewer overdue' });
             expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
             fireEvent.click(collapseBtn);
             expect(within(overdueSection).queryByTestId('hw-day-row-hw-overdue-6')).toBeNull();
+            expect(screen.queryByTestId('hw-day-action-dock')).toBeNull();
+
+            // Re-expanding must NOT resurrect pruned selection from before collapse
+            fireEvent.click(within(overdueSection).getByRole('button', { name: 'Show 1 more overdue assignments' }));
+            expect(within(overdueSection).getByTestId('hw-day-row-hw-overdue-6').getAttribute('data-selected')).toBe('false');
+            expect(screen.queryByTestId('hw-day-action-dock')).toBeNull();
         });
     });
 

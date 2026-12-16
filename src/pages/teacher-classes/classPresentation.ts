@@ -59,6 +59,19 @@ export function classStatusTone(status: ClassStatus): string {
 const AVATAR_TONES = ['sage', 'peach', 'blue', 'lilac'] as const;
 export type RosterAvatarTone = (typeof AVATAR_TONES)[number];
 
+const SPINE_TONES = ['sage', 'ochre', 'slate', 'moss'] as const;
+export type ClassSpineTone = (typeof SPINE_TONES)[number];
+
+export function classSpineTone(seed?: string | null): ClassSpineTone {
+    const value = (seed || '').trim();
+    if (!value) return 'sage';
+    let hash = 0;
+    for (let i = 0; i < value.length; i += 1) {
+        hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+    }
+    return SPINE_TONES[hash % SPINE_TONES.length];
+}
+
 export function classInitials(name?: string | null): string {
     const parts = (name || '')
         .trim()

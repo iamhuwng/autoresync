@@ -148,10 +148,12 @@ export function TeacherHomeworkListPage() {
     const [archiveTarget, setArchiveTarget] = useState<HomeworkAssignment | null>(null);
     const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<HomeworkAssignment | null>(null);
     const [showBulkExtendModal, setShowBulkExtendModal] = useState(false);
+    const [bulkExtendOverrideIds, setBulkExtendOverrideIds] = useState<readonly string[] | null>(null);
     const [showBulkArchiveConfirm, setShowBulkArchiveConfirm] = useState(false);
     const [showClosePastDueConfirm, setShowClosePastDueConfirm] = useState(false);
     const [busyAction, setBusyAction] = useState(false);
     const [remindingHomeworkId, setRemindingHomeworkId] = useState<string | null>(null);
+    const [batchReminding, setBatchReminding] = useState(false);
     const [remindingStudentKey, setRemindingStudentKey] = useState<string | null>(null);
 
     // Student-scoped inspector dialogs & ResultDetailModal
@@ -215,6 +217,10 @@ export function TeacherHomeworkListPage() {
     const selectedLegacyIds = useMemo(
         () => Array.from(selected).filter((id) => legacyHomeworkIdSet.has(id)),
         [legacyHomeworkIdSet, selected],
+    );
+    const effectiveBulkExtendIds = useMemo(
+        () => (bulkExtendOverrideIds ? Array.from(bulkExtendOverrideIds) : selectedLegacyIds),
+        [bulkExtendOverrideIds, selectedLegacyIds],
     );
 
     const visibleDayAssignments = useMemo(
@@ -410,6 +416,42 @@ export function TeacherHomeworkListPage() {
     }, [permanentDeleteTarget, refreshAll]);
 
     // ── Quick Remind Unsubmitted (Today & This Week) ───────────────────────
+    const resolveEligibleReminderStudents = useCallback(async (hw: HomeworkAssignment): Promise<string[]> => {
+        let studentIds: string[] = [];
+        if (hw.target.type === 'class') {
+            const cached = dayHydration.rosterIdsByClassId.get(hw.target.classId);
+            if (cached && cached.length > 0) {
+                studentIds = [...cached];
+            } else {
+                const snap = await get(ref(database, `classes/${hw.target.classId}/students`));
+                if (snap.exists()) {
+                    const raw = snap.val() as Record<string, { uid?: string; id?: string }>;
+                    studentIds = Object.entries(raw).map(([key, val]) => val?.uid || val?.id || key);
+                }
+            }
+        } else if (hw.target.type === 'students' || hw.target.type === 'group') {
+            studentIds = [...hw.target.studentIds];
+        }
+
+        const submissions = dayHydration.submissionsByHomeworkId.get(hw.id)
+            ?? await getHomeworkSubmissions(hw.id);
+        const submittedSet = new Set<string>(
+            submissions
+                .filter((sub) => sub.status === 'submitted' || sub.status === 'graded')
+                .map((sub) => sub.studentId),
+        );
+
+        const now = Date.now();
+        return studentIds.filter((studentId) => {
+            if (isStudentExemptedFromHomework(hw, studentId)) return false;
+            if (submittedSet.has(studentId)) return false;
+            const override = getStudentOverride(hw, studentId);
+            if ((override.reminderCount ?? 0) >= 3) return false;
+            if (override.lastRemindedAt && now - override.lastRemindedAt < DAY_IN_MS) return false;
+            return true;
+        });
+    }, [dayHydration]);
+
     const handleQuickRemindHomework = useCallback(async (hw: HomeworkAssignment) => {
         if (!user?.uid || isBookHomeworkCompatibilityProjection(hw)) return;
         if (!import.meta.env.VITE_HOMEWORK_NOTIFICATION_URL?.trim()) {
@@ -419,39 +461,7 @@ export function TeacherHomeworkListPage() {
 
         setRemindingHomeworkId(hw.id);
         try {
-            let studentIds: string[] = [];
-            if (hw.target.type === 'class') {
-                const cached = dayHydration.rosterIdsByClassId.get(hw.target.classId);
-                if (cached && cached.length > 0) {
-                    studentIds = [...cached];
-                } else {
-                    const snap = await get(ref(database, `classes/${hw.target.classId}/students`));
-                    if (snap.exists()) {
-                        const raw = snap.val() as Record<string, { uid?: string; id?: string }>;
-                        studentIds = Object.entries(raw).map(([key, val]) => val?.uid || val?.id || key);
-                    }
-                }
-            } else if (hw.target.type === 'students' || hw.target.type === 'group') {
-                studentIds = [...hw.target.studentIds];
-            }
-
-            const submissions = dayHydration.submissionsByHomeworkId.get(hw.id)
-                ?? await getHomeworkSubmissions(hw.id);
-            const submittedSet = new Set<string>(
-                submissions
-                    .filter((sub) => sub.status === 'submitted' || sub.status === 'graded')
-                    .map((sub) => sub.studentId),
-            );
-
-            const now = Date.now();
-            const eligible = studentIds.filter((studentId) => {
-                if (isStudentExemptedFromHomework(hw, studentId)) return false;
-                if (submittedSet.has(studentId)) return false;
-                const override = getStudentOverride(hw, studentId);
-                if ((override.reminderCount ?? 0) >= 3) return false;
-                if (override.lastRemindedAt && now - override.lastRemindedAt < DAY_IN_MS) return false;
-                return true;
-            });
+            const eligible = await resolveEligibleReminderStudents(hw);
 
             if (eligible.length === 0) {
                 toast.info('No students are eligible for a reminder right now (submitted, cooldown, or limit reached).');
@@ -500,18 +510,106 @@ export function TeacherHomeworkListPage() {
         } finally {
             setRemindingHomeworkId(null);
         }
-    }, [dayHydration, refetch, user?.uid]);
+    }, [dayHydration, refetch, resolveEligibleReminderStudents, user?.uid]);
 
-    // ── Bulk actions (All Homework) ────────────────────────────────────────
+    const handleBatchRemindHomework = useCallback(async (targets: readonly HomeworkAssignment[]) => {
+        const legacyTargets = targets.filter((hw) => !isBookHomeworkCompatibilityProjection(hw));
+        if (!user?.uid || legacyTargets.length === 0) return;
+        if (!import.meta.env.VITE_HOMEWORK_NOTIFICATION_URL?.trim()) {
+            toast.error('Reminder delivery is unavailable. No reminder requests were recorded.');
+            return;
+        }
+
+        setBatchReminding(true);
+        try {
+            let sent = 0;
+            let failed = 0;
+            let unknown = 0;
+            let totalEligible = 0;
+            let totalAttempted = 0;
+            let halted = false;
+            const touchedIds: string[] = [];
+
+            for (const hw of legacyTargets) {
+                const eligible = await resolveEligibleReminderStudents(hw);
+                totalEligible += eligible.length;
+                if (eligible.length === 0 || halted) continue;
+
+                let attemptedForHw = 0;
+                for (const studentId of eligible.slice(0, 20)) {
+                    totalAttempted += 1;
+                    attemptedForHw += 1;
+                    try {
+                        const eventId = crypto.randomUUID();
+                        await recordManualHomeworkReminder(hw.id, studentId, user.uid, eventId, Date.now());
+                        const delivery = await notifyCommittedEvent({ eventKind: 'homework-reminder', eventId });
+                        if (delivery.status === 'written') {
+                            sent += 1;
+                        } else {
+                            if (delivery.status === 'unknown') unknown += 1;
+                            else failed += 1;
+                            halted = true;
+                            break;
+                        }
+                    } catch {
+                        failed += 1;
+                        halted = true;
+                        break;
+                    }
+                }
+                if (attemptedForHw > 0) {
+                    touchedIds.push(hw.id);
+                }
+            }
+
+            if (totalEligible === 0) {
+                toast.info('No students are eligible for a reminder right now (submitted, cooldown, or limit reached).');
+                return;
+            }
+
+            const notAttempted = Math.max(0, totalEligible - totalAttempted);
+            const parts = [`${sent} reminder${sent === 1 ? '' : 's'} sent.`];
+            if (failed > 0) parts.push(`${failed} failed.`);
+            if (unknown > 0) parts.push(`${unknown} unconfirmed.`);
+            if (notAttempted > 0) parts.push(`${notAttempted} not attempted.`);
+
+            if (failed > 0 || unknown > 0 || notAttempted > 0) {
+                toast.warning(parts.join(' '));
+            } else {
+                toast.success(parts.join(' '));
+            }
+            for (const id of touchedIds) {
+                dayHydration.invalidateHomework(id);
+            }
+            await refetch();
+        } catch (err) {
+            console.error('[BatchRemind] Failed:', err);
+            toast.error('Failed to send reminders.');
+        } finally {
+            setBatchReminding(false);
+        }
+    }, [dayHydration, refetch, resolveEligibleReminderStudents, user?.uid]);
+
+    const handleTodayBatchExtend = useCallback((targets: readonly HomeworkAssignment[]) => {
+        const ids = targets
+            .filter((hw) => !isBookHomeworkCompatibilityProjection(hw))
+            .map((hw) => hw.id);
+        if (ids.length === 0) return;
+        setBulkExtendOverrideIds(ids);
+        setShowBulkExtendModal(true);
+    }, []);
+
+    // ── Bulk actions (All Homework & Today multi-select) ───────────────────
     const handleBulkExtendConfirm = useCallback(async (params: {
         mode: 'absolute' | 'relative';
         absoluteDate?: number;
         relativeHours?: number;
     }) => {
-        if (selectedLegacyIds.length === 0) return;
+        if (effectiveBulkExtendIds.length === 0) return;
+        const usedOverride = Boolean(bulkExtendOverrideIds);
         try {
             const result = await bulkExtendDeadlines({
-                homeworkIds: selectedLegacyIds,
+                homeworkIds: effectiveBulkExtendIds,
                 ...(params.mode === 'absolute' && params.absoluteDate
                     ? { newDueDate: new Date(params.absoluteDate) }
                     : {}),
@@ -520,7 +618,10 @@ export function TeacherHomeworkListPage() {
                     : {}),
             });
             setShowBulkExtendModal(false);
-            deselectAll();
+            setBulkExtendOverrideIds(null);
+            if (!usedOverride) {
+                deselectAll();
+            }
             await refreshAll();
             if (result.failed > 0) {
                 toast.warning(`Extended ${result.success} of ${result.total} deadlines (${result.failed} failed).`);
@@ -530,7 +631,7 @@ export function TeacherHomeworkListPage() {
         } catch {
             toast.error('Failed to extend selected homework deadlines.');
         }
-    }, [deselectAll, refreshAll, selectedLegacyIds]);
+    }, [bulkExtendOverrideIds, deselectAll, effectiveBulkExtendIds, refreshAll]);
 
     const handleBulkClose = useCallback(async () => {
         if (selectedLegacyIds.length === 0) return;
@@ -803,6 +904,7 @@ export function TeacherHomeworkListPage() {
     const handleTabChange = useCallback((nextTab: HomeworkWorkspaceTab) => {
         setActiveTab(nextTab);
         trackAction('filterHomeworkList', { tab: nextTab });
+        setBulkExtendOverrideIds(null);
         if (nextTab !== 'all') {
             deselectAll();
         }
@@ -892,10 +994,13 @@ export function TeacherHomeworkListPage() {
                             metricsByHomeworkId={dayHydration.metricsByHomeworkId}
                             hydratingIds={dayHydration.hydratingIds}
                             remindingHomeworkId={remindingHomeworkId}
+                            batchReminding={batchReminding}
                             onSelectDay={setSelectedDayKey}
                             onOpenDetail={handleOpenDetail}
                             onQuickExtend={setExtendHomeworkTarget}
                             onQuickRemind={(hw) => void handleQuickRemindHomework(hw)}
+                            onBatchExtend={handleTodayBatchExtend}
+                            onBatchRemind={(items) => void handleBatchRemindHomework(items)}
                             onCreateHomework={() => setShowCreateModal(true)}
                         />
                     ) : null}
@@ -975,8 +1080,11 @@ export function TeacherHomeworkListPage() {
             {/* Bulk Extend Modal */}
             <BulkExtendModal
                 isOpen={showBulkExtendModal}
-                selectedCount={selectedLegacyIds.length}
-                onClose={() => setShowBulkExtendModal(false)}
+                selectedCount={effectiveBulkExtendIds.length}
+                onClose={() => {
+                    setShowBulkExtendModal(false);
+                    setBulkExtendOverrideIds(null);
+                }}
                 onConfirm={handleBulkExtendConfirm}
             />
 
