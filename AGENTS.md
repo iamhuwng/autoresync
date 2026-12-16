@@ -7,7 +7,7 @@ Single canonical instruction router for all coding agents in this repository.
 Code, TypeScript types, ESLint AST rules, and CI tests enforce security, routing, observability, restore-guard, and doc-bloat invariants mechanically:
 
 - **Typecheck:** `npm.cmd run typecheck` (`FeatureId`, `RouteName`, strict TS)
-- **Lint & policy AST rules:** `npm.cmd run lint` (5 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`)
+- **Lint & policy AST rules:** `npm.cmd run lint` (6 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`)
 - **Rule 15 — No Mantine (permanent):** `@mantine/*` is permanently banned from imports and `package.json` (enforced by `repo-policy-guardrails.test.mjs` and TypeScript/Vite).
 - **Doc hygiene & links:** `npm.cmd run check:doc-hygiene` (blocks tracked plan/archive/artifact/screenshot folders, duplicate root docs, broken links, and unlinked docs)
 - **Tests & build:** `npx.cmd vitest run <path>`, `npm.cmd run test:scripts:node`, `npm.cmd run build` (includes bundle budget)
@@ -18,7 +18,7 @@ Load ONLY the doc matching your task surface:
 
 | When your change touches... | Read |
 |---|---|
-| Any UI/UX surface, `.student-view-root` Warm Ambient tokens, Teacher Warm-Matte shell/archetypes, `NativeDialog`, copy/Self-Evident UI, `toast` honesty, touch targets (`>= 44px`), or overlays | [`DESIGN.md`](DESIGN.md) |
+| Any UI/UX surface, `.student-view-root` Warm Ambient tokens, Teacher/Admin Warm-Matte shells (`TeacherShellRoute`, `AdminShellRoute`), `NativeDialog`, copy/Self-Evident UI, `toast` honesty, touch targets (`>= 44px`), input-mode CSS, or overlays | [`DESIGN.md`](DESIGN.md) |
 | Product terms, user-facing labels, notification outcomes (`completed`/`partial`/`skipped`/`failed`), or student/retirement copy (`Attention item`, `Deadline marker`, `Attempt`, `Native scale`, `Answer Review` vs `Source Review`) | [`GLOSSARY.md`](GLOSSARY.md) |
 | Live-session entry (`verifyLiveSessionActive` + `sessionService.setPlayerData`), `setInterval` refs / `'pending'` resolution, `withRestoreGuard`, RTDB ancestor `.write` traps, `result.visibility` (`classifyTeacherResultVisibility` / `isStrictTeacherVisibleResult`) / `isPermissionDeniedError`, `StudentShellDataProvider` fail-closed allowlists / `Asia/Ho_Chi_Minh`, `notifyCommittedEvent`, Reading V2 `reviewLabel` / `reading_v2/audit_events`, or retired-material purge boundaries | [`documentation/rules/traps-and-invariants.md`](documentation/rules/traps-and-invariants.md) |
 | Local Spare QA (`luyentap-pdf-qa-20261021`), `gcloud` diagnostics, Cloudflare Workers (`deploy:worker`, 50-subrequest / 10ms CPU limits, `thcs-gemma` DO rollback floor), Firebase rules (`deploy:rules`), Hosting promotion, or remote-state claims | [`documentation/ops/release-and-environments.md`](documentation/ops/release-and-environments.md) |
@@ -28,7 +28,7 @@ Load ONLY the doc matching your task surface:
 ## Core Working Rules
 
 - **No living plans or PR summaries in Git:** Track plans, tasks, and follow-ups in GitHub Issues—never create tracked `tasks/`, `documentation/tasks/`, `docs/plans/`, changelogs, handoff logs, or PR screenshots (`check:doc-hygiene` blocks them). Git history is the archive.
-- **Living architecture & cleanup discipline:** Production is live at `https://kahut1.web.app` (`temp-a1437`), with Spare QA on `luyentap-pdf-qa-20261021`. Keep the codebase small and free of obsolete residue while protecting live data, security rules, and migrations; avoid speculative shims or dual-write hacks unless an explicit rollout contract requires them, and never test destructive mutations against `temp-a1437`.
+- **Living architecture & cleanup discipline:** Production is live at `https://kahut1.web.app` / `https://hocthem.net` (`temp-a1437`), with Spare QA on `luyentap-pdf-qa-20261021`. Keep the codebase small and free of obsolete residue while protecting live data, security rules, and migrations; avoid speculative shims or dual-write hacks unless an explicit rollout contract requires them, and never test destructive mutations against `temp-a1437`.
 - **Live state before claims:** Inspect current files, git diff, test output, and real browser behavior before claiming completion or fixes. Never substitute local tests or dry-runs for deployed remote state.
 - **Local browser QA & Dev Quick Login:** Always open `http://localhost:<port>/login` (never `127.0.0.1`; `5173` teacher default, `5174` student default, or `npm.cmd run dev -- --port auto` for `5173–5182`). Click the bottom-right settings icon on `/login` for `Teacher` (`teacher@test.com`) and `Student` (`student@test.com`) quick login. If quick login fails after a Spare Auth sync, run `npm.cmd run spare:provision-dev-accounts`.
 - **Escalation limit:** Make at most 3 focused retries testing materially new hypotheses before sending one concise state report (exact repro, error, attempts, ruled-out causes, touched files) and pausing only the blocked slice.

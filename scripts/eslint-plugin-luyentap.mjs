@@ -191,6 +191,42 @@ export const luyentapPlugin = {
         };
       },
     },
+
+    'no-aliased-import-meta': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Ban aliasing, destructuring, or passing bare import.meta (breaks Vite compile-time import.meta.env replacement in production builds).',
+        },
+        schema: [],
+      },
+      create(context) {
+        const typeWrappers = new Set([
+          'TSAsExpression',
+          'TSSatisfiesExpression',
+          'TSNonNullExpression',
+          'TSTypeAssertion',
+        ]);
+        return {
+          MetaProperty(node) {
+            if (node.meta?.name !== 'import' || node.property?.name !== 'meta') return;
+            let current = node;
+            let parent = node.parent;
+            while (parent && typeWrappers.has(parent.type)) {
+              current = parent;
+              parent = parent.parent;
+            }
+            if (parent?.type === 'MemberExpression' && parent.object === current) {
+              return;
+            }
+            context.report({
+              node,
+              message: 'Do not alias, destructure, or pass bare import.meta. Access import.meta.env.<KEY> (or import.meta.url / import.meta.hot) directly so Vite statically replaces env values in production builds.',
+            });
+          },
+        };
+      },
+    },
   },
 };
 
