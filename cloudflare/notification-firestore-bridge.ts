@@ -500,12 +500,15 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
         || skill !== 'writing' || writingId !== sourceId)
         return json(request, 403, 'result_invalid');
       if (typeof teacher === 'string' && typeof classId === 'string') {
+        const classBase = `classes/${encodeURIComponent(classId)}`;
         const [owner, status, member] = await Promise.all([
-          read(`classes/${encodeURIComponent(classId)}/createdBy`),
-          read(`classes/${encodeURIComponent(classId)}/status`),
-          read(`classes/${encodeURIComponent(classId)}/students/${encodeURIComponent(actor)}/status`),
+          read(`${classBase}/createdBy`),
+          read(`${classBase}/status`),
+          read(`${classBase}/students/${encodeURIComponent(actor)}/status`),
         ]);
-        if (owner !== teacher || status !== 'active' || member !== 'active')
+        const hasTerm = status === 'completed' && Boolean(await read(`${classBase}/term`));
+        const classOpen = status === 'active' || (status === 'completed' && hasTerm);
+        if (owner !== teacher || !classOpen || member !== 'active')
           return json(request, 403, 'audience_denied');
       }
       const recipient = typeof teacher === 'string' ? teacher : source.studentId;

@@ -318,8 +318,18 @@ test('Hosting index qualification checks added requirements against native READY
 });
 
 test('schedule changes select only their production consumers', () => {
-  for (const file of ['cloudflare/wrangler.teacher-schedule.jsonc', 'cloudflare/teacher-schedule-worker.ts',
-    'cloudflare/teacher-schedule-store.ts', 'src/services/teacherSchedule.domain.ts', 'src/services/teacherSchedule.service.ts']) {
+  for (const file of [
+    'cloudflare/wrangler.teacher-schedule.jsonc',
+    'cloudflare/teacher-schedule-worker.ts',
+    'cloudflare/teacher-schedule-store.ts',
+    'src/types/class.types.ts',
+    'src/types/classAttendance.types.ts',
+    'src/services/teacherSchedule.domain.ts',
+    'src/services/teacherSchedule.service.ts',
+    'src/services/classSchedule.domain.ts',
+    'src/services/classAttendance.domain.ts',
+    'src/services/classScheduleAttendance.service.ts',
+  ]) {
     assert.deepEqual(selectHostingDependencyScope([file]).workers, ['luyentap-teacher-schedule']);
   }
   assert.deepEqual(selectHostingDependencyScope(['src/services/notificationTemplates.ts']).workers,

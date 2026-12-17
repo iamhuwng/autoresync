@@ -145,7 +145,8 @@ const assertClassAuthority = (value: unknown, placement: ClassBookPlacement, all
   const classRecord = record(value);
   if (!classRecord
     || classRecord.createdBy !== placement.ownerId
-    || (classRecord.status !== 'active' && !(allowArchived && classRecord.status === 'archived'))) {
+    || (classRecord.status !== 'active'
+      && !(allowArchived && (classRecord.status === 'archived' || (classRecord.status === 'completed' && Boolean(classRecord.term)))))) {
     throw new ClassBookDeliveryProductionError('class_book_class_unavailable');
   }
 };

@@ -25,13 +25,20 @@ const ENROLLMENTS_REF = 'course_enrollments';
 const generateId = (path: string) => push(ref(database, path)).key;
 const now = () => Date.now();
 
+export type CourseDuration = {
+    value: number;
+    unit: 'days' | 'months' | 'years';
+};
+
+export type LinkCourseDurationOption = CourseDuration | null | { expiresAtMs: number };
+
 /**
  * Link a course to a class (Creates a copy of the course)
  */
 export async function linkCourseToClass(
     classId: string,
     originalCourseId: string,
-    duration?: { value: number; unit: 'days' | 'months' | 'years' },
+    duration?: LinkCourseDurationOption,
     isAutoEnroll: boolean = true
 ): Promise<{ success: boolean; linkId?: string; linkedCourseId?: string; error?: string }> {
     try {
@@ -104,15 +111,26 @@ export async function linkCourseToClass(
         }
 
         // 5. Calculate Expiration
+        // - duration === null: explicit "No expiry" (expiresAt = 0), NEVER falling back to originalCourse.duration
+        // - duration with { expiresAtMs }: exact timestamp (e.g. Asia/Ho_Chi_Minh term.endAtMs without local-clock drift)
+        // - duration === undefined: backward-compatible fallback to originalCourse.duration
         let expiresAt = 0;
-        const durationToUse = duration || originalCourse.duration; // Override or use default
-
-        if (durationToUse) {
-            const date = new Date();
-            if (durationToUse.unit === 'days') date.setDate(date.getDate() + durationToUse.value);
-            if (durationToUse.unit === 'months') date.setMonth(date.getMonth() + durationToUse.value);
-            if (durationToUse.unit === 'years') date.setFullYear(date.getFullYear() + durationToUse.value);
-            expiresAt = date.getTime();
+        if (duration === null) {
+            expiresAt = 0;
+        } else if (duration && 'expiresAtMs' in duration) {
+            expiresAt =
+                typeof duration.expiresAtMs === 'number' && Number.isFinite(duration.expiresAtMs) && duration.expiresAtMs > 0
+                    ? Math.trunc(duration.expiresAtMs)
+                    : 0;
+        } else {
+            const durationToUse = duration ?? originalCourse.duration; // Override or use default
+            if (durationToUse) {
+                const date = new Date();
+                if (durationToUse.unit === 'days') date.setDate(date.getDate() + durationToUse.value);
+                if (durationToUse.unit === 'months') date.setMonth(date.getMonth() + durationToUse.value);
+                if (durationToUse.unit === 'years') date.setFullYear(date.getFullYear() + durationToUse.value);
+                expiresAt = date.getTime();
+            }
         }
 
         // 6. Create ClassCourseLink record

@@ -294,7 +294,9 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
       const classroom = await repository.read(`classes/${classId}`);
       const assignment = classroom?.assignments?.[request.assignmentId];
       const membership = classroom?.students?.[studentId];
-      if (!record(classroom) || classroom.status !== 'active' || classroom.createdBy !== owner(live.session)
+      const classOpen = record(classroom) && (classroom.status === 'active'
+        || (classroom.status === 'completed' && Boolean(classroom.term)));
+      if (!record(classroom) || !classOpen || classroom.createdBy !== owner(live.session)
         || !record(membership) || membership.status !== 'active' || !record(assignment)
         || ![request.testId, request.sessionCode].includes(assignment.testId)) fail('listening_assignment_not_authorized');
       assignmentProgressPath = `classes/${classId}/students/${studentId}/assignments/${request.assignmentId}`;

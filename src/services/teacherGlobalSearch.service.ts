@@ -119,7 +119,7 @@ async function readHomework(uid: string) {
 
 async function readClasses(uid: string) {
   const classes = await getTeacherClassesWithMembers(uid);
-  return classes.filter(c => c.status === 'active' || c.status === 'paused').map(c => ({
+  return classes.filter(c => c.status === 'active' || c.status === 'paused' || c.status === 'completed').map(c => ({
     members: c.studentIds,
     row: indexRow({
       id: c.id, kind: 'Classes', title: c.name, context: c.classCode, updatedAt: c.createdAt,

@@ -10,8 +10,13 @@ import {
 import { ClassExternalNotificationSettings } from '../../components/notifications/external';
 import { externalNotificationClient } from '../../services/externalNotifications';
 import { TeacherStateBlock } from '../../components/teacher-ui';
-import type { ClassSession } from '../../types/class.types';
-import { classStatusLabel, classStatusTone, formatVietnamDate } from './classPresentation';
+import { getEffectiveClassStatus, type ClassSession } from '../../types/class.types';
+import {
+    classStatusLabel,
+    classStatusTone,
+    formatClassTermRange,
+    formatVietnamDate,
+} from './classPresentation';
 
 export interface ClassSettingsTabProps {
     readonly classData: ClassSession;
@@ -30,10 +35,13 @@ export const ClassSettingsTab: React.FC<ClassSettingsTabProps> = ({
 }) => {
     const externalEnabled = externalNotificationClient.isEnabled() && Boolean(classData.id) && Boolean(teacherId);
     const maxSeats = classData.settings?.maxStudents;
-    const isPaused = classData.status === 'paused';
-    const isArchived = classData.status === 'archived';
+    const effectiveStatus = getEffectiveClassStatus(classData);
+    const isPaused = effectiveStatus === 'paused';
+    const isCompleted = effectiveStatus === 'completed';
+    const isArchived = effectiveStatus === 'archived';
     const allowLateJoin = Boolean(classData.settings?.allowLateJoin);
     const requireEmail = Boolean(classData.settings?.requireEmail);
+    const termRange = formatClassTermRange(classData.term);
 
     const seatRatio = maxSeats && maxSeats > 0 ? Math.min(100, Math.round((activeStudentCount / maxSeats) * 100)) : null;
     const capacityTone =
@@ -72,9 +80,9 @@ export const ClassSettingsTab: React.FC<ClassSettingsTabProps> = ({
                     <div className="tc-spec-cell">
                         <dt>Status</dt>
                         <dd>
-                            <span className={`tc-badge tc-badge--dot ${classStatusTone(classData.status)}`}>
+                            <span className={`tc-badge tc-badge--dot ${classStatusTone(effectiveStatus)}`}>
                                 <span className="tc-badge__dot" aria-hidden="true" />
-                                <span>{classStatusLabel(classData.status)}</span>
+                                <span>{classStatusLabel(effectiveStatus)}</span>
                             </span>
                         </dd>
                     </div>
@@ -102,6 +110,13 @@ export const ClassSettingsTab: React.FC<ClassSettingsTabProps> = ({
                         <dt>Created</dt>
                         <dd className="tc-spec-value">{formatVietnamDate(classData.createdAt)}</dd>
                     </div>
+
+                    {termRange && (
+                        <div className="tc-spec-cell">
+                            <dt>Term</dt>
+                            <dd className="tc-spec-value tc-tabular">{termRange}</dd>
+                        </div>
+                    )}
 
                     <div className="tc-spec-cell">
                         <dt>Late Join</dt>
@@ -154,7 +169,7 @@ export const ClassSettingsTab: React.FC<ClassSettingsTabProps> = ({
                 </header>
 
                 <div className="tc-lifecycle-list">
-                    {!isArchived && (
+                    {!isArchived && !isCompleted && (
                         <div className="tc-lifecycle-row">
                             <div className="tc-lifecycle-row__copy">
                                 <strong className="tc-lifecycle-row__title">
@@ -188,7 +203,7 @@ export const ClassSettingsTab: React.FC<ClassSettingsTabProps> = ({
                             </strong>
                             <span className="tc-lifecycle-row__meta">
                                 {isArchived
-                                    ? 'Return this read-only class to Active status.'
+                                    ? 'Return this read-only class to Active status (or Completed if its term ended).'
                                     : 'Switch to read-only historical records. Restorable anytime.'}
                             </span>
                         </div>

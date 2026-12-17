@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     IconChevronLeft,
     IconChevronRight,
@@ -7,11 +7,13 @@ import {
     IconRepeat,
 } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
+import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
     TeacherStateBlock,
     WorkspaceLedgerLayout,
+    createTeacherOriginState,
     type TeacherBreadcrumbItem,
 } from '../components/teacher-ui';
 import {
@@ -20,6 +22,8 @@ import {
     type TeacherScheduleEvent,
     type TeacherScheduleOccurrence,
 } from '../services/teacherSchedule.service';
+import { getClasses } from '../services/classManager';
+import { getEffectiveClassStatus, type ClassStatus } from '../types/class.types';
 import { ScheduleEventModal } from '../components/teacher-schedule/ScheduleEventModal';
 import {
     WEEKDAY_OPTIONS,
@@ -60,12 +64,14 @@ export default function TeacherSchedulePage() {
 
 function TeacherScheduleContent() {
     const { user } = useAuth();
+    const { navigateTo } = useNavigation('teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherSchedule);
 
     const nowMs = Date.now();
     const todayKey = getTodayVietnamKey(nowMs);
 
     const [payload, setPayload] = useState<TeacherSchedulePayloadWithTargets | null>(null);
+    const [classStatusById, setClassStatusById] = useState<Record<string, ClassStatus>>({});
     const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => (user?.uid ? 'loading' : 'ready'));
     const [requestSeq, setRequestSeq] = useState(0);
 
@@ -79,22 +85,33 @@ function TeacherScheduleContent() {
         let current = true;
         if (!user?.uid) {
             setPayload(null);
+            setClassStatusById({});
             setStatus('ready');
             return () => {
                 current = false;
             };
         }
         setStatus('loading');
-        void fetchTeacherSchedule()
-            .then((nextPayload) => {
+        void Promise.all([
+            fetchTeacherSchedule(),
+            getClasses(user.uid).catch(() => []),
+        ])
+            .then(([nextPayload, teacherClasses]) => {
                 if (current) {
                     setPayload(nextPayload as TeacherSchedulePayloadWithTargets);
+                    const nextStatusMap: Record<string, ClassStatus> = {};
+                    const nowTs = Date.now();
+                    for (const cls of teacherClasses) {
+                        nextStatusMap[cls.id] = getEffectiveClassStatus(cls, nowTs);
+                    }
+                    setClassStatusById(nextStatusMap);
                     setStatus('ready');
                 }
             })
             .catch(() => {
                 if (current) {
                     setPayload(null);
+                    setClassStatusById({});
                     setStatus('error');
                 }
             });
@@ -134,23 +151,107 @@ function TeacherScheduleContent() {
         const activeEvents = (payload?.events ?? []).filter(
             (ev) => !ev.canceled && ev.recurrence && ev.recurrence.frequency !== 'none',
         );
-        return activeEvents
-            .map((ev) => {
-                const seriesOccurrences = occurrences
-                    .filter((occ) => occ.eventId === ev.eventId)
-                    .sort((a, b) => a.startAtMs - b.startAtMs);
-                const upcoming = seriesOccurrences.filter((occ) => !isOccurrencePast(occ, nowMs));
-                const past = seriesOccurrences.filter((occ) => isOccurrencePast(occ, nowMs));
-                const targetOccurrence = upcoming[0] ?? past[past.length - 1] ?? null;
-                return {
+
+        const classGroups = new Map<
+            string,
+            {
+                readonly classId: string;
+                readonly label: string;
+                readonly events: TeacherScheduleEvent[];
+                upcomingCount: number;
+                pastCount: number;
+                targetOccurrence: TeacherScheduleOccurrence | null;
+            }
+        >();
+
+        const genericItems: Array<{
+            readonly kind: 'generic';
+            readonly key: string;
+            readonly event: TeacherScheduleEvent;
+            readonly upcomingCount: number;
+            readonly pastCount: number;
+            readonly targetOccurrence: TeacherScheduleOccurrence;
+        }> = [];
+
+        for (const ev of activeEvents) {
+            const seriesOccurrences = occurrences
+                .filter((occ) => occ.eventId === ev.eventId)
+                .sort((a, b) => a.startAtMs - b.startAtMs);
+            const upcoming = seriesOccurrences.filter((occ) => !isOccurrencePast(occ, nowMs));
+            const past = seriesOccurrences.filter((occ) => isOccurrencePast(occ, nowMs));
+            const targetOccurrence = upcoming[0] ?? past[past.length - 1] ?? null;
+
+            if (ev.classSchedule?.classId) {
+                const classId = ev.classSchedule.classId;
+                const existing = classGroups.get(classId);
+                if (existing) {
+                    existing.events.push(ev);
+                    existing.upcomingCount += upcoming.length;
+                    existing.pastCount += past.length;
+                    if (
+                        targetOccurrence
+                        && (!existing.targetOccurrence || targetOccurrence.startAtMs < existing.targetOccurrence.startAtMs)
+                    ) {
+                        existing.targetOccurrence = targetOccurrence;
+                    }
+                } else {
+                    classGroups.set(classId, {
+                        classId,
+                        label: getTargetLabel(ev.target) !== 'Class' ? getTargetLabel(ev.target) : ev.title,
+                        events: [ev],
+                        upcomingCount: upcoming.length,
+                        pastCount: past.length,
+                        targetOccurrence,
+                    });
+                }
+                continue;
+            }
+
+            if (targetOccurrence) {
+                genericItems.push({
+                    kind: 'generic',
+                    key: ev.eventId,
                     event: ev,
                     upcomingCount: upcoming.length,
                     pastCount: past.length,
                     targetOccurrence,
-                };
-            })
-            .filter((entry) => entry.targetOccurrence !== null);
+                });
+            }
+        }
+
+        const classItems = [...classGroups.values()].map((group) => ({
+            kind: 'class_timetable' as const,
+            key: `class:${group.classId}`,
+            classId: group.classId,
+            label: group.label,
+            slotCount: group.events.length,
+            summaryText: group.events.map((ev) => formatRecurrenceSummary(ev.recurrence)).join(' · '),
+            upcomingCount: group.upcomingCount,
+            pastCount: group.pastCount,
+            targetOccurrence: group.targetOccurrence,
+        }));
+
+        return [...classItems, ...genericItems];
     }, [payload?.events, occurrences, nowMs]);
+
+    const handleOpenClassSchedule = useCallback(
+        (classId: string, occurrenceId: string, targetView: 'roll-call' | 'timetable') => {
+            trackAction('openClassScheduleFromCalendar', { classId, occurrenceId, view: targetView });
+            navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
+                query: {
+                    tab: 'schedule',
+                    view: targetView,
+                    ...(occurrenceId ? { occurrence: occurrenceId } : {}),
+                },
+                reason: 'open_class_schedule_from_calendar',
+                state: createTeacherOriginState({
+                    originRoute: 'TEACHER_SCHEDULE',
+                    originLabel: 'Schedule',
+                }),
+            });
+        },
+        [navigateTo, trackAction],
+    );
 
     const selectedDayOccurrences = occurrencesByDay.get(selectedDay) ?? [];
 
@@ -557,30 +658,58 @@ function TeacherScheduleContent() {
                             <span>{recurringSeries.length} active</span>
                         </header>
                         <ul className="teacher-schedule-series__list" role="list">
-                            {recurringSeries.map(({ event: ev, upcomingCount, pastCount, targetOccurrence }) => (
-                                <li key={ev.eventId} className="teacher-schedule-series__row">
-                                    <div className="teacher-schedule-series__info">
-                                        <strong>{ev.title}</strong>
-                                        <small>
-                                            {formatRecurrenceSummary(ev.recurrence)} · {getTargetLabel(ev.target)} ·{' '}
-                                            {upcomingCount} upcoming
-                                            {pastCount > 0 ? ` · ${pastCount} past frozen` : ''}
-                                        </small>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="teacher-schedule-btn"
-                                        aria-label={`Manage ${ev.title}`}
-                                        onClick={() => {
-                                            if (targetOccurrence) {
-                                                openEditModal(targetOccurrence);
+                            {recurringSeries.map((entry) =>
+                                entry.kind === 'class_timetable' ? (
+                                    <li key={entry.key} className="teacher-schedule-series__row">
+                                        <div className="teacher-schedule-series__info">
+                                            <span className="teacher-schedule-series__title-row">
+                                                <strong>{entry.label}</strong>
+                                                <span className="teacher-schedule-series__class-badge">
+                                                    Class timetable
+                                                </span>
+                                            </span>
+                                            <small>
+                                                {entry.slotCount} {entry.slotCount === 1 ? 'slot' : 'slots'} ·{' '}
+                                                {entry.upcomingCount} upcoming
+                                                {entry.pastCount > 0 ? ` · ${entry.pastCount} past` : ''}
+                                            </small>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="teacher-schedule-btn"
+                                            aria-label={`Open class ${entry.label}`}
+                                            onClick={() =>
+                                                handleOpenClassSchedule(
+                                                    entry.classId,
+                                                    entry.targetOccurrence?.occurrenceId ?? '',
+                                                    'timetable',
+                                                )
                                             }
-                                        }}
-                                    >
-                                        Manage
-                                    </button>
-                                </li>
-                            ))}
+                                        >
+                                            Open class →
+                                        </button>
+                                    </li>
+                                ) : (
+                                    <li key={entry.key} className="teacher-schedule-series__row">
+                                        <div className="teacher-schedule-series__info">
+                                            <strong>{entry.event.title}</strong>
+                                            <small>
+                                                {formatRecurrenceSummary(entry.event.recurrence)} · {getTargetLabel(entry.event.target)} ·{' '}
+                                                {entry.upcomingCount} upcoming
+                                                {entry.pastCount > 0 ? ` · ${entry.pastCount} past frozen` : ''}
+                                            </small>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="teacher-schedule-btn"
+                                            aria-label={`Manage ${entry.event.title}`}
+                                            onClick={() => openEditModal(entry.targetOccurrence)}
+                                        >
+                                            Manage
+                                        </button>
+                                    </li>
+                                ),
+                            )}
                         </ul>
                     </section>
                 )}
@@ -601,6 +730,8 @@ function TeacherScheduleContent() {
                 onSelectOccurrence={(occ) => {
                     setModalState({ kind: 'edit', occurrence: occ });
                 }}
+                onOpenClassSchedule={handleOpenClassSchedule}
+                classStatusById={classStatusById}
                 onTrackAction={trackAction}
                 nowMs={nowMs}
             />

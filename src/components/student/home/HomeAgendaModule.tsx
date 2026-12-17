@@ -11,8 +11,12 @@ import {
   getVietnamStartOfDayUtcMs,
   getVietnamTodayDateKey,
   type PersonalAgendaOccurrence,
-  type AssignedAgendaOccurrence,
 } from '../../../services/studentAgenda.service';
+import {
+  getAssignedOccurrenceMeta,
+  type AssignedOccurrenceBadge,
+  type StudentAssignedScheduleOccurrence,
+} from '../../../hooks/useStudentAgenda';
 import { getEventTypeMeta } from '../agenda/agendaUiModel';
 import '../agenda/studentAgenda.css';
 
@@ -44,7 +48,7 @@ export interface HomeAgendaModuleProps {
   error: string | null;
   markers: HomeAgendaDeadlineMarker[];
   personalOccurrences?: readonly PersonalAgendaOccurrence[];
-  assignedOccurrences?: readonly AssignedAgendaOccurrence[];
+  assignedOccurrences?: readonly StudentAssignedScheduleOccurrence[];
   agendaAvailable?: boolean;
   remindersEnabled?: boolean;
   onRetry: () => void;
@@ -91,7 +95,8 @@ type HomeAgendaRow =
       segmentEndMinute: number;
       title: string;
       meta?: string;
-      occurrence: AssignedAgendaOccurrence;
+      badge: AssignedOccurrenceBadge | null;
+      occurrence: StudentAssignedScheduleOccurrence;
     };
 
 /**
@@ -145,7 +150,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const { rowsByDate, weekRows } = useMemo(() => {
+  const { rowsByDate, weekRows, activeAssignedCount } = useMemo(() => {
     const map = new Map<string, HomeAgendaRow[]>();
     const weekSet = new Set(sevenDays.map((d) => d.dateKey));
     const allWeekRows: HomeAgendaRow[] = [];
@@ -221,9 +226,26 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
       }
     }
 
+    let activeAssignedCount = 0;
     for (const occ of assignedOccurrences) {
+      if (occ.canceled || occ.exceptionKind === 'off') continue;
+      activeAssignedCount += 1;
+      const meta = getAssignedOccurrenceMeta(occ);
       const endMinute = Math.min(1440, occ.startMinute + occ.durationMinutes);
-      pushRow({ kind: 'assigned', id: `assigned:${occ.occurrenceId}`, dateKey: occ.localDate, sortMs: occ.startAtMs, timeTop: formatMinuteAs24h(occ.startMinute), timeBottom: formatMinuteAs24h(endMinute), segmentStartMinute: occ.startMinute, segmentEndMinute: endMinute, title: occ.title, meta: `Teacher event · ${occ.teacherName ?? 'Teacher'}${occ.conflictTeacherName ? ` · Overlap with ${occ.conflictTeacherName}` : ''}`, occurrence: occ });
+      pushRow({
+        kind: 'assigned',
+        id: `assigned:${occ.occurrenceId}`,
+        dateKey: occ.localDate,
+        sortMs: occ.startAtMs,
+        timeTop: formatMinuteAs24h(occ.startMinute),
+        timeBottom: formatMinuteAs24h(endMinute),
+        segmentStartMinute: occ.startMinute,
+        segmentEndMinute: endMinute,
+        title: occ.title,
+        meta: meta.subtitle,
+        badge: meta.badge,
+        occurrence: occ,
+      });
     }
 
     const comparator = (a: HomeAgendaRow, b: HomeAgendaRow) => {
@@ -237,7 +259,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     }
     allWeekRows.sort(comparator);
 
-    return { rowsByDate: map, weekRows: allWeekRows };
+    return { rowsByDate: map, weekRows: allWeekRows, activeAssignedCount };
   }, [assignedOccurrences, markers, personalOccurrences, remindersEnabled, sevenDays]);
 
   const activeDayKey = mode === 'today' ? todayKey : selectedDayKey;
@@ -327,7 +349,14 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
             )}
           </span>
           <span className="student-home-agenda-row__body">
-            <span className="student-home-agenda-row__title">{row.title}</span>
+            <span className="student-home-agenda-row__title-row">
+              <span className="student-home-agenda-row__title">{row.title}</span>
+              {row.kind === 'assigned' && row.badge && (
+                <span className={`${row.badge.pillClass} student-agenda-inline-pill`}>
+                  {row.badge.label}
+                </span>
+              )}
+            </span>
             {row.meta && (
               <span className="student-home-agenda-row__meta">{row.meta}</span>
             )}
@@ -338,7 +367,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     );
   };
 
-  if (isLoading && markers.length === 0 && personalOccurrences.length === 0) {
+  if (isLoading && markers.length === 0 && personalOccurrences.length === 0 && activeAssignedCount === 0) {
     return (
       <section className="student-home__agenda-card" aria-label="Study agenda" data-testid="home-agenda-module">
         <StudentMarkedHeading as="h2" marked markTone="lavender">
@@ -349,7 +378,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
     );
   }
 
-  if (error && markers.length === 0 && personalOccurrences.length === 0) {
+  if (error && markers.length === 0 && personalOccurrences.length === 0 && activeAssignedCount === 0) {
     return (
       <section className="student-home__agenda-card" aria-label="Study agenda" data-testid="home-agenda-module">
         <StudentMarkedHeading as="h2" marked markTone="lavender">
@@ -393,7 +422,7 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
         <div className="student-home-agenda-mobile-card">
           {todayRows.length === 0 ? (
             <p className="student-home__empty-inline">
-              {agendaAvailable ? 'Nothing scheduled today.' : 'No deadlines due today.'}
+              Nothing scheduled today.
             </p>
           ) : (
             <ul className="student-home-agenda-list">
@@ -658,7 +687,22 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
                   const end = Math.min(boardEndMinute, Math.max(start + 1, row.segmentEndMinute));
                   const rawTopPct = ((start - boardStartMinute) / boardRangeMinutes) * 100;
                   const heightPct = Math.min(100, Math.max(3.2, ((end - start) / boardRangeMinutes) * 100));
-                  return <button key={row.id} type="button" onClick={onOpenFullAgenda} className="student-home-week-board__block student-home-week-board__block--class" style={{ top: `min(${rawTopPct}%, calc(100% - max(${heightPct}%, 12px)))`, height: `max(${heightPct}%, 12px)` }} title={`${row.title} · ${row.timeTop}–${row.timeBottom}`} aria-label={`${day.dow}, ${row.timeTop} to ${row.timeBottom}, ${row.title}`} data-testid={`home-agenda-assigned-${row.occurrence.occurrenceId}`}><span>{row.title}</span></button>;
+                  const badgePrefix = row.badge ? `${row.badge.label} · ` : '';
+                  const ariaBadge = row.badge ? `, ${row.badge.label}` : '';
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={onOpenFullAgenda}
+                      className="student-home-week-board__block student-home-week-board__block--class"
+                      style={{ top: `min(${rawTopPct}%, calc(100% - max(${heightPct}%, 12px)))`, height: `max(${heightPct}%, 12px)` }}
+                      title={`${badgePrefix}${row.title} · ${row.timeTop}–${row.timeBottom}`}
+                      aria-label={`${day.dow}, ${row.timeTop} to ${row.timeBottom}, ${row.title}${ariaBadge}`}
+                      data-testid={`home-agenda-assigned-${row.occurrence.occurrenceId}`}
+                    >
+                      <span>{badgePrefix}{row.title}</span>
+                    </button>
+                  );
                 })}
               </div>
             );
@@ -706,8 +750,8 @@ export const HomeAgendaModule: React.FC<HomeAgendaModuleProps> = ({
           {displayedRows.length === 0 ? (
             <p className="student-home__empty-inline">
               {mode === 'today'
-                ? (agendaAvailable ? 'Nothing scheduled today.' : 'No homework deadlines today.')
-                : (agendaAvailable ? 'Nothing scheduled for this day.' : 'No homework deadlines scheduled for this day.')}
+                ? 'Nothing scheduled today.'
+                : 'Nothing scheduled for this day.'}
             </p>
           ) : (
             <ul className="student-home-agenda-list">

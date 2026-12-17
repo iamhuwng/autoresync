@@ -16,6 +16,11 @@ import {
 } from '@tabler/icons-react';
 import { database } from '../../services/firebase';
 import { deleteClass } from '../../services/classManager';
+import { isTeacherScheduleWorkerConfigured } from '../../services/teacherSchedule.service';
+import {
+    createOperationId,
+    runClassLifecycle,
+} from '../../services/classScheduleAttendance.service';
 import {
     archiveCourse,
     getAllCourses,
@@ -27,7 +32,12 @@ import { logAuditEvent } from '../../services/auditService';
 import { withRestoreGuard } from '../../services/restoreGuard';
 import { useSecureService } from '../../hooks/useSecureService';
 import { ROUTES } from '../../constants/routes';
-import type { ClassStatus } from '../../types/class.types';
+import {
+    getEffectiveClassStatus,
+    normalizeClassStatus,
+    type ClassStatus,
+    type ClassTerm,
+} from '../../types/class.types';
 import type { Course } from '../../types/course.types';
 import type { UserProfile } from '../../types/user.types';
 import {
@@ -51,7 +61,7 @@ import { toast } from '../../components/modern/ToastNotification';
 import '../../components/admin/admin-warm-matte.css';
 
 export type AcademicsTab = 'classes' | 'courses';
-type ClassStatusFilter = 'all' | 'active' | 'archived' | 'deleted';
+type ClassStatusFilter = 'all' | 'active' | 'paused' | 'completed' | 'archived' | 'deleted';
 type CourseStatusFilter = 'all' | 'active' | 'archived';
 
 interface AdminClassRow {
@@ -60,6 +70,7 @@ interface AdminClassRow {
     readonly classCode: string;
     readonly ownerId: string;
     readonly status: ClassStatus;
+    readonly hasTerm: boolean;
     readonly activeStudentCount: number;
     readonly pendingStudentCount: number;
     readonly totalStudentCount: number;
@@ -97,36 +108,21 @@ function formatIctTimestamp(timestamp?: number | null): string {
     return `${ICT_DATETIME_FORMATTER.format(new Date(timestamp))} ICT`;
 }
 
-function normalizeClassStatus(raw: unknown): ClassStatus {
-    switch (raw) {
-        case 'active':
-        case 'paused':
-        case 'archived':
-        case 'deleted':
-            return raw;
-        case 'waiting':
-        case 'in-progress':
-        case 'inactive':
-            return 'active';
-        case 'completed':
-        case 'results':
-            return 'archived';
-        default:
-            return 'active';
-    }
-}
-
 function parseClassRows(rawValue: unknown): AdminClassRow[] {
     if (!rawValue || typeof rawValue !== 'object' || Array.isArray(rawValue)) {
         return [];
     }
 
+    const nowMs = Date.now();
     const rows: AdminClassRow[] = [];
     for (const [id, entry] of Object.entries(rawValue as Record<string, unknown>)) {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
             continue;
         }
         const record = entry as Record<string, unknown>;
+        if (typeof record._reservedByOperationId === 'string' && record._reservedByOperationId) {
+            continue;
+        }
         const studentsObj =
             record.students && typeof record.students === 'object' && !Array.isArray(record.students)
                 ? (record.students as Record<string, Record<string, unknown>>)
@@ -163,6 +159,17 @@ function parseClassRows(rawValue: unknown): AdminClassRow[] {
                 ? record.createdAt
                 : 0;
 
+        const rawTerm =
+            record.term && typeof record.term === 'object' && !Array.isArray(record.term)
+                ? (record.term as ClassTerm)
+                : null;
+        const hasTerm = Boolean(rawTerm);
+        const normalizedStatus = normalizeClassStatus(record.status, hasTerm);
+        const effectiveStatus = getEffectiveClassStatus(
+            { status: normalizedStatus, term: rawTerm },
+            nowMs,
+        );
+
         rows.push({
             id,
             name:
@@ -174,7 +181,8 @@ function parseClassRows(rawValue: unknown): AdminClassRow[] {
                 (typeof record.sessionCode === 'string' && record.sessionCode.trim()) ||
                 id.slice(0, 6).toUpperCase(),
             ownerId,
-            status: normalizeClassStatus(record.status),
+            status: effectiveStatus,
+            hasTerm,
             activeStudentCount,
             pendingStudentCount,
             totalStudentCount,
@@ -228,6 +236,8 @@ function getClassStatusTone(status: ClassStatus): AdminStatusTone {
             return 'healthy';
         case 'paused':
             return 'warning';
+        case 'completed':
+            return 'info';
         case 'archived':
             return 'neutral';
         case 'deleted':
@@ -241,6 +251,8 @@ function formatClassStatusLabel(status: ClassStatus): string {
             return 'Active';
         case 'paused':
             return 'Paused';
+        case 'completed':
+            return 'Completed';
         case 'archived':
             return 'Archived';
         case 'deleted':
@@ -263,6 +275,49 @@ function formatVisibilityLabel(visibility: Course['visibility']): string {
 const guardedDeleteClass = withRestoreGuard('AdminSoftDeleteClass', false)(
     async (classId: string) => deleteClass(classId)
 );
+
+const guardedDeleteTermClass = withRestoreGuard('AdminSoftDeleteTermClass', false)(
+    async (classId: string) => {
+        if (!isTeacherScheduleWorkerConfigured()) {
+            return false;
+        }
+        await runClassLifecycle(classId, {
+            operationId: createOperationId('admin_delete'),
+            action: 'delete',
+        });
+        return true;
+    }
+);
+
+async function softDeleteAdminClassRow(item: AdminClassRow): Promise<{ ok: boolean; error?: string }> {
+    if (item.hasTerm) {
+        if (!isTeacherScheduleWorkerConfigured()) {
+            return {
+                ok: false,
+                error: 'Term-managed classes require the Teacher Schedule Worker to be configured before soft-deletion.',
+            };
+        }
+        try {
+            const ok = await guardedDeleteTermClass(item.id);
+            return ok
+                ? { ok: true }
+                : { ok: false, error: 'Class could not be soft-deleted. Check restore status and permissions.' };
+        } catch (err) {
+            return {
+                ok: false,
+                error:
+                    err instanceof Error && err.message
+                        ? err.message
+                        : 'Class could not be soft-deleted via the schedule Worker.',
+            };
+        }
+    }
+
+    const ok = await guardedDeleteClass(item.id);
+    return ok
+        ? { ok: true }
+        : { ok: false, error: 'Class could not be soft-deleted. Check restore status and permissions.' };
+}
 
 export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = ({
     defaultTab = 'classes',
@@ -586,9 +641,12 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
         try {
             if (confirmAction.kind === 'soft-delete-class') {
                 const target = confirmAction.item;
-                const deleted = await guardedDeleteClass(target.id);
-                if (!deleted) {
-                    toast.error('Class could not be soft-deleted. Check restore status and permissions.');
+                const deleted = await softDeleteAdminClassRow(target);
+                if (!deleted.ok) {
+                    toast.error(
+                        deleted.error
+                            || 'Class could not be soft-deleted. Check restore status and permissions.',
+                    );
                     return;
                 }
                 logAuditEvent(
@@ -599,6 +657,7 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                         details: {
                             operation: 'soft_delete_class',
                             classCode: target.classCode,
+                            hasTerm: target.hasTerm,
                             activeStudentCount: target.activeStudentCount,
                             linkedCourseId: target.linkedCourseId,
                         },
@@ -616,15 +675,19 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                 const targets = confirmAction.items.filter((item) => item.status !== 'deleted');
                 const skippedCount = confirmAction.items.length - targets.length;
                 const results = await Promise.allSettled(
-                    targets.map((item) => guardedDeleteClass(item.id))
+                    targets.map((item) => softDeleteAdminClassRow(item))
                 );
                 let deletedCount = 0;
                 let failedCount = 0;
+                let firstFailureMessage: string | undefined;
                 for (const result of results) {
-                    if (result.status === 'fulfilled' && result.value) {
+                    if (result.status === 'fulfilled' && result.value.ok) {
                         deletedCount += 1;
                     } else {
                         failedCount += 1;
+                        if (!firstFailureMessage && result.status === 'fulfilled' && result.value.error) {
+                            firstFailureMessage = result.value.error;
+                        }
                     }
                 }
                 logAuditEvent(
@@ -656,7 +719,7 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                         }.`
                     );
                 } else {
-                    toast.error('Could not soft-delete selected classes.');
+                    toast.error(firstFailureMessage || 'Could not soft-delete selected classes.');
                 }
                 setSelectedClassIds([]);
                 setConfirmAction(null);
@@ -1137,7 +1200,7 @@ export const AdminAcademicsWorkspace: React.FC<AdminAcademicsWorkspaceProps> = (
                                 />
                             </div>
                             <div className="admin-chip-row" role="group" aria-label="Filter classes by status">
-                                {(['all', 'active', 'archived', 'deleted'] as const).map((status) => (
+                                {(['all', 'active', 'paused', 'completed', 'archived', 'deleted'] as const).map((status) => (
                                     <button
                                         key={status}
                                         type="button"

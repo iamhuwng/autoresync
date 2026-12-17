@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    IconAlertCircle,
     IconArchiveOff,
     IconBook2,
+    IconCalendarEvent,
+    IconCalendarPlus,
     IconClipboardList,
     IconCopy,
     IconFileText,
     IconPlus,
+    IconRepeat,
     IconSettings,
     IconUsers,
 } from '@tabler/icons-react';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
@@ -33,6 +37,14 @@ import {
     applySyncMaterials,
     applySyncNewModule,
 } from '../services/courseSyncService';
+import { isTeacherScheduleWorkerConfigured } from '../services/teacherSchedule.service';
+import {
+    createOperationId,
+    getClassAttendance,
+    isClassScheduleWorkerError,
+    runClassLifecycle,
+} from '../services/classScheduleAttendance.service';
+import { diffVietnamDays, vietnamDateKeyFromMs } from '../services/teacherSchedule.domain';
 import { LinkCourseModal } from '../components/course/LinkCourseModal';
 import { ExtendCourseModal } from '../components/course/ExtendCourseModal';
 import { CourseCreateModal } from '../components/course/CourseCreateModal';
@@ -54,22 +66,40 @@ import {
     type TeacherUnderlineTabItem,
 } from '../components/teacher-ui';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import type { ClassSession, ClassStatus, ClassStudent } from '../types/class.types';
+import {
+    getEffectiveClassStatus,
+    type ClassSession,
+    type ClassStatus,
+    type ClassStudent,
+} from '../types/class.types';
 import type { Course } from '../types/course.types';
+import type { AttendanceClassLedger } from '../types/classAttendance.types';
 import type { HomeworkTarget } from '../types/homework.types';
 import {
     classStatusLabel,
     classStatusTone,
+    formatClassTermRange,
     formatVietnamDate,
+    formatVietnamDateKey,
 } from './teacher-classes/classPresentation';
 import { ClassRosterTab } from './teacher-classes/ClassRosterTab';
 import { ClassCoursesTab, type LinkedCourseItem } from './teacher-classes/ClassCoursesTab';
-import { ClassHomeworkTab } from './teacher-classes/ClassHomeworkTab';
+import {
+    ClassHomeworkTab,
+    type ClassHomeworkAssignLessonContext,
+} from './teacher-classes/ClassHomeworkTab';
+import { buildLessonHomeworkTags } from './teacher-classes/classHomeworkLessons';
 import { ClassTestsTab } from './teacher-classes/ClassTestsTab';
 import { ClassSettingsTab } from './teacher-classes/ClassSettingsTab';
+import {
+    ClassScheduleAttendanceTab,
+    type ScheduleSubView,
+} from './teacher-classes/ClassScheduleAttendanceTab';
+import { ExtendClassTermDialog } from './teacher-classes/ExtendClassTermDialog';
+import { ReuseClassDialog } from './teacher-classes/ReuseClassDialog';
 import './teacher-classes/TeacherClasses.css';
 
-type DetailTab = 'students' | 'courses' | 'homework' | 'assignments' | 'settings';
+type DetailTab = 'students' | 'schedule' | 'courses' | 'homework' | 'assignments' | 'settings';
 
 type ConfirmRequest =
     | { readonly kind: 'reject'; readonly student: ClassStudent }
@@ -77,15 +107,37 @@ type ConfirmRequest =
     | { readonly kind: 'unlink'; readonly item: LinkedCourseItem }
     | { readonly kind: 'pause' | 'resume' | 'archive' | 'restore' | 'delete' };
 
-const VALID_DETAIL_TABS: readonly DetailTab[] = ['students', 'courses', 'homework', 'assignments', 'settings'];
+type PendingDirtyExit =
+    | { readonly kind: 'tab'; readonly nextTab: DetailTab }
+    | { readonly kind: 'subview'; readonly nextView: ScheduleSubView }
+    | { readonly kind: 'occurrence'; readonly nextOccurrenceId: string | null }
+    | { readonly kind: 'navigate'; readonly run: () => void }
+    | { readonly kind: 'shell_guard'; readonly resolve: (allow: boolean) => void };
 
-function parseInitialDetailTab(tab?: string): DetailTab {
+const VALID_DETAIL_TABS: readonly DetailTab[] = [
+    'students',
+    'schedule',
+    'courses',
+    'homework',
+    'assignments',
+    'settings',
+];
+const VALID_SCHEDULE_VIEWS: readonly ScheduleSubView[] = ['roll-call', 'timetable', 'attendance'];
+
+function parseDetailTab(tab?: string | null): DetailTab {
     return VALID_DETAIL_TABS.includes(tab as DetailTab) ? (tab as DetailTab) : 'students';
+}
+
+function parseScheduleView(view?: string | null): ScheduleSubView {
+    return VALID_SCHEDULE_VIEWS.includes(view as ScheduleSubView)
+        ? (view as ScheduleSubView)
+        : 'roll-call';
 }
 
 const TeacherClassDetailPage: React.FC = () => {
     const { classId } = useParams<{ classId: string }>();
     const location = useLocation();
+    const [searchParams, setSearchParams] = useSearchParams();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const { user, profile, loading: authLoading } = useAuth();
@@ -93,19 +145,38 @@ const TeacherClassDetailPage: React.FC = () => {
     const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
     const { writeText } = useClipboard();
 
+    const workerConfigured = isTeacherScheduleWorkerConfigured();
+
     const classReqIdRef = useRef(0);
     const coursesReqIdRef = useRef(0);
+    const attendanceReqIdRef = useRef(0);
+    const attendanceLoadedKeyRef = useRef<string | null>(null);
     const avatarGenRef = useRef(0);
     const fetchedAvatarUidsRef = useRef<Set<string>>(new Set());
 
     const [classData, setClassData] = useState<ClassSession | null>(null);
+    const [classAttendanceLedger, setClassAttendanceLedger] = useState<AttendanceClassLedger | null>(null);
+    const [loadingAttendanceLedger, setLoadingAttendanceLedger] = useState(false);
     const [studentAvatarUrls, setStudentAvatarUrls] = useState<Record<string, string | null>>({});
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [notFound, setNotFound] = useState(false);
     const [accessDenied, setAccessDenied] = useState(false);
 
-    const [activeTab, setActiveTab] = useState<DetailTab>(() => parseInitialDetailTab(originState?.tab));
+    const urlTab = searchParams.get('tab');
+    const urlView = searchParams.get('view');
+    const urlOccurrence = searchParams.get('occurrence');
+
+    const [activeTab, setActiveTab] = useState<DetailTab>(() =>
+        parseDetailTab(urlTab ?? originState?.tab),
+    );
+    const [scheduleView, setScheduleView] = useState<ScheduleSubView>(() =>
+        parseScheduleView(urlView ?? originState?.view),
+    );
+    const [selectedOccurrenceId, setSelectedOccurrenceId] = useState<string | null>(
+        () => urlOccurrence ?? originState?.occurrence ?? null,
+    );
+
     const [linkedCourses, setLinkedCourses] = useState<LinkedCourseItem[]>([]);
     const [loadingCourses, setLoadingCourses] = useState(false);
     const [coursesError, setCoursesError] = useState<string | null>(null);
@@ -117,6 +188,9 @@ const TeacherClassDetailPage: React.FC = () => {
     const [courseToEditDetails, setCourseToEditDetails] = useState<Course | null>(null);
     const [isEditDetailsModalOpen, setIsEditDetailsModalOpen] = useState(false);
     const [showHomeworkCreateModal, setShowHomeworkCreateModal] = useState(false);
+    const [homeworkAssignLesson, setHomeworkAssignLesson] = useState<ClassHomeworkAssignLessonContext | null>(null);
+    const [showExtendTermDialog, setShowExtendTermDialog] = useState(false);
+    const [showReuseDialog, setShowReuseDialog] = useState(false);
 
     const [approvingStudentId, setApprovingStudentId] = useState<string | null>(null);
     const [rejectingStudentId, setRejectingStudentId] = useState<string | null>(null);
@@ -124,8 +198,64 @@ const TeacherClassDetailPage: React.FC = () => {
     const [syncingCourseId, setSyncingCourseId] = useState<string | null>(null);
     const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
     const [confirmBusy, setConfirmBusy] = useState(false);
+    const [lifecycleConflictMessage, setLifecycleConflictMessage] = useState<string | null>(null);
 
-    const homeworkTargetClassId = activeTab === 'homework' ? classId : undefined;
+    // Full 5-exit dirty roll-call guard state
+    const [isRollCallDirty, setIsRollCallDirty] = useState(false);
+    const isRollCallDirtyRef = useRef(false);
+    const [resetDraftToken, setResetDraftToken] = useState(0);
+    const [pendingDirtyExit, setPendingDirtyExit] = useState<PendingDirtyExit | null>(null);
+
+    const handleDirtyChange = useCallback((dirty: boolean) => {
+        isRollCallDirtyRef.current = dirty;
+        setIsRollCallDirty(dirty);
+    }, []);
+
+    // Exit 5: Browser tab close / reload guard
+    useEffect(() => {
+        if (!isRollCallDirty) return undefined;
+        const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => {
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+        };
+    }, [isRollCallDirty]);
+
+    // Sync local tab/view/occurrence state when URL query params change externally (e.g. deep-links)
+    useEffect(() => {
+        if (urlTab && VALID_DETAIL_TABS.includes(urlTab as DetailTab)) {
+            setActiveTab(urlTab as DetailTab);
+        }
+        if (urlView && VALID_SCHEDULE_VIEWS.includes(urlView as ScheduleSubView)) {
+            setScheduleView(urlView as ScheduleSubView);
+        }
+        if (urlOccurrence !== null) {
+            setSelectedOccurrenceId(urlOccurrence || null);
+        }
+    }, [urlOccurrence, urlTab, urlView]);
+
+    const syncUrlParams = useCallback(
+        (nextTab: DetailTab, nextView: ScheduleSubView, nextOccurrence: string | null) => {
+            const next = new URLSearchParams();
+            if (nextTab !== 'students') {
+                next.set('tab', nextTab);
+            }
+            if (nextTab === 'schedule') {
+                next.set('view', nextView);
+                if (nextOccurrence) {
+                    next.set('occurrence', nextOccurrence);
+                }
+            }
+            setSearchParams(next, { replace: true });
+        },
+        [setSearchParams],
+    );
+
+    const homeworkTargetClassId =
+        activeTab === 'students' || activeTab === 'homework' ? classId : undefined;
     const {
         filteredHomework: classHomework,
         loading: homeworkLoading,
@@ -137,8 +267,32 @@ const TeacherClassDetailPage: React.FC = () => {
         autoRefresh: activeTab === 'homework',
         excludeArchived: true,
         excludeClosed: false,
-        pageSize: 12,
+        pageSize: 200,
     });
+
+    const loadClassAttendanceLedger = useCallback(
+        async (targetClassId: string, force = false) => {
+            if (!workerConfigured || !targetClassId) return;
+            if (!force && attendanceLoadedKeyRef.current === targetClassId) return;
+            const reqId = ++attendanceReqIdRef.current;
+            setLoadingAttendanceLedger(true);
+            try {
+                const ledger = await getClassAttendance(targetClassId);
+                if (reqId !== attendanceReqIdRef.current) return;
+                attendanceLoadedKeyRef.current = targetClassId;
+                setClassAttendanceLedger(ledger);
+            } catch (error) {
+                console.warn('Could not load class attendance/lesson schedule context:', error);
+                if (reqId !== attendanceReqIdRef.current) return;
+                setClassAttendanceLedger(null);
+            } finally {
+                if (reqId === attendanceReqIdRef.current) {
+                    setLoadingAttendanceLedger(false);
+                }
+            }
+        },
+        [workerConfigured],
+    );
 
     const isSuperAdmin = profile?.role === 'super_admin';
 
@@ -232,9 +386,14 @@ const TeacherClassDetailPage: React.FC = () => {
     useEffect(() => {
         classReqIdRef.current += 1;
         coursesReqIdRef.current += 1;
+        attendanceReqIdRef.current += 1;
+        attendanceLoadedKeyRef.current = null;
         avatarGenRef.current += 1;
         fetchedAvatarUidsRef.current.clear();
         setClassData(null);
+        setClassAttendanceLedger(null);
+        setLoadingAttendanceLedger(false);
+        setHomeworkAssignLesson(null);
         setStudentAvatarUrls({});
         setLinkedCourses([]);
         setExpandedCourseId(null);
@@ -243,13 +402,19 @@ const TeacherClassDetailPage: React.FC = () => {
         setNotFound(false);
         setAccessDenied(false);
         setConfirmRequest(null);
+        setLifecycleConflictMessage(null);
         setApprovingStudentId(null);
         setRejectingStudentId(null);
         setRemovingStudentId(null);
         setSyncingCourseId(null);
-        setActiveTab(parseInitialDetailTab(originState?.tab));
+        handleDirtyChange(false);
+        setPendingDirtyExit(null);
+        setActiveTab(parseDetailTab(searchParams.get('tab') ?? originState?.tab));
+        setScheduleView(parseScheduleView(searchParams.get('view') ?? originState?.view));
+        setSelectedOccurrenceId(searchParams.get('occurrence') ?? originState?.occurrence ?? null);
         setLoading(Boolean(classId));
-    }, [classId, originState?.tab]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [classId]);
 
     useEffect(() => {
         void loadClassData();
@@ -257,6 +422,13 @@ const TeacherClassDetailPage: React.FC = () => {
             classReqIdRef.current += 1;
         };
     }, [loadClassData]);
+
+    // Hydrate class attendance + lesson schedule context for Roster Inspector and Lesson-Split Homework
+    useEffect(() => {
+        if (!workerConfigured || !classData?.id) return;
+        if (activeTab !== 'students' && activeTab !== 'homework') return;
+        void loadClassAttendanceLedger(classData.id, false);
+    }, [activeTab, classData?.id, loadClassAttendanceLedger, workerConfigured]);
 
     // Subscribe to real-time updates with continuous ownership verification
     useEffect(() => {
@@ -286,16 +458,143 @@ const TeacherClassDetailPage: React.FC = () => {
         };
     }, [authLoading, canAccessClass, classId, user?.uid]);
 
-    const handleBack = useCallback(() => {
-        if (originState) {
-            navigateTo(originState.originRoute, originState.originParams, {
-                reason: 'teacher_class_detail_return',
-                state: createTeacherOriginState(originState),
-            });
+    // Execute deferred tab/view/occurrence/navigation helpers
+    const commitTabChange = useCallback(
+        (nextTab: DetailTab) => {
+            setActiveTab(nextTab);
+            syncUrlParams(nextTab, scheduleView, selectedOccurrenceId);
+            if (classId) {
+                trackAction('switchClassDetailTab', { classId, tab: nextTab });
+                if (nextTab === 'homework') {
+                    trackAction('viewHomeworkTab', { classId });
+                }
+            }
+        },
+        [classId, scheduleView, selectedOccurrenceId, syncUrlParams, trackAction],
+    );
+
+    const commitScheduleViewChange = useCallback(
+        (nextView: ScheduleSubView) => {
+            setScheduleView(nextView);
+            syncUrlParams('schedule', nextView, selectedOccurrenceId);
+        },
+        [selectedOccurrenceId, syncUrlParams],
+    );
+
+    const commitOccurrenceChange = useCallback(
+        (nextOccurrenceId: string | null) => {
+            setSelectedOccurrenceId(nextOccurrenceId);
+            syncUrlParams('schedule', scheduleView, nextOccurrenceId);
+        },
+        [scheduleView, syncUrlParams],
+    );
+
+    // Guarded Exit 1: Top-level tab switch
+    const handleTabChange = useCallback(
+        (nextTab: DetailTab) => {
+            if (nextTab === activeTab) return;
+            if (isRollCallDirtyRef.current) {
+                setPendingDirtyExit({ kind: 'tab', nextTab });
+                return;
+            }
+            commitTabChange(nextTab);
+        },
+        [activeTab, commitTabChange],
+    );
+
+    // Guarded Exit 2: Schedule internal sub-view switch
+    const handleRequestScheduleViewChange = useCallback(
+        (nextView: ScheduleSubView) => {
+            if (nextView === scheduleView) return;
+            if (isRollCallDirtyRef.current) {
+                setPendingDirtyExit({ kind: 'subview', nextView });
+                return;
+            }
+            commitScheduleViewChange(nextView);
+        },
+        [commitScheduleViewChange, scheduleView],
+    );
+
+    // Guarded Exit 3: Switching selected session occurrence inside Roll-call
+    const handleRequestOccurrenceChange = useCallback(
+        (nextOccurrenceId: string | null) => {
+            if (nextOccurrenceId === selectedOccurrenceId) return;
+            if (isRollCallDirtyRef.current) {
+                setPendingDirtyExit({ kind: 'occurrence', nextOccurrenceId });
+                return;
+            }
+            commitOccurrenceChange(nextOccurrenceId);
+        },
+        [commitOccurrenceChange, selectedOccurrenceId],
+    );
+
+    // Guarded Exit 4: React Router navigation (Back button, in-page links, and TeacherWorkspaceShell nav/breadcrumbs)
+    const runGuardedNavigation = useCallback((run: () => void) => {
+        if (isRollCallDirtyRef.current) {
+            setPendingDirtyExit({ kind: 'navigate', run });
             return;
         }
-        navigateTo('TEACHER_CLASSES', {}, { reason: 'back_to_classes' });
-    }, [navigateTo, originState]);
+        run();
+    }, []);
+
+    const shellNavigationGuard = useCallback((): boolean | Promise<boolean> => {
+        if (!isRollCallDirtyRef.current) return true;
+        return new Promise<boolean>((resolve) => {
+            setPendingDirtyExit({ kind: 'shell_guard', resolve });
+        });
+    }, []);
+
+    const handleCancelDirtyExit = useCallback(() => {
+        if (pendingDirtyExit?.kind === 'shell_guard') {
+            pendingDirtyExit.resolve(false);
+        }
+        setPendingDirtyExit(null);
+    }, [pendingDirtyExit]);
+
+    const handleConfirmDirtyExit = useCallback(() => {
+        const pending = pendingDirtyExit;
+        setPendingDirtyExit(null);
+        handleDirtyChange(false);
+        setResetDraftToken((n) => n + 1);
+        if (!pending) return;
+
+        switch (pending.kind) {
+            case 'tab':
+                commitTabChange(pending.nextTab);
+                break;
+            case 'subview':
+                commitScheduleViewChange(pending.nextView);
+                break;
+            case 'occurrence':
+                commitOccurrenceChange(pending.nextOccurrenceId);
+                break;
+            case 'navigate':
+                pending.run();
+                break;
+            case 'shell_guard':
+                pending.resolve(true);
+                break;
+        }
+    }, [
+        commitOccurrenceChange,
+        commitScheduleViewChange,
+        commitTabChange,
+        handleDirtyChange,
+        pendingDirtyExit,
+    ]);
+
+    const handleBack = useCallback(() => {
+        runGuardedNavigation(() => {
+            if (originState) {
+                navigateTo(originState.originRoute, originState.originParams, {
+                    reason: 'teacher_class_detail_return',
+                    state: createTeacherOriginState(originState),
+                });
+                return;
+            }
+            navigateTo('TEACHER_CLASSES', {}, { reason: 'back_to_classes' });
+        });
+    }, [navigateTo, originState, runGuardedNavigation]);
 
     const buildClassOriginState = useCallback(
         (tab: DetailTab) =>
@@ -308,18 +607,12 @@ const TeacherClassDetailPage: React.FC = () => {
         [classData?.name, classId],
     );
 
-    const handleTabChange = useCallback(
-        (nextTab: DetailTab) => {
-            setActiveTab(nextTab);
-            if (classId) {
-                trackAction('switchClassDetailTab', { classId, tab: nextTab });
-                if (nextTab === 'homework') {
-                    trackAction('viewHomeworkTab', { classId });
-                }
-            }
-        },
-        [classId, trackAction],
-    );
+    const handleOpenTimetableForConflict = useCallback(() => {
+        setLifecycleConflictMessage(null);
+        setActiveTab('schedule');
+        setScheduleView('timetable');
+        syncUrlParams('schedule', 'timetable', selectedOccurrenceId);
+    }, [selectedOccurrenceId, syncUrlParams]);
 
     const handleCopyClassCode = useCallback(async () => {
         if (!classData?.classCode) return;
@@ -502,6 +795,48 @@ const TeacherClassDetailPage: React.FC = () => {
                 return;
             }
 
+            // Lifecycle transitions: route term-managed classes through Worker runClassLifecycle
+            const isTermManaged = Boolean(classData?.term);
+            if (isTermManaged) {
+                if (!workerConfigured) {
+                    toast.error(
+                        'Class lifecycle updates for scheduled classes require the Teacher Schedule Worker to be configured.',
+                    );
+                    setConfirmRequest(null);
+                    return;
+                }
+
+                const result = await runClassLifecycle(classId, {
+                    operationId: createOperationId('lifecycle'),
+                    action: confirmRequest.kind,
+                });
+                setLifecycleConflictMessage(null);
+
+                if (confirmRequest.kind === 'delete') {
+                    trackAction('deleteClass', { classId });
+                    toast.success(`Deleted class "${classData?.name || 'Class'}".`);
+                    setConfirmRequest(null);
+                    navigateTo('TEACHER_CLASSES', {}, { reason: 'class_deleted' });
+                    return;
+                }
+
+                trackAction(confirmRequest.kind === 'archive' ? 'archiveClass' : 'restoreClass', {
+                    classId,
+                    nextStatus: result.status,
+                });
+                if (
+                    (confirmRequest.kind === 'resume' || confirmRequest.kind === 'restore')
+                    && result.status === 'completed'
+                ) {
+                    toast.success(`Updated class status to Completed (term ended).`);
+                } else {
+                    toast.success(`Updated class status to ${classStatusLabel(result.status)}.`);
+                }
+                setConfirmRequest(null);
+                await loadClassData();
+                return;
+            }
+
             if (confirmRequest.kind === 'delete') {
                 const ok = await classManager.deleteClass(classId);
                 if (!ok) {
@@ -535,13 +870,37 @@ const TeacherClassDetailPage: React.FC = () => {
             await loadClassData();
         } catch (error) {
             console.error('Error executing class detail confirmation:', error);
-            toast.error('An unexpected error occurred.');
+            if (
+                isClassScheduleWorkerError(error)
+                && error.code === 'OVERLAP_CONFLICT'
+                && (confirmRequest.kind === 'resume' || confirmRequest.kind === 'restore')
+            ) {
+                setLifecycleConflictMessage(error.message);
+                setConfirmRequest(null);
+                toast.error(error.message);
+                return;
+            }
+            const message =
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'An unexpected error occurred.';
+            toast.error(message);
         } finally {
             setRejectingStudentId(null);
             setRemovingStudentId(null);
             setConfirmBusy(false);
         }
-    }, [classData?.name, classId, confirmRequest, loadClassData, loadLinkedCourses, navigateTo, trackAction]);
+    }, [
+        classData?.name,
+        classData?.term,
+        classId,
+        confirmRequest,
+        loadClassData,
+        loadLinkedCourses,
+        navigateTo,
+        trackAction,
+        workerConfigured,
+    ]);
 
     const homeworkFlowIntent = useMemo<HomeworkAssignmentIntent | null>(() => {
         if (!showHomeworkCreateModal || !classData) return null;
@@ -557,12 +916,23 @@ const TeacherClassDetailPage: React.FC = () => {
                 target,
                 locked: true,
             },
+            ...(homeworkAssignLesson
+                ? {
+                    initialTags: buildLessonHomeworkTags(
+                        homeworkAssignLesson.occurrenceId,
+                        homeworkAssignLesson.localDate,
+                    ),
+                    lessonContextLabel: homeworkAssignLesson.label,
+                    defaultDueDateMs: homeworkAssignLesson.suggestedDueDateMs,
+                }
+                : {}),
         };
-    }, [classData, classId, showHomeworkCreateModal]);
+    }, [classData, classId, homeworkAssignLesson, showHomeworkCreateModal]);
 
     const handleHomeworkFlowFinish = useCallback(
         (result: HomeworkAssignmentResult) => {
             setShowHomeworkCreateModal(false);
+            setHomeworkAssignLesson(null);
             if (result.status === 'committed') {
                 void refetchHomework();
             }
@@ -570,13 +940,20 @@ const TeacherClassDetailPage: React.FC = () => {
         [refetchHomework],
     );
 
-    const handleOpenHomeworkCreate = useCallback(() => {
-        if (classId) {
-            trackAction('openHomeworkCreateModal', { classId });
-            trackAction('assignHomework', { classId });
-        }
-        setShowHomeworkCreateModal(true);
-    }, [classId, trackAction]);
+    const handleOpenHomeworkCreate = useCallback(
+        (lessonContext?: ClassHomeworkAssignLessonContext) => {
+            if (classId) {
+                trackAction('openHomeworkCreateModal', {
+                    classId,
+                    ...(lessonContext ? { lessonOccurrenceId: lessonContext.occurrenceId } : {}),
+                });
+                trackAction('assignHomework', { classId });
+            }
+            setHomeworkAssignLesson(lessonContext ?? null);
+            setShowHomeworkCreateModal(true);
+        },
+        [classId, trackAction],
+    );
 
     const studentsList = useMemo(
         () => Object.values(classData?.students || {}),
@@ -634,6 +1011,7 @@ const TeacherClassDetailPage: React.FC = () => {
             });
         });
     }, [classId, studentAvatarLookupUids, user?.uid]);
+
     const pendingStudents = useMemo(
         () => studentsList.filter((student) => student.status === 'pending_approval'),
         [studentsList],
@@ -706,7 +1084,7 @@ const TeacherClassDetailPage: React.FC = () => {
             case 'restore':
                 return {
                     title: 'Restore this class?',
-                    message: 'Restoring moves this class back to Active status.',
+                    message: 'Restoring moves this class back to Active status (or Completed if its term has ended).',
                     confirmLabel: confirmBusy ? 'Restoring...' : 'Restore Class',
                     tone: 'default' as const,
                 };
@@ -800,12 +1178,18 @@ const TeacherClassDetailPage: React.FC = () => {
         );
     }
 
+    // Exact 6 concise tabs: Roster, Schedule, Courses, Homework, Class Tests, Settings
     const tabItems: TeacherUnderlineTabItem<DetailTab>[] = [
         {
             id: 'students',
             label: 'Roster',
             icon: <IconUsers size={15} stroke={1.8} aria-hidden="true" />,
             count: pendingStudents.length > 0 ? pendingStudents.length : activeStudents.length,
+        },
+        {
+            id: 'schedule',
+            label: 'Schedule',
+            icon: <IconCalendarEvent size={15} stroke={1.8} aria-hidden="true" />,
         },
         {
             id: 'courses',
@@ -832,9 +1216,56 @@ const TeacherClassDetailPage: React.FC = () => {
         },
     ];
 
-    const maxSeats = classData.settings?.maxStudents;
-    const isArchived = classData.status === 'archived';
+    const effectiveStatus = getEffectiveClassStatus(classData);
+    const isArchived = effectiveStatus === 'archived';
+    const isCompleted = effectiveStatus === 'completed';
+    const isMutationsLocked = isArchived || isCompleted;
     const isClassOwner = Boolean(user?.uid && classData.createdBy === user.uid);
+    const rawDescription = classData.description?.trim() ?? '';
+    const mastheadDescription =
+        rawDescription && rawDescription.toLowerCase() !== classData.name.trim().toLowerCase()
+            ? rawDescription
+            : null;
+
+    const todayKey = vietnamDateKeyFromMs(Date.now());
+    const daysRemaining =
+        classData.term?.endDate ? diffVietnamDays(todayKey, classData.term.endDate) : null;
+    const isEndingSoon =
+        effectiveStatus === 'active'
+        && daysRemaining !== null
+        && daysRemaining >= 0
+        && daysRemaining <= 7;
+    const termRange = formatClassTermRange(classData.term);
+    const canExtendTerm =
+        workerConfigured && Boolean(classData.term) && !isArchived && effectiveStatus !== 'deleted';
+    const termProgress = (() => {
+        if (!classData.term) return null;
+        const nonCanceledSessions = classAttendanceLedger
+            ? classAttendanceLedger.sessions.filter((session) => !session.canceled)
+            : null;
+        const totalSessions =
+            nonCanceledSessions && nonCanceledSessions.length > 0
+                ? nonCanceledSessions.length
+                : classData.term.plannedSessionCount ?? 0;
+        const doneSessions = nonCanceledSessions
+            ? nonCanceledSessions.filter((session) => session.rollCallTaken || session.isPast).length
+            : null;
+
+        let percent = 0;
+        if (doneSessions !== null && totalSessions > 0) {
+            percent = Math.max(0, Math.min(100, Math.round((doneSessions / totalSessions) * 100)));
+        } else if (classData.term.startDate && classData.term.endDate) {
+            const totalDays = Math.max(1, diffVietnamDays(classData.term.startDate, classData.term.endDate));
+            const elapsedDays = diffVietnamDays(classData.term.startDate, todayKey);
+            percent = Math.max(0, Math.min(100, Math.round((elapsedDays / totalDays) * 100)));
+        }
+
+        return {
+            percent,
+            doneSessions,
+            totalSessions,
+        };
+    })();
 
     return (
         <>
@@ -845,49 +1276,199 @@ const TeacherClassDetailPage: React.FC = () => {
                 breadcrumbs={breadcrumbs}
                 backLabel={backLabel}
                 onBack={handleBack}
+                navigationGuard={isRollCallDirty ? shellNavigationGuard : null}
                 mainClassName="teacher-class-detail-page"
                 masthead={
-                    <div className="tc-detail-masthead">
-                        <div className="tc-detail-masthead__badges">
-                            <span className={`tc-pill ${classStatusTone(classData.status)}`}>
-                                {classStatusLabel(classData.status)}
-                            </span>
-                            <button
-                                type="button"
-                                className="tc-code-btn"
-                                aria-label={`Copy class code ${classData.classCode}`}
-                                title="Copy class code"
-                                onClick={() => void handleCopyClassCode()}
+                    <div className="tc-detail-masthead" data-testid="tc-detail-masthead">
+                        <div className="tc-detail-masthead__band">
+                            <div className="tc-detail-masthead__identity-zone">
+                                <div className="tc-detail-masthead__badges">
+                                    <span className={`tc-pill ${classStatusTone(effectiveStatus)}`}>
+                                        {classStatusLabel(effectiveStatus)}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="tc-code-btn"
+                                        aria-label={`Copy class code ${classData.classCode}`}
+                                        title="Copy class code"
+                                        onClick={() => void handleCopyClassCode()}
+                                    >
+                                        <code>{classData.classCode}</code>
+                                        <IconCopy size={13} stroke={1.85} aria-hidden="true" />
+                                    </button>
+                                    {pendingStudents.length > 0 && !isMutationsLocked && (
+                                        <button
+                                            type="button"
+                                            className="tc-pill is-warm is-clickable"
+                                            onClick={() => handleTabChange('students')}
+                                        >
+                                            {pendingStudents.length} pending {pendingStudents.length === 1 ? 'join' : 'joins'}
+                                        </button>
+                                    )}
+                                </div>
+                                {mastheadDescription && (
+                                    <p
+                                        className="tc-detail-masthead__desc"
+                                        title={mastheadDescription}
+                                    >
+                                        {mastheadDescription}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="tc-detail-masthead__facts">
+                                {classData.scheduleSummary?.label && (
+                                    <div className="tc-detail-masthead__fact">
+                                        <span className="tc-detail-masthead__fact-label">SCHEDULE</span>
+                                        <span className="tc-detail-masthead__fact-value">
+                                            {classData.scheduleSummary.label}
+                                        </span>
+                                    </div>
+                                )}
+
+                                {termRange ? (
+                                    <div className="tc-detail-masthead__fact">
+                                        <span className="tc-detail-masthead__fact-label">TERM</span>
+                                        <span className="tc-detail-masthead__fact-value tc-detail-masthead__term">
+                                            <span className="tc-tabular">{termRange}</span>
+                                            {termProgress && (
+                                                <span
+                                                    className="tc-term-microbar"
+                                                    role="progressbar"
+                                                    aria-label="Term progress"
+                                                    aria-valuenow={termProgress.percent}
+                                                    aria-valuemin={0}
+                                                    aria-valuemax={100}
+                                                >
+                                                    <span
+                                                        className="tc-term-microbar__fill"
+                                                        style={{ inlineSize: `${termProgress.percent}%` }}
+                                                    />
+                                                </span>
+                                            )}
+                                            {termProgress &&
+                                                termProgress.doneSessions !== null &&
+                                                termProgress.totalSessions > 0 && (
+                                                    <span className="tc-detail-masthead__term-count tc-tabular">
+                                                        {termProgress.doneSessions} / {termProgress.totalSessions}
+                                                    </span>
+                                                )}
+                                        </span>
+                                    </div>
+                                ) : !classData.scheduleSummary?.label ? (
+                                    <div className="tc-detail-masthead__fact">
+                                        <span className="tc-detail-masthead__fact-label">CREATED</span>
+                                        <span className="tc-detail-masthead__fact-value">
+                                            {formatVietnamDate(classData.createdAt)}
+                                        </span>
+                                    </div>
+                                ) : null}
+                            </div>
+                        </div>
+
+                        {/* Compact inline masthead notice: Completed or Ending-soon (within 7 days) */}
+                        {isCompleted && (
+                            <div
+                                className="csa-masthead-notice is-completed"
+                                role="status"
+                                data-testid="tc-masthead-completed-notice"
                             >
-                                <span>CODE:</span>
-                                <code>{classData.classCode}</code>
-                                <IconCopy size={13} stroke={1.8} aria-hidden="true" />
-                            </button>
-                            {pendingStudents.length > 0 && (
-                                <button
-                                    type="button"
-                                    className="tc-pill is-warm is-clickable"
-                                    onClick={() => handleTabChange('students')}
-                                >
-                                    {pendingStudents.length} pending {pendingStudents.length === 1 ? 'join' : 'joins'}
-                                </button>
-                            )}
-                        </div>
-                        <div className="tc-row-meta">
-                            <span className="tc-tabular">
-                                {maxSeats
-                                    ? `${activeStudents.length} / ${maxSeats} seats`
-                                    : `${activeStudents.length} ${activeStudents.length === 1 ? 'student' : 'students'}`}
-                            </span>
-                            <span aria-hidden="true">&middot;</span>
-                            <span>
-                                {linkedCourses.length} {linkedCourses.length === 1 ? 'course' : 'courses'}
-                            </span>
-                            <span aria-hidden="true">&middot;</span>
-                            <span>Created {formatVietnamDate(classData.createdAt)}</span>
-                        </div>
-                        {classData.description && (
-                            <p className="tc-detail-masthead__desc">{classData.description}</p>
+                                <span className="csa-masthead-notice__copy">
+                                    <IconCalendarEvent size={14} stroke={1.85} aria-hidden="true" />
+                                    <span>
+                                        Class completed
+                                        {classData.term?.endDate
+                                            ? ` · Term ended ${formatVietnamDateKey(classData.term.endDate)}`
+                                            : ''}
+                                    </span>
+                                </span>
+                                <span className="csa-masthead-notice__actions">
+                                    {canExtendTerm && (
+                                        <button
+                                            type="button"
+                                            className="csa-masthead-notice__btn"
+                                            onClick={() => setShowExtendTermDialog(true)}
+                                        >
+                                            <IconCalendarPlus size={13} stroke={1.9} aria-hidden="true" />
+                                            <span>Extend term</span>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="csa-masthead-notice__btn"
+                                        onClick={() => setShowReuseDialog(true)}
+                                    >
+                                        <IconRepeat size={13} stroke={1.9} aria-hidden="true" />
+                                        <span>Reuse for next term</span>
+                                    </button>
+                                </span>
+                            </div>
+                        )}
+
+                        {isEndingSoon && classData.term?.endDate && (
+                            <div
+                                className="csa-masthead-notice is-ending-soon"
+                                role="status"
+                                data-testid="tc-masthead-ending-soon-notice"
+                            >
+                                <span className="csa-masthead-notice__copy">
+                                    <IconCalendarEvent size={14} stroke={1.85} aria-hidden="true" />
+                                    <span>
+                                        {daysRemaining === 0
+                                            ? 'Term ends today'
+                                            : `Term ends ${formatVietnamDateKey(classData.term.endDate)} (${daysRemaining}d left)`}
+                                    </span>
+                                </span>
+                                <span className="csa-masthead-notice__actions">
+                                    {canExtendTerm && (
+                                        <button
+                                            type="button"
+                                            className="csa-masthead-notice__btn"
+                                            onClick={() => setShowExtendTermDialog(true)}
+                                        >
+                                            <IconCalendarPlus size={13} stroke={1.9} aria-hidden="true" />
+                                            <span>Extend term</span>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="csa-masthead-notice__btn"
+                                        onClick={() => setShowReuseDialog(true)}
+                                    >
+                                        <IconRepeat size={13} stroke={1.9} aria-hidden="true" />
+                                        <span>Reuse for next term</span>
+                                    </button>
+                                </span>
+                            </div>
+                        )}
+
+                        {lifecycleConflictMessage && (
+                            <div
+                                className="csa-masthead-notice is-conflict"
+                                role="alert"
+                                data-testid="tc-masthead-lifecycle-conflict"
+                            >
+                                <span className="csa-masthead-notice__copy">
+                                    <IconAlertCircle size={14} stroke={1.9} aria-hidden="true" />
+                                    <span>{lifecycleConflictMessage}</span>
+                                </span>
+                                <span className="csa-masthead-notice__actions">
+                                    <button
+                                        type="button"
+                                        className="csa-masthead-notice__btn"
+                                        onClick={handleOpenTimetableForConflict}
+                                    >
+                                        <span>Adjust timetable →</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="csa-masthead-notice__btn"
+                                        onClick={() => setLifecycleConflictMessage(null)}
+                                    >
+                                        <span>Dismiss</span>
+                                    </button>
+                                </span>
+                            </div>
                         )}
                     </div>
                 }
@@ -901,6 +1482,27 @@ const TeacherClassDetailPage: React.FC = () => {
                             >
                                 <IconArchiveOff size={15} stroke={1.8} aria-hidden="true" />
                                 <span>Restore Class</span>
+                            </button>
+                        </div>
+                    ) : isCompleted ? (
+                        <div className="tc-btn-group">
+                            {canExtendTerm && (
+                                <button
+                                    type="button"
+                                    className="tc-btn"
+                                    onClick={() => setShowExtendTermDialog(true)}
+                                >
+                                    <IconCalendarPlus size={15} stroke={1.8} aria-hidden="true" />
+                                    <span>Extend term</span>
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="tc-btn is-primary"
+                                onClick={() => setShowReuseDialog(true)}
+                            >
+                                <IconRepeat size={15} stroke={1.8} aria-hidden="true" />
+                                <span>Reuse for next term</span>
                             </button>
                         </div>
                     ) : (
@@ -919,7 +1521,7 @@ const TeacherClassDetailPage: React.FC = () => {
                             <button
                                 type="button"
                                 className="tc-btn is-primary"
-                                onClick={handleOpenHomeworkCreate}
+                                onClick={() => handleOpenHomeworkCreate()}
                             >
                                 <IconPlus size={15} stroke={2} aria-hidden="true" />
                                 <span>Assign Homework</span>
@@ -933,122 +1535,221 @@ const TeacherClassDetailPage: React.FC = () => {
                         activeId={activeTab}
                         onChange={handleTabChange}
                         ariaLabel="Class sections"
+                        idPrefix="teacher-class-detail"
                     />
                 }
             >
                 {activeTab === 'students' && (
-                    <ClassRosterTab
-                        classCode={classData.classCode}
-                        pendingStudents={pendingStudents}
-                        activeStudents={activeStudents}
-                        studentAvatarUrls={studentAvatarUrls}
-                        readOnly={isArchived}
-                        canDecidePending={isClassOwner}
-                        approvingStudentId={approvingStudentId}
-                        rejectingStudentId={rejectingStudentId}
-                        removingStudentId={removingStudentId}
-                        onApproveStudent={(student) => void handleApproveStudent(student)}
-                        onRequestRejectStudent={(student) => setConfirmRequest({ kind: 'reject', student })}
-                        onRequestRemoveStudent={(student) => setConfirmRequest({ kind: 'remove', student })}
-                        onViewStudentHistory={(student) => {
-                            const studentId = student.uid || student.id;
-                            navigateTo('TEACHER_STUDENT_HISTORY', { studentId }, {
-                                reason: 'view_student_history_from_class',
-                                state: buildClassOriginState('students'),
-                            });
-                        }}
-                        onCopyClassCode={() => void handleCopyClassCode()}
-                    />
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-students"
+                        aria-labelledby="teacher-class-detail-tab-students"
+                    >
+                        <ClassRosterTab
+                            classId={classData.id}
+                            className={classData.name}
+                            teacherId={user?.uid}
+                            attendanceLedger={classAttendanceLedger}
+                            classHomework={classHomework}
+                            onOpenResult={(result) =>
+                                runGuardedNavigation(() => {
+                                    navigateTo(
+                                        'RESULT_DETAIL',
+                                        { resultId: encodeURIComponent(result.resultId) },
+                                        {
+                                            reason: 'open_student_result_from_class_roster',
+                                            state: buildClassOriginState('students'),
+                                        },
+                                    );
+                                })
+                            }
+                            classCode={classData.classCode}
+                            pendingStudents={pendingStudents}
+                            activeStudents={activeStudents}
+                            studentAvatarUrls={studentAvatarUrls}
+                            readOnly={isMutationsLocked}
+                            canDecidePending={isClassOwner && !isMutationsLocked}
+                            approvingStudentId={approvingStudentId}
+                            rejectingStudentId={rejectingStudentId}
+                            removingStudentId={removingStudentId}
+                            onApproveStudent={(student) => void handleApproveStudent(student)}
+                            onRequestRejectStudent={(student) => setConfirmRequest({ kind: 'reject', student })}
+                            onRequestRemoveStudent={(student) => setConfirmRequest({ kind: 'remove', student })}
+                            onViewStudentHistory={(student) => {
+                                const studentId = student.uid || student.id;
+                                runGuardedNavigation(() => {
+                                    navigateTo('TEACHER_STUDENT_HISTORY', { studentId }, {
+                                        reason: 'view_student_history_from_class',
+                                        state: buildClassOriginState('students'),
+                                    });
+                                });
+                            }}
+                            onCopyClassCode={() => void handleCopyClassCode()}
+                        />
+                    </div>
+                )}
+
+                {activeTab === 'schedule' && (
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-schedule"
+                        aria-labelledby="teacher-class-detail-tab-schedule"
+                    >
+                        <ClassScheduleAttendanceTab
+                            classData={classData}
+                            effectiveStatus={effectiveStatus}
+                            view={scheduleView}
+                            selectedOccurrenceId={selectedOccurrenceId}
+                            onRequestViewChange={handleRequestScheduleViewChange}
+                            onRequestOccurrenceChange={handleRequestOccurrenceChange}
+                            onDirtyChange={handleDirtyChange}
+                            onClassUpdated={() => {
+                                attendanceLoadedKeyRef.current = null;
+                                void loadClassData();
+                                if (classData?.id) {
+                                    void loadClassAttendanceLedger(classData.id, true);
+                                }
+                            }}
+                            onOpenExtendDialog={
+                                canExtendTerm ? () => setShowExtendTermDialog(true) : undefined
+                            }
+                            resetDraftToken={resetDraftToken}
+                        />
+                    </div>
                 )}
 
                 {activeTab === 'courses' && (
-                    <ClassCoursesTab
-                        classId={classData.id}
-                        linkedCourses={linkedCourses}
-                        loading={loadingCourses}
-                        error={coursesError}
-                        readOnly={isArchived}
-                        expandedCourseId={expandedCourseId}
-                        syncingCourseId={syncingCourseId}
-                        onRetryLoad={() => void loadLinkedCourses()}
-                        onOpenLinkCourse={() => {
-                            trackAction('linkCourse', { classId: classData.id });
-                            setShowLinkModal(true);
-                        }}
-                        onToggleExpand={(courseId) =>
-                            setExpandedCourseId((current) => (current === courseId ? null : courseId))
-                        }
-                        onEditCourseDetails={(course) => {
-                            setCourseToEditDetails(course);
-                            setIsEditDetailsModalOpen(true);
-                        }}
-                        onOpenCourseProfile={(courseId) =>
-                            navigateTo('TEACHER_COURSE_DETAIL', { courseId }, {
-                                reason: 'open_course_profile_from_class',
-                                state: buildClassOriginState('courses'),
-                            })
-                        }
-                        onExtendCourse={(linkId) => {
-                            setSelectedLinkForExtend(linkId);
-                            setExtendModalOpen(true);
-                        }}
-                        onSyncCourse={(item) => void handleSyncCourse(item)}
-                        onRequestUnlinkCourse={(item) => setConfirmRequest({ kind: 'unlink', item })}
-                    />
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-courses"
+                        aria-labelledby="teacher-class-detail-tab-courses"
+                    >
+                        <ClassCoursesTab
+                            classId={classData.id}
+                            linkedCourses={linkedCourses}
+                            loading={loadingCourses}
+                            error={coursesError}
+                            readOnly={isMutationsLocked}
+                            expandedCourseId={expandedCourseId}
+                            syncingCourseId={syncingCourseId}
+                            onRetryLoad={() => void loadLinkedCourses()}
+                            onOpenLinkCourse={() => {
+                                trackAction('linkCourse', { classId: classData.id });
+                                setShowLinkModal(true);
+                            }}
+                            onToggleExpand={(courseId) =>
+                                setExpandedCourseId((current) => (current === courseId ? null : courseId))
+                            }
+                            onEditCourseDetails={(course) => {
+                                setCourseToEditDetails(course);
+                                setIsEditDetailsModalOpen(true);
+                            }}
+                            onOpenCourseProfile={(courseId) =>
+                                runGuardedNavigation(() => {
+                                    navigateTo('TEACHER_COURSE_DETAIL', { courseId }, {
+                                        reason: 'open_course_profile_from_class',
+                                        state: buildClassOriginState('courses'),
+                                    });
+                                })
+                            }
+                            onExtendCourse={(linkId) => {
+                                setSelectedLinkForExtend(linkId);
+                                setExtendModalOpen(true);
+                            }}
+                            onSyncCourse={(item) => void handleSyncCourse(item)}
+                            onRequestUnlinkCourse={(item) => setConfirmRequest({ kind: 'unlink', item })}
+                        />
+                    </div>
                 )}
 
                 {activeTab === 'homework' && (
-                    <ClassHomeworkTab
-                        items={classHomework}
-                        statusCounts={homeworkStatusCounts}
-                        loading={homeworkLoading}
-                        error={homeworkError}
-                        readOnly={isArchived}
-                        onRetry={() => void refetchHomework()}
-                        onAssignHomework={handleOpenHomeworkCreate}
-                        onOpenHomeworkDashboard={() => {
-                            if (classId) trackAction('openHomeworkDashboard', { classId });
-                            navigateTo('TEACHER_HOMEWORK', {}, {
-                                reason: 'view_all_homework_from_class',
-                                state: buildClassOriginState('homework'),
-                            });
-                        }}
-                        onOpenHomeworkDetail={(homeworkId) => {
-                            if (classId) trackAction('openHomeworkDetail', { classId, homeworkId });
-                            navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
-                                reason: 'teacher_open_class_homework_detail',
-                                state: buildClassOriginState('homework'),
-                            });
-                        }}
-                    />
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-homework"
+                        aria-labelledby="teacher-class-detail-tab-homework"
+                    >
+                        <ClassHomeworkTab
+                            items={classHomework}
+                            statusCounts={homeworkStatusCounts}
+                            loading={homeworkLoading}
+                            error={homeworkError}
+                            readOnly={isMutationsLocked}
+                            scheduleOccurrences={classAttendanceLedger?.sessions}
+                            lessonNotes={classAttendanceLedger?.lessonNotes}
+                            scheduleLoading={loadingAttendanceLedger}
+                            onRetry={() => void refetchHomework()}
+                            onHomeworkUpdated={() => void refetchHomework()}
+                            onAssignHomework={handleOpenHomeworkCreate}
+                            onOpenHomeworkDashboard={() => {
+                                runGuardedNavigation(() => {
+                                    if (classId) trackAction('openHomeworkDashboard', { classId });
+                                    navigateTo('TEACHER_HOMEWORK', {}, {
+                                        reason: 'view_all_homework_from_class',
+                                        state: buildClassOriginState('homework'),
+                                    });
+                                });
+                            }}
+                            onOpenHomeworkDetail={(homeworkId) => {
+                                runGuardedNavigation(() => {
+                                    if (classId) trackAction('openHomeworkDetail', { classId, homeworkId });
+                                    navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
+                                        reason: 'teacher_open_class_homework_detail',
+                                        state: buildClassOriginState('homework'),
+                                    });
+                                });
+                            }}
+                        />
+                    </div>
                 )}
 
                 {activeTab === 'assignments' && (
-                    <ClassTestsTab
-                        assignments={assignmentsList}
-                        readOnly={isArchived}
-                        onAssignNewTest={() =>
-                            navigateTo('TEACHER_LOBBY', { sessionCode: classData.classCode }, {
-                                reason: 'assign_test_from_class',
-                            })
-                        }
-                        onViewResults={() =>
-                            navigateTo('TEACHER_TEST_RESULTS', { sessionCode: classData.id }, {
-                                reason: 'view_results_from_class',
-                                state: buildClassOriginState('assignments'),
-                            })
-                        }
-                    />
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-assignments"
+                        aria-labelledby="teacher-class-detail-tab-assignments"
+                    >
+                        <ClassTestsTab
+                            assignments={assignmentsList}
+                            readOnly={isMutationsLocked}
+                            onAssignNewTest={() =>
+                                runGuardedNavigation(() => {
+                                    navigateTo('LOBBY', {}, {
+                                        reason: 'assign_test_from_class',
+                                        state: {
+                                            ...buildClassOriginState('assignments'),
+                                            preselectedClassId: classData.id,
+                                            preselectedClassName: classData.name,
+                                            preselectedClassCode: classData.classCode,
+                                        },
+                                    });
+                                })
+                            }
+                            onViewResults={() =>
+                                runGuardedNavigation(() => {
+                                    navigateTo('TEACHER_TEST_RESULTS', { sessionCode: classData.id }, {
+                                        reason: 'view_results_from_class',
+                                        state: buildClassOriginState('assignments'),
+                                    });
+                                })
+                            }
+                        />
+                    </div>
                 )}
 
                 {activeTab === 'settings' && (
-                    <ClassSettingsTab
-                        classData={classData}
-                        activeStudentCount={activeStudents.length}
-                        teacherId={user?.uid || ''}
-                        onCopyClassCode={() => void handleCopyClassCode()}
-                        onRequestLifecycleAction={(action) => setConfirmRequest({ kind: action })}
-                    />
+                    <div
+                        role="tabpanel"
+                        id="teacher-class-detail-panel-settings"
+                        aria-labelledby="teacher-class-detail-tab-settings"
+                    >
+                        <ClassSettingsTab
+                            classData={classData}
+                            activeStudentCount={activeStudents.length}
+                            teacherId={user?.uid || ''}
+                            onCopyClassCode={() => void handleCopyClassCode()}
+                            onRequestLifecycleAction={(action) => setConfirmRequest({ kind: action })}
+                        />
+                    </div>
                 )}
             </RecordDetailLayout>
 
@@ -1092,6 +1793,44 @@ const TeacherClassDetailPage: React.FC = () => {
                 onFinish={handleHomeworkFlowFinish}
             />
 
+            <ExtendClassTermDialog
+                open={showExtendTermDialog}
+                classId={showExtendTermDialog ? classData.id : null}
+                className={classData.name}
+                onClose={() => setShowExtendTermDialog(false)}
+                onExtended={() => {
+                    attendanceLoadedKeyRef.current = null;
+                    void loadClassData();
+                    void loadLinkedCourses();
+                    if (classData?.id && (activeTab === 'students' || activeTab === 'homework')) {
+                        void loadClassAttendanceLedger(classData.id, true);
+                    }
+                }}
+            />
+
+            <ReuseClassDialog
+                open={showReuseDialog}
+                sourceClassId={showReuseDialog ? classData.id : null}
+                userId={user?.uid}
+                onClose={() => setShowReuseDialog(false)}
+                onCompleted={() => {
+                    void loadClassData();
+                }}
+                onOpenClassSchedule={(newClassId) => {
+                    setShowReuseDialog(false);
+                    navigateTo('TEACHER_CLASS_DETAIL', { classId: newClassId }, {
+                        query: { tab: 'schedule', view: 'timetable' },
+                        reason: 'open_reused_class_schedule',
+                    });
+                }}
+                onOpenClass={(newClassId) => {
+                    setShowReuseDialog(false);
+                    navigateTo('TEACHER_CLASS_DETAIL', { classId: newClassId }, {
+                        reason: 'open_reused_class',
+                    });
+                }}
+            />
+
             <TeacherConfirmDialog
                 open={Boolean(confirmRequest && confirmCopy)}
                 title={confirmCopy?.title ?? 'Confirm action'}
@@ -1101,6 +1840,18 @@ const TeacherClassDetailPage: React.FC = () => {
                 busy={confirmBusy}
                 onCancel={handleCancelConfirm}
                 onConfirm={handleCommitConfirm}
+            />
+
+            {/* 5-Exit Dirty Roll-Call Guard Confirmation Dialog */}
+            <TeacherConfirmDialog
+                open={Boolean(pendingDirtyExit)}
+                title="Discard unsaved roll-call changes?"
+                message="You have unsaved attendance changes for this session. Leaving now will discard them."
+                confirmLabel="Discard changes"
+                cancelLabel="Keep editing"
+                tone="danger"
+                onCancel={handleCancelDirtyExit}
+                onConfirm={handleConfirmDirtyExit}
             />
         </>
     );

@@ -24,8 +24,60 @@
 export type ClassStatus =
   | 'active'      // Class is open, students can join and take tests
   | 'paused'      // Class temporarily paused, no new activity
-  | 'archived'    // Class completed, read-only for historical access
+  | 'completed'   // Bounded class term has ended; historical access preserved
+  | 'archived'    // Class archived, read-only for historical access
   | 'deleted';    // Soft delete, hidden from UI
+
+/**
+ * Day of week in JavaScript Date.getUTCDay() order (0 = Sunday .. 6 = Saturday)
+ */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * Bounded class term window in Asia/Ho_Chi_Minh
+ */
+export interface ClassTerm {
+  /** Strict calendar YYYY-MM-DD (rejects invalid dates like 2026-02-30) */
+  startDate: string;
+  /** Strict calendar YYYY-MM-DD, <= 366 days from startDate */
+  endDate: string;
+  /** Exact localDateTimeToVietnamUtcMs(addVietnamDays(endDate, 1), 0) - 1 (23:59:59.999 GMT+7) */
+  endAtMs: number;
+  /** Validated against generated regular occurrence count */
+  plannedSessionCount: number;
+}
+
+/**
+ * A recurring weekly studying slot within a class timetable
+ */
+export interface ClassScheduleSlot {
+  slotId: string;
+  weekdays: Weekday[];
+  /** Integer 0..1439 */
+  startMinute: number;
+  /** Integer 1..720, startMinute + durationMinutes <= 1440 */
+  durationMinutes: number;
+  location?: string;
+  meetingUrl?: string;
+}
+
+/**
+ * Full class weekly schedule configuration
+ */
+export interface ClassSchedule {
+  slots: ClassScheduleSlot[];
+  timezone?: 'Asia/Ho_Chi_Minh';
+}
+
+/**
+ * Compact Worker-owned timetable summary stored on classes/{classId}/scheduleSummary
+ */
+export interface ScheduleSummary {
+  label: string;
+  slotCount: number;
+  weekdays: Weekday[];
+  updatedAtMs: number;
+}
 
 /**
  * Test assignment status within a class
@@ -210,6 +262,18 @@ export interface ClassSession {
   updatedAt: number;
   /** When class expires (optional) */
   expiresAt?: number;
+  /** Worker-owned bounded class term */
+  term?: ClassTerm;
+  /** Worker-owned compact timetable summary */
+  scheduleSummary?: ScheduleSummary;
+  /** Worker-owned monotonic schedule revision */
+  scheduleRevision?: number;
+  /** Worker-owned timestamp when class was paused */
+  pausedAtMs?: number | null;
+  /** Worker-owned timestamp when class was archived */
+  archivedAtMs?: number | null;
+  /** Worker-owned source classId when created via Smart Reuse */
+  reusedFromClassId?: string;
 
   /** Students enrolled in this class */
   students: Record<string, ClassStudent>;
@@ -292,6 +356,12 @@ export interface ClassSummary {
   studentCount: number;
   activeAssignments: number;
   completedAssignments: number;
+  term?: ClassTerm;
+  scheduleSummary?: ScheduleSummary;
+  scheduleRevision?: number;
+  pausedAtMs?: number | null;
+  archivedAtMs?: number | null;
+  reusedFromClassId?: string;
 }
 
 /**
@@ -346,6 +416,61 @@ export interface LegacySessionFields {
 }
 
 /**
+ * Canonical class status normalizer shared across client, admin, and Workers.
+ * Legacy classes without a term keep mapping raw `'completed'` to `'archived'`.
+ */
+export function normalizeClassStatus(raw: unknown, hasTerm = false): ClassStatus {
+  switch (raw) {
+    case 'active':
+    case 'paused':
+    case 'archived':
+    case 'deleted':
+      return raw;
+    case 'waiting':
+    case 'in-progress':
+    case 'inactive':
+      return 'active';
+    case 'completed':
+      return hasTerm ? 'completed' : 'archived';
+    case 'results':
+      return 'archived';
+    default:
+      return 'active';
+  }
+}
+
+/**
+ * Legacy-safe predicate for surfaces that remain open to term-managed completed classes
+ * while keeping legacy rows without a term closed.
+ */
+export function isTermAwareActiveOrCompleted(status: unknown, hasTerm: boolean): boolean {
+  return status === 'active' || (status === 'completed' && hasTerm);
+}
+
+/**
+ * Computes the effective status of a class at `nowMs`.
+ * Active or paused term-managed classes transition to `'completed'` once `nowMs > term.endAtMs`,
+ * while `'archived'` and `'deleted'` remain untouched.
+ */
+export function getEffectiveClassStatus(
+  cls: { status?: unknown; term?: ClassTerm | null },
+  nowMs = Date.now(),
+): ClassStatus {
+  const hasTerm = Boolean(cls.term);
+  const stored = normalizeClassStatus(cls.status, hasTerm);
+  if (
+    (stored === 'active' || stored === 'paused')
+    && cls.term
+    && typeof cls.term.endAtMs === 'number'
+    && Number.isFinite(cls.term.endAtMs)
+    && nowMs > cls.term.endAtMs
+  ) {
+    return 'completed';
+  }
+  return stored;
+}
+
+/**
  * Converts legacy session to new class format
  */
 export function convertLegacySession(legacy: LegacySessionFields): Partial<ClassSession> {
@@ -353,22 +478,6 @@ export function convertLegacySession(legacy: LegacySessionFields): Partial<Class
     classCode: legacy.sessionCode,
     // Students will be migrated separately
     mode: 'class',
-    status: mapLegacyStatus(legacy.status),
+    status: normalizeClassStatus(legacy.status, false),
   };
-}
-
-/**
- * Maps old status values to new ClassStatus
- */
-function mapLegacyStatus(oldStatus?: string): ClassStatus {
-  switch (oldStatus) {
-    case 'waiting':
-    case 'in-progress':
-      return 'active';
-    case 'completed':
-    case 'results':
-      return 'archived';
-    default:
-      return 'active';
-  }
 }

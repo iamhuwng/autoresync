@@ -2643,7 +2643,9 @@ var __overhaul = (() => {
         db.read(`${path2}/status`),
         db.read(`${path2}/students/${studentId}/status`)
       ]);
-      if (classOwner !== owner || status !== "active" || member !== "active") return deny();
+      const hasTerm = status === "completed" && Boolean(await db.read(`${path2}/term`, true));
+      const classOpen = status === "active" || (status === "completed" && hasTerm);
+      if (classOwner !== owner || !classOpen || member !== "active") return deny();
     } else if (["students", "group"].includes(String(target?.type))) {
       if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
       if (target.type === "group") {
@@ -2954,7 +2956,8 @@ var __overhaul = (() => {
         db.read(`${classBase}/courseId`),
         db.read(`${classBase}/students/${encodeURIComponent(studentId)}/status`)
       ]);
-      return classOwner === actorUid && classStatus === "active" && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
+      const hasTerm = classStatus === "completed" && Boolean(await db.read(`${classBase}/term`));
+      return classOwner === actorUid && (classStatus === "active" || (classStatus === "completed" && hasTerm)) && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
     }
     const [
       authorityRaw,
@@ -3560,7 +3563,9 @@ async function verifyHomeworkResultAuthority(input) {
       database.read(`classes/${classTargetId}/status`),
       database.read(`classes/${classTargetId}/students/${studentId}/status`)
     ]);
-    if (classOwner !== teacherId || classStatus !== "active" || memberStatus !== "active") return deny2();
+    const hasTerm = classStatus === "completed" && Boolean(await database.read(`classes/${classTargetId}/term`));
+    const classOpen = classStatus === "active" || (classStatus === "completed" && hasTerm);
+    if (classOwner !== teacherId || !classOpen || memberStatus !== "active") return deny2();
   }
   const identityPaths = [
     "resultId",
@@ -3677,7 +3682,9 @@ async function classAccess(store, classId, studentId, actor) {
     store.rtdb(`classes/${classId}/status`),
     store.rtdb(`classes/${classId}/students/${studentId}/status`)
   ]);
-  if (owner !== actor || status !== "active" || member !== "active") return deny3();
+  const hasTerm = status === "completed" && Boolean(await store.rtdb(`classes/${classId}/term`));
+  const classOpen = status === "active" || (status === "completed" && hasTerm);
+  if (owner !== actor || !classOpen || member !== "active") return deny3();
 }
 async function authority(store, source, actor, capture) {
   const context = record2(source.context);
@@ -4436,7 +4443,9 @@ var init_notification_firestore_bridge = __esm({
               read(`classes/${encodeURIComponent(classId)}/status`),
               read(`classes/${encodeURIComponent(classId)}/students/${encodeURIComponent(actor)}/status`)
             ]);
-            if (owner !== teacher || status !== "active" || member !== "active")
+            const hasTerm = status === "completed" && Boolean(await read(`classes/${encodeURIComponent(classId)}/term`));
+            const classOpen = status === "active" || (status === "completed" && hasTerm);
+            if (owner !== teacher || !classOpen || member !== "active")
               return json(request, 403, "audience_denied");
           }
           const recipient = typeof teacher === "string" ? teacher : source.studentId;
@@ -7074,7 +7083,9 @@ var performClassAction = /* @__PURE__ */ __name2(async (input) => {
   }
   const classData = record3(await storage.read(`classes/${command.classId}`));
   const actor = record3(await storage.read(`users/${actorUid}`));
-  if (!classData || classData.status !== "active" || !actor) {
+  const classTerm = record3(classData?.term);
+  const termExpired = Boolean(classTerm) && !(typeof classTerm.endAtMs === "number" && Date.now() <= classTerm.endAtMs);
+  if (!classData || classData.status !== "active" || termExpired || !actor) {
     return { status: 403, body: { code: "class_action_forbidden" } };
   }
   const teacherId = classData.createdBy;
@@ -9312,7 +9323,9 @@ var bridgeCandidate = /* @__PURE__ */ __name((importPKCS83, SignJWT3, buildRoute
             read(`classes/${encodeURIComponent(classId)}/status`),
             read(`classes/${encodeURIComponent(classId)}/students/${encodeURIComponent(actor)}/status`)
           ]);
-          if (owner !== teacher || status !== "active" || member !== "active")
+          const hasTerm = status === "completed" && Boolean(await read(`classes/${encodeURIComponent(classId)}/term`));
+          const classOpen = status === "active" || (status === "completed" && hasTerm);
+          if (owner !== teacher || !classOpen || member !== "active")
             return json3(request, 403, "audience_denied");
         }
         const recipient = typeof teacher === "string" ? teacher : actor;

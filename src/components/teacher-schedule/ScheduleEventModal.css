@@ -372,6 +372,45 @@
     font-size: 0.84rem;
 }
 
+.teacher-schedule-modal__error--actionable {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.teacher-schedule-modal__class-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.teacher-schedule-modal__class-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #cddbc8;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.teacher-schedule-modal__class-pill.is-moved {
+    border-color: #d9b498;
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.teacher-schedule-modal__class-pill.is-off {
+    border-color: #dfb6b2;
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
 .teacher-schedule-modal__footer {
     display: flex;
     align-items: center;

@@ -11,6 +11,8 @@ const mockArchiveCourse = vi.fn();
 const mockRestoreCourse = vi.fn();
 const mockHardDeleteCourse = vi.fn();
 const mockDeleteClass = vi.fn();
+const mockIsWorkerConfigured = vi.fn().mockReturnValue(true);
+const mockRunClassLifecycle = vi.fn();
 const mockGetAllUsersSecure = vi.fn();
 const mockLogAuditEvent = vi.fn();
 
@@ -32,6 +34,15 @@ vi.mock('../../services/courseManager', () => ({
 
 vi.mock('../../services/classManager', () => ({
     deleteClass: (...args: unknown[]) => mockDeleteClass(...args),
+}));
+
+vi.mock('../../services/teacherSchedule.service', () => ({
+    isTeacherScheduleWorkerConfigured: () => mockIsWorkerConfigured(),
+}));
+
+vi.mock('../../services/classScheduleAttendance.service', () => ({
+    createOperationId: () => 'op_admin_del_1',
+    runClassLifecycle: (...args: unknown[]) => mockRunClassLifecycle(...args),
 }));
 
 vi.mock('../../services/userService', () => ({
@@ -174,6 +185,13 @@ describe('AdminAcademicsWorkspace', () => {
 
         mockHardDeleteCourse.mockResolvedValue({ success: true });
         mockDeleteClass.mockResolvedValue(true);
+        mockIsWorkerConfigured.mockReturnValue(true);
+        mockRunClassLifecycle.mockResolvedValue({
+            classId: 'class-term',
+            action: 'delete',
+            status: 'deleted',
+            updatedAtMs: Date.now(),
+        });
     });
 
     it('renders Classes and Courses tabs and aggregates enrollment counts in a single batched read', async () => {
@@ -273,5 +291,79 @@ describe('AdminAcademicsWorkspace', () => {
             }),
             expect.objectContaining({ userId: 'admin-1' })
         );
+    });
+
+    it('filters paused & completed term classes via shared normalizer and routes term-managed soft-delete through Worker lifecycle', async () => {
+        mockGet.mockImplementation(async (targetRef: { path: string }) => {
+            if (targetRef.path === 'classes') {
+                return {
+                    val: () => ({
+                        'class-term-done': {
+                            name: 'Spring Term Completed',
+                            classCode: 'TERM99',
+                            createdBy: 'teacher-1',
+                            status: 'completed',
+                            term: {
+                                startDate: '2026-01-01',
+                                endDate: '2026-03-01',
+                                endAtMs: Date.now() - 10_000,
+                                plannedSessionCount: 24,
+                            },
+                            createdAt: 1732000000000,
+                            students: {},
+                        },
+                        'class-legacy-done': {
+                            name: 'Legacy Completed Row',
+                            classCode: 'LEG88',
+                            createdBy: 'teacher-1',
+                            status: 'completed',
+                            createdAt: 1731000000000,
+                            students: {},
+                        },
+                        'class-paused': {
+                            name: 'Evening Paused Class',
+                            classCode: 'PAUS77',
+                            createdBy: 'teacher-1',
+                            status: 'paused',
+                            createdAt: 1730000000000,
+                            students: {},
+                        },
+                    }),
+                };
+            }
+            return { val: () => null };
+        });
+
+        render(
+            <MemoryRouter initialEntries={['/admin/academics?tab=classes']}>
+                <AdminAcademicsWorkspace defaultTab="classes" />
+            </MemoryRouter>
+        );
+
+        expect(await screen.findByText('Spring Term Completed')).toBeInTheDocument();
+
+        // Filter by Completed: includes term-managed completed, excludes legacy completed (normalized to Archived)
+        fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+        expect(screen.getByText('Spring Term Completed')).toBeInTheDocument();
+        expect(screen.queryByText('Legacy Completed Row')).toBeNull();
+
+        // Filter by Paused
+        fireEvent.click(screen.getByRole('button', { name: 'Paused' }));
+        expect(screen.getByText('Evening Paused Class')).toBeInTheDocument();
+        expect(screen.queryByText('Spring Term Completed')).toBeNull();
+
+        // Switch back to Completed and soft-delete term-managed class via Worker lifecycle
+        fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+        const termRow = screen.getByText('Spring Term Completed').closest('tr')!;
+        fireEvent.click(within(termRow).getByRole('button', { name: 'Soft-delete class Spring Term Completed' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Soft-delete class' }));
+
+        await waitFor(() => {
+            expect(mockRunClassLifecycle).toHaveBeenCalledWith(
+                'class-term-done',
+                expect.objectContaining({ action: 'delete' }),
+            );
+        });
+        expect(mockDeleteClass).not.toHaveBeenCalled();
     });
 });

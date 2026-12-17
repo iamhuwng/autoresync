@@ -12,7 +12,7 @@ import {
 } from '../config/readingV2FeatureFlags';
 import { logTeacherMaterialsDiagnostic } from '../utils/teacherMaterialsDiagnostics';
 import { toast } from '../components/modern';
-import { TeacherConfirmDialog, TeacherWorkspaceShell } from '../components/teacher-ui';
+import { TeacherConfirmDialog, TeacherWorkspaceShell, readTeacherOriginState } from '../components/teacher-ui';
 import { createMaterialBooksRepository } from '../services/materialCatalog/materialBooks.service';
 import { database } from '../services/firebase';
 import { shouldShowReadingV2TeacherLobbyItem } from '../services/reading-v2/readingV2TeacherLobbyIntegration.service';
@@ -122,6 +122,27 @@ const TeacherLobbyPage = () => {
   const teacherMaterialsCapabilities = useMemo(() => getTeacherMaterialsCapabilities(), []);
   const teacherMaterialsNotice = location.state?.teacherMaterialsNotice === BOOK_EDITOR_DISABLED_NOTICE
     ? 'Book editing is disabled for this rollout.'
+    : null;
+  const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
+  const classReturnOrigin = useMemo(() => {
+    if (originState) return originState;
+    if (typeof location.state?.originRoute === 'string') {
+      return {
+        originRoute: location.state.originRoute,
+        originParams: location.state.originParams,
+        originLabel: typeof location.state.originLabel === 'string' ? location.state.originLabel : 'class',
+      };
+    }
+    return null;
+  }, [location.state, originState]);
+  const preselectedClassId = typeof location.state?.preselectedClassId === 'string' && location.state.preselectedClassId.trim()
+    ? location.state.preselectedClassId.trim()
+    : null;
+  const preselectedClassName = typeof location.state?.preselectedClassName === 'string' && location.state.preselectedClassName.trim()
+    ? location.state.preselectedClassName.trim()
+    : null;
+  const preselectedClassCode = typeof location.state?.preselectedClassCode === 'string' && location.state.preselectedClassCode.trim()
+    ? location.state.preselectedClassCode.trim()
     : null;
 
   // ---------- Local UI State ----------
@@ -409,7 +430,16 @@ const TeacherLobbyPage = () => {
   });
 
   const sessions = useMaterialsSessions({
-    sessionCode, userId: user?.uid || '', userRole: profile?.role || '', tests, navigateTo, assignUseAsIs,
+    sessionCode,
+    userId: user?.uid || '',
+    userRole: profile?.role || '',
+    tests,
+    navigateTo,
+    assignUseAsIs,
+    defaultClassId: preselectedClassId,
+    defaultClassName: preselectedClassName,
+    defaultClassCode: preselectedClassCode,
+    returnOrigin: classReturnOrigin,
   });
 
   const removeArchivedPassages = useCallback((ids) => {

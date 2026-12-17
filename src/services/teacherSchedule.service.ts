@@ -3,13 +3,26 @@ import { getAuth } from 'firebase/auth';
 export * from './teacherSchedule.domain';
 import type { TeacherScheduleEvent, TeacherScheduleOccurrence, TeacherSchedulePayload, CreateTeacherScheduleEventInput, ScheduleEditScope } from './teacherSchedule.domain';
 
-function scheduleWorkerUrl(): string {
-  return String((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_TEACHER_SCHEDULE_WORKER_URL ?? '').trim().replace(/\/+$/u, '');
+export function getTeacherScheduleWorkerBaseUrl(): string {
+  return String(import.meta.env?.VITE_TEACHER_SCHEDULE_WORKER_URL ?? '').trim().replace(/\/+$/u, '');
+}
+
+export function isTeacherScheduleWorkerConfigured(): boolean {
+  const base = getTeacherScheduleWorkerBaseUrl();
+  if (!base) return false;
+  try {
+    const parsed = new URL(base);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 async function callScheduleWorker<T>(path: string, init: RequestInit = {}, fetcher = fetch): Promise<T> {
-  const base = scheduleWorkerUrl();
-  if (!base) throw new Error('Teacher schedule is unavailable until its Worker is configured.');
+  const base = getTeacherScheduleWorkerBaseUrl();
+  if (!base || !isTeacherScheduleWorkerConfigured()) {
+    throw new Error('Teacher schedule is unavailable until its Worker is configured.');
+  }
   const user = getAuth().currentUser;
   if (!user) throw new Error('You must be signed in to view the teacher schedule.');
   const token = await user.getIdToken();

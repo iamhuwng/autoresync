@@ -2,8 +2,10 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
     IconAlertTriangle,
     IconCalendar,
+    IconCalendarOff,
     IconClock,
     IconLock,
+    IconMapPin,
     IconRepeat,
     IconTrash,
     IconUsers,
@@ -21,6 +23,12 @@ import {
     type TeacherScheduleEvent,
     type TeacherScheduleOccurrence,
 } from '../../services/teacherSchedule.service';
+import {
+    createOperationId,
+    isClassScheduleWorkerError,
+    runClassException,
+} from '../../services/classScheduleAttendance.service';
+import type { ClassStatus } from '../../types/class.types';
 import {
     DURATION_OPTIONS,
     SCHEDULE_SCOPE_META,
@@ -55,11 +63,17 @@ export interface ScheduleEventModalProps {
     readonly onClose: () => void;
     readonly onSaved: () => void | Promise<void>;
     readonly onSelectOccurrence?: (occurrence: TeacherScheduleOccurrence) => void;
+    readonly onOpenClassSchedule?: (
+        classId: string,
+        occurrenceId: string,
+        view: 'roll-call' | 'timetable',
+    ) => void;
+    readonly classStatusById?: Readonly<Record<string, ClassStatus>>;
     readonly onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
     readonly nowMs?: number;
 }
 
-type ModalStep = 'form' | 'confirm_edit' | 'confirm_cancel';
+type ModalStep = 'form' | 'confirm_edit' | 'confirm_cancel' | 'class_summary' | 'confirm_day_off';
 type EndConditionMode = 'count' | 'until';
 
 export const ScheduleEventModal: React.FC<ScheduleEventModalProps> = (props) => {
@@ -81,12 +95,17 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
     onClose,
     onSaved,
     onSelectOccurrence,
+    onOpenClassSchedule,
+    classStatusById,
     onTrackAction,
     nowMs,
 }) => {
     const idPrefix = useId();
     const resolvedNowMs = nowMs ?? Date.now();
     const confirmBackButtonRef = useRef<HTMLButtonElement | null>(null);
+    const dayOffTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const restoreDayOffFocusRef = useRef(false);
+    const dayOffOpIdRef = useRef<string>(createOperationId('exc'));
 
     const normalizedTargets = useMemo(() => normalizeScheduleTargets(targets), [targets]);
     const targetByKey = useMemo(() => {
@@ -104,9 +123,23 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
     }), [normalizedTargets]);
 
     const isEdit = mode === 'edit' && Boolean(occurrence);
+    const classScheduleMeta = isEdit ? (event?.classSchedule ?? occurrence?.classSchedule ?? null) : null;
+    const isClassOwned = isEdit && Boolean(classScheduleMeta);
     const resolvedTarget: ScheduleTarget = isEdit
         ? (event?.target ?? occurrence?.target ?? { kind: 'private' })
         : { kind: 'private' };
+    const ownedClassId =
+        classScheduleMeta?.classId ?? (resolvedTarget.kind === 'class' ? resolvedTarget.id : null);
+    const ownedClassStatus = ownedClassId ? classStatusById?.[ownedClassId] : undefined;
+    const isOwnedClassArchived =
+        ownedClassStatus === 'archived' || ownedClassStatus === 'deleted';
+    const isClassOccurrenceCanceled = Boolean(
+        occurrence?.canceled || occurrence?.exceptionKind === 'off',
+    );
+    const isAdhocClassSession =
+        classScheduleMeta?.occurrenceKind === 'extra' || classScheduleMeta?.occurrenceKind === 'makeup';
+    const canRunInlineClassException =
+        isClassOwned && Boolean(ownedClassId) && !isClassOccurrenceCanceled && !isOwnedClassArchived;
     const resolvedRecurrence: ScheduleRecurrence = isEdit
         ? (event?.recurrence ?? { frequency: 'none' })
         : { frequency: 'none' };
@@ -144,12 +177,17 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
     );
 
     // Edit / cancel scope & confirmation state
-    const [step, setStep] = useState<ModalStep>('form');
+    const [step, setStep] = useState<ModalStep>(() => (isClassOwned ? 'class_summary' : 'form'));
     const [editScope, setEditScope] = useState<ScheduleEditScope>('this_occurrence');
     const [cancelScope, setCancelScope] = useState<ScheduleEditScope>('this_occurrence');
     const [cancelNotifyStudents, setCancelNotifyStudents] = useState<boolean>(() =>
         isEdit ? isAssignedTarget(resolvedTarget) : false,
     );
+
+    // Inline class exception (day_off / cancel_adhoc) state
+    const [dayOffReason, setDayOffReason] = useState('');
+    const [dayOffNotifyStudents, setDayOffNotifyStudents] = useState<boolean>(() => !isPast);
+    const [dayOffHasAttendanceError, setDayOffHasAttendanceError] = useState(false);
 
     // Submit / validation / conflict state
     const [saving, setSaving] = useState(false);
@@ -160,8 +198,13 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
     } | null>(null);
 
     useEffect(() => {
-        if (step === 'confirm_cancel' || step === 'confirm_edit') {
+        if (step === 'confirm_cancel' || step === 'confirm_edit' || step === 'confirm_day_off') {
             confirmBackButtonRef.current?.focus();
+            return;
+        }
+        if (step === 'class_summary' && restoreDayOffFocusRef.current) {
+            restoreDayOffFocusRef.current = false;
+            dayOffTriggerRef.current?.focus();
         }
     }, [step]);
 
@@ -430,6 +473,47 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
         }
     };
 
+    const submitClassDayOff = async () => {
+        if (!occurrence || !ownedClassId) return;
+        setSaving(true);
+        setFormError(null);
+        setDayOffHasAttendanceError(false);
+        try {
+            const action = isAdhocClassSession ? 'cancel_adhoc' : 'day_off';
+            onTrackAction?.(action === 'cancel_adhoc' ? 'cancelClassSession' : 'markClassDayOff', {
+                classId: ownedClassId,
+                occurrenceId: occurrence.occurrenceId,
+            });
+            await runClassException(ownedClassId, {
+                operationId: dayOffOpIdRef.current,
+                action,
+                occurrenceId: occurrence.occurrenceId,
+                reason: !isAdhocClassSession && dayOffReason.trim() ? dayOffReason.trim() : undefined,
+                notifyStudents: dayOffNotifyStudents,
+            });
+            toast.success(
+                isAdhocClassSession ? 'Class session canceled.' : 'Session marked as Day off.',
+            );
+            await onSaved();
+            onClose();
+        } catch (err) {
+            if (isClassScheduleWorkerError(err) && err.code === 'SESSION_HAS_ATTENDANCE') {
+                dayOffOpIdRef.current = createOperationId('exc');
+                setDayOffHasAttendanceError(true);
+                setFormError(err.message);
+                return;
+            }
+            if (isClassScheduleWorkerError(err) && err.status === 409) {
+                dayOffOpIdRef.current = createOperationId('exc');
+            }
+            const info = extractScheduleError(err);
+            setFormError(info.message);
+            toast.error(info.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const handleFormSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!isEdit) {
@@ -448,13 +532,19 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
 
     const dialogTitle = !isEdit
         ? 'New scheduled event'
-        : isPast
-            ? occurrence?.title ?? 'Past occurrence'
-            : step === 'confirm_cancel'
-                ? 'Confirm cancellation'
-                : step === 'confirm_edit'
-                    ? 'Confirm schedule update'
-                    : 'Edit scheduled event';
+        : isClassOwned
+            ? step === 'confirm_day_off'
+                ? isAdhocClassSession
+                    ? 'Cancel class session'
+                    : 'Mark Day off'
+                : occurrence?.title ?? event?.title ?? 'Class session'
+            : isPast
+                ? occurrence?.title ?? 'Past occurrence'
+                : step === 'confirm_cancel'
+                    ? 'Confirm cancellation'
+                    : step === 'confirm_edit'
+                        ? 'Confirm schedule update'
+                        : 'Edit scheduled event';
 
     const activeAffected =
         step === 'confirm_cancel'
@@ -470,7 +560,212 @@ const ScheduleEventModalInner: React.FC<ScheduleEventModalProps> = ({
             busy={saving}
             className="teacher-modal-dialog teacher-schedule-modal"
         >
-            {isPast && occurrence ? (
+            {isClassOwned && occurrence && step === 'class_summary' ? (
+                <div className="teacher-schedule-modal__readonly" data-testid="schedule-modal-class-summary">
+                    <div className="teacher-schedule-modal__class-badges">
+                        <span className="teacher-schedule-modal__class-pill">
+                            {classScheduleMeta?.occurrenceKind === 'extra'
+                                ? 'Extra session'
+                                : classScheduleMeta?.occurrenceKind === 'makeup'
+                                    ? 'Make-up session'
+                                    : 'Class timetable'}
+                        </span>
+                        {isClassOccurrenceCanceled && (
+                            <span className="teacher-schedule-modal__class-pill is-off">Day off</span>
+                        )}
+                        {occurrence.exceptionKind === 'moved' && (
+                            <span className="teacher-schedule-modal__class-pill is-moved">Moved</span>
+                        )}
+                        {isPast && (
+                            <span className="teacher-schedule-modal__frozen-badge">
+                                <IconLock size={13} aria-hidden="true" />
+                                <span>Past</span>
+                            </span>
+                        )}
+                    </div>
+
+                    <dl className="teacher-schedule-modal__meta-list">
+                        <div>
+                            <dt><IconCalendar size={14} aria-hidden="true" /> Date</dt>
+                            <dd>{formatVietnamDate(occurrence.localDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</dd>
+                        </div>
+                        <div>
+                            <dt><IconClock size={14} aria-hidden="true" /> Time (Vietnam GMT+7)</dt>
+                            <dd>{formatTimeRange(occurrence.startMinute, occurrence.durationMinutes)}</dd>
+                        </div>
+                        <div>
+                            <dt><IconUsers size={14} aria-hidden="true" /> Class</dt>
+                            <dd>{getTargetLabel(resolvedTarget)}</dd>
+                        </div>
+                        <div>
+                            <dt><IconRepeat size={14} aria-hidden="true" /> Cadence</dt>
+                            <dd>{formatRecurrenceSummary(resolvedRecurrence)}</dd>
+                        </div>
+                        {classScheduleMeta?.location && (
+                            <div>
+                                <dt><IconMapPin size={14} aria-hidden="true" /> Location</dt>
+                                <dd>{classScheduleMeta.location}</dd>
+                            </div>
+                        )}
+                        {occurrence.exceptionReason && (
+                            <div>
+                                <dt>Reason</dt>
+                                <dd>{occurrence.exceptionReason}</dd>
+                            </div>
+                        )}
+                    </dl>
+
+                    <div className="teacher-schedule-modal__footer teacher-schedule-modal__footer--split">
+                        {canRunInlineClassException ? (
+                            <button
+                                ref={dayOffTriggerRef}
+                                type="button"
+                                className="teacher-schedule-modal__btn is-danger-ghost"
+                                onClick={() => {
+                                    setFormError(null);
+                                    setDayOffHasAttendanceError(false);
+                                    setDayOffReason('');
+                                    setDayOffNotifyStudents(!isPast);
+                                    dayOffOpIdRef.current = createOperationId('exc');
+                                    setStep('confirm_day_off');
+                                }}
+                            >
+                                {isAdhocClassSession ? (
+                                    <IconTrash size={15} aria-hidden="true" />
+                                ) : (
+                                    <IconCalendarOff size={15} aria-hidden="true" />
+                                )}
+                                <span>{isAdhocClassSession ? 'Cancel session…' : 'Mark Day off…'}</span>
+                            </button>
+                        ) : (
+                            <span />
+                        )}
+
+                        <div className="teacher-schedule-modal__footer-right">
+                            {ownedClassId && onOpenClassSchedule && (
+                                <button
+                                    type="button"
+                                    className="teacher-schedule-modal__btn"
+                                    onClick={() => {
+                                        onOpenClassSchedule(ownedClassId, occurrence.occurrenceId, 'timetable');
+                                        onClose();
+                                    }}
+                                >
+                                    Open class schedule →
+                                </button>
+                            )}
+                            {ownedClassId && onOpenClassSchedule && !isClassOccurrenceCanceled ? (
+                                <button
+                                    type="button"
+                                    className="teacher-schedule-modal__btn is-primary"
+                                    ref={setNativeDialogAutofocus}
+                                    onClick={() => {
+                                        onOpenClassSchedule(ownedClassId, occurrence.occurrenceId, 'roll-call');
+                                        onClose();
+                                    }}
+                                >
+                                    {isPast ? 'Take attendance →' : 'Pre-mark excused →'}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="teacher-schedule-modal__btn is-primary"
+                                    ref={setNativeDialogAutofocus}
+                                    onClick={onClose}
+                                >
+                                    Close
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            ) : isClassOwned && occurrence && step === 'confirm_day_off' ? (
+                <div className="teacher-schedule-modal__confirm" data-testid="schedule-modal-confirm-day-off">
+                    <div className="teacher-schedule-modal__confirm-summary">
+                        <p className="teacher-schedule-modal__confirm-lead">
+                            {isAdhocClassSession
+                                ? `Cancel the ${classScheduleMeta?.occurrenceKind === 'makeup' ? 'make-up' : 'extra'} session for "${getTargetLabel(resolvedTarget)}" on ${formatVietnamDate(occurrence.localDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} (${formatTimeRange(occurrence.startMinute, occurrence.durationMinutes)})?`
+                                : `Mark "${getTargetLabel(resolvedTarget)}" on ${formatVietnamDate(occurrence.localDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} (${formatTimeRange(occurrence.startMinute, occurrence.durationMinutes)}) as a Day off?`}
+                        </p>
+                    </div>
+
+                    {!isAdhocClassSession && (
+                        <div className="teacher-schedule-modal__field">
+                            <label htmlFor={`${idPrefix}-dayoff-reason`}>Reason (optional)</label>
+                            <input
+                                id={`${idPrefix}-dayoff-reason`}
+                                type="text"
+                                maxLength={200}
+                                placeholder="e.g. Public holiday"
+                                value={dayOffReason}
+                                disabled={saving}
+                                onChange={(e) => {
+                                    setDayOffReason(e.target.value);
+                                    setFormError(null);
+                                    setDayOffHasAttendanceError(false);
+                                }}
+                            />
+                        </div>
+                    )}
+
+                    <label className="teacher-schedule-modal__checkbox">
+                        <input
+                            type="checkbox"
+                            checked={dayOffNotifyStudents}
+                            disabled={saving}
+                            onChange={(e) => setDayOffNotifyStudents(e.target.checked)}
+                        />
+                        <span>Notify students in app</span>
+                    </label>
+
+                    {formError && (
+                        <div className="teacher-schedule-modal__error teacher-schedule-modal__error--actionable" role="alert">
+                            <span>{formError}</span>
+                            {dayOffHasAttendanceError && ownedClassId && onOpenClassSchedule && (
+                                <button
+                                    type="button"
+                                    className="teacher-schedule-modal__btn"
+                                    onClick={() => {
+                                        onOpenClassSchedule(ownedClassId, occurrence.occurrenceId, 'roll-call');
+                                        onClose();
+                                    }}
+                                >
+                                    View attendance →
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="teacher-schedule-modal__footer">
+                        <button
+                            type="button"
+                            className="teacher-schedule-modal__btn"
+                            ref={confirmBackButtonRef}
+                            disabled={saving}
+                            onClick={() => {
+                                setFormError(null);
+                                setDayOffHasAttendanceError(false);
+                                restoreDayOffFocusRef.current = true;
+                                setStep('class_summary');
+                            }}
+                        >
+                            Back
+                        </button>
+                        <button
+                            type="button"
+                            className="teacher-schedule-modal__btn is-danger"
+                            disabled={saving}
+                            onClick={() => void submitClassDayOff()}
+                        >
+                            {saving
+                                ? 'Saving…'
+                                : isAdhocClassSession
+                                    ? 'Confirm cancellation'
+                                    : 'Confirm Day off'}
+                        </button>
+                    </div>
+                </div>
+            ) : isPast && occurrence ? (
                 <div className="teacher-schedule-modal__readonly">
                     <div className="teacher-schedule-modal__frozen-badge" role="status">
                         <IconLock size={15} aria-hidden="true" />

@@ -12,17 +12,19 @@
 
 import { database } from './firebase';
 import { ref, set, get, update, onValue, off, query, orderByChild, equalTo } from 'firebase/database';
-import type {
-  ClassSession,
-  ClassStudent,
-  TestAssignment,
-  StudentAssignment,
-  CreateClassRequest,
-  AssignTestRequest,
-  ClassSummary,
-  ClassStatistics,
-  ClassStatus,
-  TestAssignmentStatus,
+import {
+  getEffectiveClassStatus,
+  normalizeClassStatus,
+  type ClassSession,
+  type ClassStudent,
+  type TestAssignment,
+  type StudentAssignment,
+  type CreateClassRequest,
+  type AssignTestRequest,
+  type ClassSummary,
+  type ClassStatistics,
+  type ClassStatus,
+  type TestAssignmentStatus,
 } from '../types/class.types';
 import { notifyCommittedEvent } from './notificationProducerClient';
 
@@ -66,23 +68,20 @@ const CLASS_STATS_WRITE_ROLES = new Set(['teacher', 'super_admin']);
 const ACTIVE_ASSIGNMENT_STATUSES = new Set(['available', 'in_progress']);
 const COMPLETED_ASSIGNMENT_STATUSES = new Set(['completed', 'graded']);
 
-function normalizeClassStatus(status: unknown): ClassStatus {
-  switch (status) {
-    case 'active':
-    case 'paused':
-    case 'archived':
-    case 'deleted':
-      return status;
-    case 'waiting':
-    case 'in-progress':
-    case 'inactive':
-      return 'active';
-    case 'completed':
-    case 'results':
-      return 'archived';
-    default:
-      return 'active';
+function getInactiveClassEnrollmentError(
+  cls: { status?: unknown; term?: ClassSession['term'] | null },
+  nowMs = Date.now(),
+): string | null {
+  const termEndAtMs = cls.term?.endAtMs;
+  const termEnded = typeof termEndAtMs === 'number' && Number.isFinite(termEndAtMs) && nowMs > termEndAtMs;
+  const effectiveStatus = getEffectiveClassStatus(cls, nowMs);
+  if (effectiveStatus === 'active') {
+    return null;
   }
+  if (termEnded || effectiveStatus === 'completed') {
+    return 'This class term has ended';
+  }
+  return 'Class is not active';
 }
 
 function normalizeTimestamp(value: unknown, fallback: number): number {
@@ -150,7 +149,13 @@ function normalizeClassSession(classId: string, cls: ClassSession): ClassSession
     id: cls.id || classId,
     classCode,
     name: cls.name || classCode,
-    status: normalizeClassStatus(cls.status),
+    status: normalizeClassStatus(cls.status, Boolean(cls.term)),
+    ...(cls.term !== undefined ? { term: cls.term } : {}),
+    ...(cls.scheduleSummary !== undefined ? { scheduleSummary: cls.scheduleSummary } : {}),
+    ...(cls.scheduleRevision !== undefined ? { scheduleRevision: cls.scheduleRevision } : {}),
+    ...(cls.pausedAtMs !== undefined ? { pausedAtMs: cls.pausedAtMs } : {}),
+    ...(cls.archivedAtMs !== undefined ? { archivedAtMs: cls.archivedAtMs } : {}),
+    ...(cls.reusedFromClassId !== undefined ? { reusedFromClassId: cls.reusedFromClassId } : {}),
     createdAt,
     updatedAt,
     students,
@@ -240,6 +245,12 @@ function buildClassSummary(classId: string, cls: ClassSession): ClassSummary {
     completedAssignments: Object.values(normalized.assignments).filter(
       (assignment) => COMPLETED_ASSIGNMENT_STATUSES.has(assignment.status)
     ).length,
+    ...(normalized.term !== undefined ? { term: normalized.term } : {}),
+    ...(normalized.scheduleSummary !== undefined ? { scheduleSummary: normalized.scheduleSummary } : {}),
+    ...(normalized.scheduleRevision !== undefined ? { scheduleRevision: normalized.scheduleRevision } : {}),
+    ...(normalized.pausedAtMs !== undefined ? { pausedAtMs: normalized.pausedAtMs } : {}),
+    ...(normalized.archivedAtMs !== undefined ? { archivedAtMs: normalized.archivedAtMs } : {}),
+    ...(normalized.reusedFromClassId !== undefined ? { reusedFromClassId: normalized.reusedFromClassId } : {}),
   };
 }
 
@@ -645,7 +656,10 @@ export async function getTeacherClassesWithMembers(
 /**
  * Get all classes for a teacher
  */
-export async function getClasses(teacherId?: string): Promise<ClassSummary[]> {
+export async function getClasses(
+  teacherId?: string,
+  options?: { throwOnError?: boolean }
+): Promise<ClassSummary[]> {
 
   try {
     let snapshot;
@@ -691,6 +705,9 @@ export async function getClasses(teacherId?: string): Promise<ClassSummary[]> {
     return classes;
   } catch (error) {
     console.error('Error getting classes:', error);
+    if (options?.throwOnError) {
+      throw error;
+    }
     return [];
   }
 }
@@ -924,6 +941,10 @@ export async function addStudent(
 
         if (loaded) {
           const { classData, persistedTotalStudents } = loaded;
+          const inactiveError = getInactiveClassEnrollmentError(classData, now);
+          if (inactiveError) {
+            return { success: false, error: inactiveError };
+          }
           const activeStudentCount = Object.values(classData.students || {}).filter(
             isSeatConsumingStudent
           ).length;
@@ -1053,9 +1074,10 @@ export async function enrollStudent(
       if (approvalMode === 'pending') {
         // Student self-join reads only non-PII class metadata plus the caller's own
         // membership/decision rows so non-members never read the full class roster.
-        const [statusSnap, maxStudentsSnap, totalStudentsSnap, selfMemberSnap, selfDecisionSnap] =
+        const [statusSnap, termEndAtMsSnap, maxStudentsSnap, totalStudentsSnap, selfMemberSnap, selfDecisionSnap] =
           await Promise.all([
             get(ref(database, `${CLASSES_REF}/${classCode}/status`)),
+            get(ref(database, `${CLASSES_REF}/${classCode}/term/endAtMs`)),
             get(ref(database, `${CLASSES_REF}/${classCode}/settings/maxStudents`)),
             get(ref(database, `${CLASSES_REF}/${classCode}/stats/totalStudents`)),
             get(ref(database, `${CLASSES_REF}/${classCode}/students/${studentUid}`)),
@@ -1066,8 +1088,23 @@ export async function enrollStudent(
           return { success: false, error: 'Class not found' };
         }
 
-        if (normalizeClassStatus(statusSnap.val()) !== 'active') {
-          return { success: false, error: 'Class is not active' };
+        const rawEndAtMs = termEndAtMsSnap.exists() ? termEndAtMsSnap.val() : undefined;
+        const hasTerm = typeof rawEndAtMs === 'number' && Number.isFinite(rawEndAtMs);
+        const inactiveError = getInactiveClassEnrollmentError({
+          status: statusSnap.val(),
+          ...(hasTerm
+            ? {
+                term: {
+                  startDate: '',
+                  endDate: '',
+                  endAtMs: rawEndAtMs,
+                  plannedSessionCount: 0,
+                },
+              }
+            : {}),
+        });
+        if (inactiveError) {
+          return { success: false, error: inactiveError };
         }
 
         if (selfMemberSnap.exists()) {
@@ -1132,8 +1169,9 @@ export async function enrollStudent(
 
         const { classData, persistedTotalStudents } = loaded;
 
-        if (classData.status !== 'active') {
-          return { success: false, error: 'Class is not active' };
+        const inactiveError = getInactiveClassEnrollmentError(classData);
+        if (inactiveError) {
+          return { success: false, error: inactiveError };
         }
 
         const existingStudent = Object.values(classData.students || {}).find(
@@ -1263,6 +1301,11 @@ export async function approveClassStudent(
         const { classData, persistedTotalStudents } = loaded;
         if (teacherId !== classData.createdBy || await getCurrentActorUid() !== classData.createdBy) {
           return { success: false, error: 'Class owner mismatch' };
+        }
+
+        const inactiveError = getInactiveClassEnrollmentError(classData);
+        if (inactiveError) {
+          return { success: false, error: inactiveError };
         }
 
         const student = classData.students?.[studentId];

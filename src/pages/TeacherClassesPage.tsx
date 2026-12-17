@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    IconAlertCircle,
     IconAlertTriangle,
     IconArchive,
     IconArchiveOff,
     IconArrowUpRight,
     IconBook2,
+    IconCalendarEvent,
+    IconCalendarPlus,
     IconCheck,
     IconCopy,
     IconPlayerPlay,
     IconPlus,
     IconRefresh,
+    IconRepeat,
     IconSearch,
     IconTrash,
     IconX,
@@ -20,7 +24,17 @@ import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
 import { classManager, getTeacherClassesWithMembers } from '../services/classManager';
-import type { ClassStatus, ClassSummary } from '../types/class.types';
+import { isTeacherScheduleWorkerConfigured } from '../services/teacherSchedule.service';
+import {
+    createOperationId,
+    isClassScheduleWorkerError,
+    runClassLifecycle,
+} from '../services/classScheduleAttendance.service';
+import {
+    getEffectiveClassStatus,
+    type ClassStatus,
+    type ClassSummary,
+} from '../types/class.types';
 import { LinkCourseModal } from '../components/course/LinkCourseModal';
 import {
     WorkspaceLedgerLayout,
@@ -34,10 +48,13 @@ import {
 } from '../components/teacher-ui';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { CreateClassDialog } from './teacher-classes/CreateClassDialog';
+import { ReuseClassDialog } from './teacher-classes/ReuseClassDialog';
+import { ExtendClassTermDialog } from './teacher-classes/ExtendClassTermDialog';
 import {
     classSpineTone,
     classStatusLabel,
     classStatusTone,
+    formatClassTermRange,
     formatVietnamDate,
 } from './teacher-classes/classPresentation';
 import './teacher-classes/TeacherClasses.css';
@@ -47,16 +64,22 @@ interface ClassLedgerRow extends ClassSummary {
     readonly activeStudentCount: number;
 }
 
-type StatusTab = 'all' | 'active' | 'paused' | 'archived';
+type StatusTab = 'all' | 'active' | 'paused' | 'completed' | 'archived';
 type SortOption = 'newest' | 'pending' | 'students' | 'name';
-type LifecycleAction = 'archive' | 'restore' | 'resume' | 'delete';
+type LifecycleAction = 'pause' | 'archive' | 'restore' | 'resume' | 'delete';
 
 interface PendingLifecycleConfirmation {
     readonly row: ClassLedgerRow;
     readonly action: LifecycleAction;
 }
 
-const VALID_TABS: readonly StatusTab[] = ['all', 'active', 'paused', 'archived'];
+interface LifecycleConflictNotice {
+    readonly classId: string;
+    readonly className: string;
+    readonly message: string;
+}
+
+const VALID_TABS: readonly StatusTab[] = ['all', 'active', 'paused', 'completed', 'archived'];
 const VALID_SORTS: readonly SortOption[] = ['newest', 'pending', 'students', 'name'];
 
 function parseInitialTab(tab?: string): StatusTab {
@@ -80,6 +103,7 @@ const TeacherClassesPage: React.FC = () => {
     const { writeText } = useClipboard();
 
     const isSuperAdmin = profile?.role === 'super_admin';
+    const workerConfigured = isTeacherScheduleWorkerConfigured();
 
     const [rows, setRows] = useState<ClassLedgerRow[]>([]);
     const [loading, setLoading] = useState(true);
@@ -97,8 +121,11 @@ const TeacherClassesPage: React.FC = () => {
 
     const [showCreateDialog, setShowCreateDialog] = useState(false);
     const [linkCourseClassId, setLinkCourseClassId] = useState<string | null>(null);
+    const [reuseSourceClassId, setReuseSourceClassId] = useState<string | null>(null);
+    const [extendTarget, setExtendTarget] = useState<{ readonly id: string; readonly name: string } | null>(null);
     const [pendingConfirm, setPendingConfirm] = useState<PendingLifecycleConfirmation | null>(null);
     const [confirmBusy, setConfirmBusy] = useState(false);
+    const [lifecycleConflict, setLifecycleConflict] = useState<LifecycleConflictNotice | null>(null);
 
     const loadClasses = useCallback(async (isManualRefresh = false) => {
         if (authLoading) return;
@@ -173,13 +200,16 @@ const TeacherClassesPage: React.FC = () => {
     const statusCounts = useMemo(() => {
         let active = 0;
         let paused = 0;
+        let completed = 0;
         let archived = 0;
         for (const row of rows) {
-            if (row.status === 'active') active += 1;
-            else if (row.status === 'paused') paused += 1;
-            else if (row.status === 'archived') archived += 1;
+            const effectiveStatus = getEffectiveClassStatus(row);
+            if (effectiveStatus === 'active') active += 1;
+            else if (effectiveStatus === 'paused') paused += 1;
+            else if (effectiveStatus === 'completed') completed += 1;
+            else if (effectiveStatus === 'archived') archived += 1;
         }
-        return { all: rows.length, active, paused, archived };
+        return { all: rows.length, active, paused, completed, archived };
     }, [rows]);
 
     const classesWithPending = useMemo(
@@ -208,7 +238,8 @@ const TeacherClassesPage: React.FC = () => {
     const filteredRows = useMemo(() => {
         const query = searchTerm.trim().toLowerCase();
         const matches = rows.filter((row) => {
-            const matchesStatus = statusTab === 'all' || row.status === statusTab;
+            const effectiveStatus = getEffectiveClassStatus(row);
+            const matchesStatus = statusTab === 'all' || effectiveStatus === statusTab;
             if (!matchesStatus) return false;
             if (!query) return true;
             const name = (row.name || '').toLowerCase();
@@ -282,6 +313,31 @@ const TeacherClassesPage: React.FC = () => {
         [buildCurrentOriginState, navigateTo, trackAction],
     );
 
+    const handleOpenClassById = useCallback(
+        (classId: string, reason = 'open_class_detail') => {
+            setSelectedClassId(classId);
+            trackAction('openClass', { classId });
+            navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
+                reason,
+                state: buildCurrentOriginState(classId),
+            });
+        },
+        [buildCurrentOriginState, navigateTo, trackAction],
+    );
+
+    const handleOpenClassSchedule = useCallback(
+        (classId: string, reason = 'open_class_schedule_timetable') => {
+            setSelectedClassId(classId);
+            trackAction('openClassSchedule', { classId });
+            navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
+                query: { tab: 'schedule', view: 'timetable' },
+                reason,
+                state: buildCurrentOriginState(classId),
+            });
+        },
+        [buildCurrentOriginState, navigateTo, trackAction],
+    );
+
     const handleCopyCode = useCallback(
         async (row: ClassLedgerRow) => {
             const copied = await writeText(row.classCode);
@@ -309,6 +365,52 @@ const TeacherClassesPage: React.FC = () => {
         setConfirmBusy(true);
 
         try {
+            if (Boolean(row.term)) {
+                if (!workerConfigured) {
+                    toast.error(
+                        'Class lifecycle updates for scheduled classes require the Teacher Schedule Worker to be configured.',
+                    );
+                    setPendingConfirm(null);
+                    return;
+                }
+
+                const result = await runClassLifecycle(row.id, {
+                    operationId: createOperationId('lifecycle'),
+                    action,
+                });
+
+                setLifecycleConflict((current) => (current?.classId === row.id ? null : current));
+
+                if (action === 'delete') {
+                    trackAction('deleteClass', { classId: row.id });
+                    toast.success(`Deleted class "${row.name}".`);
+                    setRows((current) => current.filter((item) => item.id !== row.id));
+                    setPendingConfirm(null);
+                    return;
+                }
+
+                trackAction(action === 'archive' ? 'archiveClass' : 'restoreClass', {
+                    classId: row.id,
+                    nextStatus: result.status,
+                });
+                const verb =
+                    action === 'pause'
+                        ? 'Paused'
+                        : action === 'archive'
+                            ? 'Archived'
+                            : action === 'resume'
+                                ? 'Resumed'
+                                : 'Restored';
+                if ((action === 'resume' || action === 'restore') && result.status === 'completed') {
+                    toast.success(`${verb} "${row.name}" — its term has ended (Completed).`);
+                } else {
+                    toast.success(`${verb} class "${row.name}".`);
+                }
+                setPendingConfirm(null);
+                await loadClasses(true);
+                return;
+            }
+
             if (action === 'delete') {
                 const ok = await classManager.deleteClass(row.id);
                 if (!ok) {
@@ -322,7 +424,8 @@ const TeacherClassesPage: React.FC = () => {
                 return;
             }
 
-            const nextStatus: ClassStatus = action === 'archive' ? 'archived' : 'active';
+            const nextStatus: ClassStatus =
+                action === 'archive' ? 'archived' : action === 'pause' ? 'paused' : 'active';
             const ok = await classManager.updateClassStatus(row.id, nextStatus);
             if (!ok) {
                 toast.error(`Could not update status for "${row.name}".`);
@@ -333,23 +436,49 @@ const TeacherClassesPage: React.FC = () => {
                 classId: row.id,
                 nextStatus,
             });
-            const verb = action === 'archive' ? 'Archived' : action === 'resume' ? 'Resumed' : 'Restored';
+            const verb =
+                action === 'pause'
+                    ? 'Paused'
+                    : action === 'archive'
+                        ? 'Archived'
+                        : action === 'resume'
+                            ? 'Resumed'
+                            : 'Restored';
             toast.success(`${verb} class "${row.name}".`);
             setPendingConfirm(null);
             await loadClasses(true);
         } catch (error) {
             console.error('Error applying class lifecycle action:', error);
-            toast.error('An unexpected error occurred while updating the class.');
+            if (
+                isClassScheduleWorkerError(error)
+                && error.code === 'OVERLAP_CONFLICT'
+                && (action === 'resume' || action === 'restore')
+            ) {
+                setLifecycleConflict({
+                    classId: row.id,
+                    className: row.name,
+                    message: error.message,
+                });
+                setPendingConfirm(null);
+                toast.error(error.message);
+                return;
+            }
+            const message =
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'An unexpected error occurred while updating the class.';
+            toast.error(message);
         } finally {
             setConfirmBusy(false);
         }
-    }, [loadClasses, pendingConfirm, trackAction]);
+    }, [loadClasses, pendingConfirm, trackAction, workerConfigured]);
 
     const tabItems = useMemo<TeacherUnderlineTabItem<StatusTab>[]>(
         () => [
             { id: 'all', label: 'All', count: statusCounts.all },
             { id: 'active', label: 'Active', count: statusCounts.active },
             { id: 'paused', label: 'Paused', count: statusCounts.paused },
+            { id: 'completed', label: 'Completed', count: statusCounts.completed },
             { id: 'archived', label: 'Archived', count: statusCounts.archived },
         ],
         [statusCounts],
@@ -376,6 +505,14 @@ const TeacherClassesPage: React.FC = () => {
                         'This hides the class from active teacher and student lists and removes active student class projections. Existing historical test results are preserved.',
                     confirmLabel: confirmBusy ? 'Deleting...' : 'Delete Class',
                     tone: 'danger' as const,
+                };
+            case 'pause':
+                return {
+                    title: `Pause "${row.name}"?`,
+                    message:
+                        'Pausing temporarily suspends upcoming sessions until you resume the class.',
+                    confirmLabel: confirmBusy ? 'Pausing...' : 'Pause Class',
+                    tone: 'default' as const,
                 };
             case 'archive':
                 return {
@@ -439,11 +576,12 @@ const TeacherClassesPage: React.FC = () => {
             />
         );
     } else if (activeRow) {
-        const activeTone = classStatusTone(activeRow.status);
+        const activeEffectiveStatus = getEffectiveClassStatus(activeRow);
+        const activeTone = classStatusTone(activeEffectiveStatus);
         const activeLifecycleAction: LifecycleAction =
-            activeRow.status === 'archived'
+            activeEffectiveStatus === 'archived'
                 ? 'restore'
-                : activeRow.status === 'paused'
+                : activeEffectiveStatus === 'paused'
                     ? 'resume'
                     : 'archive';
         const activeLifecycleText =
@@ -453,6 +591,18 @@ const TeacherClassesPage: React.FC = () => {
                     ? 'Resume'
                     : 'Archive';
         const activeLifecycleLabel = `${activeLifecycleText} ${activeRow.name}`;
+        const activeTermRange = formatClassTermRange(activeRow.term);
+        const canExtendActiveRow =
+            workerConfigured
+            && Boolean(activeRow.term)
+            && activeEffectiveStatus !== 'archived'
+            && activeEffectiveStatus !== 'deleted';
+        const canLinkCourse =
+            activeEffectiveStatus !== 'archived'
+            && activeEffectiveStatus !== 'completed'
+            && activeEffectiveStatus !== 'deleted';
+        const activeConflictNotice =
+            lifecycleConflict && lifecycleConflict.classId === activeRow.id ? lifecycleConflict : null;
         const isCodeCopied = copiedCodeClassId === activeRow.id;
         const leftEyebrow = statusTab === 'all'
             ? `Classes · ${filteredRows.length} shown`
@@ -466,12 +616,15 @@ const TeacherClassesPage: React.FC = () => {
                         <ul className="tc-rail-list" role="list" aria-label="Classes index">
                             {filteredRows.map((row) => {
                                 const isSelected = row.id === activeRow.id;
-                                const tone = classStatusTone(row.status);
-                                const spine = row.status === 'active'
+                                const rowEffectiveStatus = getEffectiveClassStatus(row);
+                                const tone = classStatusTone(rowEffectiveStatus);
+                                const spine = rowEffectiveStatus === 'active'
                                     ? classSpineTone(row.id || row.name)
-                                    : row.status === 'paused'
+                                    : rowEffectiveStatus === 'paused'
                                         ? 'ochre'
-                                        : 'muted';
+                                        : rowEffectiveStatus === 'completed'
+                                            ? 'slate'
+                                            : 'muted';
 
                                 return (
                                     <li key={row.id} className="tc-rail-item">
@@ -502,11 +655,11 @@ const TeacherClassesPage: React.FC = () => {
                                                             </span>
                                                         </>
                                                     ) : null}
-                                                    {row.status !== 'active' ? (
+                                                    {rowEffectiveStatus !== 'active' ? (
                                                         <>
                                                             <span aria-hidden="true">·</span>
                                                             <span className="tc-rail-status">
-                                                                {classStatusLabel(row.status)}
+                                                                {classStatusLabel(rowEffectiveStatus)}
                                                             </span>
                                                         </>
                                                     ) : null}
@@ -543,9 +696,64 @@ const TeacherClassesPage: React.FC = () => {
                                 </div>
                                 <span className={`tc-dossier__status-ink ${activeTone}`}>
                                     <span className="tc-dossier__status-dot" aria-hidden="true" />
-                                    <span>{classStatusLabel(activeRow.status)}</span>
+                                    <span>{classStatusLabel(activeEffectiveStatus)}</span>
                                 </span>
                             </header>
+
+                            {activeRow.scheduleSummary?.label || activeTermRange ? (
+                                <div className="tc-dossier__schedule" data-testid="tc-dossier-schedule">
+                                    {activeRow.scheduleSummary?.label ? (
+                                        <span className="tc-dossier__schedule-cadence">
+                                            <IconCalendarEvent size={14} stroke={1.85} aria-hidden="true" />
+                                            <span>{activeRow.scheduleSummary.label}</span>
+                                        </span>
+                                    ) : null}
+                                    {activeRow.scheduleSummary?.label && activeTermRange ? (
+                                        <span aria-hidden="true">·</span>
+                                    ) : null}
+                                    {activeTermRange ? (
+                                        <span className="tc-dossier__schedule-term tc-tabular">
+                                            {activeTermRange}
+                                        </span>
+                                    ) : null}
+                                </div>
+                            ) : null}
+
+                            {activeConflictNotice ? (
+                                <div
+                                    className="tc-dossier__conflict-bar"
+                                    role="alert"
+                                    data-testid="tc-dossier-conflict-bar"
+                                >
+                                    <span className="tc-dossier__conflict-copy">
+                                        <IconAlertCircle size={15} stroke={1.9} aria-hidden="true" />
+                                        <span>{activeConflictNotice.message}</span>
+                                    </span>
+                                    <div className="tc-dossier__conflict-actions">
+                                        <button
+                                            type="button"
+                                            className="tc-dossier__pending-btn"
+                                            onClick={() =>
+                                                handleOpenClassSchedule(
+                                                    activeRow.id,
+                                                    'resolve_lifecycle_overlap',
+                                                )
+                                            }
+                                        >
+                                            <span>Adjust timetable</span>
+                                            <IconArrowUpRight size={13} stroke={1.9} aria-hidden="true" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="tc-quiet-btn"
+                                            aria-label="Dismiss conflict notice"
+                                            onClick={() => setLifecycleConflict(null)}
+                                        >
+                                            Dismiss
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : null}
 
                             <div className="tc-book-code-row" data-testid="tc-dossier-join-code">
                                 <div className="tc-book-code-pill">
@@ -614,7 +822,7 @@ const TeacherClassesPage: React.FC = () => {
                                         className={`tc-tabular${!isSuperAdmin && activeRow.pendingRequestCount > 0 ? ' is-alert' : ''}`}
                                         data-testid="tc-dossier-third-stat"
                                     >
-                                        {isSuperAdmin ? classStatusLabel(activeRow.status) : activeRow.pendingRequestCount}
+                                        {isSuperAdmin ? classStatusLabel(activeEffectiveStatus) : activeRow.pendingRequestCount}
                                     </strong>
                                     <span>{isSuperAdmin ? 'Status' : 'Pending joins'}</span>
                                 </div>
@@ -631,7 +839,7 @@ const TeacherClassesPage: React.FC = () => {
                                     <IconArrowUpRight size={15} stroke={2} aria-hidden="true" />
                                 </button>
 
-                                {activeRow.status !== 'archived' ? (
+                                {canLinkCourse ? (
                                     <button
                                         type="button"
                                         className="tc-book-act tc-book-act--tinted"
@@ -645,6 +853,34 @@ const TeacherClassesPage: React.FC = () => {
                                         <span>Link Course</span>
                                     </button>
                                 ) : null}
+
+                                {canExtendActiveRow ? (
+                                    <button
+                                        type="button"
+                                        className="tc-book-act tc-book-act--tinted"
+                                        aria-label={`Extend term for ${activeRow.name}`}
+                                        onClick={() => {
+                                            trackAction('extendClassTerm', { classId: activeRow.id });
+                                            setExtendTarget({ id: activeRow.id, name: activeRow.name });
+                                        }}
+                                    >
+                                        <IconCalendarPlus size={14} stroke={1.85} aria-hidden="true" />
+                                        <span>Extend term</span>
+                                    </button>
+                                ) : null}
+
+                                <button
+                                    type="button"
+                                    className="tc-book-act"
+                                    aria-label={`Reuse ${activeRow.name} for next term`}
+                                    onClick={() => {
+                                        trackAction('reuseClass', { classId: activeRow.id });
+                                        setReuseSourceClassId(activeRow.id);
+                                    }}
+                                >
+                                    <IconRepeat size={14} stroke={1.85} aria-hidden="true" />
+                                    <span>Reuse for next term</span>
+                                </button>
 
                                 <button
                                     type="button"
@@ -863,6 +1099,30 @@ const TeacherClassesPage: React.FC = () => {
                 teacherId={user?.uid || ''}
                 onSuccess={() => {
                     setLinkCourseClassId(null);
+                    void loadClasses(true);
+                }}
+            />
+
+            <ReuseClassDialog
+                open={Boolean(reuseSourceClassId)}
+                sourceClassId={reuseSourceClassId}
+                userId={user?.uid}
+                onClose={() => setReuseSourceClassId(null)}
+                onCompleted={() => {
+                    void loadClasses(true);
+                }}
+                onOpenClass={(classId) => handleOpenClassById(classId, 'open_reused_class')}
+                onOpenClassSchedule={(classId) =>
+                    handleOpenClassSchedule(classId, 'adjust_reused_class_timetable')
+                }
+            />
+
+            <ExtendClassTermDialog
+                open={Boolean(extendTarget)}
+                classId={extendTarget?.id ?? null}
+                className={extendTarget?.name}
+                onClose={() => setExtendTarget(null)}
+                onExtended={() => {
                     void loadClasses(true);
                 }}
             />

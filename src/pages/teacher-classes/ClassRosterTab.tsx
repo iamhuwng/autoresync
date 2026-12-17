@@ -1,20 +1,57 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     IconCheck,
+    IconChevronRight,
     IconCopy,
-    IconHistory,
+    IconNote,
     IconSearch,
     IconTrash,
     IconX,
 } from '@tabler/icons-react';
-import { TeacherStateBlock } from '../../components/teacher-ui';
+import { TeacherStateBlock, toast } from '../../components/teacher-ui';
+import type { TestResultRecord } from '../../services/testResults.service';
+import {
+    TEACHER_STUDENT_NOTE_MAX_LENGTH,
+    getClassStudentNotes,
+    saveClassStudentNote,
+    type TeacherStudentNote,
+} from '../../services/teacherStudentNotes.service';
 import type { ClassStudent } from '../../types/class.types';
+import type {
+    AttendanceClassLedger,
+    AttendanceSummaryStats,
+} from '../../types/classAttendance.types';
+import type { HomeworkAssignment } from '../../types/homework.types';
 import {
     formatVietnamDate,
-    formatVietnamDateTime,
     studentAvatarTone,
     studentRosterInitials,
 } from './classPresentation';
+import { RosterStudentInspector } from './RosterStudentInspector';
+import './RosterStudentInspector.css';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function formatClassTenure(joinedAt?: number | null, nowMs = Date.now()): string {
+    if (typeof joinedAt !== 'number' || !Number.isFinite(joinedAt) || joinedAt <= 0) {
+        return '—';
+    }
+    const diffMs = nowMs - joinedAt;
+    if (diffMs < DAY_MS) {
+        return 'Today';
+    }
+    const days = Math.floor(diffMs / DAY_MS);
+    if (days < 30) {
+        return days === 1 ? '1 day' : `${days} days`;
+    }
+    if (days < 365) {
+        const months = Math.max(1, Math.min(11, Math.floor(days / 30)));
+        return `${months} mo`;
+    }
+    const years = Math.floor(days / 365);
+    const remMonths = Math.floor((days % 365) / 30);
+    return remMonths > 0 ? `${years} yr ${remMonths} mo` : `${years} yr`;
+}
 
 type ClassStudentWithOptionalAvatar = ClassStudent & {
     readonly avatarUrl?: string | null;
@@ -88,7 +125,266 @@ const StudentRosterAvatar: React.FC<StudentRosterAvatarProps> = ({
     );
 };
 
+interface StudentAttendanceDonutProps {
+    readonly stats: AttendanceSummaryStats | null;
+}
+
+const DONUT_RADIUS = 7.5;
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
+
+const StudentAttendanceDonut: React.FC<StudentAttendanceDonutProps> = ({ stats }) => {
+    const present = stats?.present ?? 0;
+    const late = stats?.late ?? 0;
+    const absent = stats?.absent ?? 0;
+    const excused = stats?.excused ?? 0;
+    const totalMarked = present + late + absent + excused;
+
+    const breakdownLabel =
+        totalMarked > 0
+            ? `${present} Present · ${late} Late · ${absent} Absent · ${excused} Excused`
+            : 'No attendance recorded';
+
+    const rateText =
+        stats && stats.countedTotal > 0 && stats.ratePercent !== null
+            ? `${stats.ratePercent}%`
+            : '—';
+
+    const segments = useMemo(() => {
+        if (totalMarked <= 0) return [];
+        const raw: Array<{ readonly key: string; readonly count: number; readonly color: string }> = [
+            { key: 'present', count: present, color: '#3f6a58' },
+            { key: 'late', count: late, color: '#b07142' },
+            { key: 'absent', count: absent, color: '#9a3d34' },
+            { key: 'excused', count: excused, color: '#2c556d' },
+        ];
+        let offset = 0;
+        return raw
+            .filter((item) => item.count > 0)
+            .map((item) => {
+                const length = (item.count / totalMarked) * DONUT_CIRCUMFERENCE;
+                const currentOffset = offset;
+                offset += length;
+                return {
+                    key: item.key,
+                    color: item.color,
+                    dashArray: `${length.toFixed(2)} ${DONUT_CIRCUMFERENCE.toFixed(2)}`,
+                    dashOffset: -currentOffset,
+                };
+            });
+    }, [absent, excused, late, present, totalMarked]);
+
+    return (
+        <span
+            className={`tc-attend-cell${totalMarked === 0 ? ' is-unmarked' : ''}`}
+            title={breakdownLabel}
+            aria-label={`Attendance ${rateText}: ${breakdownLabel}`}
+            data-testid="roster-attendance-donut"
+        >
+            <svg
+                className="tc-attend-donut"
+                width="22"
+                height="22"
+                viewBox="0 0 22 22"
+                aria-hidden="true"
+            >
+                {totalMarked === 0 ? (
+                    <circle
+                        cx="11"
+                        cy="11"
+                        r={DONUT_RADIUS}
+                        fill="none"
+                        stroke="#cfc9ba"
+                        strokeWidth="2.4"
+                        strokeDasharray="3 2.5"
+                    />
+                ) : (
+                    <>
+                        <circle
+                            cx="11"
+                            cy="11"
+                            r={DONUT_RADIUS}
+                            fill="none"
+                            stroke="#efece3"
+                            strokeWidth="3.2"
+                        />
+                        <g transform="rotate(-90 11 11)">
+                            {segments.map((seg) => (
+                                <circle
+                                    key={seg.key}
+                                    cx="11"
+                                    cy="11"
+                                    r={DONUT_RADIUS}
+                                    fill="none"
+                                    stroke={seg.color}
+                                    strokeWidth="3.2"
+                                    strokeDasharray={seg.dashArray}
+                                    strokeDashoffset={seg.dashOffset}
+                                    data-segment={seg.key}
+                                />
+                            ))}
+                        </g>
+                    </>
+                )}
+            </svg>
+            <span className="tc-attend-cell__pct">{rateText}</span>
+        </span>
+    );
+};
+
+interface StudentNotePopoverProps {
+    readonly studentName: string;
+    readonly existingNote: TeacherStudentNote | undefined;
+    readonly readOnly: boolean;
+    readonly canPersist: boolean;
+    readonly saving: boolean;
+    readonly openAbove: boolean;
+    readonly onSave: (nextText: string) => Promise<void>;
+    readonly onClose: () => void;
+}
+
+const StudentNotePopover: React.FC<StudentNotePopoverProps> = ({
+    studentName,
+    existingNote,
+    readOnly,
+    canPersist,
+    saving,
+    openAbove,
+    onSave,
+    onClose,
+}) => {
+    const [draft, setDraft] = useState(existingNote?.text ?? '');
+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const popoverRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        setDraft(existingNote?.text ?? '');
+    }, [existingNote?.text]);
+
+    useEffect(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+    }, []);
+
+    useEffect(() => {
+        const handleOutside = (event: MouseEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (!target) return;
+            if (popoverRef.current?.contains(target)) return;
+            if (target.closest('[data-note-trigger="true"]')) return;
+            onClose();
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+        };
+    }, [onClose]);
+
+    const handleSubmit = () => {
+        if (readOnly || saving || !canPersist) return;
+        void onSave(draft);
+    };
+
+    const handleClear = () => {
+        if (readOnly || saving || !canPersist) return;
+        void onSave('');
+    };
+
+    const hasExisting = Boolean(existingNote?.text.trim());
+
+    return (
+        <div
+            ref={popoverRef}
+            className={`tc-note-popover${openAbove ? ' is-above' : ''}`}
+            role="dialog"
+            aria-label={`Private note for ${studentName}`}
+            data-testid="tc-note-popover"
+            onClick={(event) => event.stopPropagation()}
+        >
+            <div className="tc-note-popover__head">
+                <span className="tc-note-popover__title" title={`Private note · ${studentName}`}>
+                    Private note &middot; {studentName}
+                </span>
+                <span className="tc-note-popover__badge">Teacher-only</span>
+            </div>
+
+            <textarea
+                ref={textareaRef}
+                className="tc-note-popover__textarea"
+                rows={4}
+                maxLength={TEACHER_STUDENT_NOTE_MAX_LENGTH}
+                placeholder={
+                    readOnly
+                        ? 'Archived or completed class — notes are read-only.'
+                        : 'Private observation, study goal, parent contact...'
+                }
+                value={draft}
+                disabled={readOnly || saving || !canPersist}
+                aria-label={`Private note text for ${studentName}`}
+                onChange={(event) => setDraft(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onClose();
+                    } else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleSubmit();
+                    }
+                }}
+            />
+
+            <div className="tc-note-popover__foot">
+                <span className="tc-note-popover__count">
+                    {draft.length}/{TEACHER_STUDENT_NOTE_MAX_LENGTH}
+                </span>
+                <div className="tc-note-popover__actions">
+                    {hasExisting && !readOnly && canPersist && (
+                        <button
+                            type="button"
+                            className="tc-note-popover__btn is-danger"
+                            disabled={saving}
+                            onClick={handleClear}
+                        >
+                            Clear
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="tc-note-popover__btn"
+                        onClick={onClose}
+                    >
+                        Cancel
+                    </button>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            className="tc-note-popover__btn is-primary"
+                            disabled={saving || !canPersist}
+                            onClick={handleSubmit}
+                        >
+                            {saving ? 'Saving...' : 'Save'}
+                        </button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 export interface ClassRosterTabProps {
+    readonly classId?: string;
+    readonly className?: string;
+    readonly teacherId?: string;
+    readonly attendanceLedger?: AttendanceClassLedger | null;
+    readonly classHomework?: readonly HomeworkAssignment[];
+    readonly studentNotes?: Readonly<Record<string, TeacherStudentNote>>;
+    readonly nowMs?: number;
+    readonly onOpenResult?: (result: TestResultRecord) => void;
     readonly classCode: string;
     readonly pendingStudents: readonly ClassStudent[];
     readonly activeStudents: readonly ClassStudent[];
@@ -106,6 +402,14 @@ export interface ClassRosterTabProps {
 }
 
 export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
+    classId,
+    className,
+    teacherId,
+    attendanceLedger,
+    classHomework,
+    studentNotes,
+    nowMs,
+    onOpenResult,
     classCode,
     pendingStudents,
     activeStudents,
@@ -121,7 +425,154 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
     onViewStudentHistory,
     onCopyClassCode,
 }) => {
+    const [mountedNowMs] = useState(() => Date.now());
+    const effectiveNowMs = nowMs ?? mountedNowMs;
     const [rosterSearch, setRosterSearch] = useState('');
+    const [selectedStudentUid, setSelectedStudentUid] = useState<string | null>(null);
+    const [notesByStudentId, setNotesByStudentId] = useState<Record<string, TeacherStudentNote>>(
+        () => (studentNotes ? { ...studentNotes } : {}),
+    );
+    const [openNoteStudentId, setOpenNoteStudentId] = useState<string | null>(null);
+    const [savingNoteStudentId, setSavingNoteStudentId] = useState<string | null>(null);
+    const notesReqSeqRef = useRef(0);
+
+    const getStudentKey = useCallback(
+        (student: ClassStudent): string => (student.uid || student.id || '').trim(),
+        [],
+    );
+
+    // Sync controlled studentNotes prop when provided
+    useEffect(() => {
+        if (studentNotes !== undefined) {
+            setNotesByStudentId({ ...studentNotes });
+        }
+    }, [studentNotes]);
+
+    // Fetch strictly teacher-private notes once per (teacherId, classId)
+    useEffect(() => {
+        if (studentNotes !== undefined) return undefined;
+        const reqSeq = ++notesReqSeqRef.current;
+        let active = true;
+
+        if (!teacherId || !classId) {
+            setNotesByStudentId({});
+            return () => {
+                active = false;
+            };
+        }
+
+        const load = async () => {
+            const loaded = await getClassStudentNotes(teacherId, classId);
+            if (!active || reqSeq !== notesReqSeqRef.current) return;
+            setNotesByStudentId(loaded);
+        };
+
+        void load();
+        return () => {
+            active = false;
+        };
+    }, [classId, studentNotes, teacherId]);
+
+    const selectedStudent = useMemo(
+        () =>
+            selectedStudentUid
+                ? activeStudents.find((student) => getStudentKey(student) === selectedStudentUid) ?? null
+                : null,
+        [activeStudents, getStudentKey, selectedStudentUid],
+    );
+
+    // Clear inspector selection if the selected student is removed from activeStudents
+    useEffect(() => {
+        if (selectedStudentUid && !selectedStudent) {
+            setSelectedStudentUid(null);
+        }
+    }, [selectedStudent, selectedStudentUid]);
+
+    // Close note popover if student removed
+    useEffect(() => {
+        if (
+            openNoteStudentId &&
+            !activeStudents.some((student) => getStudentKey(student) === openNoteStudentId)
+        ) {
+            setOpenNoteStudentId(null);
+        }
+    }, [activeStudents, getStudentKey, openNoteStudentId]);
+
+    // Close popover first, then inspector on Escape
+    useEffect(() => {
+        if (!selectedStudent && !openNoteStudentId) return undefined;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key !== 'Escape') return;
+            if (openNoteStudentId) {
+                setOpenNoteStudentId(null);
+            } else if (selectedStudent) {
+                setSelectedStudentUid(null);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [openNoteStudentId, selectedStudent]);
+
+    const toggleStudentSelection = useCallback((studentKey: string) => {
+        if (!studentKey) return;
+        setSelectedStudentUid((current) => (current === studentKey ? null : studentKey));
+    }, []);
+
+    const attendanceStatsByStudentId = useMemo(() => {
+        const map = new Map<string, AttendanceSummaryStats>();
+        if (!attendanceLedger) return map;
+        for (const row of attendanceLedger.students) {
+            if (row.studentId) {
+                map.set(row.studentId, row.stats);
+            }
+        }
+        return map;
+    }, [attendanceLedger]);
+
+    const handleSaveNote = useCallback(
+        async (studentId: string, nextText: string) => {
+            if (!teacherId || !classId || !studentId) {
+                toast.error('Cannot save note right now.');
+                return;
+            }
+            const trimmed = nextText.trim();
+            setSavingNoteStudentId(studentId);
+            try {
+                const saved = await saveClassStudentNote({
+                    teacherId,
+                    classId,
+                    studentId,
+                    text: trimmed,
+                });
+
+                if (trimmed && !saved) {
+                    toast.error('Database restore is in progress. Note could not be saved.');
+                    return;
+                }
+
+                setNotesByStudentId((prev) => {
+                    const next = { ...prev };
+                    if (saved) {
+                        next[studentId] = saved;
+                    } else {
+                        delete next[studentId];
+                    }
+                    return next;
+                });
+                setOpenNoteStudentId(null);
+                toast.success(saved ? 'Private note saved' : 'Private note cleared');
+            } catch (error) {
+                console.error('Error saving private student note:', error);
+                toast.error('Could not save private note.');
+            } finally {
+                setSavingNoteStudentId((current) => (current === studentId ? null : current));
+            }
+        },
+        [classId, teacherId],
+    );
 
     const filteredActive = useMemo(() => {
         const query = rosterSearch.trim().toLowerCase();
@@ -277,75 +728,197 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                         onAction={() => setRosterSearch('')}
                     />
                 ) : (
-                    <div className="tc-table-wrap">
-                        <table className="tc-table tc-table--responsive">
-                            <thead>
-                                <tr>
-                                    <th>Student</th>
-                                    <th>Presence</th>
-                                    <th>Joined</th>
-                                    <th>Last Active</th>
-                                    <th className="tc-col-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredActive.map((student) => {
-                                    const isRemoving = removingStudentId === student.id;
-                                    const historyTargetId = student.uid || student.id;
-                                    const avatarSrc = resolveStudentAvatarSrc(student, studentAvatarUrls);
-                                    return (
-                                        <tr key={student.id}>
-                                            <td className="tc-td--primary">
-                                                <div className="tc-roster-identity">
-                                                    <StudentRosterAvatar
-                                                        name={student.name}
-                                                        email={student.email}
-                                                        seed={historyTargetId}
-                                                        src={avatarSrc}
-                                                    />
-                                                    <div className="tc-cell-primary">
-                                                        <strong>{student.name}</strong>
-                                                        {student.email && <small>{student.email}</small>}
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td data-label="Presence">
-                                                <span className={`tc-presence${student.isOnline ? ' is-online' : ''}`}>
-                                                    <span className="tc-presence__dot" aria-hidden="true" />
-                                                    <span>{student.isOnline ? 'Online' : 'Offline'}</span>
-                                                </span>
-                                            </td>
-                                            <td className="tc-cell-date" data-label="Joined">{formatVietnamDate(student.joinedAt)}</td>
-                                            <td className="tc-cell-date" data-label="Last Active">{formatVietnamDateTime(student.lastActiveAt)}</td>
-                                            <td className="tc-col-right tc-td--actions">
-                                                <div className="tc-btn-group tc-btn-group--end">
-                                                    {historyTargetId && (
+                    <div
+                        className={`tc-roster-split${selectedStudent ? ' is-inspector-open' : ''}`}
+                        data-testid="class-roster-split"
+                    >
+                        <div className="tc-roster-split__table">
+                            <div className="tc-table-wrap tc-table-wrap--roster">
+                                <table className="tc-table tc-table--responsive tc-table--roster">
+                                    <thead>
+                                        <tr>
+                                            <th>Student</th>
+                                            <th>In Class</th>
+                                            <th>Attend.</th>
+                                            <th>Note</th>
+                                            <th className="tc-col-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredActive.map((student, rowIdx) => {
+                                            const isRemoving = removingStudentId === student.id;
+                                            const historyTargetId = getStudentKey(student);
+                                            const isSelected = Boolean(
+                                                selectedStudentUid && historyTargetId === selectedStudentUid,
+                                            );
+                                            const avatarSrc = resolveStudentAvatarSrc(student, studentAvatarUrls);
+                                            const stats =
+                                                attendanceStatsByStudentId.get(historyTargetId) ??
+                                                attendanceStatsByStudentId.get(student.id) ??
+                                                null;
+                                            const note = notesByStudentId[historyTargetId];
+                                            const hasNote = Boolean(note?.text.trim());
+                                            const isNoteOpen = Boolean(
+                                                openNoteStudentId && openNoteStudentId === historyTargetId,
+                                            );
+                                            const openAbove =
+                                                filteredActive.length >= 3 && rowIdx >= filteredActive.length - 1;
+                                            const tenureLabel = formatClassTenure(student.joinedAt, effectiveNowMs);
+                                            const joinedTitle = `Joined ${formatVietnamDate(student.joinedAt)}`;
+
+                                            return (
+                                                <tr
+                                                    key={student.id}
+                                                    className={`tc-roster-row${isSelected ? ' is-selected' : ''}`}
+                                                    onClick={(event) => {
+                                                        const target = event.target as HTMLElement | null;
+                                                        if (
+                                                            target?.closest(
+                                                                'button, a, input, select, textarea, [role="button"], [role="dialog"]',
+                                                            )
+                                                        ) {
+                                                            return;
+                                                        }
+                                                        toggleStudentSelection(historyTargetId);
+                                                    }}
+                                                >
+                                                    <td className="tc-td--primary">
                                                         <button
                                                             type="button"
-                                                            className="tc-btn"
-                                                            onClick={() => onViewStudentHistory(student)}
+                                                            className="tc-roster-select-btn"
+                                                            aria-pressed={isSelected}
+                                                            onClick={() => toggleStudentSelection(historyTargetId)}
                                                         >
-                                                            <IconHistory size={14} stroke={1.8} aria-hidden="true" />
-                                                            <span>History</span>
+                                                            <StudentRosterAvatar
+                                                                name={student.name}
+                                                                email={student.email}
+                                                                seed={historyTargetId}
+                                                                src={avatarSrc}
+                                                            />
+                                                            <div className="tc-cell-primary">
+                                                                <strong>{student.name}</strong>
+                                                                {student.email && <small>{student.email}</small>}
+                                                            </div>
+                                                            <IconChevronRight
+                                                                size={15}
+                                                                stroke={1.8}
+                                                                className="tc-roster-select-btn__chevron"
+                                                                aria-hidden="true"
+                                                            />
                                                         </button>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        className="tc-btn is-danger-outline"
-                                                        disabled={isRemoving || readOnly}
-                                                        title={readOnly ? 'Restore this class to remove students' : undefined}
-                                                        onClick={() => onRequestRemoveStudent(student)}
+                                                    </td>
+                                                    <td
+                                                        className="tc-cell-tenure"
+                                                        data-label="In Class"
+                                                        title={joinedTitle}
                                                     >
-                                                        <IconTrash size={14} stroke={1.8} aria-hidden="true" />
-                                                        <span>{isRemoving ? 'Removing...' : 'Remove'}</span>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                                                        {tenureLabel}
+                                                    </td>
+                                                    <td data-label="Attend.">
+                                                        <StudentAttendanceDonut stats={stats} />
+                                                    </td>
+                                                    <td className="tc-note-cell" data-label="Note">
+                                                        <div className="tc-note-anchor">
+                                                            <button
+                                                                type="button"
+                                                                className={`tc-note-btn${hasNote ? ' has-note' : ''}${isNoteOpen ? ' is-open' : ''}`}
+                                                                data-note-trigger="true"
+                                                                data-has-note={hasNote ? 'true' : 'false'}
+                                                                aria-expanded={isNoteOpen}
+                                                                aria-label={
+                                                                    hasNote
+                                                                        ? `Edit private note for ${student.name}`
+                                                                        : `Add private note for ${student.name}`
+                                                                }
+                                                                title={
+                                                                    hasNote
+                                                                        ? note?.text
+                                                                        : `Add private note for ${student.name}`
+                                                                }
+                                                                onClick={(event) => {
+                                                                    event.stopPropagation();
+                                                                    setOpenNoteStudentId((current) =>
+                                                                        current === historyTargetId
+                                                                            ? null
+                                                                            : historyTargetId,
+                                                                    );
+                                                                }}
+                                                            >
+                                                                <IconNote size={15} stroke={1.85} aria-hidden="true" />
+                                                                {hasNote && (
+                                                                    <span
+                                                                        className="tc-note-btn__dot"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                )}
+                                                            </button>
+
+                                                            {isNoteOpen && (
+                                                                <StudentNotePopover
+                                                                    studentName={student.name}
+                                                                    existingNote={note}
+                                                                    readOnly={readOnly}
+                                                                    canPersist={Boolean(teacherId && classId)}
+                                                                    saving={savingNoteStudentId === historyTargetId}
+                                                                    openAbove={openAbove}
+                                                                    onSave={(nextText) =>
+                                                                        handleSaveNote(historyTargetId, nextText)
+                                                                    }
+                                                                    onClose={() => setOpenNoteStudentId(null)}
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="tc-col-right tc-td--actions">
+                                                        <div className="tc-btn-group tc-btn-group--end">
+                                                            <button
+                                                                type="button"
+                                                                className="tc-btn tc-btn--compact is-danger-outline"
+                                                                disabled={isRemoving || readOnly}
+                                                                title={
+                                                                    readOnly
+                                                                        ? 'Restore this class to remove students'
+                                                                        : `Remove ${student.name}`
+                                                                }
+                                                                onClick={(event) => {
+                                                                    event.stopPropagation();
+                                                                    onRequestRemoveStudent(student);
+                                                                }}
+                                                            >
+                                                                <IconTrash size={14} stroke={1.8} aria-hidden="true" />
+                                                                <span>{isRemoving ? 'Removing...' : 'Remove'}</span>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        {selectedStudent && (
+                            <aside
+                                className="tc-roster-split__inspector"
+                                aria-label="Selected student details"
+                            >
+                                <RosterStudentInspector
+                                    student={selectedStudent}
+                                    avatarSrc={resolveStudentAvatarSrc(selectedStudent, studentAvatarUrls)}
+                                    classId={classId}
+                                    classCode={classCode}
+                                    className={className}
+                                    teacherId={teacherId}
+                                    attendanceLedger={attendanceLedger}
+                                    classHomework={classHomework}
+                                    onClose={() => setSelectedStudentUid(null)}
+                                    onViewStudentHistory={onViewStudentHistory}
+                                    onOpenResult={onOpenResult}
+                                    nowMs={effectiveNowMs}
+                                />
+                            </aside>
+                        )}
                     </div>
                 )}
             </section>

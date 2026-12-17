@@ -35,7 +35,7 @@ import type { BookMetadataBackupInventory } from '../types';
 // ─── Constants ─────────────────────────────────────────────────────────
 
 const RTDB_EXCLUDE = ['system_flags'];
-const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_schedules'];
+const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_student_notes', 'teacher_schedules', 'class_attendance'];
 export const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
     reports: ['config', 'result_visibility'],
 };

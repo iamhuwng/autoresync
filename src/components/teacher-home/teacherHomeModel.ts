@@ -1,6 +1,7 @@
 import type { TeacherClassWithMembers } from '../../services/classManager';
 import type { TeacherScheduleEvent, TeacherScheduleOccurrence } from '../../services/teacherSchedule.service';
 import type { TestResultRecord } from '../../services/testResults.service';
+import { getEffectiveClassStatus } from '../../types/class.types';
 import type { HomeworkAssignment } from '../../types/homework.types';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import {
@@ -34,6 +35,13 @@ export interface PendingClassJoinRequest {
 
 export type FanScheduleCardAction =
     | { readonly kind: 'openClass'; readonly label: string; readonly classId: string }
+    | {
+        readonly kind: 'openClassSchedule';
+        readonly label: string;
+        readonly classId: string;
+        readonly occurrenceId: string;
+        readonly view: 'roll-call' | 'timetable';
+    }
     | { readonly kind: 'editEvent'; readonly label: string; readonly occurrence: TeacherScheduleOccurrence }
     | { readonly kind: 'openHomework'; readonly label: string; readonly homeworkId: string };
 
@@ -210,19 +218,30 @@ export function buildFanScheduleCards(params: {
         if (occ.target.kind === 'private') subParts.push('Personal schedule');
         else if (classMatch?.classCode) subParts.push(`Code ${classMatch.classCode}`);
 
+        const classScheduleMeta = occ.classSchedule ?? parentEvent?.classSchedule;
+        const ownedClassId = classScheduleMeta?.classId ?? (occ.target.kind === 'class' ? occ.target.id : undefined);
         const editAction: FanScheduleCardAction = {
             kind: 'editEvent',
             label: 'Edit event',
             occurrence: occ,
         };
+        const classScheduleAction: FanScheduleCardAction | undefined =
+            classScheduleMeta && ownedClassId
+                ? {
+                    kind: 'openClassSchedule',
+                    label: isPast ? 'Take attendance →' : 'Manage in class →',
+                    classId: ownedClassId,
+                    occurrenceId: occ.occurrenceId,
+                    view: isPast ? 'roll-call' : 'timetable',
+                }
+                : undefined;
 
         const primaryAction: FanScheduleCardAction = occ.target.kind === 'class'
             ? { kind: 'openClass', label: 'Open Class →', classId: occ.target.id }
             : editAction;
 
-        const secondaryAction: FanScheduleCardAction | undefined = occ.target.kind === 'class'
-            ? editAction
-            : undefined;
+        const secondaryAction: FanScheduleCardAction | undefined =
+            classScheduleAction ?? (occ.target.kind === 'class' ? editAction : undefined);
 
         return {
             id: `occ:${occ.occurrenceId}`,
@@ -405,12 +424,20 @@ export function buildDeskDayAgenda(params: {
             label: 'Edit',
             occurrence: occ,
         };
+        const classScheduleAction: FanScheduleCardAction | undefined = occ.classSchedule?.classId
+            ? {
+                kind: 'openClassSchedule',
+                label: isPast ? 'Take attendance →' : 'Manage in class →',
+                classId: occ.classSchedule.classId,
+                occurrenceId: occ.occurrenceId,
+                view: isPast ? 'roll-call' : 'timetable',
+            }
+            : undefined;
         const primaryAction: FanScheduleCardAction = occ.target.kind === 'class'
             ? { kind: 'openClass', label: 'Open class →', classId: occ.target.id }
             : editAction;
-        const secondaryAction: FanScheduleCardAction | undefined = occ.target.kind === 'class'
-            ? editAction
-            : undefined;
+        const secondaryAction: FanScheduleCardAction | undefined =
+            classScheduleAction ?? (occ.target.kind === 'class' ? editAction : undefined);
 
         return {
             id: `occ:${occ.occurrenceId}`,
@@ -578,7 +605,8 @@ export function buildDecisionInboxItems(params: {
     } = params;
 
     const items: DecisionInboxItem[] = [];
-    const activeClasses = classes.filter((row) => row.status === 'active');
+    // Active workload / join-request checks use effective 'active' only; pending grading from completed classes remains visible.
+    const activeClasses = classes.filter((row) => getEffectiveClassStatus(row, nowMs) === 'active');
     const classById = new Map(classes.map((row) => [row.id, row]));
 
     // 1. Pending class join requests (up to 2 individual requests, or fallback summary if class detail hasn't resolved)
@@ -810,6 +838,7 @@ export function buildTeacherHomeStats(params: {
     readonly todaySeconds: number;
     readonly weekSeconds: number;
     readonly monthSeconds: number;
+    readonly nowMs?: number;
 }): TeacherHomeStats {
     const {
         period,
@@ -827,6 +856,7 @@ export function buildTeacherHomeStats(params: {
         todaySeconds,
         weekSeconds,
         monthSeconds,
+        nowMs = Date.now(),
     } = params;
 
     const periodStartKey =
@@ -872,8 +902,8 @@ export function buildTeacherHomeStats(params: {
     const submissionPercent =
         assignedSlotsCount > 0 ? Math.round((submittedCount / assignedSlotsCount) * 100) : 0;
 
-    // 3. Unique enrolled students vs active in period (from class rosters + writing/test submissions)
-    const activeClasses = classes.filter((cls) => cls.status === 'active');
+    // 3. Unique enrolled students vs active in period (effective 'active' classes only)
+    const activeClasses = classes.filter((cls) => getEffectiveClassStatus(cls, nowMs) === 'active');
     const enrolledIds = new Set<string>();
     const onlineIds = new Set<string>();
     const activeStudentIds = new Set<string>();

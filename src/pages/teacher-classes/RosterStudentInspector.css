@@ -1,0 +1,1026 @@
+/* Right-Column Compact Student Inspector & Roster Split Layout */
+
+/* Master-Detail Roster Split Container */
+.tc-roster-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.tc-roster-split__inspector {
+    min-inline-size: 0;
+}
+
+.tc-roster-split__table {
+    min-inline-size: 0;
+    container-type: inline-size;
+    container-name: tc-roster-table;
+}
+
+@media (min-width: 1040px) {
+    .tc-roster-split.is-inspector-open {
+        grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
+        gap: 18px;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-roster-split__inspector {
+        position: sticky;
+        top: 16px;
+    }
+}
+
+/* Clickable Student Row Affordance in Roster Table */
+.tc-roster-select-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    inline-size: 100%;
+    padding: 4px 6px 4px 2px;
+    margin: -4px -6px -4px -2px;
+    border-width: 0;
+    border-style: none;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-inline-size: 0;
+}
+
+.tc-roster-select-btn:hover {
+    background: rgba(63, 106, 88, 0.06);
+}
+
+.tc-roster-select-btn:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+.tc-roster-select-btn__chevron {
+    margin-inline-start: auto;
+    color: var(--teacher-muted, #63685e);
+    opacity: 0.45;
+    flex-shrink: 0;
+}
+
+.tc-roster-row {
+    cursor: pointer;
+}
+
+.tc-roster-row:hover td {
+    background: #faf9f3;
+}
+
+.tc-roster-row.is-selected td {
+    background: #f5f9f3;
+}
+
+.tc-roster-row.is-selected td:first-child {
+    box-shadow: inset 3px 0 0 var(--teacher-accent, #3f6a58);
+}
+
+.tc-roster-row.is-selected .tc-roster-select-btn__chevron {
+    color: var(--teacher-accent, #3f6a58);
+    opacity: 1;
+}
+
+/* Keep left-hand roster table sleek without horizontal overflow when split narrows */
+@container tc-roster-table (max-width: 640px) {
+    .tc-roster-split.is-inspector-open .tc-table--responsive thead {
+        display: none;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive,
+    .tc-roster-split.is-inspector-open .tc-table--responsive tbody,
+    .tc-roster-split.is-inspector-open .tc-table--responsive tr,
+    .tc-roster-split.is-inspector-open .tc-table--responsive td {
+        display: block;
+        inline-size: 100%;
+        box-sizing: border-box;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive tr {
+        padding: 11px 14px;
+        border-block-end-width: 1px;
+        border-block-end-style: solid;
+        border-block-end-color: var(--teacher-border-soft, #efece3);
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 4px 0;
+        border-width: 0;
+        text-align: right;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive td.tc-td--primary {
+        display: block;
+        text-align: left;
+        padding-block-end: 7px;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive td[data-label]::before {
+        content: attr(data-label);
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--teacher-muted, #63685e);
+        text-align: left;
+    }
+
+    .tc-roster-split.is-inspector-open .tc-table--responsive td.tc-td--actions {
+        justify-content: flex-end;
+        padding-block-start: 7px;
+    }
+}
+
+/* ============================================================================
+ * RosterStudentInspector — Compact Editorial Card (Right Column)
+ * ============================================================================ */
+
+.rsi-panel {
+    display: flex;
+    flex-direction: column;
+    background: var(--teacher-surface, #fffefa);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    border-radius: 13px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(47, 56, 49, 0.045);
+    color: var(--teacher-ink, #2f3831);
+}
+
+/* Section 1 — Compact Sage Profile Header Band */
+.rsi-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 12px 11px 14px;
+    background: linear-gradient(180deg, rgba(231, 240, 228, 0.56) 0%, rgba(255, 254, 250, 0.96) 100%);
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--teacher-border-soft, #efece3);
+}
+
+.rsi-header__identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.rsi-avatar {
+    position: relative;
+    display: inline-grid;
+    flex: 0 0 auto;
+    inline-size: 38px;
+    block-size: 38px;
+    user-select: none;
+}
+
+.rsi-avatar__face {
+    display: grid;
+    place-items: center;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    border-width: 2px;
+    border-style: solid;
+    border-color: var(--teacher-surface, #fffefa);
+    box-shadow: 0 1px 4px rgba(47, 56, 49, 0.12);
+    font: 700 0.82rem/1 var(--teacher-sans);
+    letter-spacing: 0.02em;
+}
+
+.rsi-avatar--sage .rsi-avatar__face { background: #dce8d8; color: #2b4d3e; }
+.rsi-avatar--peach .rsi-avatar__face { background: #f4e4d8; color: #8c4a2f; }
+.rsi-avatar--blue .rsi-avatar__face { background: #e4eef6; color: #2f5574; }
+.rsi-avatar--lilac .rsi-avatar__face { background: #ede7f4; color: #5b4776; }
+
+.rsi-avatar__img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.rsi-header__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.rsi-header__name {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 400;
+    font-size: 1.02rem;
+    line-height: 1.2;
+    color: var(--teacher-heading, #384a3b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rsi-header__meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-inline-size: 0;
+    overflow: hidden;
+    font-size: 0.7rem;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-header__email {
+    min-inline-size: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rsi-header__sep {
+    flex: 0 0 auto;
+}
+
+.rsi-header__joined {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.rsi-header__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.rsi-icon-btn,
+.rsi-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    inline-size: 30px;
+    block-size: 30px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--teacher-muted, #63685e);
+    cursor: pointer;
+    padding: 0;
+}
+
+.rsi-icon-btn:hover:not(:disabled),
+.rsi-close-btn:hover {
+    background: rgba(47, 56, 49, 0.07);
+    color: var(--teacher-ink, #2f3831);
+}
+
+.rsi-icon-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Section 1B — Exact 5-Field Personal Information Strip */
+.rsi-profile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 12px;
+    margin: 0;
+    padding: 9px 14px;
+    background: var(--teacher-canvas, #faf8f3);
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--teacher-border-soft, #efece3);
+}
+
+.rsi-profile-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-inline-size: 0;
+}
+
+.rsi-profile-item.is-wide {
+    grid-column: 1 / -1;
+}
+
+.rsi-profile-item__label {
+    font-size: 0.65rem;
+    line-height: 1.2;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--teacher-muted, #63685e);
+}
+
+.rsi-profile-item__value {
+    margin: 0;
+    min-inline-size: 0;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: var(--teacher-ink, #2f3831);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rsi-profile-item__value.is-empty {
+    color: var(--teacher-dim, #8a8f85);
+    font-style: italic;
+    font-weight: 400;
+}
+
+.rsi-scope-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.rsi-scope-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 26px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border, #e7e3d8);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-muted, #63685e);
+    font: 600 0.7rem/1 var(--teacher-sans);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.rsi-scope-pill.is-active {
+    border-color: rgba(63, 106, 88, 0.36);
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.rsi-icon-btn:focus-visible,
+.rsi-scope-pill:focus-visible,
+.rsi-close-btn:focus-visible,
+.rsi-ungraded__grade-btn:focus-visible,
+.rsi-feed__row:focus-visible,
+.rsi-sparkline__hit:focus-visible {
+    outline: 2px solid var(--teacher-accent, #3f6a58);
+    outline-offset: 2px;
+}
+
+/* Section 2 — Ungraded Work Spotlight */
+.rsi-ungraded {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 14px;
+    background: rgba(244, 228, 216, 0.56);
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: rgba(140, 74, 47, 0.16);
+    box-shadow: inset 3px 0 0 #b07142;
+}
+
+.rsi-ungraded__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.rsi-ungraded__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 700 0.74rem/1.2 var(--teacher-sans);
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-ungraded__list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.rsi-ungraded__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: rgba(255, 254, 250, 0.78);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(140, 74, 47, 0.14);
+}
+
+.rsi-ungraded__info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.rsi-ungraded__item-title {
+    font: 600 0.76rem/1.22 var(--teacher-sans);
+    color: var(--teacher-ink, #2f3831);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rsi-ungraded__item-meta {
+    font-size: 0.68rem;
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-ungraded__grade-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    min-block-size: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(140, 74, 47, 0.28);
+    background: var(--teacher-surface, #fffefa);
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font: 600 0.71rem/1 var(--teacher-sans);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.rsi-ungraded__grade-btn:hover {
+    background: #fff7f0;
+    border-color: rgba(140, 74, 47, 0.45);
+}
+
+/* Section 3 — Compact 3-Metric Hairline Bar (~44px tall) */
+.rsi-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-surface, #fffefa);
+}
+
+.rsi-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 7px 10px 6px;
+    min-inline-size: 0;
+}
+
+.rsi-kpi + .rsi-kpi {
+    border-inline-start-width: 1px;
+    border-inline-start-style: solid;
+    border-inline-start-color: var(--teacher-border-soft, #efece3);
+}
+
+.rsi-kpi__label {
+    font: 600 0.62rem/1.15 var(--teacher-sans);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--teacher-muted, #63685e);
+}
+
+.rsi-kpi__value-row {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-inline-size: 0;
+}
+
+.rsi-kpi__value {
+    font: 700 0.86rem/1.15 var(--teacher-sans);
+    color: var(--teacher-heading, #384a3b);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rsi-kpi__delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font: 700 0.61rem/1.35 var(--teacher-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rsi-kpi__delta.is-up {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.rsi-kpi__delta.is-down {
+    background: var(--teacher-red, #f5e2df);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.rsi-kpi__delta.is-flat {
+    background: #f0eee6;
+    color: var(--teacher-muted, #63685e);
+}
+
+.rsi-kpi__sub {
+    font-size: 0.66rem;
+    line-height: 1.2;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rsi-kpi__sub.is-warm {
+    color: var(--teacher-warm-ink, #8c4a2f);
+    font-weight: 600;
+}
+
+.rsi-kpi__sub.is-danger {
+    color: var(--teacher-red-ink, #9a3d34);
+    font-weight: 600;
+}
+
+.rsi-kpi__sub.is-sage {
+    color: var(--teacher-accent, #3f6a58);
+    font-weight: 600;
+}
+
+/* Shared Internal Modular Section Band */
+.rsi-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 14px;
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
+    border-block-end-color: var(--teacher-border-soft, #efece3);
+}
+
+.rsi-section--last {
+    border-block-end-width: 0;
+}
+
+.rsi-section__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.rsi-section__title {
+    margin: 0;
+    font: 700 0.68rem/1.2 var(--teacher-sans);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--teacher-muted, #63685e);
+}
+
+.rsi-section__caption {
+    font-size: 0.69rem;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-inline-size: 200px;
+}
+
+/* Section 4A — Unified Attendance Circular Ring + Pulse Strip */
+.rsi-attendance-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-inline-size: 0;
+}
+
+.rsi-attendance-ring {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    inline-size: 42px;
+    block-size: 42px;
+}
+
+.rsi-attendance-ring svg {
+    display: block;
+    inline-size: 42px;
+    block-size: 42px;
+}
+
+.rsi-attendance-ring__text {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font: 700 0.64rem/1 var(--teacher-sans);
+    color: var(--teacher-heading, #384a3b);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-pulse-row {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.rsi-pulse-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 5px 2px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-soft, #efece3);
+    background: var(--teacher-canvas, #faf8f3);
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-pulse-cell__code {
+    font: 700 0.7rem/1 var(--teacher-sans);
+}
+
+.rsi-pulse-cell__date {
+    font-size: 0.58rem;
+    line-height: 1;
+    opacity: 0.82;
+}
+
+.rsi-pulse-cell.is-present {
+    background: var(--teacher-accent-soft, #e7f0e4);
+    border-color: rgba(63, 106, 88, 0.24);
+    color: var(--teacher-accent, #3f6a58);
+}
+
+.rsi-pulse-cell.is-late {
+    background: var(--teacher-warm, #f4e4d8);
+    border-color: rgba(140, 74, 47, 0.24);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.rsi-pulse-cell.is-absent {
+    background: var(--teacher-red, #f5e2df);
+    border-color: rgba(154, 61, 52, 0.24);
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+.rsi-pulse-cell.is-excused {
+    background: #e6eef4;
+    border-color: rgba(54, 89, 109, 0.24);
+    color: #36596d;
+}
+
+/* Section 4B — Performance Trajectory Sparkline */
+.rsi-sparkline-readout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: var(--teacher-canvas, #faf8f3);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--teacher-border-soft, #efece3);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-sparkline-readout__title {
+    color: var(--teacher-ink, #2f3831);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-inline-size: 0;
+}
+
+.rsi-sparkline-readout__score {
+    color: var(--teacher-accent, #3f6a58);
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.rsi-sparkline-wrap {
+    inline-size: 100%;
+    position: relative;
+}
+
+.rsi-sparkline-svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 92px;
+    overflow: visible;
+}
+
+.rsi-sparkline__axis-label {
+    font-size: 9.5px;
+    fill: var(--teacher-muted, #63685e);
+    font-family: var(--teacher-sans);
+}
+
+.rsi-sparkline__hit {
+    cursor: pointer;
+}
+
+.rsi-chart-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--teacher-canvas, #faf8f3);
+    border-width: 1px;
+    border-style: dashed;
+    border-color: var(--teacher-border, #e7e3d8);
+    font-size: 0.74rem;
+    color: var(--teacher-muted, #63685e);
+}
+
+.rsi-chart-note strong {
+    color: var(--teacher-heading, #384a3b);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Section 4C — Skill Snapshot Micro-Bars */
+.rsi-skills {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.rsi-skill-row {
+    display: grid;
+    grid-template-columns: minmax(74px, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+}
+
+.rsi-skill-row__label {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--teacher-ink, #2f3831);
+    white-space: nowrap;
+}
+
+.rsi-skill-row__count {
+    font-size: 0.67rem;
+    font-weight: 500;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-skill-row__track {
+    block-size: 7px;
+    border-radius: 999px;
+    background: #efece3;
+    overflow: hidden;
+}
+
+.rsi-skill-row__fill {
+    display: block;
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--teacher-accent, #3f6a58);
+}
+
+.rsi-skill-row__fill.is-mid {
+    background: #b07142;
+}
+
+.rsi-skill-row__fill.is-low {
+    background: var(--teacher-red-ink, #9a3d34);
+}
+
+.rsi-skill-row__value {
+    font: 700 0.75rem/1 var(--teacher-sans);
+    color: var(--teacher-heading, #384a3b);
+    font-variant-numeric: tabular-nums;
+    min-inline-size: 46px;
+    text-align: right;
+}
+
+/* Section 5 — Latest Submissions Feed */
+.rsi-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 -6px;
+}
+
+.rsi-feed__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 8px;
+    border-width: 0;
+    border-style: none;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    inline-size: 100%;
+}
+
+.rsi-feed__row:hover {
+    background: var(--teacher-canvas, #faf8f3);
+}
+
+.rsi-feed__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.rsi-feed__title {
+    font: 600 0.78rem/1.26 var(--teacher-sans);
+    color: var(--teacher-ink, #2f3831);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rsi-feed__meta {
+    font-size: 0.7rem;
+    color: var(--teacher-muted, #63685e);
+    font-variant-numeric: tabular-nums;
+}
+
+.rsi-feed__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+    font: 700 0.7rem/1.2 var(--teacher-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.rsi-feed__badge.is-needs-grading {
+    background: var(--teacher-warm, #f4e4d8);
+    color: var(--teacher-warm-ink, #8c4a2f);
+}
+
+.rsi-feed__badge.is-muted {
+    background: #efece3;
+    color: var(--teacher-muted, #63685e);
+}
+
+/* Loading Skeleton & Error State */
+.rsi-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+}
+
+.rsi-skeleton__bar {
+    block-size: 14px;
+    border-radius: 6px;
+    background: #efece3;
+}
+
+.rsi-skeleton__bar.is-tall {
+    block-size: 64px;
+}
+
+.rsi-skeleton__bar.is-short {
+    inline-size: 56%;
+}
+
+.rsi-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px;
+    background: rgba(245, 226, 223, 0.36);
+    font-size: 0.8rem;
+    color: var(--teacher-red-ink, #9a3d34);
+}
+
+/* Touch targets >= 44px on mobile & touch input mode */
+@media (max-width: 1039px) {
+    .rsi-icon-btn,
+    .rsi-scope-pill,
+    .rsi-close-btn,
+    .rsi-ungraded__grade-btn,
+    .rsi-feed__row,
+    .tc-roster-select-btn {
+        min-block-size: 44px;
+    }
+
+    .rsi-icon-btn,
+    .rsi-close-btn {
+        min-inline-size: 44px;
+    }
+}
+
+:where(:root[data-input-mode='touch']) .rsi-icon-btn,
+:where(:root[data-input-mode='touch']) .rsi-scope-pill,
+:where(:root[data-input-mode='touch']) .rsi-close-btn,
+:where(:root[data-input-mode='touch']) .rsi-ungraded__grade-btn,
+:where(:root[data-input-mode='touch']) .rsi-feed__row,
+:where(:root[data-input-mode='touch']) .tc-roster-select-btn {
+    min-block-size: 44px;
+}
+
+:where(:root[data-input-mode='touch']) .rsi-icon-btn,
+:where(:root[data-input-mode='touch']) .rsi-close-btn {
+    min-inline-size: 44px;
+}
+
+/* Motion strictly opted-in under prefers-reduced-motion: no-preference */
+@media (prefers-reduced-motion: no-preference) {
+    .rsi-panel {
+        transition:
+            opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+            translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @starting-style {
+        .rsi-panel {
+            opacity: 0;
+            translate: 6px 0;
+        }
+    }
+
+    .rsi-skill-row__fill {
+        transition: inline-size 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .rsi-icon-btn,
+    .rsi-close-btn,
+    .rsi-ungraded__grade-btn,
+    .rsi-feed__row,
+    .tc-roster-select-btn {
+        transition:
+            background-color 140ms ease,
+            border-color 140ms ease,
+            color 140ms ease;
+    }
+
+    @keyframes rsi-pulse-fade {
+        0%, 100% { opacity: 0.55; }
+        50% { opacity: 0.9; }
+    }
+
+    .rsi-skeleton__bar {
+        animation: rsi-pulse-fade 1.6s ease-in-out infinite;
+    }
+}

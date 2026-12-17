@@ -35,6 +35,9 @@ export type HomeworkAssignmentIntent =
       readonly kind: 'browse';
       readonly audience?: HomeworkAudience;
       readonly initialFilter?: HomeworkCreateModalProps['preselectedMaterialFilter'];
+      readonly initialTags?: readonly string[];
+      readonly lessonContextLabel?: string;
+      readonly defaultDueDateMs?: number;
       readonly readBookCurrentPublication?: HomeworkCreateModalProps['readBookCurrentPublication'];
       readonly createHomeworkAssignment?: HomeworkCreateModalProps['createHomeworkAssignment'];
     }
@@ -324,6 +327,9 @@ export function HomeworkAssignmentFlow({ intent, onFinish }: HomeworkAssignmentF
         onClose={handleClose}
         onSuccess={handleSuccess}
         preselectedMaterialFilter={intent.initialFilter}
+        initialTags={intent.initialTags}
+        lessonContextLabel={intent.lessonContextLabel}
+        defaultDueDateMs={intent.defaultDueDateMs}
         readBookCurrentPublication={intent.readBookCurrentPublication}
         createHomeworkAssignment={intent.createHomeworkAssignment}
         {...mapAudienceToModalProps(intent.audience)}

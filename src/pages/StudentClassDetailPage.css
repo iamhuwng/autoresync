@@ -1,0 +1,527 @@
+/* Student Class Detail — Warm Ambient Schedule & Attendance surface
+ * Strictly scoped under `.student-view-root.student-workspace-shell`.
+ * No spoofable hover/pointer media queries (uses @media max-width only).
+ */
+
+.student-view-root.student-workspace-shell .student-class-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-class-header__body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.student-view-root.student-workspace-shell .student-class-header__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.student-view-root.student-workspace-shell .student-class-header__code {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .student-class-pill--cadence {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-class-tabs {
+  padding-block: 4px;
+  scroll-padding-inline: 24px;
+}
+
+.student-view-root.student-workspace-shell .student-class-tabs .student-tab-btn {
+  min-height: 44px;
+  min-width: 44px;
+  position: relative;
+}
+
+.student-view-root.student-workspace-shell .student-class-tabs .student-tab-btn:focus-visible {
+  outline: 2px solid var(--student-accent);
+  outline-offset: -2px;
+  border-radius: var(--student-radius-sm);
+}
+
+/* Single editorial card with flat hairline rows (no nested cards) */
+.student-view-root.student-workspace-shell .student-class-attendance-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--student-border-quiet);
+  background: rgba(246, 242, 233, 0.45);
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__rate-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__rate {
+  margin: 0;
+  font-family: var(--student-font-display);
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+  font-weight: 400;
+  color: var(--student-ink-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__term {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__count-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--student-radius-pill);
+  border: 1px solid var(--student-border-quiet);
+  background: var(--student-surface);
+  font-size: 0.8rem;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__count-item strong {
+  color: var(--student-ink);
+  font-weight: 700;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--student-border-quiet);
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row:last-child {
+  border-bottom: none;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row--off {
+  background: rgba(236, 232, 222, 0.35);
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__date {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--student-ink);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__time {
+  font-size: 0.85rem;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__subline {
+  margin: 0;
+  font-size: 0.825rem;
+  line-height: 1.45;
+  color: var(--student-ink-secondary-paper);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__lesson-note {
+  margin: 2px 0 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.825rem;
+  line-height: 1.45;
+  color: var(--student-ink-secondary-paper);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__lesson-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__row-status {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.student-view-root.student-workspace-shell .student-class-attendance__empty-rows {
+  margin: 0;
+  padding: 20px;
+  font-size: 0.875rem;
+  color: var(--student-ink-secondary-paper);
+}
+
+/* S2 Horizontal Lesson Switcher & Homework Workspace */
+.student-view-root.student-workspace-shell .student-class-assignments-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-class-section-heading {
+  margin: 0;
+  font-family: var(--student-font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .student-class-rtdb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-top: 2px;
+  padding-bottom: 4px;
+  scroll-padding-inline: 24px;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 118px;
+  max-width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: var(--student-radius-md);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--student-border-quiet);
+  background-color: var(--student-surface);
+  color: var(--student-ink);
+  font-family: var(--student-font-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--student-motion-fast) var(--student-ease),
+    border-color var(--student-motion-fast) var(--student-ease),
+    color var(--student-motion-fast) var(--student-ease);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill:focus-visible {
+  outline-width: 2px;
+  outline-style: solid;
+  outline-color: var(--student-accent);
+  outline-offset: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill.is-selected {
+  background-color: var(--student-accent);
+  color: var(--student-accent-ink);
+  border-color: var(--student-accent);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__status {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__status.is-done {
+  color: var(--student-status-graded-ink);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__status.is-due {
+  color: var(--student-honey-ink);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill.is-selected .student-lesson-pill__status {
+  color: var(--student-accent-ink);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill__date {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-pill.is-selected .student-lesson-pill__date {
+  color: rgba(255, 253, 247, 0.88);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace {
+  padding: 0;
+  overflow: hidden;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--student-border-quiet);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__title {
+  margin: 0;
+  font-family: var(--student-font-display);
+  font-size: 1.15rem;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--student-ink-heading);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__schedule-meta {
+  margin: 0;
+  font-size: 0.825rem;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__note {
+  margin: 0;
+  padding: 10px 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background-color: rgba(246, 242, 233, 0.72);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--student-border-quiet);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--student-ink-secondary-paper);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-workspace__note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-empty {
+  margin: 0;
+  padding: 20px;
+  font-size: 0.875rem;
+  color: var(--student-ink-secondary-paper);
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--student-border-quiet);
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row:last-child {
+  border-bottom-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--student-ink);
+  overflow-wrap: break-word;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 0.8125rem;
+  color: var(--student-ink-secondary-paper);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-lesson-hw-row__action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .student-view-root.student-workspace-shell .student-class-attendance__summary {
+    padding: 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-class-attendance__row {
+    padding: 14px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .student-view-root.student-workspace-shell .student-lesson-workspace__header {
+    padding: 14px 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-lesson-workspace__note {
+    padding: 10px 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-lesson-hw-empty {
+    padding: 16px;
+  }
+
+  .student-view-root.student-workspace-shell .student-lesson-hw-row {
+    padding: 14px 16px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}

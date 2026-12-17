@@ -1,4 +1,4 @@
-import type { ClassStatus, TestAssignmentStatus } from '../../types/class.types';
+import type { ClassStatus, ClassTerm, TestAssignmentStatus } from '../../types/class.types';
 import type { HomeworkStatus } from '../../types/homework.types';
 
 const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
@@ -30,12 +30,33 @@ export function formatVietnamDateTime(value?: number | string | null): string {
     }).format(date);
 }
 
+export function formatVietnamDateKey(dateKey?: string | null): string {
+    if (!dateKey) return '—';
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(dateKey);
+    if (!match) return '—';
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    }).format(date);
+}
+
+export function formatClassTermRange(term?: ClassTerm | null): string | null {
+    if (!term?.startDate || !term?.endDate) return null;
+    return `${formatVietnamDateKey(term.startDate)} – ${formatVietnamDateKey(term.endDate)}`;
+}
+
 export function classStatusLabel(status: ClassStatus): string {
     switch (status) {
         case 'active':
             return 'Active';
         case 'paused':
             return 'Paused';
+        case 'completed':
+            return 'Completed';
         case 'archived':
             return 'Archived';
         case 'deleted':
@@ -49,6 +70,8 @@ export function classStatusTone(status: ClassStatus): string {
     switch (status) {
         case 'paused':
             return 'is-paused';
+        case 'completed':
+            return 'is-completed';
         case 'archived':
             return 'is-archived';
         default:

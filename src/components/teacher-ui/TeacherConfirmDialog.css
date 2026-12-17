@@ -108,6 +108,16 @@
     outline-offset: 2px;
 }
 
-:where(:root[data-input-mode='touch']) .teacher-confirm-dialog__btn {
+@media (max-width: 699px) {
+    .teacher-confirm-dialog__actions {
+        flex-wrap: wrap;
+    }
+
+    .teacher-confirm-dialog__btn {
         min-block-size: 44px;
     }
+}
+
+:where(:root[data-input-mode='touch']) .teacher-confirm-dialog__btn {
+    min-block-size: 44px;
+}

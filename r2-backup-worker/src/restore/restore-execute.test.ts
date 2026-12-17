@@ -336,6 +336,11 @@ describe('registry restore drill', () => {
       const method = init?.method ?? 'GET';
       const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
 
+      if (path === 'system_flags/restore_epoch' && method === 'PUT') {
+        liveRtdb.set('system_flags/restore_epoch', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
+
       if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
         const body = JSON.parse(String(init?.body ?? 'null'));
         liveRtdb.set('system_flags', body);
@@ -597,6 +602,10 @@ describe('registry restore drill', () => {
       const method = init?.method ?? 'GET';
       const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
 
+      if (path === 'system_flags/restore_epoch' && method === 'PUT') {
+        liveRtdb.set('system_flags/restore_epoch', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
       if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
         liveRtdb.set('system_flags', JSON.parse(String(init?.body ?? 'null')));
         return json({ ok: true });
@@ -678,6 +687,7 @@ describe('registry restore drill', () => {
       const url = new URL(String(input));
       const method = init?.method ?? 'GET';
       const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+      if (path === 'system_flags/restore_epoch' && method === 'PUT') return json({ ok: true });
       if (path === 'system_flags/restore_in_progress' && method === 'PUT') return json({ ok: true });
       if (method === 'GET' && path === '' && url.searchParams.get('shallow') === 'true') return json({});
       if (BOOK_METADATA_CANONICAL_ROOTS.includes(path as typeof BOOK_METADATA_CANONICAL_ROOTS[number])) {
@@ -839,6 +849,10 @@ describe('registry restore drill', () => {
       const method = init?.method ?? 'GET';
       const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
 
+      if (path === 'system_flags/restore_epoch' && method === 'PUT') {
+        liveRtdb.set('system_flags/restore_epoch', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
       if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
         liveRtdb.set('system_flags', JSON.parse(String(init?.body ?? 'null')));
         return json({ ok: true });
@@ -944,6 +958,10 @@ describe('registry restore drill', () => {
       const method = init?.method ?? 'GET';
       const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
 
+      if (path === 'system_flags/restore_epoch' && method === 'PUT') {
+        liveRtdb.set('system_flags/restore_epoch', JSON.parse(String(init?.body ?? 'null')));
+        return json({ ok: true });
+      }
       if (path === 'system_flags/restore_in_progress' && method === 'PUT') {
         liveRtdb.set('system_flags', JSON.parse(String(init?.body ?? 'null')));
         return json({ ok: true });
@@ -1006,5 +1024,171 @@ describe('registry restore drill', () => {
       result_visibility: { 'evt-1': { resultId: 'res-1', reason: 'hidden_by_policy' } },
     });
     expect(preRestoreZip.manifest.entityCounts.rtdb.reports).toBe(2);
+  });
+
+  it('captures class_attendance and teacher_schedules/lesson_notes in pre-restore snapshots, restores class_attendance after teacher_schedules and classes, and increments system_flags/restore_epoch', async () => {
+    const backupRtdb = {
+      z_misc: { 'misc-1': { ok: true } },
+      class_attendance: {
+        CLS101: {
+          'occ-1': {
+            occurrenceId: 'occ-1',
+            classId: 'CLS101',
+            rollCallTaken: true,
+            records: { 'student-1': { status: 'present', updatedAtMs: 1_700_000_000_000, updatedBy: 'teacher-1' } },
+          },
+        },
+      },
+      classes: {
+        CLS101: { id: 'CLS101', name: 'IELTS Morning', createdBy: 'teacher-1', status: 'active' },
+      },
+      teacher_student_notes: {
+        'teacher-1': {
+          CLS101: {
+            'student-1': {
+              text: 'Needs extra listening drills',
+              updatedAtMs: 1_700_000_000_000,
+              updatedBy: 'teacher-1',
+            },
+          },
+        },
+      },
+      teacher_schedules: {
+        events: { 'teacher-1': { 'evt-1': { id: 'evt-1', classId: 'CLS101' } } },
+        lesson_notes: {
+          CLS101: {
+            'occ-1': {
+              occurrenceId: 'occ-1',
+              classId: 'CLS101',
+              text: 'Unit 4 speaking practice',
+              updatedAtMs: 1_700_000_000_000,
+              updatedBy: 'teacher-1',
+            },
+          },
+        },
+      },
+    };
+    const manifest = buildBackupManifest({
+      backupId: 'BK-class-schedule-attendance',
+      trigger: 'manual',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      completedAt: '2026-12-17T00:01:00.000Z',
+      durationMs: 60_000,
+      status: 'complete',
+      includesFirestore: false,
+      firestoreSkipReason: null,
+      firestoreCollectionsIncluded: [],
+      firebaseProject: 'project-clsched',
+      rtdbBytesRead: JSON.stringify(backupRtdb).length,
+      firestoreDocsRead: 0,
+      entityCounts: {
+        rtdb: { classes: 1, class_attendance: 1, teacher_student_notes: 1, teacher_schedules: 2, z_misc: 1 },
+        firestore: {},
+      },
+      totalSizeBytes: 0,
+      checksums: {},
+      previousBackupId: null,
+    });
+    const { zipData } = await createBackupZip({
+      rtdb: backupRtdb,
+      firestore: null,
+      manifest,
+      mediaManifest: buildMediaManifest([], manifest.backupId),
+    });
+
+    const r2 = new FakeR2Client();
+    await r2.putObject(`backups/${manifest.backupId}.zip`, zipData);
+
+    const liveRtdb = new Map<string, unknown>([
+      ['system_flags/restore_epoch', 4],
+      ['classes', { CLS_LIVE: { id: 'CLS_LIVE', status: 'active' } }],
+      ['class_attendance', { CLS_LIVE: { 'occ-live': { rollCallTaken: true } } }],
+      ['teacher_student_notes', { 'teacher-live': { CLS_LIVE: { 'stu-live': { text: 'Live student note', updatedAtMs: 1, updatedBy: 'teacher-live' } } } }],
+      ['teacher_schedules', { lesson_notes: { CLS_LIVE: { 'occ-live': { text: 'Live note' } } } }],
+      ['z_misc', {}],
+    ]);
+    const patchOrder: string[] = [];
+    const flagWrites: Array<{ path: string; body: unknown }> = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if ((path === 'system_flags/restore_epoch' || path === 'system_flags/restore_in_progress') && method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? 'null'));
+        liveRtdb.set(path, body);
+        flagWrites.push({ path, body });
+        return json({ ok: true });
+      }
+      if (path === '' && method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        // Deliberately omit class_attendance & teacher_schedules to prove RTDB_REQUIRED_SNAPSHOT_NODES includes both.
+        return json({ classes: true, z_misc: true });
+      }
+      if (method === 'GET' && url.searchParams.get('shallow') === 'true') {
+        if (path === 'teacher_schedules/lesson_notes') {
+          const ts = liveRtdb.get('teacher_schedules') as { lesson_notes?: Record<string, unknown> } | undefined;
+          const notes = ts?.lesson_notes ?? {};
+          return json(Object.fromEntries(Object.keys(notes).map((key) => [key, true])));
+        }
+        const current = liveRtdb.get(path);
+        if (!current || typeof current !== 'object') return json(null);
+        return json(Object.fromEntries(Object.keys(current as Record<string, unknown>).map((key) => [key, true])));
+      }
+      if (method === 'GET') {
+        return json(liveRtdb.get(path) ?? null);
+      }
+      if (method === 'PATCH') {
+        patchOrder.push(path);
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const existing = (liveRtdb.get(path) as Record<string, unknown> | undefined) ?? {};
+        liveRtdb.set(path, { ...existing, ...body });
+        return json(body);
+      }
+      throw new Error(`Unexpected fetch ${method} ${url.toString()}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await executeRestore(
+      {
+        FIREBASE_PROJECT_ID: 'project-clsched',
+        FIREBASE_DB_URL: 'https://db.example.test',
+        GOOGLE_SA_KEY: '{}',
+      } as WorkerEnv,
+      r2 as never,
+      manifest.backupId,
+      { scope: ['all'], mode: 'smart_auto' },
+      new StatusTracker('restore'),
+    );
+
+    expect(result.status).toBe('complete');
+    // restore_in_progress is set BEFORE monotonic restore_epoch increment (4 -> 5)
+    expect(liveRtdb.get('system_flags/restore_epoch')).toBe(5);
+    expect(flagWrites[0]).toMatchObject({
+      path: 'system_flags/restore_in_progress',
+      body: { active: true, backupId: 'BK-class-schedule-attendance', epoch: 5 },
+    });
+    expect(flagWrites[1]).toEqual({ path: 'system_flags/restore_epoch', body: 5 });
+    expect(flagWrites[flagWrites.length - 1]).toEqual({ path: 'system_flags/restore_in_progress', body: null });
+
+    // Restore order: teacher_schedules -> classes -> class_attendance -> teacher_student_notes -> z_misc
+    const tsIdx = patchOrder.indexOf('teacher_schedules');
+    const classesIdx = patchOrder.indexOf('classes');
+    const attendanceIdx = patchOrder.indexOf('class_attendance');
+    const notesIdx = patchOrder.indexOf('teacher_student_notes');
+    const miscIdx = patchOrder.indexOf('z_misc');
+    expect(tsIdx).toBeGreaterThanOrEqual(0);
+    expect(classesIdx).toBeGreaterThan(tsIdx);
+    expect(attendanceIdx).toBeGreaterThan(classesIdx);
+    expect(notesIdx).toBeGreaterThan(classesIdx);
+    expect(notesIdx).toBeLessThan(miscIdx);
+
+    // Pre-restore snapshot captured class_attendance, teacher_student_notes, and teacher_schedules/lesson_notes
+    const preRestoreKey = [...r2.objects.keys()].find((key) => key.startsWith('pre-restore/'));
+    expect(preRestoreKey).toBeTruthy();
+    const preRestoreZip = extractBackupZip(r2.objects.get(preRestoreKey!)!);
+    expect(preRestoreZip.rtdb).toHaveProperty('class_attendance.CLS_LIVE.occ-live.rollCallTaken', true);
+    expect(preRestoreZip.rtdb).toHaveProperty('teacher_student_notes.teacher-live.CLS_LIVE.stu-live.text', 'Live student note');
+    expect(preRestoreZip.rtdb).toHaveProperty('teacher_schedules.lesson_notes.CLS_LIVE.occ-live.text', 'Live note');
   });
 });

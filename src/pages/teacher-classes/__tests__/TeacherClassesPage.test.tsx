@@ -10,6 +10,8 @@ const mockWriteText = vi.fn().mockResolvedValue(true);
 const mockGetTeacherClassesWithMembers = vi.fn();
 const mockUpdateClassStatus = vi.fn().mockResolvedValue(true);
 const mockDeleteClass = vi.fn().mockResolvedValue(true);
+const mockIsWorkerConfigured = vi.fn().mockReturnValue(false);
+const mockRunClassLifecycle = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 
@@ -50,6 +52,28 @@ vi.mock('../../../services/classManager', () => ({
         deleteClass: (...args: unknown[]) => mockDeleteClass(...args),
     },
     getTeacherClassesWithMembers: (...args: unknown[]) => mockGetTeacherClassesWithMembers(...args),
+}));
+
+vi.mock('../../../services/teacherSchedule.service', () => ({
+    isTeacherScheduleWorkerConfigured: () => mockIsWorkerConfigured(),
+}));
+
+vi.mock('../../../services/classScheduleAttendance.service', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../services/classScheduleAttendance.service')>();
+    return {
+        ...actual,
+        runClassLifecycle: (...args: unknown[]) => mockRunClassLifecycle(...args),
+    };
+});
+
+vi.mock('../ReuseClassDialog', () => ({
+    ReuseClassDialog: ({ open, sourceClassId }: { open: boolean; sourceClassId: string | null }) =>
+        open ? <div data-testid="mock-reuse-dialog">Reuse {sourceClassId}</div> : null,
+}));
+
+vi.mock('../ExtendClassTermDialog', () => ({
+    ExtendClassTermDialog: ({ open, classId }: { open: boolean; classId: string | null }) =>
+        open ? <div data-testid="mock-extend-dialog">Extend {classId}</div> : null,
 }));
 
 vi.mock('../../../components/course/LinkCourseModal', () => ({
@@ -159,6 +183,7 @@ function makeClassRow(overrides: Partial<MockClassWithMembers> = {}): MockClassW
 describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockIsWorkerConfigured.mockReturnValue(false);
         mockGetTeacherClassesWithMembers.mockResolvedValue([
             makeClassRow({
                 id: 'cls-ielts',
@@ -264,5 +289,98 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
         const dossier = screen.getByTestId('tc-class-dossier');
         expect(within(dossier).getByRole('heading', { level: 2, name: '1-1 Lê Duy Anh (Bột)' })).toBeTruthy();
         expect(screen.queryByTestId('tc-shelf-item-cls-ielts')).toBeNull();
+    });
+
+    it('supports Completed tab, displays cadence & term, gates Extend term, and surfaces overlap CTA on paused resume conflict', async () => {
+        const { ClassScheduleWorkerError } = await import('../../../services/classScheduleAttendance.service');
+        mockIsWorkerConfigured.mockReturnValue(true);
+        mockRunClassLifecycle.mockRejectedValueOnce(
+            new ClassScheduleWorkerError({
+                status: 409,
+                code: 'OVERLAP_CONFLICT',
+                message: 'Resuming this class overlaps with "Physics 10A" on 2027-01-10. Edit the timetable first.',
+            }),
+        );
+
+        mockGetTeacherClassesWithMembers.mockResolvedValue([
+            makeClassRow({
+                id: 'cls-paused-term',
+                name: 'IELTS Term Paused',
+                classCode: 'PAUS01',
+                status: 'paused',
+                term: {
+                    startDate: '2026-12-01',
+                    endDate: '2027-03-01',
+                    endAtMs: Date.now() + 86_400_000 * 60,
+                    plannedSessionCount: 36,
+                },
+                scheduleSummary: {
+                    label: 'Mon, Wed, Fri · 18:00–19:30',
+                    slotCount: 1,
+                    weekdays: [1, 3, 5],
+                    updatedAtMs: Date.now(),
+                },
+            }),
+            makeClassRow({
+                id: 'cls-ended-term',
+                name: 'Autumn IELTS Cohort',
+                classCode: 'DONE01',
+                status: 'active',
+                term: {
+                    startDate: '2026-06-01',
+                    endDate: '2026-09-01',
+                    endAtMs: Date.now() - 86_400_000 * 10,
+                    plannedSessionCount: 36,
+                },
+                scheduleSummary: {
+                    label: 'Tue, Thu · 19:00–20:30',
+                    slotCount: 1,
+                    weekdays: [2, 4],
+                    updatedAtMs: Date.now(),
+                },
+            }),
+        ]);
+
+        render(<TeacherClassesPage />);
+        await screen.findByTestId('tc-class-shelf');
+
+        // Completed tab shows count = 1 via getEffectiveClassStatus
+        const completedTab = screen.getByRole('tab', { name: /Completed \(1\)/i });
+        expect(completedTab).toBeTruthy();
+
+        // Cadence & term rendered on active dossier
+        const pausedDossier = screen.getByTestId('tc-class-dossier');
+        expect(within(pausedDossier).getByTestId('tc-dossier-schedule').textContent).toContain(
+            'Mon, Wed, Fri · 18:00–19:30',
+        );
+
+        // Extend & Reuse triggers work
+        fireEvent.click(within(pausedDossier).getByRole('button', { name: /Extend term for IELTS Term Paused/i }));
+        expect(screen.getByTestId('mock-extend-dialog').textContent).toContain('cls-paused-term');
+
+        fireEvent.click(within(pausedDossier).getByRole('button', { name: /Reuse IELTS Term Paused for next term/i }));
+        expect(screen.getByTestId('mock-reuse-dialog').textContent).toContain('cls-paused-term');
+
+        // Resume triggers Worker runClassLifecycle; 409 OVERLAP_CONFLICT shows Adjust timetable CTA
+        fireEvent.click(within(pausedDossier).getByRole('button', { name: 'Resume IELTS Term Paused' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Resume Class' }));
+
+        const conflictBar = await screen.findByTestId('tc-dossier-conflict-bar');
+        expect(conflictBar.textContent).toContain('Physics 10A');
+        fireEvent.click(within(conflictBar).getByRole('button', { name: /Adjust timetable/i }));
+        expect(mockNavigateTo).toHaveBeenCalledWith(
+            'TEACHER_CLASS_DETAIL',
+            { classId: 'cls-paused-term' },
+            expect.objectContaining({
+                query: { tab: 'schedule', view: 'timetable' },
+            }),
+        );
+
+        // Switch to Completed tab -> hides Link Course, keeps Extend term & Reuse
+        fireEvent.click(completedTab);
+        const completedDossier = screen.getByTestId('tc-class-dossier');
+        expect(within(completedDossier).getByRole('heading', { level: 2, name: 'Autumn IELTS Cohort' })).toBeTruthy();
+        expect(within(completedDossier).queryByRole('button', { name: /Link Course/i })).toBeNull();
+        expect(within(completedDossier).getByRole('button', { name: /Extend term/i })).toBeTruthy();
     });
 });

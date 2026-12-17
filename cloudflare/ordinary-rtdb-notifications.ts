@@ -236,8 +236,9 @@ async function verifyTeacherResultAuthority(
       db.read(`${classBase}/courseId`),
       db.read(`${classBase}/students/${encodeURIComponent(studentId)}/status`),
     ]);
+    const hasTerm = classStatus === 'completed' && Boolean(await db.read(`${classBase}/term`));
     return classOwner === actorUid
-      && classStatus === 'active'
+      && (classStatus === 'active' || (classStatus === 'completed' && hasTerm))
       && memberStatus === 'active'
       && (visibility.courseId ?? null) === (classCourseId ?? null);
   }

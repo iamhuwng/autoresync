@@ -156,7 +156,9 @@ export async function verifyHomeworkResultAuthority(input: {
       database.read(`classes/${classTargetId}/status`),
       database.read(`classes/${classTargetId}/students/${studentId}/status`),
     ]);
-    if (classOwner !== teacherId || classStatus !== 'active' || memberStatus !== 'active') return deny();
+    const hasTerm = classStatus === 'completed' && Boolean(await database.read(`classes/${classTargetId}/term`));
+    const classOpen = classStatus === 'active' || (classStatus === 'completed' && hasTerm);
+    if (classOwner !== teacherId || !classOpen || memberStatus !== 'active') return deny();
   }
   // Read only identity leaves; never fetch the essay, grade or result payload.
   const identityPaths = ['resultId', 'studentId', 'testId', 'testType', 'testSkill', 'isGuest', 'submittedAt', 'createdAt',

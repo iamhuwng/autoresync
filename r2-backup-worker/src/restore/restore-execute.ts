@@ -124,7 +124,7 @@ export const executeRecoveryOperation = executeRecovery;
 /** Known dependency order for RTDB restore (PRD §4.16.3) */
 const RTDB_RESTORE_ORDER = [
     'users', 'teacher_student_done', 'teacher_schedules', 'media_asset_upload_sessions', 'media_assets', 'media_asset_events',
-    'media_asset_metrics', 'media_asset_sweeps', 'listening_authoring', 'thcs_published_versions', 'thcs_result_audio', 'book_activity', 'tests', 'quizzes', 'classes', 'courses',
+    'media_asset_metrics', 'media_asset_sweeps', 'listening_authoring', 'thcs_published_versions', 'thcs_result_audio', 'book_activity', 'tests', 'quizzes', 'classes', 'class_attendance', 'teacher_student_notes', 'courses',
     'course_enrollments', 'class_course_links', 'course_materials', 'course_progress',
     'test_results', 'game_sessions', 'deleted_users', 'guest_results',
     'invitations', 'badges', 'course_attendance', 'audit_logs',
@@ -132,7 +132,7 @@ const RTDB_RESTORE_ORDER = [
     'test_results_by_course', 'test_results_by_class',
 ];
 
-const RTDB_REQUIRED_SNAPSHOT_NODES = ['listening_authoring', 'book_activity', 'teacher_student_done', 'teacher_schedules'];
+const RTDB_REQUIRED_SNAPSHOT_NODES = ['listening_authoring', 'book_activity', 'teacher_student_done', 'teacher_student_notes', 'teacher_schedules', 'class_attendance'];
 
 /** Nodes excluded from restore by default (prevent spam) */
 const RTDB_SKIP_ON_RESTORE = ['notifications'];
@@ -324,19 +324,41 @@ export async function executeRestore(
     }
 
     try {
-        // ── Step 1: Set RTDB restore flag ───────────────────────────
+        // ── Step 1: Set RTDB restore flag FIRST, then increment monotonic restore_epoch ──
         await tracker.update('snapshot', 2, 'Setting restore flag...');
         const token = await tokenCache.getToken();
+        const epochUrl = `${env.FIREBASE_DB_URL}/system_flags/restore_epoch.json?access_token=${token}`;
+        let nextRestoreEpoch = 1;
+        const epochRes = await fetch(epochUrl);
+        if (!epochRes.ok) {
+            throw new Error(`Failed to read system_flags/restore_epoch (HTTP ${epochRes.status})`);
+        }
+        const rawEpoch = await epochRes.json() as unknown;
+        if (typeof rawEpoch === 'number' && Number.isFinite(rawEpoch) && rawEpoch >= 0) {
+            nextRestoreEpoch = Math.floor(rawEpoch) + 1;
+        }
         const flagUrl = `${env.FIREBASE_DB_URL}/system_flags/restore_in_progress.json?access_token=${token}`;
-        await fetch(flagUrl, {
+        const flagRes = await fetch(flagUrl, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 active: true,
                 startedAt: Date.now(),
                 backupId,
+                epoch: nextRestoreEpoch,
             }),
         });
+        if (!flagRes.ok) {
+            throw new Error(`Failed to set system_flags/restore_in_progress (HTTP ${flagRes.status})`);
+        }
+        const epochWriteRes = await fetch(epochUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(nextRestoreEpoch),
+        });
+        if (!epochWriteRes.ok) {
+            throw new Error(`Failed to update system_flags/restore_epoch (HTTP ${epochWriteRes.status})`);
+        }
 
         // ── Step 2: Pre-restore snapshot ────────────────────────────
         await tracker.update('snapshot', 5, 'Creating pre-restore safety snapshot...');
@@ -520,6 +542,15 @@ export async function executeRestore(
             } catch {
                 // Non-critical
             }
+        }
+
+        // ── Step 7b: Post-restore schedule & attendance consistency check ──
+        if (
+            nodesToRestore.includes('classes')
+            || nodesToRestore.includes('teacher_schedules')
+            || nodesToRestore.includes('class_attendance')
+        ) {
+            await verifyRestoredScheduleAndAttendanceConsistency(env, currentToken2);
         }
 
         const status = entitiesFailed > 0 ? 'partial' : 'complete';
@@ -771,4 +802,52 @@ async function createPreRestoreSnapshot(
     await r2.putObject(snapshotKey, zipData, 'application/zip');
 
     console.log(`[Restore] Pre-restore snapshot saved: ${snapshotKey} (${(zipData.length / 1024 / 1024).toFixed(1)} MB)`);
+}
+
+// ─── Post-Restore Schedule & Attendance Consistency Check ──────────────
+
+/**
+ * Lightweight post-restore consistency check verifying restored `teacher_schedules`
+ * (including `lesson_notes`) and `class_attendance` roots align cleanly with restored
+ * `classes` before clearing `system_flags/restore_in_progress`. Never mutates data.
+ */
+async function verifyRestoredScheduleAndAttendanceConsistency(
+    env: WorkerEnv,
+    token: string,
+): Promise<{
+    missingAttendanceClasses: string[];
+    missingLessonNoteClasses: string[];
+}> {
+    try {
+        const readShallowKeys = async (path: string): Promise<Set<string>> => {
+            const res = await fetch(`${env.FIREBASE_DB_URL}/${path}.json?shallow=true&access_token=${token}`);
+            if (!res.ok) return new Set();
+            const raw = await res.json() as Record<string, unknown> | null;
+            return new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []);
+        };
+
+        const [classIds, attendanceClassIds, lessonNoteClassIds] = await Promise.all([
+            readShallowKeys('classes'),
+            readShallowKeys('class_attendance'),
+            readShallowKeys('teacher_schedules/lesson_notes'),
+        ]);
+
+        const missingAttendanceClasses = [...attendanceClassIds].filter((id) => !classIds.has(id));
+        const missingLessonNoteClasses = [...lessonNoteClassIds].filter((id) => !classIds.has(id));
+
+        if (missingAttendanceClasses.length > 0) {
+            console.warn(
+                `[Restore] Post-restore consistency: class_attendance references ${missingAttendanceClasses.length} missing class(es): ${missingAttendanceClasses.slice(0, 10).join(', ')}`
+            );
+        }
+        if (missingLessonNoteClasses.length > 0) {
+            console.warn(
+                `[Restore] Post-restore consistency: teacher_schedules/lesson_notes references ${missingLessonNoteClasses.length} missing class(es): ${missingLessonNoteClasses.slice(0, 10).join(', ')}`
+            );
+        }
+        return { missingAttendanceClasses, missingLessonNoteClasses };
+    } catch (err: unknown) {
+        console.warn('[Restore] Post-restore schedule/attendance consistency check skipped:', err);
+        return { missingAttendanceClasses: [], missingLessonNoteClasses: [] };
+    }
 }

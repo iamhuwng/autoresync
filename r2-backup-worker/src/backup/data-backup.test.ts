@@ -237,7 +237,9 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'teacher_student_notes') return json(null);
       if (path === 'teacher_schedules') return json(null);
+      if (path === 'class_attendance') return json(null);
 
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
@@ -350,7 +352,9 @@ describe('data backup RTDB step', () => {
           version: 2,
         }),
       },
+      teacher_student_notes: {},
       teacher_schedules: {},
+      class_attendance: {},
       teacher_student_done: {
         'teacher-1': {
           'student-1': 1_700_000_000_000,
@@ -444,7 +448,9 @@ describe('data backup RTDB step', () => {
         });
       }
 
+      if (path === 'teacher_student_notes') return json(null);
       if (path === 'teacher_schedules') return json(null);
+      if (path === 'class_attendance') return json(null);
 
       throw new Error(`Unexpected fetch ${url.toString()}`);
     });
@@ -661,5 +667,89 @@ describe('data backup RTDB step', () => {
       config: { mode: 'off' },
     });
     expect(savedMeta?.entityCounts.rtdb.reports).toBe(1);
+  });
+
+  it('includes class_attendance and teacher_schedules/lesson_notes in Step 1 RTDB backup even when absent from shallow root listing', async () => {
+    const requestedNodes: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\//, '').replace(/\.json$/, '');
+
+      if (path === '' && url.searchParams.get('shallow') === 'true') {
+        return json({ users: true });
+      }
+
+      requestedNodes.push(path);
+      if (path === 'class_attendance') {
+        return json({
+          CLS101: {
+            'occ-1': {
+              occurrenceId: 'occ-1',
+              classId: 'CLS101',
+              rollCallTaken: true,
+              records: { 'student-1': { status: 'present', updatedAtMs: 1_700_000_000_000, updatedBy: 'teacher-1' } },
+            },
+          },
+        });
+      }
+      if (path === 'teacher_schedules') {
+        return json({
+          events: { 'teacher-1': { 'evt-1': { id: 'evt-1' } } },
+          lesson_notes: {
+            CLS101: {
+              'occ-1': {
+                occurrenceId: 'occ-1',
+                classId: 'CLS101',
+                text: 'Review unit 3',
+                updatedAtMs: 1_700_000_000_000,
+                updatedBy: 'teacher-1',
+              },
+            },
+          },
+        });
+      }
+      if (path === 'teacher_student_notes') {
+        return json({
+          'teacher-1': {
+            CLS101: {
+              'student-1': {
+                text: 'Strong speaking fluency, drill task 2 structure.',
+                updatedAtMs: 1_700_000_000_000,
+                updatedBy: 'teacher-1',
+              },
+            },
+          },
+        });
+      }
+      return json({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const r2 = new FakeR2Client();
+    const tracker = new StatusTracker('backup');
+    tracker.setR2Client(r2 as never);
+
+    await executeStep1_RTDB({
+      FIREBASE_DB_URL: 'https://db.example.test',
+      GOOGLE_SA_KEY: '{}',
+    } as WorkerEnv, r2 as never, 'manual', tracker);
+
+    const savedData = await r2.getObjectAsJson<Record<string, unknown>>(`steps/${tracker.state.id}/rtdb.json`);
+    const savedMeta = await r2.getObjectAsJson<{
+      entityCounts: { rtdb: Record<string, number> };
+    }>(`steps/${tracker.state.id}/meta.json`);
+
+    expect(requestedNodes).toContain('class_attendance');
+    expect(requestedNodes).toContain('teacher_schedules');
+    expect(requestedNodes).toContain('teacher_student_notes');
+    expect(savedData).toHaveProperty('class_attendance.CLS101.occ-1.rollCallTaken', true);
+    expect(savedData).toHaveProperty('teacher_schedules.lesson_notes.CLS101.occ-1.text', 'Review unit 3');
+    expect(savedData).toHaveProperty(
+      'teacher_student_notes.teacher-1.CLS101.student-1.text',
+      'Strong speaking fluency, drill task 2 structure.',
+    );
+    expect(savedMeta?.entityCounts.rtdb.class_attendance).toBe(1);
+    expect(savedMeta?.entityCounts.rtdb.teacher_schedules).toBe(2);
+    expect(savedMeta?.entityCounts.rtdb.teacher_student_notes).toBe(1);
   });
 });

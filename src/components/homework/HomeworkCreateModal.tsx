@@ -85,6 +85,17 @@ import {
 } from '../notifications/external';
 import type { ResolvedNotificationPlan } from '../../services/externalNotifications';
 import type { BulkHomeworkDraftInput } from './bulkHomeworkSession';
+import {
+  buildClassHomeworkLessonBuckets,
+  computeSuggestedLessonDueDateMs,
+  formatLessonBucketOptionLabel,
+  parseLessonHomeworkTags,
+  replaceLessonHomeworkTags,
+  stripInternalHomeworkTags,
+  type ClassHomeworkLessonBucket,
+} from '../../pages/teacher-classes/classHomeworkLessons';
+import { isTeacherScheduleWorkerConfigured } from '../../services/teacherSchedule.service';
+import { getClassAttendance } from '../../services/classScheduleAttendance.service';
 
 export interface HomeworkCreateModalProps {
   isOpen: boolean;
@@ -93,6 +104,9 @@ export interface HomeworkCreateModalProps {
   preselectedMaterialId?: string;
   preselectedMaterial?: Material;
   preselectedMaterialFilter?: 'all' | 'test' | 'thcs-test' | 'reading-passage' | 'reading-passage-set' | 'book';
+  initialTags?: readonly string[];
+  lessonContextLabel?: string;
+  defaultDueDateMs?: number;
   readBookCurrentPublication?: (bookId: string) => Promise<BookAssemblyCurrentPublication | null>;
   preselectedTarget?: HomeworkTarget;
   onTargetConfirmed?: (target: HomeworkTarget) => void;
@@ -314,6 +328,9 @@ export function HomeworkCreateModal({
   preselectedMaterialId,
   preselectedMaterial,
   preselectedMaterialFilter,
+  initialTags,
+  lessonContextLabel,
+  defaultDueDateMs,
   preselectedTarget,
   onTargetConfirmed,
   skipTargetSelection = false,
@@ -348,6 +365,7 @@ export function HomeworkCreateModal({
   const materialSearchId = useId();
   const classSearchId = useId();
   const bookStudentSearchId = useId();
+  const classLessonSelectId = useId();
   const materialSearchRef = useRef<HTMLInputElement>(null);
 
   // Step management
@@ -416,19 +434,53 @@ export function HomeworkCreateModal({
       ? { ...initialDraft.antiCheatConfig }
       : createDefaultHomeworkAntiCheatConfig(),
   );
+  const normalizedInitialTags = useMemo(
+    () => (initialTags ?? []).map((tag) => tag.trim()).filter(Boolean),
+    [initialTags],
+  );
+  const initialTagsKey = normalizedInitialTags.join('|');
+  const initialParsedLesson = useMemo(
+    () => parseLessonHomeworkTags(normalizedInitialTags),
+    [normalizedInitialTags],
+  );
+  const initialUserTags = useMemo(
+    () => stripInternalHomeworkTags(normalizedInitialTags),
+    [normalizedInitialTags],
+  );
+  const defaultDueDateFromProp =
+    typeof defaultDueDateMs === 'number' && Number.isFinite(defaultDueDateMs) && defaultDueDateMs > 0
+      ? new Date(defaultDueDateMs)
+      : null;
+
   const [availableFrom, setAvailableFrom] = useState<Date | null>(
     () => initialDraft?.availableFrom ?? createDefaultStartDate(),
   );
-  const [dueDate, setDueDate] = useState<Date | null>(() => initialDraft?.dueDate ?? null);
+  const [dueDate, setDueDate] = useState<Date | null>(
+    () => initialDraft?.dueDate ?? defaultDueDateFromProp,
+  );
   const [thcsScheduleSummary, setThcsScheduleSummary] = useState<{
     availableFrom: Date | null;
     dueDate: Date | null;
   }>(() => ({
     availableFrom: initialDraft?.availableFrom ?? createDefaultStartDate(),
-    dueDate: initialDraft?.dueDate ?? null,
+    dueDate: initialDraft?.dueDate ?? defaultDueDateFromProp,
   }));
   const [instructions, setInstructions] = useState(() => initialDraft?.instructions ?? '');
-  const [selectedTags, setSelectedTags] = useState<string[]>(() => initialDraft?.tags ?? []);
+  const [selectedTags, setSelectedTags] = useState<string[]>(() =>
+    stripInternalHomeworkTags(initialDraft?.tags ?? []),
+  );
+  const [linkToLesson, setLinkToLesson] = useState<boolean>(
+    () => normalizedInitialTags.length > 0,
+  );
+  const [classLessonBuckets, setClassLessonBuckets] = useState<ClassHomeworkLessonBucket[]>([]);
+  const [classLessonsLoading, setClassLessonsLoading] = useState(false);
+  const [selectedLessonOccurrenceId, setSelectedLessonOccurrenceId] = useState<string>(
+    () => initialParsedLesson.occurrenceId ?? '',
+  );
+  const lessonFetchSeqRef = useRef(0);
+  const userEditedLessonRef = useRef(false);
+  const lastLessonClassIdRef = useRef<string | undefined>(undefined);
+  const userEditedDueDateRef = useRef(false);
   const [writingTimerText, setWritingTimerText] = useState(() =>
     initialDraft?.config?.timerMinutes == null ? '' : String(initialDraft.config.timerMinutes),
   );
@@ -548,13 +600,198 @@ export function HomeworkCreateModal({
     source: preselectedBookHomework ?? bookHomeworkSource,
   });
 
-  // Reset cleanly whenever modal transitions from open -> closed externally
+  // Reset cleanly whenever modal transitions from open -> closed externally,
+  // and seed lesson-context tags + suggested due date on closed -> open transitions.
   useEffect(() => {
     if (wasOpenRef.current && !isOpen) {
       resetFormState();
+    } else if (!wasOpenRef.current && isOpen) {
+      userEditedDueDateRef.current = false;
+      userEditedLessonRef.current = false;
+      setLinkToLesson(normalizedInitialTags.length > 0);
+      setSelectedLessonOccurrenceId(initialParsedLesson.occurrenceId ?? '');
+      if (
+        !initialDraft?.dueDate &&
+        typeof defaultDueDateMs === 'number' &&
+        Number.isFinite(defaultDueDateMs) &&
+        defaultDueDateMs > 0
+      ) {
+        const seededDue = new Date(defaultDueDateMs);
+        setDueDate(seededDue);
+        setThcsScheduleSummary((prev) => ({ ...prev, dueDate: seededDue }));
+      }
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen]);
+  }, [
+    isOpen,
+    defaultDueDateMs,
+    initialTagsKey,
+    initialDraft?.dueDate,
+    initialParsedLesson.occurrenceId,
+    normalizedInitialTags.length,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!userEditedLessonRef.current) {
+      setLinkToLesson(normalizedInitialTags.length > 0);
+      if (initialParsedLesson.occurrenceId) {
+        setSelectedLessonOccurrenceId(initialParsedLesson.occurrenceId);
+      }
+    }
+  }, [isOpen, initialTagsKey, initialParsedLesson.occurrenceId, normalizedInitialTags.length]);
+
+  useEffect(() => {
+    if (!isOpen || initialDraft?.dueDate || userEditedDueDateRef.current) return;
+    if (typeof defaultDueDateMs === 'number' && Number.isFinite(defaultDueDateMs) && defaultDueDateMs > 0) {
+      const seededDue = new Date(defaultDueDateMs);
+      setDueDate(seededDue);
+      setThcsScheduleSummary((prev) => ({ ...prev, dueDate: seededDue }));
+    }
+  }, [defaultDueDateMs, initialDraft?.dueDate, isOpen]);
+
+  const activeLessonClassId =
+    targetType === 'class'
+      ? selectedClass?.id ?? (preselectedTarget?.type === 'class' ? preselectedTarget.classId : undefined)
+      : undefined;
+
+  useEffect(() => {
+    const prevClassId = lastLessonClassIdRef.current;
+    lastLessonClassIdRef.current = activeLessonClassId;
+    if (prevClassId !== undefined && prevClassId !== activeLessonClassId) {
+      userEditedLessonRef.current = false;
+    }
+
+    const reqSeq = ++lessonFetchSeqRef.current;
+    if (!isOpen || !activeLessonClassId || !isTeacherScheduleWorkerConfigured()) {
+      setClassLessonBuckets([]);
+      setClassLessonsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setClassLessonsLoading(true);
+
+    void getClassAttendance(activeLessonClassId)
+      .then((ledger) => {
+        if (cancelled || !isMountedRef.current || reqSeq !== lessonFetchSeqRef.current) return;
+        const built = buildClassHomeworkLessonBuckets({
+          items: [],
+          occurrences: ledger.sessions,
+          lessonNotes: ledger.lessonNotes,
+        });
+        const lessonOnly = built.buckets.filter(
+          (bucket) => bucket.kind === 'lesson' && Boolean(bucket.occurrenceId && bucket.localDate),
+        );
+        setClassLessonBuckets(lessonOnly);
+
+        if (lessonOnly.length === 0) {
+          if (!userEditedLessonRef.current && !initialParsedLesson.occurrenceId) {
+            setSelectedLessonOccurrenceId('');
+          }
+          return;
+        }
+
+        if (!userEditedLessonRef.current) {
+          const preselectedMatchesClass =
+            Boolean(initialParsedLesson.occurrenceId) &&
+            lessonOnly.some((bucket) => bucket.occurrenceId === initialParsedLesson.occurrenceId);
+
+          if (preselectedMatchesClass && initialParsedLesson.occurrenceId) {
+            setSelectedLessonOccurrenceId(initialParsedLesson.occurrenceId);
+            setLinkToLesson(true);
+          } else if (
+            built.currentLessonKey &&
+            lessonOnly.some((bucket) => bucket.occurrenceId === built.currentLessonKey)
+          ) {
+            setSelectedLessonOccurrenceId(built.currentLessonKey);
+            setLinkToLesson(true);
+            const currentBucket = lessonOnly.find(
+              (bucket) => bucket.occurrenceId === built.currentLessonKey,
+            );
+            if (
+              currentBucket &&
+              !initialDraft?.dueDate &&
+              !userEditedDueDateRef.current &&
+              !(typeof defaultDueDateMs === 'number' && Number.isFinite(defaultDueDateMs) && defaultDueDateMs > 0)
+            ) {
+              const suggestedDue = new Date(computeSuggestedLessonDueDateMs(currentBucket));
+              setDueDate(suggestedDue);
+              setThcsScheduleSummary((prev) => ({ ...prev, dueDate: suggestedDue }));
+            }
+          } else {
+            setSelectedLessonOccurrenceId('');
+            setLinkToLesson(false);
+          }
+        }
+      })
+      .catch(() => {
+        if (cancelled || !isMountedRef.current || reqSeq !== lessonFetchSeqRef.current) return;
+        setClassLessonBuckets([]);
+      })
+      .finally(() => {
+        if (!cancelled && isMountedRef.current && reqSeq === lessonFetchSeqRef.current) {
+          setClassLessonsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeLessonClassId,
+    defaultDueDateMs,
+    initialDraft?.dueDate,
+    initialParsedLesson.occurrenceId,
+    isOpen,
+  ]);
+
+  const selectedLessonBucket = useMemo(
+    () =>
+      targetType === 'class' && selectedLessonOccurrenceId
+        ? classLessonBuckets.find((bucket) => bucket.occurrenceId === selectedLessonOccurrenceId) ?? null
+        : null,
+    [classLessonBuckets, selectedLessonOccurrenceId, targetType],
+  );
+
+  const handleClassLessonChange = (nextOccurrenceId: string) => {
+    userEditedLessonRef.current = true;
+    setSelectedLessonOccurrenceId(nextOccurrenceId);
+    setLinkToLesson(Boolean(nextOccurrenceId));
+    if (!nextOccurrenceId) return;
+    const matched = classLessonBuckets.find((bucket) => bucket.occurrenceId === nextOccurrenceId);
+    if (matched && !userEditedDueDateRef.current) {
+      const suggestedDue = new Date(computeSuggestedLessonDueDateMs(matched));
+      setDueDate(suggestedDue);
+      setThcsScheduleSummary((prev) => ({ ...prev, dueDate: suggestedDue }));
+    }
+  };
+
+  const getResolvedLessonTagTarget = (): { occurrenceId: string; localDate: string } | null => {
+    if (targetType !== 'class') return null;
+    if (selectedLessonBucket?.occurrenceId && selectedLessonBucket.localDate) {
+      return {
+        occurrenceId: selectedLessonBucket.occurrenceId,
+        localDate: selectedLessonBucket.localDate,
+      };
+    }
+    if (
+      linkToLesson &&
+      selectedLessonOccurrenceId &&
+      initialParsedLesson.occurrenceId === selectedLessonOccurrenceId
+    ) {
+      return {
+        occurrenceId: initialParsedLesson.occurrenceId,
+        localDate: initialParsedLesson.localDate ?? '',
+      };
+    }
+    return null;
+  };
+
+  const handleDueDateChange = (nextDueDate: Date | null) => {
+    userEditedDueDateRef.current = true;
+    setDueDate(nextDueDate);
+  };
 
   // Load materials and classes on open (students are lazy-loaded only if needed)
   useEffect(() => {
@@ -916,6 +1153,11 @@ export function HomeworkCreateModal({
       return null;
     }
 
+    const mergedTags = replaceLessonHomeworkTags(
+      [...initialUserTags, ...selectedTags],
+      getResolvedLessonTagTarget(),
+    );
+
     return {
       materialId: selectedMaterial.id,
       materialTitle: selectedMaterial.title,
@@ -927,7 +1169,7 @@ export function HomeworkCreateModal({
       availableFrom: availableFrom ?? new Date(),
       dueDate,
       instructions,
-      tags: selectedTags,
+      tags: mergedTags,
       antiCheatConfig,
       readingPassageSnapshot: selectedMaterial.readingPassageSnapshot,
       readingPassageSet: selectedMaterial.readingPassageSet,
@@ -1151,22 +1393,29 @@ export function HomeworkCreateModal({
     input: CreateHomeworkInput & { contentRef?: HomeworkContentRef },
   ) => {
     const capturedPlan = externalNotificationPlanRef.current;
-    if (!skipTargetSelection && input.target) {
-      trackAction('confirmHomeworkTarget', { targetType: input.target.type });
-      onTargetConfirmed?.(input.target);
+    const mergedTags = replaceLessonHomeworkTags(
+      [...initialUserTags, ...(input.tags ?? selectedTags)],
+      getResolvedLessonTagTarget(),
+    );
+    const enrichedInput: CreateHomeworkInput & { contentRef?: HomeworkContentRef } =
+      mergedTags.length > 0 ? { ...input, tags: mergedTags } : input;
+
+    if (!skipTargetSelection && enrichedInput.target) {
+      trackAction('confirmHomeworkTarget', { targetType: enrichedInput.target.type });
+      onTargetConfirmed?.(enrichedInput.target);
     }
     trackAction('configureHomework', { materialType: 'thcs-test' });
     if (isBatchMode) {
-      if (await onConfigureNext?.({ ...input, externalNotificationPlan: capturedPlan })) return true;
-      setConfiguredThcsInput(input);
-      setAvailableFrom(input.availableFrom ?? null);
-      setDueDate(input.dueDate);
-      setConfig(input.config);
-      setInstructions(input.instructions || '');
+      if (await onConfigureNext?.({ ...enrichedInput, externalNotificationPlan: capturedPlan })) return true;
+      setConfiguredThcsInput(enrichedInput);
+      setAvailableFrom(enrichedInput.availableFrom ?? null);
+      setDueDate(enrichedInput.dueDate);
+      setConfig(enrichedInput.config);
+      setInstructions(enrichedInput.instructions || '');
       setCurrentStep('review');
       return true;
     }
-    await commitAssignmentInput(input);
+    await commitAssignmentInput(enrichedInput);
     return true;
   };
 
@@ -1499,6 +1748,13 @@ export function HomeworkCreateModal({
     setThcsScheduleSummary({ availableFrom: freshStart, dueDate: null });
     setInstructions('');
     setSelectedTags([]);
+    setLinkToLesson(false);
+    setClassLessonBuckets([]);
+    setClassLessonsLoading(false);
+    setSelectedLessonOccurrenceId('');
+    userEditedLessonRef.current = false;
+    lastLessonClassIdRef.current = undefined;
+    userEditedDueDateRef.current = false;
     setConfiguredThcsInput(null);
     setThcsConfigValid(false);
     setThcsBlockingReason(null);
@@ -1995,6 +2251,104 @@ export function HomeworkCreateModal({
     ].filter(Boolean);
     return parts.join(' · ');
   })();
+
+  const selectedLessonDisplayLabel =
+    targetType === 'class'
+      ? selectedLessonBucket
+        ? formatLessonBucketOptionLabel(selectedLessonBucket)
+        : linkToLesson && lessonContextLabel
+          ? lessonContextLabel
+          : null
+      : null;
+
+  const lessonLinkPill =
+    targetType === 'class' && activeLessonClassId && classLessonBuckets.length > 0 ? (
+      <div
+        data-testid="hw-class-lesson-picker"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.32rem',
+          marginBottom: '0.65rem',
+        }}
+      >
+        <label
+          htmlFor={classLessonSelectId}
+          className="hw-label"
+          style={{ marginBottom: 0, fontSize: '0.78rem' }}
+        >
+          Link to class lesson
+        </label>
+        <select
+          id={classLessonSelectId}
+          className="hw-sd-line-select"
+          aria-label="Link to class lesson"
+          value={selectedLessonOccurrenceId}
+          disabled={submitting || classLessonsLoading}
+          onChange={(event) => handleClassLessonChange(event.target.value)}
+        >
+          <option value="">General / Not tied to a lesson</option>
+          {classLessonBuckets.map((bucket) => {
+            const baseLabel = formatLessonBucketOptionLabel(bucket);
+            const suffix = bucket.isCurrent ? ' (Current)' : '';
+            return (
+              <option key={bucket.occurrenceId} value={bucket.occurrenceId}>
+                {baseLabel}{suffix}
+              </option>
+            );
+          })}
+        </select>
+      </div>
+    ) : targetType === 'class' && linkToLesson && normalizedInitialTags.length > 0 ? (
+      <div
+        data-testid="hw-lesson-context-pill"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '0.45rem',
+          alignSelf: 'flex-start',
+          padding: '0.28rem 0.45rem 0.28rem 0.72rem',
+          borderRadius: '999px',
+          background: '#e7f0e4',
+          borderWidth: '1px',
+          borderStyle: 'solid',
+          borderColor: 'rgba(63, 106, 88, 0.22)',
+          color: '#2d4f41',
+          fontSize: '0.76rem',
+          fontWeight: 600,
+          lineHeight: 1.25,
+        }}
+      >
+        <span>Linked to {lessonContextLabel || 'selected lesson'}</span>
+        <button
+          type="button"
+          aria-label="Unlink from lesson"
+          title="Unlink from lesson (save as general homework)"
+          onClick={() => {
+            userEditedLessonRef.current = true;
+            setSelectedLessonOccurrenceId('');
+            setLinkToLesson(false);
+          }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '20px',
+            height: '20px',
+            padding: 0,
+            border: 0,
+            borderRadius: '999px',
+            background: 'rgba(63, 106, 88, 0.14)',
+            color: '#2d4f41',
+            fontSize: '0.85rem',
+            lineHeight: 1,
+            cursor: 'pointer',
+          }}
+        >
+          ×
+        </button>
+      </div>
+    ) : null;
 
   const audienceRosterContent = (
     <div className="hw-sd-roster-col">
@@ -2497,6 +2851,9 @@ export function HomeworkCreateModal({
                 className="hw-step-content"
                 hidden={currentStep !== 'assign'}
               >
+                {lessonLinkPill ? (
+                  <div style={{ padding: '0.75rem 1.35rem 0' }}>{lessonLinkPill}</div>
+                ) : null}
                 <THCSHomeworkAssignDialog
                   isOpen
                   embedded
@@ -2514,8 +2871,11 @@ export function HomeworkCreateModal({
                   preselectedTarget={embeddedThcsTarget || undefined}
                   skipTargetSelection
                   initialSchedule={
-                    initialDraft
-                      ? { availableFrom: initialDraft.availableFrom, dueDate: initialDraft.dueDate }
+                    initialDraft || defaultDueDateFromProp || dueDate
+                      ? {
+                          availableFrom: initialDraft?.availableFrom ?? availableFrom,
+                          dueDate: dueDate ?? initialDraft?.dueDate ?? defaultDueDateFromProp,
+                        }
                       : undefined
                   }
                   initialDraft={
@@ -2565,11 +2925,12 @@ export function HomeworkCreateModal({
                       {audienceRosterContent}
                     </section>
                     <section className="hw-split-desk__right" aria-label="Schedule">
+                      {lessonLinkPill}
                       <ScheduleRangeCalendar
                         startDate={availableFrom}
                         dueDate={dueDate}
                         onStartDateChange={setAvailableFrom}
-                        onDueDateChange={setDueDate}
+                        onDueDateChange={handleDueDateChange}
                         minDate={scheduleValidation.minDate}
                         disabled={submitting}
                         error={scheduleActiveError}
@@ -2579,11 +2940,12 @@ export function HomeworkCreateModal({
                   </div>
                 ) : (
                   <div className="hw-split-desk-locked">
+                    {lessonLinkPill}
                     <ScheduleRangeCalendar
                       startDate={availableFrom}
                       dueDate={dueDate}
                       onStartDateChange={setAvailableFrom}
-                      onDueDateChange={setDueDate}
+                      onDueDateChange={handleDueDateChange}
                       minDate={scheduleValidation.minDate}
                       disabled={submitting}
                       error={scheduleActiveError}
@@ -2882,7 +3244,7 @@ export function HomeworkCreateModal({
                               : item.config.feedbackTiming === 'never'
                                 ? 'Score only'
                                 : 'Feedback after completion';
-                      const itemTagLabels = (item.tags || [])
+                      const itemTagLabels = stripInternalHomeworkTags(item.tags || [])
                         .map((tagId) => availableTags.find((t) => t.id === tagId)?.label || tagId)
                         .filter(Boolean);
 
@@ -3048,11 +3410,21 @@ export function HomeworkCreateModal({
                     </div>
                   ) : null}
 
+                  {selectedLessonDisplayLabel ? (
+                    <div className="hw-review-item">
+                      <dt>Lesson</dt>
+                      <dd>{selectedLessonDisplayLabel}</dd>
+                    </div>
+                  ) : null}
+
                   {selectedTags.length > 0 ? (
                     <div className="hw-review-item hw-review-item--full">
                       <dt>Tags</dt>
                       <dd style={{ marginTop: '0.35rem' }}>
-                        <HomeworkTagChips tags={selectedTags} allTags={availableTags} />
+                        <HomeworkTagChips
+                          tags={stripInternalHomeworkTags(selectedTags)}
+                          allTags={availableTags}
+                        />
                       </dd>
                     </div>
                   ) : null}

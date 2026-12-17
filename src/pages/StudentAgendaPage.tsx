@@ -6,8 +6,13 @@ import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useScreenSize } from '../core/platform';
-import { useStudentAgenda } from '../hooks/useStudentAgenda';
+import {
+  getAssignedOccurrenceMeta,
+  useStudentAgenda,
+  type StudentAssignedScheduleOccurrence,
+} from '../hooks/useStudentAgenda';
 import { FEATURE_IDS } from '../config/featureRegistry';
+import { buildRoute } from '../constants/routes';
 import {
   getEffectiveHomeworkDueDate,
   isStudentExemptedFromHomework,
@@ -17,6 +22,7 @@ import {
   addDaysToVietnamDate,
   buildVietnamWeekDays,
   formatMinuteAs24h,
+  formatVietnamDateHeading,
   formatVietnamLocalDate,
   formatVietnamShortDate,
   formatVietnamTime24,
@@ -26,7 +32,6 @@ import {
   type AgendaEventType,
   type PersonalAgendaEvent,
   type PersonalAgendaOccurrence,
-  type AssignedAgendaOccurrence,
 } from '../services/studentAgenda.service';
 import type { StudentMaterialSearchItem } from '../services/studentMaterialSearch.service';
 import {
@@ -71,7 +76,7 @@ interface AgendaAssignedEntry {
   segmentStartMinute: number;
   segmentEndMinute: number;
   id: string;
-  occurrence: AssignedAgendaOccurrence;
+  occurrence: StudentAssignedScheduleOccurrence;
   startTimeLabel: string;
   endTimeLabel: string;
   sortMs: number;
@@ -229,6 +234,27 @@ function renderDeadlineIcon() {
   );
 }
 
+function renderAssignedClassIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M16 3v4M8 3v4M3 10h18" />
+    </svg>
+  );
+}
+
+function getSafeHttpUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function buildPersonalSubtitle(
   occurrence: PersonalAgendaOccurrence,
   remindersEnabled: boolean,
@@ -281,9 +307,16 @@ export default function StudentAgendaPage() {
   );
   const [hoverSlot, setHoverSlot] = useState<{ dateKey: string; minute: number } | null>(null);
   const [assignedId, setAssignedId] = useState<string | null>(null);
-  const selectedAssigned = agenda.assignedOccurrences?.find(item => item.occurrenceId === assignedId);
+  const selectedAssigned = agenda.assignedOccurrences?.find(
+    (item) => item.occurrenceId === assignedId && !item.canceled && item.exceptionKind !== 'off',
+  );
+  const selectedAssignedMeta = selectedAssigned ? getAssignedOccurrenceMeta(selectedAssigned) : null;
+  const selectedAssignedClassHref = selectedAssignedMeta?.classId
+    ? buildRoute('STUDENT_CLASS_DETAIL', { classId: selectedAssignedMeta.classId })
+    : null;
+  const selectedAssignedMeetingUrl = getSafeHttpUrl(selectedAssigned?.classSchedule?.meetingUrl);
   const [savingReminder, setSavingReminder] = useState(false);
-  const openAssigned = (item: AssignedAgendaOccurrence) => {
+  const openAssigned = (item: StudentAssignedScheduleOccurrence) => {
     trackAction('openAssignedEventDetail');
     setAssignedId(item.occurrenceId);
   };
@@ -439,7 +472,7 @@ export default function StudentAgendaPage() {
     }
 
     for (const occ of agenda.assignedOccurrences ?? []) {
-      if (occ.canceled) continue;
+      if (occ.canceled || occ.exceptionKind === 'off') continue;
       pushEntry(occ.localDate, {
         kind: 'assigned',
         segmentStartMinute: occ.startMinute, segmentEndMinute: occ.startMinute + occ.durationMinutes,
@@ -596,12 +629,36 @@ export default function StudentAgendaPage() {
     }
 
     if (entry.kind === 'assigned') {
-      return <button key={`assigned-${entry.id}`} type="button" onClick={() => openAssigned(entry.occurrence)} className="student-agenda-page__card student-agenda-page__card--personal" data-testid={`agenda-assigned-card-${entry.id}`}>
-        <span className="student-agenda-page__card-time"><strong>{entry.startTimeLabel}</strong><small>{entry.endTimeLabel}</small></span>
-        <span className="student-agenda-page__card-icon" aria-hidden="true">▣</span>
-        <span className="student-agenda-page__card-body"><strong>{entry.occurrence.title}</strong><small>Teacher event · {entry.occurrence.teacherName ?? 'Teacher'}{entry.occurrence.conflictTeacherName ? ` · Overlap with ${entry.occurrence.conflictTeacherName}` : ''}</small></span>
-        <span className="student-agenda-page__card-chev" aria-hidden="true">›</span>
-      </button>;
+      const assignedMeta = getAssignedOccurrenceMeta(entry.occurrence);
+      return (
+        <button
+          key={`assigned-${entry.id}`}
+          type="button"
+          onClick={() => openAssigned(entry.occurrence)}
+          className="student-agenda-page__card student-agenda-page__card--personal"
+          data-testid={`agenda-assigned-card-${entry.id}`}
+        >
+          <span className="student-agenda-page__card-time">
+            <strong>{entry.startTimeLabel}</strong>
+            <small>{entry.endTimeLabel}</small>
+          </span>
+          <span className="student-agenda-page__card-icon" aria-hidden="true">
+            {renderAssignedClassIcon()}
+          </span>
+          <span className="student-agenda-page__card-body">
+            <span className="student-agenda-page__card-title-row">
+              <strong>{entry.occurrence.title}</strong>
+              {assignedMeta.badge && (
+                <span className={`${assignedMeta.badge.pillClass} student-agenda-inline-pill`}>
+                  {assignedMeta.badge.label}
+                </span>
+              )}
+            </span>
+            <small>{assignedMeta.subtitle}</small>
+          </span>
+          <span className="student-agenda-page__card-chev" aria-hidden="true">›</span>
+        </button>
+      );
     }
 
     const typeMeta = getEventTypeMeta(entry.occurrence.eventType);
@@ -834,9 +891,32 @@ export default function StudentAgendaPage() {
                 };
 
           if (entry.kind === 'assigned') {
-          return <button key={`assigned-${entry.id}`} type="button" onClick={() => openAssigned(entry.occurrence)} className="student-agenda-grid__block student-agenda-grid__block--class" style={laneStyle} aria-label={`${entry.occurrence.title}, ${entry.startTimeLabel} to ${entry.endTimeLabel}, teacher event`} data-testid={`agenda-assigned-block-${entry.id}`}>
-            <span className="student-agenda-grid__block-time">{entry.startTimeLabel}–{entry.endTimeLabel}</span><span className="student-agenda-grid__block-title">{entry.occurrence.title}</span><span className="student-agenda-grid__block-meta">Teacher event · {entry.occurrence.teacherName ?? 'Teacher'}{entry.occurrence.conflictTeacherName ? ` · Overlap with ${entry.occurrence.conflictTeacherName}` : ''}</span>
-          </button>;
+            const assignedMeta = getAssignedOccurrenceMeta(entry.occurrence);
+            const ariaBadge = assignedMeta.badge ? `, ${assignedMeta.badge.label}` : '';
+            return (
+              <button
+                key={`assigned-${entry.id}`}
+                type="button"
+                onClick={() => openAssigned(entry.occurrence)}
+                className="student-agenda-grid__block student-agenda-grid__block--class"
+                style={laneStyle}
+                aria-label={`${entry.occurrence.title}, ${entry.startTimeLabel} to ${entry.endTimeLabel}, ${assignedMeta.kindLabel.toLowerCase()}${ariaBadge}`}
+                data-testid={`agenda-assigned-block-${entry.id}`}
+              >
+                <span className="student-agenda-grid__block-time-row">
+                  <span className="student-agenda-grid__block-time">
+                    {entry.startTimeLabel}–{entry.endTimeLabel}
+                  </span>
+                  {assignedMeta.badge && (
+                    <span className={`${assignedMeta.badge.pillClass} student-agenda-grid__block-badge`}>
+                      {assignedMeta.badge.label}
+                    </span>
+                  )}
+                </span>
+                <span className="student-agenda-grid__block-title">{entry.occurrence.title}</span>
+                <span className="student-agenda-grid__block-meta">{assignedMeta.subtitle}</span>
+              </button>
+            );
           }
           const isClass = entry.occurrence.eventType === 'class';
           const segmentMinutes = entry.segmentEndMinute - entry.segmentStartMinute;
@@ -1067,8 +1147,8 @@ export default function StudentAgendaPage() {
             <div className="student-agenda-page__action-bar">
               <p className="student-agenda-page__action-caption">
                 {capability.agendaAvailable
-                  ? 'Homework deadlines + your events'
-                  : 'Homework deadlines are view-only'}
+                  ? 'Classes, deadlines, and your study blocks'
+                  : 'Classes and deadlines are view-only'}
               </p>
               {capability.agendaAvailable && (
                 <button
@@ -1209,7 +1289,7 @@ export default function StudentAgendaPage() {
               <div className="student-home-agenda__legend" style={{ borderTop: 0, paddingTop: 0 }}>
                 <span className="student-home-agenda__legend-item">
                   <span className="student-home-agenda__legend-swatch student-home-agenda__legend-swatch--class" />
-                  My class
+                  Class
                 </span>
                 <span className="student-home-agenda__legend-item">
                   <span className="student-home-agenda__legend-swatch student-home-agenda__legend-swatch--study" />
@@ -1223,7 +1303,7 @@ export default function StudentAgendaPage() {
               <span className="student-agenda-calendar__hint">
                 {capability.agendaAvailable
                   ? 'Click any open time slot to plan a block · Click a day header for Day view'
-                  : 'Homework deadlines are view-only'}
+                  : 'Classes and homework deadlines are view-only'}
               </span>
             </div>
           </section>
@@ -1301,7 +1381,7 @@ export default function StudentAgendaPage() {
                   <p className="student-agenda-day-rail__empty">
                     {capability.agendaAvailable
                       ? `Open day — click any time slot on the timeline or + Event to plan a study block.`
-                      : `No homework deadlines for ${selectedDay.isToday ? 'today' : selectedDay.fullLabel}.`}
+                      : `Nothing scheduled for ${selectedDay.isToday ? 'today' : selectedDay.fullLabel}.`}
                   </p>
                 ) : (
                   <div className="student-agenda-page__cards">
@@ -1312,7 +1392,7 @@ export default function StudentAgendaPage() {
                 <div className="student-home-agenda__legend" style={{ marginTop: 12 }}>
                   <span className="student-home-agenda__legend-item">
                     <span className="student-home-agenda__legend-swatch student-home-agenda__legend-swatch--class" />
-                    My class
+                    Class
                   </span>
                   <span className="student-home-agenda__legend-item">
                     <span className="student-home-agenda__legend-swatch student-home-agenda__legend-swatch--study" />
@@ -1361,9 +1441,7 @@ export default function StudentAgendaPage() {
               {selectedDayEntries.length === 0 ? (
                 <div className="student-agenda-page__empty-card student-agenda-page__empty-card--actionable">
                   <span>
-                    {capability.agendaAvailable
-                      ? `Nothing scheduled for ${selectedDay.isToday ? 'today' : selectedDay.fullLabel}.`
-                      : `No homework deadlines for ${selectedDay.isToday ? 'today' : selectedDay.fullLabel}.`}
+                    {`Nothing scheduled for ${selectedDay.isToday ? 'today' : selectedDay.fullLabel}.`}
                   </span>
                   {capability.agendaAvailable && (
                     <button
@@ -1430,7 +1508,7 @@ export default function StudentAgendaPage() {
         </div>
 
         <p className="student-agenda-page__footnote">
-          Deadlines are read-only. Your classes, study blocks and other events are personal. Active live sessions appear on Home, not as scheduled calendar intervals.
+          Class sessions and deadlines are read-only. Your study blocks are personal. Live joinable sessions appear on Home.
         </p>
 
         {pastDeadlines.length > 0 && (
@@ -1518,16 +1596,113 @@ export default function StudentAgendaPage() {
       <StudentOverlaySurface
         open={Boolean(selectedAssigned)}
         onClose={() => setAssignedId(null)}
-        variant="bottom-sheet"
+        variant={isMobile ? 'bottom-sheet' : 'slide-over'}
         title={selectedAssigned?.title ?? 'Scheduled event'}
-        description="Assigned by your teacher"
+        description={selectedAssignedMeta?.isClassSession ? 'Class session' : 'Assigned by your teacher'}
         testId="assigned-event-detail-sheet"
+        footer={
+          selectedAssignedMeta?.classId && selectedAssignedClassHref ? (
+            <a
+              href={selectedAssignedClassHref}
+              className="student-btn student-btn--primary student-agenda-assigned-detail__open-class"
+              data-testid="agenda-assigned-open-class-link"
+              onClick={(event) => {
+                event.preventDefault();
+                const targetClassId = selectedAssignedMeta.classId;
+                if (!targetClassId) return;
+                trackAction('openClassFromAgenda', { classId: targetClassId });
+                setAssignedId(null);
+                navigateTo(
+                  'STUDENT_CLASS_DETAIL',
+                  { classId: targetClassId },
+                  {
+                    reason: 'agenda_class_session_open',
+                    state: {
+                      returnContext: {
+                        route: 'STUDENT_AGENDA',
+                        originLabel: 'Agenda',
+                      },
+                    },
+                  },
+                );
+              }}
+            >
+              Open class →
+            </a>
+          ) : undefined
+        }
       >
-        {selectedAssigned && (
+        {selectedAssigned && selectedAssignedMeta && (
           <div className="student-agenda-assigned-detail">
-            <p>{formatMinuteAs24h(selectedAssigned.startMinute)} · {selectedAssigned.durationMinutes} minutes</p>
-            <p>{selectedAssigned.teacherName ?? 'Teacher'} · {selectedAssigned.audienceLabel}</p>
-            {selectedAssigned.conflictTeacherName && <p role="status">Overlaps with {selectedAssigned.conflictTeacherName}</p>}
+            {selectedAssignedMeta.badge && (
+              <div className="student-agenda-assigned-detail__badge-row">
+                <span className={selectedAssignedMeta.badge.pillClass}>
+                  {selectedAssignedMeta.badge.label}
+                </span>
+                {selectedAssignedMeta.movedFromLabel && (
+                  <span className="student-agenda-assigned-detail__moved-from">
+                    {selectedAssignedMeta.movedFromLabel}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <dl className="student-agenda-detail__meta-list">
+              <div className="student-agenda-detail__meta-row">
+                <dt>Date</dt>
+                <dd>{formatVietnamDateHeading(selectedAssigned.localDate)}</dd>
+              </div>
+              <div className="student-agenda-detail__meta-row">
+                <dt>Time</dt>
+                <dd>
+                  {formatMinuteAs24h(selectedAssigned.startMinute)} –{' '}
+                  {formatMinuteAs24h(Math.min(1440, selectedAssigned.startMinute + selectedAssigned.durationMinutes))}{' '}
+                  ({selectedAssigned.durationMinutes} min · Vietnam time)
+                </dd>
+              </div>
+              <div className="student-agenda-detail__meta-row">
+                <dt>Teacher</dt>
+                <dd>{selectedAssigned.teacherName ?? 'Teacher'}</dd>
+              </div>
+              <div className="student-agenda-detail__meta-row">
+                <dt>{selectedAssignedMeta.isClassSession ? 'Class' : 'Group'}</dt>
+                <dd>{selectedAssigned.audienceLabel}</dd>
+              </div>
+              {selectedAssigned.classSchedule?.location && (
+                <div className="student-agenda-detail__meta-row">
+                  <dt>Location</dt>
+                  <dd>{selectedAssigned.classSchedule.location}</dd>
+                </div>
+              )}
+              {selectedAssignedMeetingUrl && (
+                <div className="student-agenda-detail__meta-row">
+                  <dt>Meeting link</dt>
+                  <dd>
+                    <a
+                      href={selectedAssignedMeetingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="student-agenda-assigned-detail__meeting-link"
+                    >
+                      Join meeting
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {selectedAssigned.exceptionReason && (
+                <div className="student-agenda-detail__meta-row">
+                  <dt>Note</dt>
+                  <dd>{selectedAssigned.exceptionReason}</dd>
+                </div>
+              )}
+            </dl>
+
+            {selectedAssigned.conflictTeacherName && (
+              <p role="status" className="student-agenda-assigned-detail__overlap">
+                Overlaps with {selectedAssigned.conflictTeacherName}
+              </p>
+            )}
+
             <label>
               Reminder
               <select
@@ -1547,7 +1722,10 @@ export default function StudentAgendaPage() {
                 disabled={savingReminder || selectedAssigned.startAtMs < Date.now()}
                 aria-label="Reminder for assigned event"
               >
-                <option value="">Off</option><option value="5">5 minutes before</option><option value="15">15 minutes before</option><option value="30">30 minutes before</option>
+                <option value="">Off</option>
+                <option value="5">5 minutes before</option>
+                <option value="15">15 minutes before</option>
+                <option value="30">30 minutes before</option>
               </select>
             </label>
           </div>

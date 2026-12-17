@@ -22,6 +22,7 @@ import { recordManualHomeworkReminder } from '../services/homeworkManager';
 import { notifyCommittedEvent } from '../services/notificationProducerClient';
 import { reportingService } from '../services/reportingService';
 import { getReadingPassageHomeworkSummary } from '../services/reading-v2/readingV2PassageHomeworkLaunch.service';
+import type { HomeworkAssignment } from '../types/homework.types';
 import type { HomeworkIntegrity } from '../types/integrity.types';
 import {
     buildOriginBackLabel,
@@ -64,8 +65,37 @@ function TeacherHomeworkDetailPage() {
     const { user, logout } = useAuth();
     const { navigateTo } = useNavigation('teacher');
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
-    const { homework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId);
-    const classId = homework?.target.type === 'class' ? homework.target.classId : undefined;
+    const { homework: rawHomework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId);
+    const homework = useMemo<HomeworkAssignment | null>(() => {
+        if (!rawHomework) return null;
+        const rawConfig = rawHomework.config;
+        const rawScheduling = rawHomework.scheduling;
+        const rawVisibility = rawHomework.visibility;
+        return {
+            ...rawHomework,
+            config: {
+                ...(rawConfig ?? {}),
+                timerMinutes: rawConfig?.timerMinutes ?? null,
+                maxAttempts: rawConfig?.maxAttempts ?? null,
+                feedbackTiming: rawConfig?.feedbackTiming ?? 'after_completion',
+                lateSubmissionAllowed: rawConfig?.lateSubmissionAllowed ?? false,
+            },
+            scheduling: {
+                ...(rawScheduling ?? {}),
+                availableFrom: rawScheduling?.availableFrom ?? rawHomework.createdAt ?? 0,
+                dueDate: rawScheduling?.dueDate ?? 0,
+            },
+            visibility: {
+                ...(rawVisibility ?? {}),
+                showTimer: rawVisibility?.showTimer ?? true,
+                showAttempts: rawVisibility?.showAttempts ?? true,
+                showDueDate: rawVisibility?.showDueDate ?? true,
+                showQuestionCount: rawVisibility?.showQuestionCount ?? true,
+                showDuration: rawVisibility?.showDuration ?? true,
+            },
+        };
+    }, [rawHomework]);
+    const classId = homework?.target?.type === 'class' ? homework.target.classId : undefined;
     const { students, loading: rosterLoading, error: rosterError } = useClassRoster(classId);
 
     const [inspectedStudentId, setInspectedStudentId] = useState<string | null>(
@@ -130,7 +160,7 @@ function TeacherHomeworkDetailPage() {
         () => (inspectedStudentId ? rows.find((row) => row.studentId === inspectedStudentId) ?? null : null),
         [inspectedStudentId, rows],
     );
-    const rosterUnavailable = homework?.target.type === 'class' && (Boolean(rosterError) || students.length === 0);
+    const rosterUnavailable = homework?.target?.type === 'class' && (Boolean(rosterError) || students.length === 0);
     const summary = useMemo(
         () => deriveHomeworkSummary(homework, rows, latestSubmissionByStudent, { rosterUnavailable }),
         [homework, latestSubmissionByStudent, rosterUnavailable, rows],
@@ -304,7 +334,7 @@ function TeacherHomeworkDetailPage() {
         );
     }
 
-    const pageLoading = loading || (homework?.target.type === 'class' && rosterLoading);
+    const pageLoading = loading || (homework?.target?.type === 'class' && rosterLoading);
     if (pageLoading) {
         return (
             <RecordDetailLayout
@@ -505,7 +535,7 @@ function TeacherHomeworkDetailPage() {
             <ExtendHomeworkDeadlineDialog
                 open={lifecycle.extendHomeworkOpen}
                 homeworkTitle={resolvedTitle}
-                currentDueDate={homework.scheduling.dueDate}
+                currentDueDate={homework.scheduling?.dueDate ?? 0}
                 busy={lifecycle.extendingHomework}
                 onClose={() => lifecycle.setExtendHomeworkOpen(false)}
                 onConfirm={lifecycle.handleExtendHomeworkConfirm}
@@ -513,7 +543,7 @@ function TeacherHomeworkDetailPage() {
             <ExtendStudentDeadlineModal
                 isOpen={Boolean(lifecycle.extendTarget)}
                 studentName={lifecycle.extendTarget?.studentName ?? ''}
-                currentDeadline={lifecycle.extendTarget?.extendedDueDate ?? homework.scheduling.dueDate}
+                currentDeadline={lifecycle.extendTarget?.extendedDueDate ?? homework.scheduling?.dueDate ?? 0}
                 onClose={() => lifecycle.setExtendTarget(null)}
                 onConfirm={lifecycle.handleExtendStudentDeadlineConfirm}
             />

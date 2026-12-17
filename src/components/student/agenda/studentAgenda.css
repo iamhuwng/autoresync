@@ -1467,11 +1467,74 @@
   border-color: #C7D7BE;
 }
 
-.student-agenda-assigned-detail > p[role="status"] {
+.student-agenda-assigned-detail > p[role="status"],
+.student-agenda-assigned-detail__overlap {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid #D7AE96;
   background: #F4E6DC;
-  border-color: #D7AE96;
   color: #7A3E24;
+  font-size: 0.86rem;
+  line-height: 1.45;
   font-weight: 500;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-page__card-title-row,
+.student-view-root.student-workspace-shell .student-home-agenda-row__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-inline-pill {
+  padding: 2px 7px;
+  font-size: 0.64rem;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.student-view-root.student-workspace-shell .student-agenda-grid__block-badge {
+  padding: 1px 5px;
+  font-size: 0.58rem;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.student-agenda-assigned-detail__badge-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.student-agenda-assigned-detail__moved-from {
+  font-size: 0.82rem;
+  color: var(--student-ink-secondary-paper, #656056);
+}
+
+.student-agenda-assigned-detail__meeting-link {
+  color: var(--student-accent, #4C6547);
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.student-agenda-assigned-detail__open-class {
+  width: 100%;
+  text-decoration: none;
 }
 
 .student-agenda-assigned-detail label {
