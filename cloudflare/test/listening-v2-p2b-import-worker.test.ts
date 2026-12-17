@@ -375,6 +375,46 @@ describe('POST /api/listening-v2/import-extract (AI gateway endpoint)', () => {
     expect(String(res.payload.message)).toContain('17 seconds');
   });
 
+  it('does not let an earlier busy attempt mask daily_exhausted, truncated, too_large, or timeout terminal errors', async () => {
+    const handler = createListeningV2ImportWorkerHandler({ read: createRtdbRead() });
+    const callWith = (payload: Record<string, unknown>, status: number) => handler({
+      request: makeJsonRequest({ partNumber: 1, sourceText: 'Q1' }),
+      env: {
+        FIREBASE_DB_URL: 'https://test-project.firebaseio.com',
+        THCS_GEMMA: { fetch: async () => Response.json(payload, { status }) },
+      } as ListeningV2ImportWorkerEnv,
+      uid: 'teacher_1',
+    });
+
+    const daily = await callWith({
+      error: 'rate_limited',
+      meta: { attempts: [{ outcome: 'busy' }, { outcome: 'daily_exhausted' }] },
+    }, 429);
+    expect(daily.status).toBe(429);
+    expect(daily.payload.error).toBe('ai_quota_exhausted');
+
+    const truncated = await callWith({
+      error: 'truncated',
+      meta: { attempts: [{ outcome: 'busy' }, { outcome: 'truncated' }] },
+    }, 422);
+    expect(truncated.status).toBe(502);
+    expect(truncated.payload.error).toBe('ai_incomplete');
+
+    const timeout = await callWith({
+      error: 'unavailable',
+      meta: { attempts: [{ outcome: 'busy' }, { outcome: 'timeout' }] },
+    }, 504);
+    expect(timeout.status).toBe(504);
+    expect(timeout.payload.error).toBe('ai_timeout');
+
+    const genericBusy = await callWith({
+      error: 'unavailable',
+      meta: { attempts: [{ outcome: 'busy' }, { outcome: 'no_keys' }] },
+    }, 503);
+    expect(genericBusy.status).toBe(503);
+    expect(genericBusy.payload.error).toBe('ai_busy');
+  });
+
   it('forwards compact repairErrors into the user message on bounded repair retries', async () => {
     const aiRun = vi.fn().mockResolvedValue({
       choices: [

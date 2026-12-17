@@ -201,6 +201,31 @@ function acquireToken(): boolean {
 // Main grading function
 // ═══════════════════════════════════════════════════════════════
 
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripSentenceStarterPrefix(studentAnswer: string, sentenceStarter: string): string {
+    const normalizedStarter = normalizeAnswer(sentenceStarter);
+    if (!normalizedStarter) return studentAnswer;
+    const normalizedAnswer = normalizeAnswer(studentAnswer);
+    if (normalizedAnswer === normalizedStarter) {
+        return '';
+    }
+    if (normalizedAnswer.startsWith(`${normalizedStarter} `)) {
+        return normalizedAnswer.slice(normalizedStarter.length).trim();
+    }
+    return studentAnswer;
+}
+
+function containsRequiredKeyword(studentAnswer: string, keyword: string): boolean {
+    const normalizedKeyword = normalizeAnswer(keyword);
+    if (!normalizedKeyword) return true;
+    const normalizedAnswer = normalizeAnswer(studentAnswer);
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(normalizedKeyword)}(?:[^a-z0-9]|$)`, 'u');
+    return pattern.test(normalizedAnswer);
+}
+
 /**
  * Grade a single writing answer using the two-tier system
  */
@@ -218,20 +243,21 @@ async function gradeOneWritingAnswer(
         return { gradingTier: 'teacher-review' };
     }
 
-    // PRD EC4: Strip sentence starter if student re-typed it (E1 only)
+    // PRD EC4: Strip sentence starter if student re-typed it (E1 only), using normalized text
+    // so extra whitespace/punctuation never slices raw characters mid-word.
     let processedAnswer = studentAnswer;
     if (questionType === 'sentence-rewrite' && sentenceStarter) {
-        const normalizedStarter = normalizeAnswer(sentenceStarter);
-        const normalizedAnswer = normalizeAnswer(processedAnswer);
-        if (normalizedAnswer.startsWith(normalizedStarter)) {
-            processedAnswer = processedAnswer.trim().slice(sentenceStarter.trim().length).trim();
-        }
+        processedAnswer = stripSentenceStarterPrefix(processedAnswer, sentenceStarter);
     }
 
     // ─── Tier 1: Client-side string similarity ────────────────
     const confidence = computeTier1Confidence(processedAnswer, modelAnswers);
+    const keywordSatisfied =
+        questionType !== 'sentence-rewrite-keyword'
+        || !keyword?.trim()
+        || containsRequiredKeyword(processedAnswer, keyword);
 
-    if (confidence >= 80) {
+    if (confidence >= 80 && keywordSatisfied) {
         return { gradingTier: 'auto-correct', aiScore: confidence };
     }
     if (confidence < 30) {
@@ -485,6 +511,11 @@ export async function gradeWritingQuestions(
 
     console.info(`[WritingGrading] Processing ${pendingEntries.length} writing question(s)...`);
 
+    const updatedQuestionResults: Record<number, QuestionResult> = {
+        ...gradingResult.questionResults,
+    };
+    let mutated = false;
+
     for (const [qNumStr, qr] of pendingEntries) {
         const qNum = Number(qNumStr);
         if (!Number.isInteger(qNum)) continue;
@@ -498,9 +529,11 @@ export async function gradeWritingQuestions(
         }
 
         try {
+            const studentAnswer = typeof qr.studentAnswer === 'string' ? qr.studentAnswer : '';
+            const modelAnswers = question.modelAnswers || [];
             const result = await gradeOneWritingAnswer(
-                typeof qr.studentAnswer === 'string' ? qr.studentAnswer : '',
-                question.modelAnswers || [],
+                studentAnswer,
+                modelAnswers,
                 question.originalSentence || question.questionText,
                 true,
                 question.type as 'sentence-rewrite' | 'sentence-rewrite-keyword',
@@ -508,14 +541,8 @@ export async function gradeWritingQuestions(
                 question.keyword,
             );
 
-            // Update the grading result in RTDB
-            const writingResult: WritingGradingResult = {
-                studentAnswer: typeof qr.studentAnswer === 'string' ? qr.studentAnswer : '',
-                modelAnswers: question.modelAnswers || [],
-                gradingTier: result.gradingTier,
-                aiScore: result.aiScore,
-                aiFeedback: result.aiFeedback,
-            };
+            // Omit undefined fields (e.g. aiFeedback on Tier 1) so Firebase RTDB update() never throws.
+            const writingResult = buildSanitizedWritingResult(studentAnswer, modelAnswers, result);
 
             // Compute points based on grading tier
             let pointsEarned = 0;
@@ -531,6 +558,14 @@ export async function gradeWritingQuestions(
                 isCorrect: pointsEarned > 0,
             });
 
+            updatedQuestionResults[qNum] = {
+                ...qr,
+                writingResult,
+                pointsEarned,
+                isCorrect: pointsEarned > 0,
+            };
+            mutated = true;
+
             console.info(`[WritingGrading] Q${qNum}: graded as ${result.gradingTier} (score: ${result.aiScore})`);
 
             // Fire-and-forget: preserve the legacy 10-second batching window without raw RTDB writes.
@@ -538,6 +573,21 @@ export async function gradeWritingQuestions(
         } catch (err) {
             console.warn(`[WritingGrading] Q${qNum}: grading failed`, err);
             // Leave as 'pending' — teacher will grade manually
+        }
+    }
+
+    if (mutated) {
+        const recalculated = recalculateThcsGradingResult(gradingResult, sections, updatedQuestionResults);
+        try {
+            await update(ref(database, `game_sessions/${sessionCode}/results/${studentId}`), {
+                totalPoints: recalculated.totalPoints,
+                maxPoints: recalculated.maxPoints,
+                scaledScore: recalculated.scaledScore,
+                sectionResults: recalculated.sectionResults,
+                gradingStatus: recalculated.gradingStatus,
+            });
+        } catch (err) {
+            console.warn('[WritingGrading] Failed to update recalculated session totals:', err);
         }
     }
 }

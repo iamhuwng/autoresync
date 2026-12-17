@@ -30,6 +30,26 @@ it('keeps attempts available on inconclusive probes and supports manual recovery
   expect(probe).toHaveBeenCalledTimes(2);
 });
 
+it('escalates consecutive probe failures to unavailable so sustained outages are not hidden, and forwards route status', async () => {
+  const service = await import('./ai-status.service');
+  probe
+    .mockRejectedValueOnce(new Error('503 unavailable'))
+    .mockRejectedValueOnce(new Error('503 unavailable'))
+    .mockResolvedValueOnce({
+      available: true,
+      checkedAt: 5,
+      routes: { light: { available: true }, heavy: { available: false } },
+    });
+
+  expect(await service.refreshAIStatus({ force: true })).toMatchObject({ available: true, inconclusive: true });
+  expect(await service.refreshAIStatus({ force: true })).toMatchObject({ available: false, inconclusive: false });
+  expect(await service.refreshAIStatus({ force: true })).toMatchObject({
+    available: true,
+    checkedAt: 5,
+    routes: { light: { available: true }, heavy: { available: false } },
+  });
+});
+
 it('publishes cooldowns, polls while subscribed and stops on unsubscribe', async () => {
   const service = await import('./ai-status.service');
   const listener = vi.fn();

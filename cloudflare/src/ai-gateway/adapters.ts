@@ -349,6 +349,20 @@ function normalizeUsage(raw: Record<string, unknown> | undefined): TokenUsage | 
   };
 }
 
+export function resolveGeminiRelayUrl(rawRelayUrl?: string): string | null {
+  const relayUrl = rawRelayUrl?.trim() || DEFAULT_GEMINI_RELAY_URL;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(relayUrl);
+  } catch {
+    return null;
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    return null;
+  }
+  return relayUrl;
+}
+
 async function invokeGemini(
   args: InvokeProviderArgs,
   env: ProviderAdapterEnv,
@@ -365,9 +379,14 @@ async function invokeGemini(
     return { ok: false, kind: 'config_error' };
   }
 
+  const relayUrl = viaRelay ? resolveGeminiRelayUrl(env.geminiRelayUrl) : null;
+  if (viaRelay && !relayUrl) {
+    return { ok: false, kind: 'config_error' };
+  }
+
   const url = viaRelay
-    ? (env.geminiRelayUrl ?? DEFAULT_GEMINI_RELAY_URL)
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.providerModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    ? relayUrl!
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.providerModel)}:generateContent`;
 
   const headers: Record<string, string> = viaRelay
     ? {
@@ -377,6 +396,7 @@ async function invokeGemini(
         'Content-Type': 'application/json',
       }
     : {
+        'x-goog-api-key': apiKey,
         'Content-Type': 'application/json',
       };
 
@@ -438,7 +458,10 @@ async function invokeGemini(
   }
 
   const parsed = safeJsonParse(rawText);
-  const candidates = Array.isArray(parsed?.candidates) ? parsed.candidates : [];
+  if (!parsed) {
+    return { ok: false, kind: 'invalid_provider_output' };
+  }
+  const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
   const candidate =
     candidates[0] && typeof candidates[0] === 'object'
       ? (candidates[0] as Record<string, unknown>)
@@ -529,7 +552,10 @@ async function invokeGroq(
   }
 
   const parsed = safeJsonParse(rawText);
-  const choices = Array.isArray(parsed?.choices) ? parsed.choices : [];
+  if (!parsed) {
+    return { ok: false, kind: 'invalid_provider_output' };
+  }
+  const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
   const choice =
     choices[0] && typeof choices[0] === 'object'
       ? (choices[0] as Record<string, unknown>)
@@ -590,39 +616,65 @@ async function invokeWorkersAi(
       : {}),
   };
 
+  const timeoutMs = env.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   let raw: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    raw = await env.aiBinding.run(model.providerModel, input);
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const timeoutErr = new Error('Workers AI request timed out');
+        timeoutErr.name = 'TimeoutError';
+        reject(timeoutErr);
+      }, timeoutMs);
+    });
+    raw = await Promise.race([env.aiBinding.run(model.providerModel, input), timeoutPromise]);
   } catch (error) {
     return { ok: false, ...classifyWorkersAiError(error) };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
   }
 
-  const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-  const choices = Array.isArray(parsed?.choices) ? parsed.choices : [];
+  const parsed =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  if (!parsed) {
+    return { ok: false, kind: 'invalid_provider_output' };
+  }
+  const hasChoices = Array.isArray(parsed.choices) && parsed.choices.length > 0;
   const choice =
-    choices[0] && typeof choices[0] === 'object'
-      ? (choices[0] as Record<string, unknown>)
+    hasChoices && parsed.choices[0] && typeof parsed.choices[0] === 'object'
+      ? (parsed.choices[0] as Record<string, unknown>)
       : null;
   const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : '';
   const message =
     choice?.message && typeof choice.message === 'object'
       ? (choice.message as Record<string, unknown>)
       : null;
-  const text =
-    typeof message?.content === 'string'
-      ? message.content
-      : typeof parsed?.response === 'string'
-        ? parsed.response
-        : '';
-  const usage = normalizeUsage(parsed?.usage as Record<string, unknown> | undefined);
+  const usage = normalizeUsage(parsed.usage as Record<string, unknown> | undefined);
 
-  if (finishReason === 'length') {
-    return { ok: true, finish: 'truncated', text, ...(usage ? { usage } : {}) };
+  if (hasChoices) {
+    const text = typeof message?.content === 'string' ? message.content : '';
+    if (finishReason === 'length') {
+      return { ok: true, finish: 'truncated', text, ...(usage ? { usage } : {}) };
+    }
+    if (finishReason === 'stop' && text.length > 0) {
+      return { ok: true, finish: 'stop', text, ...(usage ? { usage } : {}) };
+    }
+    return { ok: true, finish: 'blocked', text, ...(usage ? { usage } : {}) };
   }
-  if (finishReason === 'stop' && text.length > 0) {
-    return { ok: true, finish: 'stop', text, ...(usage ? { usage } : {}) };
+
+  if (typeof parsed.response === 'string') {
+    const text = parsed.response;
+    if (text.length > 0) {
+      return { ok: true, finish: 'stop', text, ...(usage ? { usage } : {}) };
+    }
+    return { ok: true, finish: 'blocked', text: '', ...(usage ? { usage } : {}) };
   }
-  return { ok: true, finish: 'blocked', text, ...(usage ? { usage } : {}) };
+
+  return { ok: false, kind: 'invalid_provider_output' };
 }
 
 export function createProviderInvoker(

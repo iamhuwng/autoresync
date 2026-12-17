@@ -20,7 +20,7 @@ export interface APIKeysConfig {
 let cache: { uid: string; value: APIKeysConfig; timestamp: number } | null = null;
 const listeners = new Set<(config: APIKeysConfig | null) => void>();
 
-async function request(path: string, init: RequestInit = {}): Promise<any> {
+async function requestWithStatus(path: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   const baseUrl = import.meta.env.VITE_THCS_GEMMA_WORKER_URL?.trim().replace(/\/+$/, '');
   const user = getAuth().currentUser;
   if (!baseUrl || !user) throw new Error('AI gateway unavailable');
@@ -32,8 +32,27 @@ async function request(path: string, init: RequestInit = {}): Promise<any> {
       ...init.headers,
     },
   });
-  const body = await response.json();
-  if (!response.ok) throw new Error(`${response.status} ${String(body?.error ?? 'AI key request failed')}`);
+  let body: Record<string, unknown> | null = null;
+  try {
+    const raw: unknown = await response.json();
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      body = raw as Record<string, unknown>;
+    }
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const errorText = typeof body?.error === 'string' && body.error
+      ? body.error
+      : 'AI key request failed';
+    throw new Error(`${response.status} ${errorText}`);
+  }
+  if (!body) throw new Error('Invalid JSON response from AI key service');
+  return { status: response.status, body };
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<any> {
+  const { body } = await requestWithStatus(path, init);
   return body;
 }
 
@@ -67,20 +86,16 @@ async function refresh() {
   listeners.forEach((listener) => listener(config));
 }
 
-export async function getActiveKeyIds(provider: AIProvider): Promise<string[]> {
-  const config = await getAPIKeys();
-  return Object.values(config[provider])
-    .filter((entry) => entry.isActive)
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .map((entry) => entry.id);
+export interface AddAPIKeyResult extends APIKeyEntry {
+  created: boolean;
 }
 
-export async function addAPIKey(provider: AIProvider, label: string, key: string): Promise<APIKeyEntry> {
-  const result = await request('/ai/keys', {
+export async function addAPIKey(provider: AIProvider, label: string, key: string): Promise<AddAPIKeyResult> {
+  const { status, body } = await requestWithStatus('/ai/keys', {
     method: 'POST', body: JSON.stringify({ provider, label, key }),
   });
   await refresh();
-  return result.key;
+  return { ...(body.key as APIKeyEntry), created: status === 201 };
 }
 
 export async function updateAPIKey(id: string, isActive: boolean): Promise<void> {

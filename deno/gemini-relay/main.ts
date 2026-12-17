@@ -3,6 +3,36 @@ export const MODEL_ID_PATTERN = /^gemini-[a-z0-9.-]+$/;
 export const MAX_REQUEST_BYTES = 320_000;
 export const UPSTREAM_TIMEOUT_MS = 110_000;
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const TEXT_ENCODER = new TextEncoder();
+let comparisonHmacKeyPromise: Promise<CryptoKey> | null = null;
+
+function getComparisonHmacKey(): Promise<CryptoKey> {
+  if (!comparisonHmacKeyPromise) {
+    const randomBytes = crypto.getRandomValues(new Uint8Array(32));
+    comparisonHmacKeyPromise = crypto.subtle
+      .importKey("raw", randomBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+      .catch((error) => {
+        comparisonHmacKeyPromise = null;
+        throw error;
+      });
+  }
+  return comparisonHmacKeyPromise;
+}
+
+export async function timingSafeEqualText(a: string, b: string): Promise<boolean> {
+  const key = await getComparisonHmacKey();
+  const [macA, macB] = await Promise.all([
+    crypto.subtle.sign("HMAC", key, TEXT_ENCODER.encode(a)),
+    crypto.subtle.sign("HMAC", key, TEXT_ENCODER.encode(b)),
+  ]);
+  const bytesA = new Uint8Array(macA);
+  const bytesB = new Uint8Array(macB);
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i]! ^ bytesB[i]!;
+  }
+  return diff === 0;
+}
 
 export interface RelayOptions {
   relayToken?: string;
@@ -93,7 +123,8 @@ export function createRelayHandler(options: RelayOptions = {}) {
     if (!relayToken) {
       return json({ error: "relay_unavailable" }, 503);
     }
-    if (request.headers.get("Authorization") !== `Bearer ${relayToken}`) {
+    const authHeader = request.headers.get("Authorization");
+    if (!authHeader || !(await timingSafeEqualText(authHeader, `Bearer ${relayToken}`))) {
       return json({ error: "unauthorized" }, 401);
     }
 

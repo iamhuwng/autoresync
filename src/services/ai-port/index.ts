@@ -40,7 +40,7 @@ export {
   runThcsCompromiseViaPort,
   runThcsRepairViaPort,
 } from './thcs';
-export { runFormativeFeedback, runListeningImport, runProgressiveFeedback, runWritingGrade, runWritingSuggestions } from './app-wide';
+export { runFormativeFeedback, runProgressiveFeedback, runWritingGrade, runWritingSuggestions } from './app-wide';
 export type { ProgressiveFeedbackResult, WritingGradeResult } from './app-wide';
 export type {
   ThcsGatewayTaskId,

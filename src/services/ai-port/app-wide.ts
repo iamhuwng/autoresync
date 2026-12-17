@@ -10,8 +10,7 @@ import {
   type SuggestionInput,
 } from '../../../cloudflare/src/ai-gateway/tasks/learning.ts';
 import type { FormativeInput } from '../../../cloudflare/src/ai-gateway/tasks/formative.ts';
-import type { ListeningImportInput } from '../../../cloudflare/src/ai-gateway/tasks/app-wide.ts';
-import { run, type AiPortResult, type OutputValidatorResult } from './client';
+import { run, type OutputValidatorResult } from './client';
 
 export type WritingGradeResult = z.infer<typeof gradeOutput>;
 export type ProgressiveFeedbackResult = z.infer<typeof progressiveOutput>;
@@ -175,8 +174,4 @@ export function runFormativeFeedback<T>(input: FormativeInput,
 
 export function runProgressiveFeedback(input: ProgressiveInput, signal = AbortSignal.timeout(60000)) {
   return run('feedback.progressive', input, { responseFormat: 'json', signal, validate: validate(progressiveOutput) });
-}
-
-export function runListeningImport(input: ListeningImportInput, signal?: AbortSignal): Promise<AiPortResult<string>> {
-  return run('listening.import', input, { responseFormat: 'text', signal });
 }

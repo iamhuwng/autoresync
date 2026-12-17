@@ -14,9 +14,6 @@
       "custom_domain": true
     }
   ],
-  "ai": {
-    "binding": "AI"
-  },
   "services": [
     {
       "binding": "THCS_GEMMA",

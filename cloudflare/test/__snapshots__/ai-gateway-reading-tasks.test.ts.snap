@@ -342,9 +342,9 @@ It is regrettable that museums still promote the superiority of original works o
      * This is the instruction that appears BEFORE the question group, NOT the question itself
      * Questions in the same section share the SAME sectionInstruction
    - **options**:\\x20
-     * MCQ/Multiple-select: ["A. ...", "B. ...", ...]
+     * MCQ/Multiple-select: TEXT ONLY without embedded labels (e.g., ["Option text 1", "Option text 2", ...]); put option letters in labeledOptions ([{ "label": "A", "text": "Option text 1" }, ...]) with optionLabelFormat: "letter"
      * Matching-information: INFER section letters ["A", "B", "C", ...]
-     * Matching-features/headings/endings: Extract from "List of..." section
+     * Matching-features/headings/endings: TEXT ONLY from "List of..." section (put labels in labeledOptions with optionLabelFormat)
      * Completion, TFNG, YNNG: null
    - **answer**: Leave as empty string ""
    - **passageId**: Which passage (e.g., "passage-1")

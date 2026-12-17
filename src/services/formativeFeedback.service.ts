@@ -2211,6 +2211,126 @@ export function generateDeterministicFeedback(
  * @param testMetadata - Test title and grade level for AI prompt context
  * @param resultId - The result ID to write feedback back to RTDB
  */
+const FORMATIVE_FEEDBACK_RESTORE_FALLBACK: FormativeFeedbackGenerationResult = {
+    saved: false,
+    aiApplied: false,
+    mode: 'failed',
+    error: 'Formative feedback is unavailable during restore.',
+};
+
+async function runFormativeFeedbackPersistence(
+    gradingResult: THCSGradingResult,
+    sections: THCSSection[],
+    testMetadata: FeedbackPromptMetadata,
+    resultId: string,
+    options?: GenerateFormativeFeedbackOptions,
+): Promise<FormativeFeedbackGenerationResult> {
+    let storedFeedback: FormativeFeedback | null = null;
+    let forceAiUpgrade = false;
+    try {
+        const { ref, update, get } = await import('firebase/database');
+        const { database } = await import('./firebase');
+        const storedFeedbackRef = ref(database, `test_results/${resultId}/formativeFeedback`);
+        const storedFeedbackSnapshot = await get(storedFeedbackRef);
+
+        if (storedFeedbackSnapshot.exists()) {
+            const rawStoredFeedback = storedFeedbackSnapshot.val();
+            if (isStoredFormativeFeedback(rawStoredFeedback)) {
+                if (belongsToResultId(rawStoredFeedback, resultId)) {
+                    console.log(`↩️ [FormativeFeedback] Reusing stored feedback for result ${resultId}.`);
+                    storedFeedback = rawStoredFeedback;
+                    const hasAnswerStateMismatch = hasExplanationAnswerStateMismatch(
+                        storedFeedback.questionExplanations,
+                        gradingResult.questionResults,
+                    );
+                    forceAiUpgrade = needsAiFeedbackUpgrade(
+                        storedFeedback,
+                        gradingResult.questionResults,
+                        testMetadata,
+                    ) && Boolean(options?.forceAiUpgrade || hasAnswerStateMismatch);
+                    if (!forceAiUpgrade) {
+                        console.log(`[FormativeFeedback] Reusing stored feedback for result ${resultId}.`);
+                        await persistFeedbackGenerationMeta(resultId, testMetadata, 'reused', {
+                            triggerSource: options?.triggerSource ?? null,
+                        });
+                        return buildStoredFeedbackResult(storedFeedback);
+                    }
+                    console.log(`[FormativeFeedback] Attempting AI upgrade for stored feedback on result ${resultId}.`);
+                } else {
+                    console.warn(`⚠️ [FormativeFeedback] Ignoring mismatched stored feedback for result ${resultId}.`);
+                }
+            }
+        }
+
+        console.log(`🧠 [FormativeFeedback] Generating feedback for result ${resultId}...`);
+
+        const snapshot = await generateFormativeFeedbackSnapshot(
+            gradingResult,
+            sections,
+            testMetadata,
+            resultId,
+        );
+
+        if (!snapshot.aiApplied && storedFeedback && forceAiUpgrade) {
+            console.log(`[FormativeFeedback] AI upgrade unavailable for result ${resultId}; keeping stored feedback.`);
+            const errorMessage = 'AI upgrade did not complete. The existing feedback is still being shown.';
+            await persistFeedbackGenerationMeta(resultId, testMetadata, 'reused', {
+                error: errorMessage,
+                triggerSource: options?.triggerSource ?? null,
+            });
+            return {
+                ...buildStoredFeedbackResult(storedFeedback),
+                error: errorMessage,
+                upgradeAttempted: true,
+                upgradeApplied: false,
+            };
+        }
+
+        const outcome: SavedResultFeedbackOutcome = snapshot.aiApplied ? 'saved-ai' : 'saved-deterministic';
+        await update(ref(database, `test_results/${resultId}`), {
+            formativeFeedback: snapshot.feedback,
+            feedbackGenerationMeta: {
+                kind: resolveFeedbackMetadataKind(testMetadata),
+                lastAttemptAt: Date.now(),
+                lastTriggerSource: options?.triggerSource ?? null,
+                lastOutcome: outcome,
+                lastError: null,
+            },
+        });
+
+        const mode = snapshot.aiApplied
+            ? `AI (${snapshot.feedback.aiModel || 'unknown'})`
+            : 'deterministic-only';
+        console.log(`✅ [FormativeFeedback] Saved feedback for result ${resultId} (${mode})`);
+        return {
+            saved: true,
+            aiApplied: snapshot.aiApplied,
+            mode: snapshot.mode,
+            upgradeAttempted: forceAiUpgrade,
+            upgradeApplied: forceAiUpgrade ? snapshot.aiApplied : undefined,
+        };
+    } catch (error) {
+        // Non-blocking: log and swallow — test result is already saved
+        console.error(`❌ [FormativeFeedback] Failed for result ${resultId}:`, error);
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        await persistFeedbackGenerationMeta(resultId, testMetadata, 'failed', {
+            error: errorMessage,
+            triggerSource: options?.triggerSource ?? null,
+        }).catch((persistError) => {
+            console.warn(
+                `[FormativeFeedback] Failed to persist generation meta for ${resultId}:`,
+                persistError,
+            );
+        });
+        return {
+            saved: false,
+            aiApplied: false,
+            mode: 'failed',
+            error: errorMessage,
+        };
+    }
+}
+
 export async function generateFormativeFeedback(
     gradingResult: THCSGradingResult,
     sections: THCSSection[],
@@ -2224,113 +2344,15 @@ export async function generateFormativeFeedback(
     }
 
     const task = (async (): Promise<FormativeFeedbackGenerationResult> => {
-        let storedFeedback: FormativeFeedback | null = null;
-        let forceAiUpgrade = false;
-        try {
-            const { ref, update, get } = await import('firebase/database');
-            const { database } = await import('./firebase');
-            const storedFeedbackRef = ref(database, `test_results/${resultId}/formativeFeedback`);
-            const storedFeedbackSnapshot = await get(storedFeedbackRef);
-
-            if (storedFeedbackSnapshot.exists()) {
-                const rawStoredFeedback = storedFeedbackSnapshot.val();
-                if (isStoredFormativeFeedback(rawStoredFeedback)) {
-                    if (belongsToResultId(rawStoredFeedback, resultId)) {
-                        console.log(`↩️ [FormativeFeedback] Reusing stored feedback for result ${resultId}.`);
-                        storedFeedback = rawStoredFeedback;
-                        const hasAnswerStateMismatch = hasExplanationAnswerStateMismatch(
-                            storedFeedback.questionExplanations,
-                            gradingResult.questionResults,
-                        );
-                        forceAiUpgrade = needsAiFeedbackUpgrade(
-                            storedFeedback,
-                            gradingResult.questionResults,
-                            testMetadata,
-                        ) && Boolean(options?.forceAiUpgrade || hasAnswerStateMismatch);
-                        if (!forceAiUpgrade) {
-                            console.log(`[FormativeFeedback] Reusing stored feedback for result ${resultId}.`);
-                            await persistFeedbackGenerationMeta(resultId, testMetadata, 'reused', {
-                                triggerSource: options?.triggerSource ?? null,
-                            });
-                            return buildStoredFeedbackResult(storedFeedback);
-                        }
-                        console.log(`[FormativeFeedback] Attempting AI upgrade for stored feedback on result ${resultId}.`);
-                    } else {
-                        console.warn(`⚠️ [FormativeFeedback] Ignoring mismatched stored feedback for result ${resultId}.`);
-                    }
-                }
-            }
-
-            console.log(`🧠 [FormativeFeedback] Generating feedback for result ${resultId}...`);
-
-            const snapshot = await generateFormativeFeedbackSnapshot(
-                gradingResult,
-                sections,
-                testMetadata,
-                resultId,
-            );
-
-            if (!snapshot.aiApplied && storedFeedback && forceAiUpgrade) {
-                console.log(`[FormativeFeedback] AI upgrade unavailable for result ${resultId}; keeping stored feedback.`);
-                const errorMessage = 'AI upgrade did not complete. The existing feedback is still being shown.';
-                await persistFeedbackGenerationMeta(resultId, testMetadata, 'reused', {
-                    error: errorMessage,
-                    triggerSource: options?.triggerSource ?? null,
-                });
-                return {
-                    ...buildStoredFeedbackResult(storedFeedback),
-                    error: errorMessage,
-                    upgradeAttempted: true,
-                    upgradeApplied: false,
-                };
-            }
-
-            const outcome: SavedResultFeedbackOutcome = snapshot.aiApplied ? 'saved-ai' : 'saved-deterministic';
-            await update(ref(database, `test_results/${resultId}`), {
-                formativeFeedback: snapshot.feedback,
-                feedbackGenerationMeta: {
-                    kind: resolveFeedbackMetadataKind(testMetadata),
-                    lastAttemptAt: Date.now(),
-                    lastTriggerSource: options?.triggerSource ?? null,
-                    lastOutcome: outcome,
-                    lastError: null,
-                },
-            });
-
-            const mode = snapshot.aiApplied
-                ? `AI (${snapshot.feedback.aiModel || 'unknown'})`
-                : 'deterministic-only';
-            console.log(`✅ [FormativeFeedback] Saved feedback for result ${resultId} (${mode})`);
-            return {
-                saved: true,
-                aiApplied: snapshot.aiApplied,
-                mode: snapshot.mode,
-                upgradeAttempted: forceAiUpgrade,
-                upgradeApplied: forceAiUpgrade ? snapshot.aiApplied : undefined,
-            };
-        } catch (error) {
-            // Non-blocking: log and swallow — test result is already saved
-            console.error(`❌ [FormativeFeedback] Failed for result ${resultId}:`, error);
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            await persistFeedbackGenerationMeta(resultId, testMetadata, 'failed', {
-                error: errorMessage,
-                triggerSource: options?.triggerSource ?? null,
-            }).catch((persistError) => {
-                console.warn(
-                    `[FormativeFeedback] Failed to persist generation meta for ${resultId}:`,
-                    persistError,
-                );
-            });
-            return {
-                saved: false,
-                aiApplied: false,
-                mode: 'failed',
-                error: errorMessage,
-            };
-        } finally {
-            feedbackGenerationInFlight.delete(resultId);
-        }
-    })();
+        const { withRestoreGuard } = await import('./restoreGuard');
+        const guarded = withRestoreGuard<FormativeFeedbackGenerationResult>(
+            'FormativeFeedback',
+            FORMATIVE_FEEDBACK_RESTORE_FALLBACK,
+        )(runFormativeFeedbackPersistence);
+        return guarded(gradingResult, sections, testMetadata, resultId, options);
+    })().finally(() => {
+        feedbackGenerationInFlight.delete(resultId);
+    });
 
     feedbackGenerationInFlight.set(resultId, task);
     return task;

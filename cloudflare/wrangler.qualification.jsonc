@@ -21,7 +21,6 @@
       "head_sampling_rate": 1
     }
   },
-  "ai": { "binding": "AI" },
   "services": [
     {
       "binding": "THCS_GEMMA",

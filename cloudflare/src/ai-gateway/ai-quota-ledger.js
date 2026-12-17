@@ -10,6 +10,9 @@ import {
 
 const KEY_PREFIX = 'ai-key:';
 const NON_QUOTA_COOLDOWN_REASONS = new Set(['auth', 'key_unavailable']);
+const MAX_KV_LIST_PAGES = 2;
+const MAX_KV_KEY_READS = 35;
+const MAX_KV_ALIAS_DELETES = 10;
 
 async function sha256Hex(input) {
   const bytes = new TextEncoder().encode(input);
@@ -123,16 +126,28 @@ export class AiQuotaLedger extends DurableObject {
     return false;
   }
 
-  async _listAllKvKeyEntries() {
+  async _listAllKvKeyEntries({ startCursor } = {}) {
     if (!this.env?.AI_KEYS || typeof this.env.AI_KEYS.list !== 'function') {
-      return [];
+      return { entries: [], truncated: false, nextCursor: null };
     }
     const kvNames = [];
-    let cursor;
+    let cursor = typeof startCursor === 'string' && startCursor ? startCursor : undefined;
+    let listPages = 0;
+    let truncated = false;
+    let nextCursor = null;
     for (;;) {
+      const remainingReads = MAX_KV_KEY_READS - kvNames.length;
+      if (remainingReads <= 0 || listPages >= MAX_KV_LIST_PAGES) {
+        if (cursor) {
+          truncated = true;
+          nextCursor = cursor;
+        }
+        break;
+      }
+      listPages += 1;
       const page = await this.env.AI_KEYS.list({
         prefix: KEY_PREFIX,
-        limit: 100,
+        limit: remainingReads,
         ...(cursor ? { cursor } : {}),
       });
       for (const item of page.keys ?? []) {
@@ -142,12 +157,16 @@ export class AiQuotaLedger extends DurableObject {
           kvNames.push(`${KEY_PREFIX}${item.metadata.id}`);
         }
       }
-      if (page.list_complete !== false || !page.cursor) break;
+      if (page.list_complete !== false || !page.cursor) {
+        cursor = undefined;
+        break;
+      }
       cursor = page.cursor;
     }
 
+    const boundedNames = kvNames.slice(0, MAX_KV_KEY_READS);
     const entries = [];
-    for (const storageKey of kvNames) {
+    for (const storageKey of boundedNames) {
       const entry = await this.env.AI_KEYS.get(storageKey, 'json');
       if (
         !entry
@@ -174,7 +193,7 @@ export class AiQuotaLedger extends DurableObject {
         createdBy: typeof entry.createdBy === 'string' ? entry.createdBy : 'legacy',
       });
     }
-    return entries;
+    return { entries, truncated, nextCursor };
   }
 
   async _deduplicateKvKeyEntries(entries, existingRows) {
@@ -192,9 +211,13 @@ export class AiQuotaLedger extends DurableObject {
       }
     }
 
-    // Retire aliases before committing metadata so reconciliation cannot revive them after a delete.
+    // Retire aliases before committing metadata so reconciliation cannot revive them after a delete,
+    // staying within the Workers Free subrequest budget.
+    let deletesUsed = 0;
     for (const entry of entries) {
       if (entry.id !== canonical.get(pairFor(entry)).id) {
+        if (deletesUsed >= MAX_KV_ALIAS_DELETES) break;
+        deletesUsed += 1;
         await this.env.AI_KEYS.delete(`${KEY_PREFIX}${entry.id}`);
       }
     }
@@ -207,7 +230,13 @@ export class AiQuotaLedger extends DurableObject {
       this._bootstrapInFlight = this._withMutationLock(async () => {
         if (this._isBootstrappedInSqlite()) return;
         const sql = this.ctx.storage.sql;
-        const entries = await this._listAllKvKeyEntries();
+        const cursorRow = sql
+          .exec("SELECT value FROM ledger_meta WHERE key = 'bootstrap_cursor'")
+          .toArray()[0];
+        const startCursor = typeof cursorRow?.value === 'string' && cursorRow.value
+          ? cursorRow.value
+          : undefined;
+        const { entries, truncated, nextCursor } = await this._listAllKvKeyEntries({ startCursor });
         const existingRows = sql.exec('SELECT id, provider, key_hash FROM api_keys').toArray();
         const canonicalEntries = await this._deduplicateKvKeyEntries(entries, existingRows);
         for (const entry of canonicalEntries) {
@@ -225,6 +254,14 @@ export class AiQuotaLedger extends DurableObject {
             entry.createdBy,
           );
         }
+        if (truncated && nextCursor) {
+          sql.exec(
+            "INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('bootstrap_cursor', ?)",
+            nextCursor,
+          );
+          return;
+        }
+        sql.exec("DELETE FROM ledger_meta WHERE key = 'bootstrap_cursor'");
         sql.exec(
           "INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('bootstrapped', '1')",
         );
@@ -327,7 +364,16 @@ export class AiQuotaLedger extends DurableObject {
 
       const storageKey = `${KEY_PREFIX}${id}`;
       const kvEntry = await this.env.AI_KEYS.get(storageKey, 'json');
-      if (!kvEntry) return { found: true, kvUnavailable: true };
+      if (!kvEntry) {
+        if (isActive === false) {
+          sql.exec('UPDATE api_keys SET is_active = 0 WHERE id = ?', id);
+          return {
+            found: true,
+            key: rowToPublicKey({ ...existingRows[0], is_active: 0 }),
+          };
+        }
+        return { found: true, kvUnavailable: true };
+      }
 
       const updatedKv = { ...kvEntry, isActive };
       await this.env.AI_KEYS.put(storageKey, JSON.stringify(updatedKv), {
@@ -364,7 +410,7 @@ export class AiQuotaLedger extends DurableObject {
   async reconcileKeys() {
     return this._withMutationLock(async () => {
       const sql = this.ctx.storage.sql;
-      const kvEntries = await this._listAllKvKeyEntries();
+      const { entries: kvEntries, truncated, nextCursor } = await this._listAllKvKeyEntries();
       const existingRows = sql
         .exec(
           'SELECT id, provider, label, key_preview, key_hash, is_active, created_at, created_by FROM api_keys',
@@ -415,23 +461,40 @@ export class AiQuotaLedger extends DurableObject {
       }
 
       let removed = 0;
-      for (const row of existingRows) {
-        if (!survivingIds.has(row.id)) {
-          sql.exec('DELETE FROM api_keys WHERE id = ?', row.id);
-          sql.exec('DELETE FROM pool_state WHERE key_id = ?', row.id);
-          removed += 1;
+      if (!truncated) {
+        for (const row of existingRows) {
+          if (!survivingIds.has(row.id)) {
+            sql.exec('DELETE FROM api_keys WHERE id = ?', row.id);
+            sql.exec('DELETE FROM pool_state WHERE key_id = ?', row.id);
+            removed += 1;
+          }
         }
       }
 
-      sql.exec("INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('bootstrapped', '1')");
-      this._bootstrapped = true;
+      if (truncated && nextCursor) {
+        sql.exec("DELETE FROM ledger_meta WHERE key = 'bootstrapped'");
+        sql.exec(
+          "INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('bootstrap_cursor', ?)",
+          nextCursor,
+        );
+        this._bootstrapped = false;
+      } else {
+        sql.exec("DELETE FROM ledger_meta WHERE key = 'bootstrap_cursor'");
+        sql.exec("INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('bootstrapped', '1')");
+        this._bootstrapped = true;
+      }
+
+      const total = truncated
+        ? sql.exec('SELECT COUNT(*) AS count FROM api_keys').one().count
+        : survivingIds.size;
 
       return {
         reconciled: true,
         added,
         updated,
         removed,
-        total: survivingIds.size,
+        total,
+        ...(truncated ? { truncated: true } : {}),
       };
     });
   }
@@ -528,7 +591,7 @@ export class AiQuotaLedger extends DurableObject {
 
       const poolRows = sql
         .exec(
-          'SELECT minute_bucket, requests_this_minute, day_bucket, requests_today, cooldown_until FROM pool_state WHERE provider = ? AND key_id = ? AND model = ?',
+          'SELECT minute_bucket, requests_this_minute, day_bucket, requests_today, cooldown_until, cooldown_reason FROM pool_state WHERE provider = ? AND key_id = ? AND model = ?',
           provider,
           keyId,
           model,
@@ -538,6 +601,7 @@ export class AiQuotaLedger extends DurableObject {
       if (row && row.cooldown_until > nowMs) {
         return {
           error: 'rate_limited',
+          ...(row.cooldown_reason === 'daily_exhausted' ? { daily: true } : {}),
           retryAfter: Math.max(1, Math.ceil((row.cooldown_until - nowMs) / 1_000)),
         };
       }
@@ -547,7 +611,7 @@ export class AiQuotaLedger extends DurableObject {
 
       if (limits?.requestsPerDay != null && reqDay >= limits.requestsPerDay) {
         const retryAfter = Math.max(1, Math.ceil((nextDailyResetMs(provider, nowMs) - nowMs) / 1_000));
-        return { error: 'rate_limited', retryAfter };
+        return { error: 'rate_limited', daily: true, retryAfter };
       }
       if (limits?.requestsPerMinute != null && reqMin >= limits.requestsPerMinute) {
         const retryAfter = Math.max(1, Math.ceil((nextMinuteResetMs(nowMs) - nowMs) / 1_000));
@@ -580,6 +644,7 @@ export class AiQuotaLedger extends DurableObject {
 
     const usable = [];
     let quotaLimitedCount = 0;
+    let dailyLimitedCount = 0;
     let soonestRetryAfter;
     const trackRetryAfter = (seconds) => {
       soonestRetryAfter =
@@ -595,6 +660,9 @@ export class AiQuotaLedger extends DurableObject {
           continue;
         }
         quotaLimitedCount += 1;
+        if (row.cooldown_reason === 'daily_exhausted') {
+          dailyLimitedCount += 1;
+        }
         trackRetryAfter(Math.max(1, Math.ceil((row.cooldown_until - nowMs) / 1_000)));
         continue;
       }
@@ -604,6 +672,7 @@ export class AiQuotaLedger extends DurableObject {
 
       if (limits?.requestsPerDay != null && reqDay >= limits.requestsPerDay) {
         quotaLimitedCount += 1;
+        dailyLimitedCount += 1;
         trackRetryAfter(Math.max(1, Math.ceil((nextDailyResetMs(provider, nowMs) - nowMs) / 1_000)));
         continue;
       }
@@ -622,6 +691,7 @@ export class AiQuotaLedger extends DurableObject {
       }
       return {
         error: 'rate_limited',
+        ...(dailyLimitedCount === quotaLimitedCount ? { daily: true } : {}),
         ...(soonestRetryAfter !== undefined ? { retryAfter: soonestRetryAfter } : {}),
       };
     }

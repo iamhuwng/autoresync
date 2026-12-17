@@ -259,7 +259,6 @@ function throwGatewayFailure(
     && attempts.some((attempt) => attempt && typeof attempt === 'object' && (attempt as Record<string, unknown>).outcome === outcome);
   if (error === 'denied') throw new ImportWorkerError(403, 'teacher_required', 'An active teacher account is required.');
   if (error === 'invalid_request') throw new ImportWorkerError(400, 'invalid_request', context.invalidMessage);
-  if (hasAttemptOutcome('busy')) throw new ImportWorkerError(503, 'ai_busy', 'AI is temporarily at capacity. Retry shortly or use External AI.');
   if (error === 'rate_limited' && hasAttemptOutcome('daily_exhausted')) {
     throw new ImportWorkerError(429, 'ai_quota_exhausted', 'Daily AI quota is exhausted. Completed work is preserved — use External AI for the remaining content.');
   }
@@ -271,7 +270,9 @@ function throwGatewayFailure(
   }
   if (error === 'too_large') throw new ImportWorkerError(413, 'body_too_large', `Request payload exceeds the ${context.limitLabel} limit.`);
   if (error === 'truncated' || error === 'blocked') throw new ImportWorkerError(502, 'ai_incomplete', 'AI response was incomplete or truncated. Retry or use External AI.');
-  throw new ImportWorkerError(gatewayResponse.status === 504 ? 504 : 503, gatewayResponse.status === 504 ? 'ai_timeout' : 'ai_unavailable', 'In-app AI extraction provider is temporarily unavailable.');
+  if (gatewayResponse.status === 504) throw new ImportWorkerError(504, 'ai_timeout', 'In-app AI extraction provider is temporarily unavailable.');
+  if (hasAttemptOutcome('busy')) throw new ImportWorkerError(503, 'ai_busy', 'AI is temporarily at capacity. Retry shortly or use External AI.');
+  throw new ImportWorkerError(503, 'ai_unavailable', 'In-app AI extraction provider is temporarily unavailable.');
 }
 
 function extractUsageFromGateway(result: unknown): { readonly promptTokens?: number; readonly completionTokens?: number } | undefined {

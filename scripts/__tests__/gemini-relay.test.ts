@@ -3,6 +3,7 @@ import {
   createRelayHandler,
   MAX_REQUEST_BYTES,
   MODEL,
+  timingSafeEqualText,
   UPSTREAM_TIMEOUT_MS,
 } from '../../deno/gemini-relay/main.ts';
 
@@ -55,6 +56,15 @@ describe('deno/gemini-relay/main.ts', () => {
     const unauthRes = await handler(makeRequest({ token: 'wrong-token' }));
     expect(unauthRes.status).toBe(401);
     expect(await unauthRes.json()).toEqual({ error: 'unauthorized' });
+
+    const missingAuthRes = await handler(makeRequest({ token: null }));
+    expect(missingAuthRes.status).toBe(401);
+    expect(await missingAuthRes.json()).toEqual({ error: 'unauthorized' });
+
+    expect(await timingSafeEqualText('Bearer secret-relay-token', 'Bearer secret-relay-token')).toBe(true);
+    expect(await timingSafeEqualText('Bearer secret-relay-token', 'Bearer secret-relay-tokeN')).toBe(false);
+    expect(await timingSafeEqualText('Bearer short', 'Bearer secret-relay-token')).toBe(false);
+    expect(await timingSafeEqualText('', 'Bearer secret-relay-token')).toBe(false);
 
     const healthRes = await handler(makeRequest({ path: '/health', method: 'GET' }));
     expect(healthRes.status).toBe(200);

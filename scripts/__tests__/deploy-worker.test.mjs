@@ -414,6 +414,38 @@ test('thcs-gemma config and registry declare AiQuotaLedger SQLite DO migration a
   assert.deepEqual(config.migrations, [
     { tag: 'v1-ai-quota-ledger', new_sqlite_classes: ['AiQuotaLedger'] },
   ]);
+  assert.equal(config.observability?.enabled, true);
+  assert.equal(config.observability?.logs?.enabled, true);
+  assert.equal(config.observability?.logs?.invocation_logs, false);
+  assert.equal(config.observability?.traces?.enabled, false);
+  assert.deepEqual(config.secrets?.required, ['GEMINI_RELAY_TOKEN', 'TELEMETRY_HMAC_SECRET']);
+  assert.equal(config.env?.qualification?.observability?.logs?.invocation_logs, false);
+  assert.deepEqual(config.env?.qualification?.secrets?.required, []);
+
+  const uploadSource = await readFile(new URL('../../cloudflare/wrangler.jsonc', import.meta.url), 'utf8');
+  const uploadConfig = JSON.parse(uploadSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1'));
+  assert.equal(uploadConfig.ai, undefined);
+
+  const spare = WORKER_REGISTRY['thcs-gemma-spare'];
+  assert.ok(spare);
+  assert.equal(spare.environment, 'spare');
+  assert.equal(spare.deployable, true);
+  assert.equal(spare.configFile, 'wrangler.thcs-gemma-spare.jsonc');
+  assert.deepEqual(spare.testArgs, thcs.testArgs);
+  assert.equal(spare.smokeProbe.url, 'https://thcs-gemma-spare.iamhuwng.workers.dev/ai/health');
+  assert.equal(spare.smokeProbe.headers.Origin, 'http://localhost:5173');
+  assert.deepEqual(spare.smokeProbe.expectedAllowHeaders, ['x-request-id']);
+
+  const spareSource = await readFile(new URL('../../cloudflare/wrangler.thcs-gemma-spare.jsonc', import.meta.url), 'utf8');
+  const spareConfig = JSON.parse(spareSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1'));
+  assert.equal(spareConfig.name, 'thcs-gemma-spare');
+  assert.equal(spareConfig.workers_dev, true);
+  assert.equal(spareConfig.vars.FIREBASE_PROJECT_ID, 'luyentap-pdf-qa-20261021');
+  assert.equal(spareConfig.vars.SPARE_ALLOWED_LOCALHOST_PORTS, '5173-5182');
+  assert.equal(spareConfig.vars.AI_SPARE_KEYLESS_MODE, 'true');
+  assert.deepEqual(spareConfig.secrets?.required, ['TELEMETRY_HMAC_SECRET']);
+  assert.equal(spareConfig.observability?.logs?.invocation_logs, false);
+  assert.equal(spareConfig.observability?.traces?.enabled, false);
 });
 
 test('guarded one-time DO migration path bypasses versions upload/deploy, verifies readback, records rollback floor, and suppresses rollback commands', async () => {
@@ -519,7 +551,10 @@ test('guarded one-time DO migration path bypasses versions upload/deploy, verifi
           readOptions.push(opts);
           return liveReads.shift() || migratedObserved;
         },
-        fetchImpl: async () => ({ status: 204, redirected: false }),
+        fetchImpl: async () => new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id' },
+        }),
         sleep: async () => {},
       },
     });
@@ -771,7 +806,10 @@ test('bootstrap checks absence twice and uses direct deployment with first-deplo
     }),
     fetchImpl: async (url, init) => {
       assert.equal(init.method, 'OPTIONS');
-      return new Response(null, { status: 204 });
+      return new Response(null, {
+        status: 204,
+        headers: { 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id' },
+      });
     },
   };
   await assert.rejects(deployWorker({ ...options, deps, dryRun: true, offline: true }), /online absence/);
@@ -816,7 +854,32 @@ test('bootstrap checks absence twice and uses direct deployment with first-deplo
     assert.doesNotMatch(formatDeployWorkerError(error, { json: true }), /private-alpha/);
     return true;
   });
-  const migrated = await deployWorker({ ...options, secretsFile: undefined, deps, service: 'thcs-gemma', applyDoMigration: 'v1-ai-quota-ledger' });
+  const thcsSecretsFile = await temporarySecrets(t);
+  await writeFile(thcsSecretsFile, JSON.stringify({
+    GEMINI_RELAY_TOKEN: 'relay-bootstrap-secret',
+    TELEMETRY_HMAC_SECRET: 'hmac-bootstrap-secret',
+  }));
+  await assert.rejects(
+    deployWorker({ ...options, secretsFile: undefined, deps, service: 'thcs-gemma', applyDoMigration: 'v1-ai-quota-ledger' }),
+    /--secrets-file.*GEMINI_RELAY_TOKEN.*TELEMETRY_HMAC_SECRET/,
+  );
+  const migrated = await deployWorker({
+    ...options,
+    secretsFile: thcsSecretsFile,
+    deps: {
+      ...deps,
+      readState: async () => ({
+        ...await deps.readState(),
+        bindings: [
+          { name: 'AI_QUOTA_LEDGER', type: 'durable_object_namespace', class_name: 'AiQuotaLedger' },
+          { name: 'GEMINI_RELAY_TOKEN', type: 'secret_text' },
+          { name: 'TELEMETRY_HMAC_SECRET', type: 'secret_text' },
+        ],
+      }),
+    },
+    service: 'thcs-gemma',
+    applyDoMigration: 'v1-ai-quota-ledger',
+  });
   assert.equal(migrated.rollbackFloorVersionId, uuid);
   assert.equal(migrated.doMigration.observedMigrationTag, 'v1-ai-quota-ledger');
 

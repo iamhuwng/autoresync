@@ -378,9 +378,9 @@ describe('AiQuotaLedger SQLite Durable Object', () => {
     // Report daily_exhausted on G2 -> midnight Pacific (next day 08:00 UTC in December PST = 12 hours from 20:00 UTC).
     const daily = await stub.report({ provider: 'gemini', keyId: id2, model: 'gemini-3.5-flash-lite' }, 'daily_exhausted', undefined, now);
     expect(daily.cooldownUntil).toBe(Date.UTC(2026, 11, 10, 8, 0, 0));
-    // Now G1 is auth-cooled and G2 is daily_exhausted (quota!) -> acquire returns rate_limited with retryAfter.
+    // Now G1 is auth-cooled and G2 is daily_exhausted (quota!) -> acquire returns rate_limited with daily: true and retryAfter.
     const quotaDenied = await stub.acquire('gemini', 'gemini-3.5-flash-lite', { requestsPerMinute: 2, requestsPerDay: 5 }, undefined, now + 1_000);
-    expect(quotaDenied).toMatchObject({ error: 'rate_limited' });
+    expect(quotaDenied).toMatchObject({ error: 'rate_limited', daily: true });
     expect((quotaDenied as { retryAfter?: number }).retryAfter).toBeGreaterThan(0);
 
     // Workers AI account-wide branch: error 3036 daily_exhausted cools until 00:00 UTC.
@@ -407,5 +407,119 @@ describe('AiQuotaLedger SQLite Durable Object', () => {
     expect(
       await stub.acquire('gemini', 'gemini-3.5-flash-lite', { requestsPerMinute: 15, requestsPerDay: 500 }, id1, now),
     ).toMatchObject({ error: 'rate_limited' });
+  });
+
+  it('sets daily: true on proactive daily quota exhaustion only when all quota-limited keys are daily-limited', async () => {
+    const stub = freshStub('proactive-daily');
+    const now = Date.UTC(2026, 11, 9, 20, 0, 0);
+    const k1 = await stub.createKey({ provider: 'groq', label: 'Q1', key: 'gsk_daily_quota_test_key_0001', createdBy: 'a' });
+    const k2 = await stub.createKey({ provider: 'groq', label: 'Q2', key: 'gsk_daily_quota_test_key_0002', createdBy: 'a' });
+    const id1 = String(k1.key.id);
+    const id2 = String(k2.key.id);
+
+    // Exhaust both keys' proactive daily limit (requestsPerDay = 1).
+    expect(await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 10, requestsPerDay: 1 }, undefined, now)).toEqual({ keyId: id1 });
+    expect(await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 10, requestsPerDay: 1 }, undefined, now)).toEqual({ keyId: id2 });
+
+    const allDaily = await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 10, requestsPerDay: 1 }, undefined, now + 1_000);
+    expect(allDaily).toMatchObject({ error: 'rate_limited', daily: true });
+
+    // Legacy keyId path also emits daily: true on proactive daily limit.
+    const legacyDaily = await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 10, requestsPerDay: 1 }, id1, now + 1_000);
+    expect(legacyDaily).toMatchObject({ error: 'rate_limited', daily: true });
+
+    // Add a third key that hits only per-minute limit -> mixed pool MUST NOT set daily: true.
+    const k3 = await stub.createKey({ provider: 'groq', label: 'Q3', key: 'gsk_daily_quota_test_key_0003', createdBy: 'a' });
+    const id3 = String(k3.key.id);
+    expect(await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 1, requestsPerDay: 5 }, id3, now)).toEqual({ keyId: id3 });
+    const mixed = await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 1, requestsPerDay: 1 }, undefined, now + 1_000);
+    expect(mixed).toMatchObject({ error: 'rate_limited', daily: true });
+    // Now test with requestsPerDay = 5 where k1 & k2 are reported daily_exhausted and k3 is minute-limited.
+    await stub.report({ provider: 'groq', keyId: id1, model: 'qwen/qwen3.8-27b' }, 'daily_exhausted', undefined, now);
+    await stub.report({ provider: 'groq', keyId: id2, model: 'qwen/qwen3.8-27b' }, 'daily_exhausted', undefined, now);
+    const mixedWithMinute = await stub.acquire('groq', 'qwen/qwen3.8-27b', { requestsPerMinute: 1, requestsPerDay: 5 }, undefined, now + 1_000);
+    expect(mixedWithMinute).toMatchObject({ error: 'rate_limited' });
+    expect((mixedWithMinute as { daily?: boolean }).daily).toBeUndefined();
+  });
+
+  it('allows deactivating a key in DO when its KV entry is missing while still blocking re-activation', async () => {
+    const stub = freshStub('deactivate-missing-kv');
+    const created = await stub.createKey({
+      provider: 'gemini',
+      label: 'Missing KV Key',
+      key: 'AIzaSyMissingKvSecretKey123456',
+      createdBy: 'admin',
+    });
+    const id = String(created.key.id);
+    await typedEnv.AI_KEYS.delete(`ai-key:${id}`);
+
+    const deactivated = await stub.updateKey(id, { isActive: false });
+    expect(deactivated).toMatchObject({ found: true, key: { id, isActive: false } });
+    expect(await stub.listKeys(false)).toEqual([]);
+
+    const reactivated = await stub.updateKey(id, { isActive: true });
+    expect(reactivated).toEqual({ found: true, kvUnavailable: true });
+    expect(await stub.listKeys(false)).toEqual([]);
+  });
+
+  it('bounds KV key scans to protect against the 50-subrequest limit and preserves SQLite rows when truncated', async () => {
+    const stub = freshStub('bounded-kv-scan');
+    const keepInSqlite = await stub.createKey({
+      provider: 'gemini',
+      label: 'Existing SQLite Key',
+      key: 'AIzaSyExistingSqliteOnlyKey001',
+      createdBy: 'admin',
+    });
+    // Remove its KV copy so an unbounded reconcile would delete it, then flood KV with 40 entries (> 35 read cap).
+    await typedEnv.AI_KEYS.delete(`ai-key:${keepInSqlite.key.id}`);
+    for (let i = 0; i < 40; i += 1) {
+      const hex = String(i + 1).padStart(12, '0');
+      const id = `00000000-0000-4000-8000-${hex}`;
+      await typedEnv.AI_KEYS.put(`ai-key:${id}`, JSON.stringify({
+        id,
+        provider: 'groq',
+        label: `Bulk ${i}`,
+        key: `gsk_bulk_key_secret_value_${hex}`,
+        isActive: true,
+        createdAt: 1000 + i,
+        createdBy: 'admin',
+      }));
+    }
+
+    const summary = await stub.reconcileKeys() as {
+      reconciled: boolean;
+      added: number;
+      removed: number;
+      total: number;
+      truncated?: boolean;
+    };
+    expect(summary.reconciled).toBe(true);
+    expect(summary.truncated).toBe(true);
+    expect(summary.added).toBe(35);
+    expect(summary.removed).toBe(0);
+    expect(summary.total).toBe(36);
+  });
+
+  it('resumes truncated KV bootstrap across calls without permanently omitting remaining keys', async () => {
+    const stub = freshStub('bootstrap-resume-40-keys');
+    for (let i = 0; i < 40; i += 1) {
+      const hex = String(i + 101).padStart(12, '0');
+      const id = `00000000-0000-4000-8000-${hex}`;
+      await typedEnv.AI_KEYS.put(`ai-key:${id}`, JSON.stringify({
+        id,
+        provider: 'groq',
+        label: `Seed ${i}`,
+        key: `gsk_bootstrap_resume_secret_${hex}`,
+        isActive: true,
+        createdAt: 2000 + i,
+        createdBy: 'admin',
+      }));
+    }
+
+    const firstPass = await stub.listKeys(true) as Array<{ id: string }>;
+    expect(firstPass).toHaveLength(35);
+
+    const secondPass = await stub.listKeys(true) as Array<{ id: string }>;
+    expect(secondPass).toHaveLength(40);
   });
 });
