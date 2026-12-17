@@ -35,7 +35,8 @@ npm.cmd run deploy:worker -- <service>
 - Live production deploys require clean `HEAD === origin/main` (`--allow-non-main` for authorized hotfixes); `--skip-tests`, `--allow-dirty`, and `--offline` are restricted to `--dry-run`.
 - `luyentap-notification-firestore-qa` is `deployable: false` — never overwrite.
 - New Worker bootstrap: append `--bootstrap-new-worker` (plus `--secrets-file <outside-checkout-path>` when `secrets.required` is declared).
-- New Durable Object class: append `--apply-do-migration <latest-tag>`, record `rollbackFloorVersionId`, and never roll back past that floor.
+- New Durable Object class: append `--apply-do-migration <latest-tag>`, record `rollbackFloorVersionId`, and never roll back past that floor. Before `--apply-do-migration`, verify `pwd` and `git rev-parse HEAD` match the intended commit; if a pre-behavior rollback floor version was missed, recover zero-downtime with `wrangler versions upload` (NOT `deploy`) above the DO floor.
+- Before deploying a Worker with shared request-parsing/middleware changes, run its full Worker Vitest suite (`node scripts/tooling-where.mjs --exec cloudflare-vitest run --config cloudflare/vitest.<worker>.config.mjs` on `C:`, keeping GREEN `cloudflare/__tests__/*.test.js` separate from RED negative-control `test/upload-worker-security.test.js`) and boot-check locally in `workerd` (pass `--persist-to "$env:TEMP\..."` on Windows to avoid SQLite `MAX_PATH` crashes).
 - Roll back a Worker from repo root:
 
 ```powershell
@@ -52,6 +53,7 @@ npm.cmd run deploy:rules -- --all
 ```
 
 - Restore a known-good rules revision: `git checkout <known-good-revision>` then `node scripts/deploy-firebase-rules.mjs --only <target> --allow-non-main`.
+- Never invoke raw `firebase`/`firebase.js`; always use `node scripts/tooling-where.mjs` with Temurin Java 21 (`$env:USERPROFILE\.jdks\temurin-21\bin`) prepended on Windows for emulator-gated `deploy:rules`.
 
 ## Spare Project (`luyentap-pdf-qa-20261021`)
 

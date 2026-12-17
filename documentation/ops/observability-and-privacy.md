@@ -6,7 +6,7 @@ Living operational boundary for LuyenTap observability, PII redaction, retention
 
 - **Primary Owner:** `iamhuwng` (`iamhuwng@gmail.com`).
 - **Hard Spend Cap:** `$0–$50/mo` across managed services (zero self-hosted stack; Session Replay permanently **OFF**).
-- **Canonical Production Probe Origin:** `https://kahut1.web.app` (with custom domain `https://hocthem.net` serving the same `temp-a1437` Firebase Hosting site).
+- **Canonical Production Probe Origin:** `https://hocthem.net` (`luyentap-web-prod` on Cloudflare Workers Static Assets; legacy `https://kahut1.web.app` 301-redirects to `https://hocthem.net`).
 - **Alerting Posture (Pre-Launch Solo Owner):** Business-hours dual-channel (`07:00–22:00 Asia/Ho_Chi_Minh`); email-only overnight until a second human backup owner is assigned.
 - **15-Minute Monthly Review (1st Monday):** Audit spend vs `$50/mo` cap, alert false-positive rate, synthetic pass rates, weekly RTDB retention purge logs, and scale triggers (`>= 50 DAU` / `>= 100 DAU` / `>= 1,000 eligible attempts/28d`).
 

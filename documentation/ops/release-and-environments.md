@@ -28,6 +28,9 @@ External cloud infrastructure, project boundaries, quota limits, and operational
   - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
 - **Firebase Rules & Indexes:** Deploy via `npm.cmd run deploy:rules -- --only <database|firestore:rules|firestore:indexes>` (enforces protected `origin/main` + zero-skip emulator suite + prior-state drift check + SHA-256 readback).
 - **Secret rotation:** `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN` (read-only Cloudflare Custom API Token) and `LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN` (least-privilege deploy token for `luyentap-web-prod`) require manual 90–365 day rotation.
+- **`workerd` runtime parity (Worker code only — Node readback scripts may use `redirect: 'error'`):** Inside Cloudflare Workers (`workerd`), never invoke detached `fetch` (`TypeError: Illegal invocation`), always use `fetch(..., { redirect: 'manual' })` and check `response.ok` (pinned `workerd` rejects `redirect: 'error'`), return `503` (never `401`) on upstream OAuth/JWKS runtime failures, whitelist all canonical live origins (`hocthem.net`, `{www,app,kahoot,portal}.hocthem.net`, `mstu.work`, `kahut1.*`, `temp-a1437.*`), and send `Access-Control-Request-Method` on CORS `OPTIONS` probes (origin-only returns `405`).
+- **Wrangler `4.164.0` & Free binding cap (`scripts/deploy-worker.mjs`):** `--dry-run` masks first-deploy `secrets.required` failure (`--bootstrap-new-worker --secrets-file <outside-checkout>` required) and expands `$VAR` / overrides dotenv from ambient `process.env`. Keep Free Workers within the **64 `vars` + `secrets.required` cap** (error `10055`).
+- **Config, `no_bundle` & Spare sync:** Update `scripts/release-hosting-dependencies.mjs` when adding Worker-imported `*.domain.ts` files or bootstrapping `PENDING_BOOTSTRAP_WORKERS`, regenerate checked-in `cloudflare/notification-release/notification-command-active.mjs` when TS notification sources change, never point `scripts/spare-dev-config.mjs` at a new Worker URL before bootstrapping and live-probing it, and keep optional vars commented in `env.example.txt` (`scripts/dev-env.mjs` warns on uncommented optional vars).
 
 ## 3. External Platform Quotas & Sunsets
 
@@ -55,6 +58,7 @@ External cloud infrastructure, project boundaries, quota limits, and operational
     - Overwritable R2 singletons (e.g., `avatars/{uid}/avatar`): `public, max-age=300, must-revalidate`.
     - Release manifest (`/.well-known/luyentap-release.json`) and `404.html`: `no-store`.
   - **Cloudflare `_headers` rule:** Always emit `! Cache-Control` before overriding `Cache-Control` on more-specific paths (Cloudflare appends rather than replaces headers by default), and exclude `_headers` from `/.well-known/luyentap-release.json`.
+  - **Staging & `public/` blindspots:** `src/services/firebaseRuntimeConfig.js` auto-switches to Spare only on `*.web.app`—never deploy `dist/` to a custom staging hostname without `build:spare` (`dist-spare/`). `scripts/check-bundle-budget.mjs` does **not** guard `public/` files copied into `dist/`—audit `public/assets/**` and delete superseded proof folders before merge.
 
 ## 5. Diagnostics, Harness & Remote-State Proof
 

@@ -37,10 +37,10 @@ export const getAllUsers = async (): Promise<UserProfile[]> => {
 
     if (snapshot.exists()) {
         const data = snapshot.val();
-        // Map Firebase keys (UIDs) into user objects to ensure uid is always present
+        // Map Firebase keys (UIDs) into user objects; RTDB key is always authoritative
         return Object.entries(data).map(([key, value]: [string, any]) => ({
             ...value,
-            uid: value.uid || key // Use stored uid or fallback to Firebase key
+            uid: key
         }));
     }
     return [];
@@ -65,10 +65,10 @@ export const getAllUsersSecure = async (
 
     if (snapshot.exists()) {
         const data = snapshot.val();
-        // Map Firebase keys (UIDs) into user objects to ensure uid is always present
+        // Map Firebase keys (UIDs) into user objects; RTDB key is always authoritative
         return Object.entries(data).map(([key, value]: [string, any]) => ({
             ...value,
-            uid: value.uid || key // Use stored uid or fallback to Firebase key
+            uid: key
         }));
     }
     return [];
@@ -126,10 +126,10 @@ export const getUsersByRole = async (role: string): Promise<UserProfile[]> => {
 
     if (snapshot.exists()) {
         const data = snapshot.val();
-        // Map Firebase keys (UIDs) into user objects to ensure uid is always present
+        // Map Firebase keys (UIDs) into user objects; RTDB key is always authoritative
         return Object.entries(data).map(([key, value]: [string, any]) => ({
             ...value,
-            uid: value.uid || key
+            uid: key
         }));
     }
     return [];
@@ -155,7 +155,7 @@ export const getUserByEmail = async (email: string): Promise<UserProfile | null>
             const entries = Object.entries(data);
             if (entries.length > 0) {
                 const [key, value] = entries[0] as [string, any];
-                return { ...value, uid: value.uid || key };
+                return { ...value, uid: key };
             }
         }
     }
@@ -173,7 +173,7 @@ export const getUserByEmail = async (email: string): Promise<UserProfile | null>
             );
             if (matched) {
                 const [key, value] = matched;
-                return { ...value, uid: value.uid || key };
+                return { ...value, uid: key };
             }
         }
     } catch {
@@ -189,8 +189,8 @@ export const getUserById = async (uid: string): Promise<UserProfile | null> => {
 
     if (snapshot.exists()) {
         const data = snapshot.val();
-        // Ensure uid is always present in the returned object
-        return { ...data, uid: data.uid || uid };
+        // Path UID key is always authoritative over any stored uid field
+        return { ...data, uid };
     }
     return null;
 };

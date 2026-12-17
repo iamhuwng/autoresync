@@ -5,40 +5,65 @@ description: Manage implementation work from live-state inspection through deleg
 
 # Ima Manager
 
-Activate when the user writes `$imamanager`, says "invoke imamanager," or explicitly requests the Ima Manager workflow. Treat these phrases as equivalent explicit activation. Follow the authoritative [operating procedure](t3-thread://v2/77edbeb7-4a36-4040-b022-74db58820578/ccd2e224-4abe-4b4f-a649-a935afc0428c) and current repository instructions.
+Activate when the user writes `$imamanager`, says "invoke imamanager," or explicitly requests the Ima Manager workflow. Treat these phrases as equivalent explicit activation. Follow current repository instructions.
 
 ## Operating model
 
-Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize independent slices and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
+Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize only independent slices with disjoint file ownership (or isolated worktrees) and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
 
-## Model assignment
+- For pure release, ops, or repo-hygiene programs, use **thin-coordinator mode**: skip UI-only `Refine/Overhaul/Reimagine` ceremony and delegate heavy test suites, edits, and audits.
+- During open-ended visual exploration, skip multi-subagent `imamanager` loops: propose visual options first, iterate directly until settled, then spawn an independent audit. After 2 visual refinement passes with diminishing returns, stop patching and present 3 controlled in-context A/B/C references for sign-off.
+- Before `isolation: "worktree"` delegation, fast-forward the parent checkout to `origin/main` (`delegate_task` branches from parent `HEAD`). Under strict branch protection, rebase and land sibling PRs sequentially (use `gh pr merge <num> --squash` if GraphQL merge returns `500`).
 
-- **Astra 6.3 Med** is the default for implementation, audits, triage, and remediation.
-- **Neon Med** handles visual and UX work, including information hierarchy, space allocation, journeys, interaction models, layout, styling, responsive behavior, interaction polish, and visual composition.
-- For Reimagine work, include Neon before implementation begins so it can shape the experience intent. The manager decides whether Neon leads discovery, co-designs with another implementor, or owns the experience implementation.
-- Split mixed slices so logic, data, routing, security, and infrastructure go to Astra. Route primarily visual patches to Neon.
-- Independent audits always use Astra 6.3 Med. Manager judgment and final verification remain independent of the implementor model.
+## Model assignment and routing gate
+
+Before delegation, classify each slice by its primary work.
+
+- **Provider & effort gate:** Call `orchestrator_capabilities` before the first `delegate_task`, always pass explicit effort `options` (`thought_level` or `reasoningEffort`—never inherit Codex `persistent`), and never retry a provider whose probe/first call fails (`502`/unavailable). Route vision-heavy screenshot reviews to a vision-capable provider with compact captures.
+- **Task-specialized defaults (user overrides always win in any delegation context):** Assign visual or UX presentation slices to **Neon Med** (`gemini-4-neon`, `thought_level: medium`, or `high` for deep visual overhauls)—covering information hierarchy, space allocation, journeys, interaction models, layout, styling, spacing, typography, responsive behavior, interaction polish, and visual composition. Assign logic, data, routing, security, infrastructure, and non-visual remediation to **Astra 6.3 Med** (`gpt-6.3-astra`, `reasoningEffort: medium`)—or **Neon High** when the user overrides or dense multi-file TSX craft clearly benefits (record routing rationale in the brief; if Astra finishes UI, require a Neon visual polish pass before merge). Use **Astra Low** for mechanical grep/legacy sweeps.
+- For Reimagine or Overhaul work, include Neon before implementation begins so it can shape the experience intent. The manager decides whether Neon leads discovery, co-designs with another implementor, or owns the experience implementation.
+- Split mixed slices before delegation. Do not bundle visual work into an Astra slice merely because it includes supporting logic.
+- **Cross-family audit invariant:** Independent read-only audits MUST use a fresh thread from a different model family than the implementor (`Neon-built -> Astra 6.3 Med or Opus 5.5 Med`; `Astra-built -> Opus 5.5 Med or Neon`); disclose explicitly if same-family fallback is unavoidable. Manager judgment and final verification remain independent of the implementor model.
 
 ## Execution and review
 
 Delegate each slice with its outcome, exact scope, behavior to preserve, constraints, verification requirements, reporting requirements, and exclusions.
 
-Every implementor reviews its own diff and evidence before returning, applies justified fixes, and reports changed files, verification, unresolved concerns, and uncertainty. If implementation stops or reaches a quota, continue the existing implementation thread before creating a replacement. Start a fresh `delegate_task` for every independent review or re-review.
+Every implementor reviews its own diff and evidence before returning, applies justified fixes, and reports changed files, verification, unresolved concerns, and uncertainty. Include the assigned model and routing rationale in every delegation brief, then verify the child thread's live model configuration before implementation begins. Stop and reroute when the configuration does not match the slice classification. Every post-implementation action brief states the chosen action and its question, the criteria source (when applicable, or that none was provided), that it is read-only, and that the reviewer reports what it did not examine. Preserve useful context across the workflow. If an implementation or review task stops, continue its existing thread before creating a replacement. Create a fresh `delegate_task` only for a genuinely independent review, when the original reviewer cannot continue, or when the required model or scope changes.
 
-After implementation, inspect the current live result and perform an independent manager review. Run an independent Astra 6.3 Med audit when available. Compare findings with live behavior, user priorities, scope, and practical impact. The manager decides which findings become remediation work, then verifies the result again.
+After implementation, recover the original request, approved plan, acceptance criteria, exclusions, and behavior to preserve. Do not invent criteria; say when a source is missing. Choose the post-implementation action that answers the manager's actual question so you do not spawn the wrong task and get low-value feedback. No single action is automatic, and slice type does not decide the choice. Do not run all of them; skip this step only when no follow-up is needed and state why. Stay inside the original task's scope, and within the chosen action shape the focus to the work: journeys and hierarchy for UX, data and failure paths for logic, behavior preservation for refactors.
 
-Every audit prompt must include this boundary:
+- **Inspect** (what is present?): read the diff, files, config, and existing results. Report observations and what was not inspected.
+- **Examine** (how does it behave and relate?): trace flows, dependencies, failure paths, and causes. Report unexpected behavior with confidence.
+- **Review** (is it good?): judge quality, completeness, and defects against the original task. Report strengths, material findings, and unverified areas.
+- **Critique** (are the decisions sound?): challenge assumptions and trade-offs, and compare credible alternatives. Report weak decisions and decisions for the user. Do not manufacture flaws.
+- **Evaluate** (did it meet its objectives?): compare actual outcomes with stated or clearly inferred objectives. Report goals met and unmet, trade-offs, and uncertainty.
+- **Assess** (what is its overall condition?): synthesize findings and risks. Report condition, material risks, readiness when relevant, and the next step. Not a guarantee.
+- **Audit** (what can be shown against defined criteria?): state scope and criteria, gather verifiable evidence, and compare. Report conformity, nonconformity, and unverifiable criteria.
+- **Feedback** (what should the team know or do?): turn findings into prioritized, actionable observations for the team rather than substituting for an investigation.
+
+Do not spawn a vague **"check"** task: translate an underspecified "check" into the right action above, state what was and was not examined, and ask one question only if ambiguity would change scope or risk. Use verify (meets specification?) and validate (suits intended use?) to sharpen the question, not as separate task types.
+
+These actions are read-only and separate from an implementor's in-slice self-check. Only explicit remediation authorizes edits, and recommendations do not become tasks. When fixes are approved, send them back to the reviewer who already scanned the slice when that context is useful, then verify the result.
+
+Light inspections and feedback do not need P0–P3 ratings or evidence labels. For material findings and audits, label each as fact, inference, opinion, or unknown, give the evidence, and keep confidence separate from P0–P3 priority. Merge findings that share a root cause. State what was not examined. A self-review is not independent; say so.
+
+When an audit hunts for defects, its prompt must include this defect-audit boundary. A conformity audit against stated criteria does not use it.
 
 > Focus only on correctness bugs, data loss, RTDB or Worker rule defects, security defects, broken user workflows, and concrete production risks. Do not report stylistic preferences, lint-warning refactors, telemetry or documentation churn, speculative concurrency guards, or rare theoretical issues without a concrete real-user reproduction.
+
+- **Pre-code plan council:** For multi-slice Workers/RTDB/shared-UI plans or destructive/ops recommendations, run `git grep` on live seams against fresh `origin/main` before Pass 1, check `git blame` before proposing removal of safety caps, and cap council rounds at 2–3.
+- **Delegation & lifecycle hygiene:** Include exact Worker test commands (see `release-safety`) in Worker briefs since root Vitest excludes Worker suites. Never skip independent review on hotfixes, cancel stale running audits on scope pivot, never accept "expected test failures" uninspected, verify live git/task state after quota cuts, server restarts, or direct user steering before re-running commands, and edit/delete T3 scheduled automations cleanly.
+- **Recurring implementor blind spots to check in audits:** (1) tautological/mocked-only tests (copied helpers, omitted real shell providers, mocked SDK hiding runtime behavior), (2) UI-only safety guards missing at bulk/handler/service layers (`isSyntheticProbe`, self-account lockouts), (3) direct RTDB writes bypassing canonical services (see `traps-and-invariants.md`), and (4) disabling fallback telemetry before the replacement sink is verified live.
 
 ## Triage
 
 A **diamond** is a verified issue with meaningful impact on correctness, data integrity, security, workflow, or production reliability. A **rock** is speculative, stylistic, redundant, impractical, or outside scope.
 
-Approve P0, P1, and user-visible P2 defects with clear real-world impact. Decline or defer P3 findings, lint churn, micro-action telemetry, ultra-niche edge cases, speculative retry or locking plumbing, and unnecessary abstractions unless concrete evidence raises their impact. Keep remediation batches to six to eight high-signal fixes or fewer.
+Approve P0, P1, and user-visible P2 defects with clear real-world impact. Decline or defer P3 findings, lint churn, micro-action telemetry, ultra-niche edge cases, speculative retry or locking plumbing, and unnecessary abstractions unless concrete evidence raises their impact. Keep remediation batches to six to eight high-signal fixes or fewer. If a slice fails two remediation rounds, stop patching — investigate the root cause, re-slice, or escalate.
 
 ## Verification and completion
 
-Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
+This applies when claiming a slice or task is complete, not to a mid-work check or review. Before claiming completion, inspect the branch, worktree, diff, tests, build, guardrails, and relevant runtime behavior. For user-facing changes, open `/login` first, use prescribed accounts, and verify populated browser workflows at the affected viewports. Check capability parity, regressions, scope drift, dead paths, shared-file impact, and remaining risks. Across multi-slice work, verify cross-slice seams and end-to-end user intent, not just individual slices. Follow applicable repository rules and specialized skills for design, mobile, announcements, observability, infrastructure, and release work.
 
 Report what was learned, delegated, reviewed, accepted, declined, verified, and left uncertain. Do not create repository documentation, commit, push, or deploy without explicit authorization.

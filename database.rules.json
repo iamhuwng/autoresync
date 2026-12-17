@@ -12,9 +12,9 @@
       ".read": "root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
       "$uid": {
         ".read": "auth != null",
-        ".write": "root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ($uid === auth.uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active' && !newData.child('roles').exists() && !newData.child('isSyntheticProbe').exists())",
+        ".write": "root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ($uid === auth.uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active' && !newData.child('roles').exists() && !newData.child('isSyntheticProbe').exists() && (!newData.child('uid').exists() || newData.child('uid').val() === $uid))",
         "$field": {
-          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status' && $field !== 'teacherStudentDone' && $field !== 'isSyntheticProbe'"
+          ".write": "$uid === auth.uid && data.parent().exists() && $field !== 'role' && $field !== 'roles' && $field !== 'status' && $field !== 'teacherStudentDone' && $field !== 'isSyntheticProbe' && $field !== 'uid'"
         }
       },
       ".indexOn": [
