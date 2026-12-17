@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { IconArrowLeft } from '@tabler/icons-react';
+import { VanillaLoader } from '../../components/modern/VanillaLoader';
 import SessionBanner from '../../components/SessionBanner';
 import ClassSelectionModal from '../../components/ClassSelectionModal';
 import UseAsIsModal from '../../components/UseAsIsModal';
@@ -14,15 +15,8 @@ function MaterialsSessionStatus({ code, loading, error }) {
     }}>
       {loading ? (
         <>
-          <div style={{
-            width: '48px', height: '48px',
-            border: '4px solid rgba(63, 106, 88, 0.2)',
-            borderTop: '4px solid var(--teacher-accent, #3f6a58)',
-            borderRadius: '50%',
-            animation: 'spin 1s linear infinite',
-          }} />
+          <VanillaLoader size="xl" color="#3F6A58" />
           <p style={{ color: 'var(--teacher-muted, #63685e)', fontSize: '1rem' }}>Loading session {code}...</p>
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
         </>
       ) : (
         <>

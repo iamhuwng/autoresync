@@ -306,6 +306,7 @@ const TeacherClassesPage: React.FC = () => {
             trackAction('openClass', { classId: row.id });
             navigateTo('TEACHER_CLASS_DETAIL', { classId: row.id }, {
                 reason,
+                userInitiated: true,
                 state: buildCurrentOriginState(row.id),
             });
         },

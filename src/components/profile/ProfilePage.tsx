@@ -38,9 +38,7 @@ export function ProfilePage() {
   const { trackAction } = useFeatureTracking(FEATURE_IDS.profile);
   const location = useLocation();
   const { navigateTo } = useNavigation(
-    authProfile?.role === 'teacher' || authProfile?.role === 'super_admin'
-      ? 'teacher'
-      : 'student',
+    authProfile?.role === 'super_admin' ? 'admin' : authProfile?.role === 'teacher' ? 'teacher' : 'student',
   );
 
   const audioOrigin =
@@ -310,6 +308,7 @@ export function ProfilePage() {
     if (!originState) return;
     navigateTo(originState.originRoute, originState.originParams, {
       state: createTeacherOriginState(originState),
+      userInitiated: true,
       reason: 'teacher_profile_back_to_origin',
     });
   }, [navigateTo, originState]);
@@ -317,6 +316,7 @@ export function ProfilePage() {
   const handleTeacherLogout = useCallback(async () => {
     await logout();
     navigateTo('LOGIN_PAGE', undefined, {
+      userInitiated: true,
       reason: 'teacher_logout',
       replace: true,
     });

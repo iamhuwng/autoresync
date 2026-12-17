@@ -61,8 +61,3 @@
     .teacher-workspace-layout { --teacher-control-size: 44px; --teacher-page-inline: 14px; }
 }
 :where(:root[data-input-mode='touch']) .teacher-workspace-layout { --teacher-control-size: 44px; }
-.teacher-workspace-route-loading {
-    max-inline-size: 1300px;
-    margin-inline: auto;
-    padding: 36px var(--teacher-page-inline);
-}

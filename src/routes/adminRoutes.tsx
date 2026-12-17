@@ -1,7 +1,8 @@
 import React from 'react';
-import { Navigate, type RouteObject } from 'react-router-dom';
+import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { FEATURE_IDS, type FeatureId } from '../config/featureRegistry.ts';
 import { ROUTES } from '../constants/routes.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
@@ -24,6 +25,11 @@ function normalizeAdminPathname(raw?: string | null): string {
     return withoutQuery.replace(/\/+$/, '');
   }
   return withoutQuery;
+}
+
+function RouteErrorBoundary({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  return <ErrorBoundary resetKey={location.key}>{children}</ErrorBoundary>;
 }
 
 export async function preloadAdminRoute(pathname?: string): Promise<void> {
@@ -56,7 +62,9 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
 function asAdminPage(children: React.ReactNode, featureName: FeatureId = FEATURE_IDS.adminPanel) {
   return (
     <PrivateRoute allowedRoles={['super_admin']}>
-      {withTrackedRoute(children, featureName)}
+      <RouteErrorBoundary>
+        {withTrackedRoute(children, featureName)}
+      </RouteErrorBoundary>
     </PrivateRoute>
   );
 }

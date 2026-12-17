@@ -236,6 +236,7 @@ const TeacherCoursesPage: React.FC = () => {
         (course: Course) => {
             trackAction('openCourse', { courseId: course.id });
             navigateTo('TEACHER_COURSE_DETAIL', { courseId: course.id }, {
+                userInitiated: true,
                 reason: 'open_course_detail',
                 state: buildCurrentOriginState(),
             });

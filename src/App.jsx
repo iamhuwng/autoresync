@@ -1,6 +1,7 @@
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { useEffect, useLayoutEffect, Suspense } from 'react';
-import { ToastContainer, VanillaLoader } from './components/modern';
+import { ToastContainer } from './components/modern';
+import RouteLoadingFallback from './components/RouteLoadingFallback';
 import { initBreadcrumbs } from './hooks/useBreadcrumbs';
 import { useDocumentInputMode } from './hooks/useDocumentInputMode';
 import { reportingService } from './services/reportingService';
@@ -8,19 +9,6 @@ import { ConfirmDialog } from './components/modals/ConfirmDialog.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import PublicRoutes from './routes/PublicRoutes.tsx';
 import { formatDocumentTitle } from './core/platform';
-
-const LoadingFallback = () => (
-  <div
-    style={{
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-    }}
-  >
-    <VanillaLoader size="xl" />
-  </div>
-);
 
 function RoutedAppContent() {
   const location = useLocation();
@@ -37,10 +25,13 @@ function RoutedAppContent() {
 
   return (
     <>
-      <Suspense fallback={<LoadingFallback />}>
-        <PublicRoutes />
-        <ConfirmDialog />
-      </Suspense>
+      {/* One stable boundary lets BrowserRouter retain the visible route while the next chunk loads. */}
+      <ErrorBoundary resetKey={location.key}>
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <PublicRoutes />
+          <ConfirmDialog />
+        </Suspense>
+      </ErrorBoundary>
       <ToastContainer />
     </>
   );
@@ -56,9 +47,7 @@ function App() {
 
   return (
     <BrowserRouter>
-      <ErrorBoundary>
-        <RoutedAppContent />
-      </ErrorBoundary>
+      <RoutedAppContent />
     </BrowserRouter>
   );
 }

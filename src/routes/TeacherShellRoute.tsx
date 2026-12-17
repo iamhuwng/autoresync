@@ -1,9 +1,8 @@
-import React, { Suspense, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { TeacherHeader } from '../components/navigation';
-import { TeacherStateBlock } from '../components/teacher-ui';
 import { toast } from '../components/modern/ToastNotification';
 import { TeacherShellProvider, useTeacherShellContext } from '../context/TeacherShellContext';
 import '../styles/teacher-workspace.css';
@@ -19,7 +18,7 @@ const TeacherShellFrame: React.FC = () => {
     const handleDefaultLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_shell_sign_out', replace: true });
+            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_shell_sign_out', replace: true, userInitiated: true });
         } catch {
             toast.error('Could not sign out. Please try again.');
         }
@@ -77,15 +76,7 @@ const TeacherShellFrame: React.FC = () => {
                         beforeNavigate={shell?.runNavigationGuard}
                     />
                 )}
-                <Suspense
-                    fallback={
-                        <div className="teacher-workspace-route-loading" aria-live="polite">
-                            <TeacherStateBlock variant="loading" title="Loading workspace…" />
-                        </div>
-                    }
-                >
-                    <Outlet />
-                </Suspense>
+                <Outlet />
             </div>
         </div>
     );

@@ -11,4 +11,6 @@ const BookEditorPage = lazyWithRetry(() => import('../components/books/BookEdito
  */
 const TeacherMaterialBookRedirect = () => <BookEditorPage />;
 
+export const preloadTeacherMaterialBookRoute = BookEditorPage.preload;
+
 export default TeacherMaterialBookRedirect;
