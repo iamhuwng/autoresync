@@ -349,3 +349,37 @@ test('no non-exempt src/ production file calls reportingService.reportError or r
     `Legacy /reports/errors browser callers must migrate to telemetryAdapter: ${violations.join(', ')}`,
   );
 });
+
+test('Playwright tests and scripts ban networkidle waits (persistent Vite HMR / RTDB WebSockets hang)', () => {
+  const selfPath = path.resolve(fileURLToPath(import.meta.url));
+  const scanDirs = ['e2e', 'scripts']
+    .map((dir) => path.join(REPO_ROOT, dir))
+    .filter((dir) => fs.existsSync(dir));
+  const codeFilePattern = /\.[cm]?[jt]sx?$/u;
+  const offenders = [];
+
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules') continue;
+        walk(fullPath);
+        continue;
+      }
+      if (!codeFilePattern.test(entry.name) || path.resolve(fullPath) === selfPath) {
+        continue;
+      }
+      const content = fs.readFileSync(fullPath, 'utf8');
+      if (/['"]networkidle['"]/u.test(content)) {
+        offenders.push(path.relative(REPO_ROOT, fullPath).replace(/\\/g, '/'));
+      }
+    }
+  };
+
+  for (const dir of scanDirs) walk(dir);
+  assert.deepEqual(
+    offenders,
+    [],
+    `Do not use Playwright 'networkidle' waits (hangs on Vite HMR / Firebase RTDB WebSockets); use 'domcontentloaded' + explicit element waits: ${offenders.join(', ')}`,
+  );
+});

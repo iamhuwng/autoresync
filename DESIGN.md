@@ -9,6 +9,8 @@ Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`
 - **Honest outcome announcements:** Use `toast` from `src/components/modern/ToastNotification.tsx` (`role="status"` polite for success/info/warning; `role="alert"` assertive for failures; bottom-right rectangular card, `<= 8px` radius, close button labeled `Dismiss announcement`). Message wording must match real storage/permission outcomes—never say "deleted" when archiving, hiding, soft-removing, or removing a reference, and never leave state-changing actions silent.
 - **No stub controls:** Hide or gate unsupported capabilities (`agendaAvailable`, `remindersEnabled`, etc.) instead of rendering nonfunctional buttons.
 - **Never color-only status:** Always pair status color fills with explicit text labels or icons.
+- **Settings-once & clean happy paths:** Configure reusable credentials once in Settings (never per-action), hide raw intermediate pipeline dumps on the happy path, and show inline visual mockups/comparisons (not text-only pixel math) when proposing spatial/layout options.
+- **Honest dark-launch copy, recovery & placeholders:** Reflect live enforcement flags in admin mutation dialogs/toasts (never claim access is disabled when enforcement is `false`), flag failed post-mutation refreshes as stale with Retry, surface plain-English recovery briefings (never raw parser/Worker errors) while disabling target controls during busy pipelines, and prefix cross-branch temporary UI with `Placeholder*` + `TODO(#issue)`.
 
 ## Student Workspace (`.student-view-root`)
 
@@ -48,6 +50,7 @@ Unlintable visual taste, design tokens, and copy standards for LuyenTap. Code (`
 ## Responsive & Overlay Craft
 
 - **Zero geometry defects:** `0px` horizontal overflow and `0px` floating-box collision across `1440×900`, `1366×768`, `1366×650`, `1024×768`, `768×1024`, `375×812`, and `320×812`.
-- **Touch targets & input mode:** Every interactive control meets `>= 44×44px` on mobile/touch viewports. Never use spoofable `@media (hover: ...)` or `(pointer: ...)` CSS queries (`repo-policy-guardrails.test.mjs` bans them); use `@media (max-width: ...)` and `:where(:root[data-input-mode='touch'])` driven by `useDocumentInputMode`.
+- **Touch targets & input mode:** Every interactive control meets `>= 44×44px` on both axes (`min-block-size` and `min-inline-size`) on mobile/touch viewports. Never use spoofable `@media (hover: ...)` or `(pointer: ...)` CSS queries (`repo-policy-guardrails.test.mjs` bans them); use `@media (max-width: ...)` and `:where(:root[data-input-mode='touch'])` driven by `useDocumentInputMode`.
 - **Overlays & popovers:** Anchor desktop popovers to trigger `getBoundingClientRect()` with `max-height: calc(100dvh - ...)` scrollable body; filter CSS-hidden elements out of Tab/Shift+Tab traps; bind global `Escape` with focus return to trigger; blur focus before applying `inert`; close parent overlays before opening sibling panels.
+- **Dialog, container & pointer traps:** Preserve `margin: auto` on native `<dialog>` against global resets and use `NativeDialog`'s pinned `footer`; sync JS container breakpoints via `ResizeObserver` against `@container` CSS; never unconditionally `preventDefault()` vertical `wheel` events at slide boundaries; use `data-locked` instead of `aria-disabled` when a locked control intentionally triggers a status toast.
 - **No nested cards:** Prefer tonal grouping, rows, and quiet separators over nested bordered card stacks.

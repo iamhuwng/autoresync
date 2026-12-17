@@ -665,6 +665,60 @@ describe('Phase 0A observability & RTDB rules hardening', () => {
       });
     });
 
+    it('prevents forged /users/$uid/uid on both self-signup and field updates while allowing valid self-signup and profile updates', async () => {
+      const forgedCreateUid = 'student-forged-uid-create';
+      const omitUidCreateUid = 'student-omit-uid-create';
+      const forgedCreateDb = testEnv.authenticatedContext(forgedCreateUid).database();
+      const omitUidCreateDb = testEnv.authenticatedContext(omitUidCreateUid).database();
+      const existingStudentDb = testEnv.authenticatedContext(STUDENT_UID).database();
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).database();
+
+      // 1. Self-registration with mismatched uid is denied
+      await assertFails(
+        forgedCreateDb.ref(`users/${forgedCreateUid}`).set({
+          uid: 'victim-other-uid',
+          role: 'student',
+          status: 'active',
+        }),
+      );
+
+      // 2. Self-registration with matching uid or omitted uid succeeds
+      await assertSucceeds(
+        forgedCreateDb.ref(`users/${forgedCreateUid}`).set({
+          uid: forgedCreateUid,
+          role: 'student',
+          status: 'active',
+        }),
+      );
+      await assertSucceeds(
+        omitUidCreateDb.ref(`users/${omitUidCreateUid}`).set({
+          role: 'student',
+          status: 'active',
+        }),
+      );
+
+      // 3. Field-level self-write, update, and remove of uid are denied
+      await assertFails(
+        existingStudentDb.ref(`users/${STUDENT_UID}/uid`).set('victim-other-uid'),
+      );
+      await assertFails(
+        existingStudentDb.ref(`users/${STUDENT_UID}`).update({ uid: 'victim-other-uid' }),
+      );
+      await assertFails(
+        existingStudentDb.ref(`users/${STUDENT_UID}/uid`).remove(),
+      );
+
+      // 4. Legitimate profile update still succeeds
+      await assertSucceeds(
+        existingStudentDb.ref(`users/${STUDENT_UID}/displayName`).set('Verified Student'),
+      );
+
+      // 5. super_admin retains write authority
+      await assertSucceeds(
+        adminDb.ref(`users/${STUDENT_UID}/uid`).set(STUDENT_UID),
+      );
+    });
+
     it('allows super_admin writes and authenticated reads on /reports/config while denying non-admin writes', async () => {
       const studentDb = testEnv.authenticatedContext(STUDENT_UID).database();
       const teacherDb = testEnv.authenticatedContext(TEACHER_UID).database();

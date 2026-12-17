@@ -14,6 +14,8 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Post-hydration effects & repeat intents:** Trigger post-hydration effects from React state (never silent `useRef` mutations); pass `force: true` on same-URL intent handoffs and preserve `returnContext`.
 - **Context setter referential stability:** Shell context state setters called from child `useEffect`s (such as `AdminShellContext.setBadges`) must return the existing state reference (`changed ? next : current`) when values are unchanged, or child effects enter an infinite render-loop freeze.
 - **Sentry v11 `traceLifecycle: 'static'`:** `@sentry/react@11+` defaults `traceLifecycle` to `'stream'`, which silently ignores `beforeSendTransaction` PII scrubbing and mode gating unless `traceLifecycle: 'static'` is set in `src/services/sentryClient.ts`.
+- **Single route-loading owner (`RouteLoadingFallback.tsx`):** Never stack a second full-screen `<Suspense>` fallback across the app shell and lazy role branches; workspace navigation must share one top-level loading boundary (guarded by `src/routes/workspaceNavigation.test.tsx`).
+- **Discriminated settings reads & auth-clear resets:** Never collapse settings/preferences GET errors to `null` (Save then clobbers stored values; return `{ ok, value | error }`). Reset user-scoped hook state and lazy sub-tab caches + bump request-sequence refs when `uid`/`teacherId` clears; persist selection pruning in state (not render-only); keep active sub-forms mounted across background refreshes; and bind destructive revoke/delete actions to snapshotted lookup targets rather than live mutable inputs.
 
 ## 3. Database, Restore Guard & RTDB Security Traps
 
@@ -24,7 +26,10 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Dedicated append-only & notification ports:**
   - Reading V2 archive/restore/repair/duplicate-decision audit events go exclusively to append-only `reading_v2/audit_events/{eventId}` (never legacy `audit_logs`).
   - Persistent user notifications go ONLY through `notifyCommittedEvent()` (`src/services/notificationProducerClient.ts`) passing only event kind + record identity—copy is rendered server-side in `NotificationBridgeObject` via `src/services/notificationTemplates.ts`. Never author title/message/audience in browser callers.
-- **New RTDB/Firestore paths:** Any new collection/node requires rules (`database.rules.json` / `firestore.rules`—use `request.resource.data` on Firestore `create`, never `resource.data`) AND backup/restore coverage in `r2-backup-worker/src/backup/data-backup.ts` and `restore/restore-execute.ts`.
+- **New RTDB/Firestore paths:** Any new collection/node requires rules (`database.rules.json` / `firestore.rules`—use `request.resource.data` on Firestore `create`, never `resource.data`) AND backup/restore coverage in `r2-backup-worker/src/backup/data-backup.ts` (`RTDB_REQUIRED_NODES`) and `restore/restore-execute.ts` (`RTDB_RESTORE_ORDER` and `RTDB_REQUIRED_SNAPSHOT_NODES`).
+- **External credentials isolated from main RTDB:** Never store user/teacher external credentials (even encrypted) in `temp-a1437` RTDB (`r2-backup-worker` and `spare:sync-from-live` snapshot RTDB root); isolate in dedicated Firebase projects (e.g., `credential-store.ts`) or sealed Worker DO SQLite.
+- **Canonical versioned writers & relative URL validation:** Never bypass canonical Reading V2, Listening V2, or Books archive/restore/delete services with direct RTDB writes. Relative asset URL resolvers must reject URI schemes (`https:`) and percent-encoded traversal (`%2e%2e`), not just literal `..`.
+- **Cloudflare DO `SqlStorageCursor` & rate-limit buckets:** DO `SqlStorageCursor` has no `.changes` property—query `SELECT changes() AS n` inside `transactionSync()`. Never share single-request 10-req/min rate-limit buckets with per-page/per-document pipelines (e.g., OCR).
 
 ## 4. Result Visibility & Ownership
 

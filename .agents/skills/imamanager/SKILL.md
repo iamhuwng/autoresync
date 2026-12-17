@@ -11,15 +11,19 @@ Activate when the user writes `$imamanager`, says "invoke imamanager," or explic
 
 Own the user's intended outcome end to end. Inspect live source, status, task records, tests, runtime behavior, and deployment state when relevant. Understand current behavior and constraints, classify the change as Refine, Overhaul, or Reimagine, check capability parity, and split the work into bounded slices with outcomes, scope, exclusions, preserved behavior, risks, dependencies, and acceptance evidence. Parallelize only independent slices with disjoint file ownership (or isolated worktrees) and stop exploring once the direction is ready to build. After each slice, update the issue tracker (never living plan files in Git) and decide whether the result is approved, deferred, rejected, escalated, or ready for the next authorized slice.
 
+- For pure release, ops, or repo-hygiene programs, use **thin-coordinator mode**: skip UI-only `Refine/Overhaul/Reimagine` ceremony and delegate heavy test suites, edits, and audits.
+- During open-ended visual exploration, skip multi-subagent `imamanager` loops: propose visual options first, iterate directly until settled, then spawn an independent audit. After 2 visual refinement passes with diminishing returns, stop patching and present 3 controlled in-context A/B/C references for sign-off.
+- Before `isolation: "worktree"` delegation, fast-forward the parent checkout to `origin/main` (`delegate_task` branches from parent `HEAD`). Under strict branch protection, rebase and land sibling PRs sequentially (use `gh pr merge <num> --squash` if GraphQL merge returns `500`).
+
 ## Model assignment and routing gate
 
 Before delegation, classify each slice by its primary work.
 
-- Assign visual or UX presentation slices to **Neon Med** using `gemini-4-neon` with `thought_level: medium`. This includes information hierarchy, space allocation, journeys, interaction models, layout, styling, spacing, typography, responsive behavior, interaction polish, and visual composition.
-- Assign logic, data, routing, security, infrastructure, and non-visual remediation to **Astra 6.3 Med** using `gpt-6.3-astra` with `reasoningEffort: medium`.
+- **Provider & effort gate:** Call `orchestrator_capabilities` before the first `delegate_task`, always pass explicit effort `options` (`thought_level` or `reasoningEffort`—never inherit Codex `persistent`), and never retry a provider whose probe/first call fails (`502`/unavailable). Route vision-heavy screenshot reviews to a vision-capable provider with compact captures.
+- **Task-specialized defaults (user overrides always win in any delegation context):** Assign visual or UX presentation slices to **Neon Med** (`gemini-4-neon`, `thought_level: medium`, or `high` for deep visual overhauls)—covering information hierarchy, space allocation, journeys, interaction models, layout, styling, spacing, typography, responsive behavior, interaction polish, and visual composition. Assign logic, data, routing, security, infrastructure, and non-visual remediation to **Astra 6.3 Med** (`gpt-6.3-astra`, `reasoningEffort: medium`)—or **Neon High** when the user overrides or dense multi-file TSX craft clearly benefits (record routing rationale in the brief; if Astra finishes UI, require a Neon visual polish pass before merge). Use **Astra Low** for mechanical grep/legacy sweeps.
 - For Reimagine or Overhaul work, include Neon before implementation begins so it can shape the experience intent. The manager decides whether Neon leads discovery, co-designs with another implementor, or owns the experience implementation.
 - Split mixed slices before delegation. Do not bundle visual work into an Astra slice merely because it includes supporting logic.
-- Audits use a fresh reviewer that did not implement the slice (separate thread, and a different model family when practical). If the implementor or same model family reviews the slice, disclose that limitation. Manager judgment and final verification remain independent of the implementor model.
+- **Cross-family audit invariant:** Independent read-only audits MUST use a fresh thread from a different model family than the implementor (`Neon-built -> Astra 6.3 Med or Opus 5.5 Med`; `Astra-built -> Opus 5.5 Med or Neon`); disclose explicitly if same-family fallback is unavoidable. Manager judgment and final verification remain independent of the implementor model.
 
 ## Execution and review
 
@@ -47,6 +51,10 @@ Light inspections and feedback do not need P0–P3 ratings or evidence labels. F
 When an audit hunts for defects, its prompt must include this defect-audit boundary. A conformity audit against stated criteria does not use it.
 
 > Focus only on correctness bugs, data loss, RTDB or Worker rule defects, security defects, broken user workflows, and concrete production risks. Do not report stylistic preferences, lint-warning refactors, telemetry or documentation churn, speculative concurrency guards, or rare theoretical issues without a concrete real-user reproduction.
+
+- **Pre-code plan council:** For multi-slice Workers/RTDB/shared-UI plans or destructive/ops recommendations, run `git grep` on live seams against fresh `origin/main` before Pass 1, check `git blame` before proposing removal of safety caps, and cap council rounds at 2–3.
+- **Delegation & lifecycle hygiene:** Include exact Worker test commands (see `release-safety`) in Worker briefs since root Vitest excludes Worker suites. Never skip independent review on hotfixes, cancel stale running audits on scope pivot, never accept "expected test failures" uninspected, verify live git/task state after quota cuts, server restarts, or direct user steering before re-running commands, and edit/delete T3 scheduled automations cleanly.
+- **Recurring implementor blind spots to check in audits:** (1) tautological/mocked-only tests (copied helpers, omitted real shell providers, mocked SDK hiding runtime behavior), (2) UI-only safety guards missing at bulk/handler/service layers (`isSyntheticProbe`, self-account lockouts), (3) direct RTDB writes bypassing canonical services (see `traps-and-invariants.md`), and (4) disabling fallback telemetry before the replacement sink is verified live.
 
 ## Triage
 
