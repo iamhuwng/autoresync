@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { requestLazyRetry } from '../utils/lazyRetryRegistry';
 
 interface Props {
   children: ReactNode;
@@ -11,6 +12,7 @@ interface State {
   hasError: boolean;
   error: Error | null;
   errorInfo: ErrorInfo | null;
+  resetVersion: number;
 }
 
 /**
@@ -25,12 +27,19 @@ export class ErrorBoundary extends Component<Props, State> {
       hasError: false,
       error: null,
       errorInfo: null,
+      resetVersion: 0,
     };
   }
 
   componentDidUpdate(prevProps: Props) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
       this.handleReset();
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.state.hasError) {
+      requestLazyRetry();
     }
   }
 
@@ -50,11 +59,13 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   handleReset = () => {
-    this.setState({
+    requestLazyRetry();
+    this.setState((previous) => ({
       hasError: false,
       error: null,
       errorInfo: null,
-    });
+      resetVersion: previous.resetVersion + 1,
+    }));
   };
 
   render() {
@@ -143,7 +154,11 @@ export class ErrorBoundary extends Component<Props, State> {
       );
     }
 
-    return this.props.children;
+    return (
+      <React.Fragment key={this.state.resetVersion}>
+        {this.props.children}
+      </React.Fragment>
+    );
   }
 }
 

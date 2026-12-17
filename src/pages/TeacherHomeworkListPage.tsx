@@ -300,7 +300,7 @@ export function TeacherHomeworkListPage() {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
+            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
         } catch (logoutError) {
             console.error('Logout error:', logoutError);
         }
@@ -315,6 +315,7 @@ export function TeacherHomeworkListPage() {
             });
         }
         navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
+            userInitiated: true,
             reason: 'teacher_open_homework_detail',
             state: createTeacherOriginState(buildOriginState()),
         });
@@ -322,6 +323,7 @@ export function TeacherHomeworkListPage() {
 
     const handleOpenStudentHistory = useCallback((student: InspectedStudentTarget) => {
         navigateTo('TEACHER_STUDENT_HISTORY', { studentId: student.studentId }, {
+            userInitiated: true,
             reason: 'teacher_homework_student_history',
             state: createTeacherOriginState(buildOriginState()),
         });

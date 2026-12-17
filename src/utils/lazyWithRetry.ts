@@ -6,7 +6,8 @@ import {
     type ComponentType,
     type ReactElement,
 } from 'react';
-import { isChunkReloadInFlight, markChunkReloadInFlight } from './preloadErrorRecovery';
+import { attemptPreloadChunkReload, isChunkReloadInFlight } from './preloadErrorRecovery';
+import { getLazyRetryGeneration } from './lazyRetryRegistry';
 
 /**
  * lazyWithRetry — Drop-in replacement for React.lazy()
@@ -28,16 +29,6 @@ import { isChunkReloadInFlight, markChunkReloadInFlight } from './preloadErrorRe
  * - If not yet resolved at mount time, that mount stays on `React.lazy(...)`
  *   for its lifetime so resolving never changes element type or remounts.
  */
-
-const RETRY_KEY = 'chunk-reload-retry';
-function getRetryScope(): string {
-    if (typeof window === 'undefined') {
-        return 'server';
-    }
-
-    return window.location.pathname || window.location.href;
-}
-const RETRY_EXPIRY_MS = 30_000; // 30 seconds — prevents stale retry flags
 
 function isChunkLoadError(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
@@ -65,6 +56,8 @@ export function lazyWithRetry<M extends { default: ComponentType<any> }>(
     let loadedModule: M | null = null;
     let LoadedComponent: M['default'] | null = null;
     let inflight: Promise<M> | null = null;
+    let lazyComponent: ReturnType<typeof lazy> | null = null;
+    let observedRetryGeneration = getLazyRetryGeneration();
 
     const load = (): Promise<M> => {
         if (loadedModule) {
@@ -92,57 +85,38 @@ export function lazyWithRetry<M extends { default: ComponentType<any> }>(
             if (isChunkReloadInFlight()) {
                 return new Promise<M>(() => {});
             }
-            // Only handle chunk load errors, re-throw everything else
+
             if (!isChunkLoadError(error)) {
                 throw error;
             }
 
             console.warn('[lazyWithRetry] Chunk load failed, checking retry status...', error);
-
-            // Check if we already retried recently (prevent infinite reload loop)
-            const retryData = sessionStorage.getItem(RETRY_KEY);
-            const retryScope = getRetryScope();
-            if (retryData) {
-                let parsed: { timestamp?: number; scope?: string } | null = null;
-                try {
-                    parsed = JSON.parse(retryData);
-                } catch {
-                    parsed = null;
-                }
-                if (
-                    parsed &&
-                    parsed.scope === retryScope &&
-                    typeof parsed.timestamp === 'number' &&
-                    Date.now() - parsed.timestamp < RETRY_EXPIRY_MS
-                ) {
-                    console.error('[lazyWithRetry] Already retried recently. Showing error instead of reloading.');
-                    throw error; // Let the ErrorBoundary handle it
-                }
+            const outcome = attemptPreloadChunkReload(error);
+            if (outcome === 'reloading') {
+                return new Promise<M>(() => {});
             }
 
-            // Mark that we're retrying, then force reload
-            markChunkReloadInFlight();
-            sessionStorage.setItem(RETRY_KEY, JSON.stringify({
-                timestamp: Date.now(),
-                scope: retryScope,
-                url: window.location.href,
-            }));
-
-            console.log('[lazyWithRetry] 🔄 Reloading page to fetch updated chunks...');
-            window.location.reload();
-
-            // This return never executes, but TypeScript needs it
-            return new Promise<M>(() => { });
+            // Storage unavailable, reload failed, or the one retry was already
+            // consumed. Let the ErrorBoundary render its recovery actions.
+            throw error;
         });
 
-    const Lazy = lazy(loadWithRetry);
+    lazyComponent = lazy(loadWithRetry);
 
     const Preloadable = ((props: ComponentProps<M['default']>) => {
         const [SyncComponent] = useState<M['default'] | null>(() => LoadedComponent);
+        const [InstanceLazy] = useState(() => {
+            const retryGeneration = getLazyRetryGeneration();
+            if (retryGeneration !== observedRetryGeneration) {
+                observedRetryGeneration = retryGeneration;
+                lazyComponent = lazy(loadWithRetry);
+            }
+            return lazyComponent!;
+        });
         if (SyncComponent) {
             return createElement(SyncComponent, props);
         }
-        return createElement(Lazy, props);
+        return createElement(InstanceLazy, props);
     }) as PreloadableLazyComponent<M>;
 
     Preloadable.preload = load;

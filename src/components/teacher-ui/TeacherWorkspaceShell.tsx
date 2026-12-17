@@ -112,7 +112,7 @@ export const TeacherWorkspaceShell: React.FC<TeacherWorkspaceShellProps> = ({
     const handleDefaultLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_workspace_sign_out', replace: true });
+            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_workspace_sign_out', replace: true, userInitiated: true });
         } catch {
             toast.error('Could not sign out. Please try again.');
         }

@@ -79,4 +79,72 @@ describe('chunk reload coordination and route ErrorBoundary reset', () => {
     expect(screen.getByTestId('healthy-tab')).toBeTruthy();
     consoleErrorSpy.mockRestore();
   });
+
+  it('retries a rejected lazy route after the reload guard is exhausted', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const chunkError = new TypeError('Failed to fetch dynamically imported module');
+    sessionStorage.setItem('chunk-reload-retry', JSON.stringify({
+      timestamp: Date.now(),
+      scope: window.location.pathname,
+      url: window.location.href,
+    }));
+    const importRoute = vi.fn()
+      .mockRejectedValueOnce(chunkError)
+      .mockResolvedValueOnce({ default: () => <div data-testid="recovered-route">Recovered route</div> });
+    const RetryableRoute = lazyWithRetry(importRoute);
+
+    render(
+      <ErrorBoundary>
+        <Suspense fallback={<div>Loading route</div>}>
+          <RetryableRoute />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Try Again' })).toBeTruthy();
+    expect(importRoute).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Try Again' }).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByTestId('recovered-route')).toBeTruthy();
+    expect(importRoute).toHaveBeenCalledTimes(2);
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('retries a failed lazy route after its error boundary unmounts', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const chunkError = new TypeError('Failed to fetch dynamically imported module');
+    sessionStorage.setItem('chunk-reload-retry', JSON.stringify({
+      timestamp: Date.now(),
+      scope: window.location.pathname,
+      url: window.location.href,
+    }));
+    const importRoute = vi.fn()
+      .mockRejectedValueOnce(chunkError)
+      .mockResolvedValueOnce({ default: () => <div data-testid="remounted-route">Remounted route</div> });
+    const RetryableRoute = lazyWithRetry(importRoute);
+
+    function Host({ visible }: { visible: boolean }) {
+      return visible ? (
+        <ErrorBoundary>
+          <Suspense fallback={<div>Loading route</div>}>
+            <RetryableRoute />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null;
+    }
+
+    const { rerender } = render(<Host visible />);
+    expect(await screen.findByRole('button', { name: 'Try Again' })).toBeTruthy();
+    rerender(<Host visible={false} />);
+    rerender(<Host visible />);
+
+    expect(await screen.findByTestId('remounted-route')).toBeTruthy();
+    expect(importRoute).toHaveBeenCalledTimes(2);
+    consoleErrorSpy.mockRestore();
+  });
 });

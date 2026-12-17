@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import type { FeatureId } from '../config/featureRegistry.ts';
 import { ROUTES } from '../constants/routes.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
@@ -87,10 +88,17 @@ function StudentHomeworkRouteGate() {
   return <StudentHomeworkListPage />;
 }
 
+function RouteErrorBoundary({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  return <ErrorBoundary resetKey={location.key}>{children}</ErrorBoundary>;
+}
+
 function asStudentPage(children: React.ReactNode, featureName?: FeatureId) {
   return (
     <PrivateRoute allowedRoles={['student']}>
-      {withTrackedRoute(children, featureName)}
+      <RouteErrorBoundary>
+        {withTrackedRoute(children, featureName)}
+      </RouteErrorBoundary>
     </PrivateRoute>
   );
 }

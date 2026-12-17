@@ -230,7 +230,7 @@ export function TeacherGradingPage(): React.ReactElement {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
+            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
         } catch (err) {
             console.error('Logout error:', err);
         }
@@ -339,6 +339,7 @@ export function TeacherGradingPage(): React.ReactElement {
                 'TEACHER_GRADING_DETAIL',
                 { submissionId: submission.id },
                 {
+                    userInitiated: true,
                     reason: 'teacher_open_writing_submission',
                     state: {
                         ...buildCurrentOriginState(),
@@ -366,6 +367,7 @@ export function TeacherGradingPage(): React.ReactElement {
                 { studentId: normalizedStudentId },
                 {
                     reason: 'teacher_grading_student_history',
+                    userInitiated: true,
                     state: buildCurrentOriginState(),
                 }
             );
@@ -380,6 +382,7 @@ export function TeacherGradingPage(): React.ReactElement {
                 'TEACHER_TEST_MONITOR',
                 { sessionCode },
                 {
+                    userInitiated: true,
                     reason: 'teacher_open_thcs_grading',
                     state: buildCurrentOriginState(),
                 }

@@ -37,8 +37,8 @@ interface SessionData {
 }
 
 const SessionManagementPage: React.FC = () => {
-  const { navigateTo } = useNavigation('admin');
   const { logout, user, isAdmin } = useAuth();
+  const { navigateTo } = useNavigation(isAdmin ? 'admin' : 'teacher');
   const [sessions, setSessions] = useState<SessionData[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -49,14 +49,14 @@ const SessionManagementPage: React.FC = () => {
   const handleLogout = async () => {
     try {
       await logout();
-      navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+      navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true, userInitiated: true });
     } catch (error) {
       console.error('Logout error:', error);
     }
   };
 
   const handleBack = () => {
-    navigateTo('LOBBY', {}, { reason: 'admin_back_to_lobby' });
+    navigateTo('LOBBY', {}, { reason: 'admin_back_to_lobby', userInitiated: true });
   };
 
   const handleSessionCreated = (sessionCode: string, mode: string) => {

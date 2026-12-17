@@ -240,7 +240,10 @@ export function NotificationBell({
             const navParams = resolution.destination === 'RESULT_DETAIL' && typeof resolution.params.resultId === 'string'
                 ? { ...resolution.params, resultId: encodeURIComponent(resolution.params.resultId) }
                 : resolution.params;
-            navigateTo(resolution.destination, navParams, { reason: 'notification_open' });
+            navigateTo(resolution.destination, navParams, {
+                reason: 'notification_open',
+                userInitiated: true,
+            });
         }
 
         return resolution;
