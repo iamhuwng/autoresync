@@ -897,8 +897,8 @@ export const TeacherTestMonitorPage: React.FC = () => {
 
   if (isDataLoading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem' }} role="status" aria-live="polite">
-        <VanillaLoader size="xl" />
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', background: '#FAF8F3' }} role="status" aria-live="polite">
+        <VanillaLoader size="xl" color="#3F6A58" />
         {isTestCleared && (
           <div style={{ fontSize: '1rem', color: '#64748b' }}>
             Returning to lobby...

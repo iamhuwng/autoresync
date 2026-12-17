@@ -524,7 +524,7 @@ const TeacherLobbyPage = () => {
   const handleLogout = async () => {
     try {
       await logout();
-      navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
+      navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
     } catch (error) {
       console.error('Logout error:', error);
     }

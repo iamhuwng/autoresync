@@ -236,7 +236,7 @@ const TeacherStudentsPage: React.FC = () => {
     // ============================================================================
     const handleLogout = useCallback(async () => {
         await logout();
-        navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
+        navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
     }, [logout, navigateTo]);
 
     const handleSwitchTab = (tab: TeacherStudentsTab) => {
@@ -301,6 +301,7 @@ const TeacherStudentsPage: React.FC = () => {
             'TEACHER_STUDENT_HISTORY',
             { studentId },
             {
+                userInitiated: true,
                 reason: 'view_student_history',
                 state: buildCurrentOriginState(),
             }
@@ -313,7 +314,7 @@ const TeacherStudentsPage: React.FC = () => {
             navigateTo(
                 'TEACHER_CLASS_DETAIL',
                 { classId: target.id },
-                { reason: 'review_class_join_requests', state: buildCurrentOriginState() }
+                { reason: 'review_class_join_requests', userInitiated: true, state: buildCurrentOriginState() }
             );
             return;
         }
@@ -803,7 +804,7 @@ const TeacherStudentsPage: React.FC = () => {
                     navigateTo(
                         'TEACHER_CLASS_DETAIL',
                         { classId },
-                        { reason: 'review_class_join_requests', state: buildCurrentOriginState() }
+                        { reason: 'review_class_join_requests', userInitiated: true, state: buildCurrentOriginState() }
                     )
                 }
             />

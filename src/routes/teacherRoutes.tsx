@@ -10,7 +10,7 @@ import {
   isReadingV2TeacherRouteExposureAllowed,
 } from '../config/readingV2FeatureFlags.ts';
 import { withTrackedRoute } from './routeHelpers.tsx';
-import TeacherMaterialBookRedirect from './TeacherMaterialBookRedirect';
+import TeacherMaterialBookRedirect, { preloadTeacherMaterialBookRoute } from './TeacherMaterialBookRedirect';
 import RetiredMaterialNoticePage from '../pages/RetiredMaterialNoticePage';
 
 const TeacherLobbyPage = lazyWithRetry(() => import('../pages/TeacherLobbyPage.jsx'));
@@ -53,7 +53,7 @@ function normalizeTeacherPathname(raw?: string | null): string {
 
 export async function preloadTeacherRoute(pathname?: string): Promise<void> {
   const normalized = normalizeTeacherPathname(pathname);
-  let target: { preload?: () => Promise<unknown> } = TeacherHomePage;
+  let target: { preload?: () => Promise<unknown> } | null = null;
 
   if (!normalized || normalized === ROUTES.TEACHER_HOME) {
     target = TeacherHomePage;
@@ -73,12 +73,39 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = StudentHomeworkProfile;
   } else if (/^\/teacher\/homework\/[^/]+$/.test(normalized)) {
     target = TeacherHomeworkDetailPage;
+  } else if (/^\/teacher\/materials\/books\/[^/]+$/.test(normalized) && isMaterialBookEditorEnabled()) {
+    target = { preload: preloadTeacherMaterialBookRoute };
   } else if (normalized === '/teacher/students') {
     target = TeacherStudentsPage;
+  } else if (normalized === '/teacher/test/create') {
+    target = TestCreationRedirectPage;
+  } else if (normalized === '/create-test') {
+    target = TestBuilderRouter;
+  } else if (/^\/teacher-test\/[^/]+$/.test(normalized)) {
+    target = TeacherTestMonitorPage;
+  } else if (/^\/teacher-test-results\/[^/]+$/.test(normalized)) {
+    target = TeacherTestResultsPage;
+  } else if ((normalized === '/teacher/reading-v2/create'
+    || normalized === '/teacher/reading-v2/import'
+    || /^\/teacher\/reading-v2\/drafts\/[^/]+$/.test(normalized)
+    || /^\/teacher\/reading-v2\/materials\/[^/]+\/revise$/.test(normalized)) && isReadingV2TeacherRouteExposureAllowed()) {
+    target = ReadingV2StudioPage;
+  } else if (normalized === '/teacher/listening-v2/create'
+    || /^\/teacher\/listening-v2\/drafts\/[^/]+$/.test(normalized)
+    || /^\/teacher\/listening-v2\/materials\/[^/]+\/revise$/.test(normalized)) {
+    target = ListeningV2StudioPage;
+  } else if (normalized === '/teacher/thcs-test/create' || /^\/teacher\/thcs-test\/edit\/[^/]+$/.test(normalized)) {
+    target = THCSTestEditorPage;
+  } else if (normalized === '/teacher/writing-test/create' || /^\/teacher\/writing-test\/edit\/[^/]+$/.test(normalized)) {
+    target = WritingTestBuilder;
   } else if (normalized === ROUTES.TEACHER_SCHEDULE) {
     target = TeacherSchedulePage;
   } else if (normalized === ROUTES.TEACHER_SEARCH) {
     target = TeacherSearchPage;
+  } else if (/^\/material\/[^/]+$/.test(normalized)) {
+    target = MaterialProfilePage;
+  } else if (/^\/teacher\/student\/[^/]+\/history$/.test(normalized)) {
+    target = TeacherStudentHistoryPage;
   } else if (normalized === '/teacher/grading' || normalized === '/teacher/grading/writing') {
     target = TeacherGradingPage;
   } else if (/^\/teacher\/grading\/writing\/[^/]+$/.test(normalized)) {
@@ -89,12 +116,12 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = SessionManagementPage;
   }
 
-  await Promise.resolve(target.preload?.()).catch(() => {});
+  await Promise.resolve(target?.preload?.()).catch(() => {});
 }
 
 function RouteErrorBoundary({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  return <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>;
+  return <ErrorBoundary resetKey={location.key}>{children}</ErrorBoundary>;
 }
 
 function asTeacherPage(

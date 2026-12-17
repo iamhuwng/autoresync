@@ -160,6 +160,7 @@ function TeacherHomeContent() {
         ) => {
             trackAction(action, { destination, ...params });
             navigateTo(destination, params, {
+                userInitiated: true,
                 reason: 'teacher_home_open',
                 state: {
                     ...createTeacherOriginState(TEACHER_HOME_ORIGIN),
@@ -173,7 +174,7 @@ function TeacherHomeContent() {
     const signOut = async () => {
         try {
             await logout();
-            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_home_sign_out', replace: true });
+            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_home_sign_out', replace: true, userInitiated: true });
         } catch {
             toast.error('Could not sign out. Please try again.');
         }

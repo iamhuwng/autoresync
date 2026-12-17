@@ -89,7 +89,7 @@ function TeacherHomeworkDetailPage() {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true });
+            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
         } catch (logoutError) {
             console.error('Logout error:', logoutError);
         }

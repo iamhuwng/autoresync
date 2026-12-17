@@ -37,7 +37,7 @@ describe('useNavigation', () => {
 
   afterEach(() => {
     navigationService.reset();
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -70,6 +70,23 @@ describe('useNavigation', () => {
 
     expect(navigateSpy).toHaveBeenCalledWith('SESSIONS', {}, { reason: 'hook_test' });
     expect(response).toEqual({ success: true, destination: '/sessions' });
+  });
+
+  it.each([
+    ['teacher', 'TEACHER_COURSES', '/teacher/courses'],
+    ['admin', 'ADMIN_USERS', '/admin/users'],
+    ['student', 'STUDENT_DASHBOARD', '/student/dashboard'],
+  ] as const)('hands %s navigation to the router synchronously', (role, destination, path) => {
+    const { result } = renderHook(() => useNavigation(role));
+    const state = { origin: 'workspace' };
+
+    act(() => {
+      result.current.navigateTo(destination, {}, {
+        reason: 'workspace_click', replace: true, state, search: '?tab=all', query: { q: 'a b' },
+      });
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith(path + '?tab=all&q=a+b', { replace: true, state });
   });
 
   it('delegates session changes to the navigation service', () => {
@@ -171,7 +188,7 @@ describe('useNavigationHistory', () => {
 
   afterEach(() => {
     navigationService.reset();
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -226,7 +243,7 @@ describe('useNavigationDebug', () => {
 
   afterEach(() => {
     navigationService.reset();
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
