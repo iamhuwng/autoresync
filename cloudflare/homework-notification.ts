@@ -93,7 +93,9 @@ export async function deliverHomeworkNotice(input: {
     const [classOwner, status, member] = await Promise.all([
       db.read(`${path}/createdBy`), db.read(`${path}/status`), db.read(`${path}/students/${studentId}/status`),
     ]);
-    if (classOwner !== owner || status !== 'active' || member !== 'active') return deny();
+    const hasTerm = status === 'completed' && Boolean(await db.read(`${path}/term`, true));
+    const classOpen = status === 'active' || (status === 'completed' && hasTerm);
+    if (classOwner !== owner || !classOpen || member !== 'active') return deny();
   } else if (['students', 'group'].includes(String(target?.type))) {
     if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
     if (target.type === 'group') {

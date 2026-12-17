@@ -5,6 +5,8 @@ export interface TeacherOriginState {
     readonly originLabel: string;
     readonly originParams?: RouteParams;
     readonly tab?: string;
+    readonly view?: string;
+    readonly occurrence?: string;
     readonly search?: string;
     readonly filters?: Record<string, string>;
     readonly grouping?: string;

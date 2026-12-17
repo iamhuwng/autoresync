@@ -430,4 +430,138 @@ describe('teacherHomeModel', () => {
         expect(monthStats.students).toEqual({ activeInPeriod: 3, onlineNow: 1, totalUnique: 3, percent: 100 });
         expect(monthStats.onlineTime.formattedPeriod).toBe('4h');
     });
+
+    it('routes class-owned schedule cards to class schedule/attendance and excludes completed term classes from active workload counts while keeping pending grading', () => {
+        const nowMs = new Date('2026-12-17T10:00:00+07:00').getTime();
+        const classOwnedUpcoming = {
+            occurrenceId: 'cls_1_slot1__2026-12-18',
+            eventId: 'cls_1_slot1',
+            teacherId: 't1',
+            title: 'IELTS 6.5',
+            localDate: '2026-12-18',
+            startMinute: 1080,
+            durationMinutes: 90,
+            startAtMs: new Date('2026-12-18T18:00:00+07:00').getTime(),
+            endAtMs: new Date('2026-12-18T19:30:00+07:00').getTime(),
+            target: { kind: 'class' as const, id: 'cls-active', label: 'IELTS 6.5' },
+            isPast: false,
+            classSchedule: { classId: 'cls-active', slotId: 'slot-1', occurrenceKind: 'regular' as const },
+        };
+        const classOwnedPast = {
+            ...classOwnedUpcoming,
+            occurrenceId: 'cls_1_slot1__2026-12-16',
+            localDate: '2026-12-16',
+            startAtMs: new Date('2026-12-16T18:00:00+07:00').getTime(),
+            endAtMs: new Date('2026-12-16T19:30:00+07:00').getTime(),
+            isPast: true,
+        };
+
+        const cards = buildFanScheduleCards({
+            selectedDay: '2026-12-18',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences: [classOwnedUpcoming, classOwnedPast],
+            eventsById: new Map(),
+            deadlines: [],
+            homeworkRows: [],
+            classes: [],
+        });
+
+        expect(cards[0].secondaryAction).toEqual({
+            kind: 'openClassSchedule',
+            label: 'Manage in class →',
+            classId: 'cls-active',
+            occurrenceId: classOwnedUpcoming.occurrenceId,
+            view: 'timetable',
+        });
+
+        const pastAgenda = buildDeskDayAgenda({
+            selectedDay: '2026-12-16',
+            todayKey: '2026-12-17',
+            nowMs,
+            occurrences: [classOwnedPast],
+            deadlines: [],
+            homeworkRows: [],
+            classes: [],
+        });
+        expect(pastAgenda.entries[0]?.secondaryAction).toEqual({
+            kind: 'openClassSchedule',
+            label: 'Take attendance →',
+            classId: 'cls-active',
+            occurrenceId: classOwnedPast.occurrenceId,
+            view: 'roll-call',
+        });
+
+        const expiredTermClass = {
+            id: 'cls-ended',
+            name: 'Autumn IELTS',
+            classCode: 'END123',
+            status: 'active' as const,
+            term: {
+                startDate: '2026-09-01',
+                endDate: '2026-12-10',
+                endAtMs: new Date('2026-12-10T23:59:59.999+07:00').getTime(),
+                plannedSessionCount: 30,
+            },
+            studentIds: ['stu-ended'],
+            pendingRequestCount: 2,
+            createdAt: 1,
+            studentCount: 1,
+            activeAssignments: 0,
+            completedAssignments: 1,
+        };
+
+        const activeClass = {
+            id: 'cls-active',
+            name: 'Winter IELTS',
+            classCode: 'WIN123',
+            status: 'active' as const,
+            studentIds: ['stu-active'],
+            pendingRequestCount: 0,
+            createdAt: 1,
+            studentCount: 1,
+            activeAssignments: 1,
+            completedAssignments: 0,
+        };
+
+        // Active workload excludes expired-term class students
+        const stats = buildTeacherHomeStats({
+            period: 'week',
+            todayKey: '2026-12-17',
+            writingGradedCount: 0,
+            writingTotalCount: 1,
+            writingPendingCount: 1,
+            writingActivity: [],
+            resultActivity: [],
+            homeworkRows: [],
+            classes: [activeClass, expiredTermClass],
+            todaySeconds: 0,
+            weekSeconds: 0,
+            monthSeconds: 0,
+            nowMs,
+        });
+        expect(stats.students.totalUnique).toBe(1);
+
+        // Decision Inbox excludes join-request summary for expired-term class,
+        // while keeping pending writing submissions from that completed class!
+        const inbox = buildDecisionInboxItems({
+            writingRows: [
+                {
+                    id: 'sub-from-completed',
+                    markingStatus: 'pending-review',
+                    submittedAt: nowMs - 3_600_000,
+                    studentName: 'Minh',
+                    testMeta: { testTitle: 'Final Essay' },
+                    context: { classId: 'cls-ended', className: 'Autumn IELTS' },
+                } as any,
+            ],
+            homeworkRows: [],
+            classes: [activeClass, expiredTermClass],
+            pendingJoinRequests: [],
+            pendingRequestsLoaded: true,
+            nowMs,
+        });
+        expect(inbox.map((item) => item.kind)).toEqual(['writing']);
+        expect(inbox[0]?.subtitle).toContain('Autumn IELTS');
+    });
 });

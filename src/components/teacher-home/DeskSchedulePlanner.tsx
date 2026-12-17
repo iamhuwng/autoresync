@@ -680,10 +680,16 @@ export function DeskNotesDeck({
                                                         type="button"
                                                         className="tactile-link-btn desk-note-mini-btn"
                                                         tabIndex={isFront ? 0 : -1}
-                                                        aria-label={`Edit ${entry.title}`}
+                                                        aria-label={
+                                                            entry.secondaryAction.kind === 'openClassSchedule'
+                                                                ? `${entry.secondaryAction.label} ${entry.title}`
+                                                                : `Edit ${entry.title}`
+                                                        }
                                                         onClick={() => onRunAction(entry.secondaryAction!)}
                                                     >
-                                                        Edit
+                                                        {entry.secondaryAction.kind === 'openClassSchedule'
+                                                            ? entry.secondaryAction.label
+                                                            : 'Edit'}
                                                     </button>
                                                 ) : null}
                                                 <button
@@ -695,9 +701,11 @@ export function DeskNotesDeck({
                                                 >
                                                     {entry.primaryAction.kind === 'openClass'
                                                         ? 'Open →'
-                                                        : entry.primaryAction.kind === 'openHomework'
-                                                            ? 'Inspect →'
-                                                            : 'Edit'}
+                                                        : entry.primaryAction.kind === 'openClassSchedule'
+                                                            ? entry.primaryAction.label
+                                                            : entry.primaryAction.kind === 'openHomework'
+                                                                ? 'Inspect →'
+                                                                : 'Edit'}
                                                 </button>
                                             </div>
                                         </div>

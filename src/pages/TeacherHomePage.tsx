@@ -23,6 +23,7 @@ import {
 } from '../services/teacherSchedule.service';
 import type { TestResultRecord } from '../services/testResults.service';
 import type { RouteName, RouteParams } from '../constants/routes';
+import { getEffectiveClassStatus, type ClassStatus } from '../types/class.types';
 import { ScheduleEventModal } from '../components/teacher-schedule/ScheduleEventModal';
 import {
     extractHomeScheduleDeadlines,
@@ -180,9 +181,17 @@ function TeacherHomeContent() {
     };
 
     const activeClasses = useMemo(
-        () => classes.rows.filter((row) => row.status === 'active'),
-        [classes.rows],
+        () => classes.rows.filter((row) => getEffectiveClassStatus(row, nowMs) === 'active'),
+        [classes.rows, nowMs],
     );
+
+    const classStatusById = useMemo(() => {
+        const map: Record<string, ClassStatus> = {};
+        for (const row of classes.rows) {
+            map[row.id] = getEffectiveClassStatus(row, nowMs);
+        }
+        return map;
+    }, [classes.rows, nowMs]);
 
     const supportedDrafts = useMemo(
         () => drafts.drafts.filter((draft) => draft.draftKind === 'thcs' || draft.draftKind === 'writing'),
@@ -336,9 +345,29 @@ function TeacherHomeContent() {
         }
     };
 
+    const handleOpenClassSchedule = useCallback(
+        (classId: string, occurrenceId: string, targetView: 'roll-call' | 'timetable') => {
+            trackAction('openClassScheduleFromHome', { classId, occurrenceId, view: targetView });
+            navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
+                query: {
+                    tab: 'schedule',
+                    view: targetView,
+                    ...(occurrenceId ? { occurrence: occurrenceId } : {}),
+                },
+                reason: 'open_class_schedule_from_home',
+                state: createTeacherOriginState(TEACHER_HOME_ORIGIN),
+            });
+        },
+        [navigateTo, trackAction],
+    );
+
     const handleRunScheduleAction = (action: FanScheduleCardAction) => {
         if (action.kind === 'openClass') {
             go('TEACHER_CLASS_DETAIL', { classId: action.classId }, 'openClass');
+            return;
+        }
+        if (action.kind === 'openClassSchedule') {
+            handleOpenClassSchedule(action.classId, action.occurrenceId, action.view);
             return;
         }
         if (action.kind === 'openHomework') {
@@ -580,6 +609,8 @@ function TeacherHomeContent() {
                 onSelectOccurrence={(occ) => {
                     setModalState({ kind: 'edit', occurrence: occ });
                 }}
+                onOpenClassSchedule={handleOpenClassSchedule}
+                classStatusById={classStatusById}
                 onTrackAction={trackAction}
                 nowMs={nowMs}
             />

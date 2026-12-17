@@ -155,6 +155,49 @@ describe('EnrollmentManager', () => {
             expect(Math.abs(setData.expiresAt - expected.getTime())).toBeLessThan(5000);
         });
 
+        it('should preserve expiresAt = 0 (No expiry) when duration is explicitly null', async () => {
+            (getCourse as any).mockResolvedValue(mockCourse);
+            (getClass as any).mockResolvedValue(mockClass);
+            (getModulesByCourse as any).mockResolvedValue([]);
+            (push as any)
+                .mockReturnValueOnce({ key: 'copy-course-id' })
+                .mockReturnValueOnce({ key: 'link-id' })
+                .mockReturnValueOnce({ key: 'enroll-1' })
+                .mockReturnValueOnce({ key: 'enroll-2' });
+
+            const result = await linkCourseToClass('class-1', 'course-1', null, true);
+
+            expect(result.success).toBe(true);
+            const linkCall = (set as any).mock.calls.find((call: any) => call[1].isAutoEnroll !== undefined);
+            expect(linkCall[1].expiresAt).toBe(0);
+
+            const enrollmentCalls = (set as any).mock.calls.filter((call: any) => call[1].enrollmentType === 'class-based');
+            expect(enrollmentCalls).toHaveLength(2);
+            expect(enrollmentCalls.every((call: any) => call[1].expiresAt === 0)).toBe(true);
+        });
+
+        it('should apply exact expiresAtMs on both class link and auto-enrolled course enrollments', async () => {
+            (getCourse as any).mockResolvedValue(mockCourse);
+            (getClass as any).mockResolvedValue(mockClass);
+            (getModulesByCourse as any).mockResolvedValue([]);
+            (push as any)
+                .mockReturnValueOnce({ key: 'copy-course-id' })
+                .mockReturnValueOnce({ key: 'link-id' })
+                .mockReturnValueOnce({ key: 'enroll-1' })
+                .mockReturnValueOnce({ key: 'enroll-2' });
+
+            const exactEndAtMs = 1_805_993_999_999; // 23:59:59.999 GMT+7
+            const result = await linkCourseToClass('class-1', 'course-1', { expiresAtMs: exactEndAtMs }, true);
+
+            expect(result.success).toBe(true);
+            const linkCall = (set as any).mock.calls.find((call: any) => call[1].isAutoEnroll !== undefined);
+            expect(linkCall[1].expiresAt).toBe(exactEndAtMs);
+
+            const enrollmentCalls = (set as any).mock.calls.filter((call: any) => call[1].enrollmentType === 'class-based');
+            expect(enrollmentCalls).toHaveLength(2);
+            expect(enrollmentCalls.every((call: any) => call[1].expiresAt === exactEndAtMs)).toBe(true);
+        });
+
         it('should return error if original course not found', async () => {
             (getCourse as any).mockResolvedValue(null);
 

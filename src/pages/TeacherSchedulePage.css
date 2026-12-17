@@ -699,6 +699,26 @@
     color: var(--teacher-ink);
 }
 
+.teacher-schedule-series__title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.teacher-schedule-series__class-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid #cddbc8;
+    background: var(--teacher-accent-soft, #e7f0e4);
+    color: var(--teacher-accent, #3f6a58);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .teacher-schedule-series__info small {
     color: var(--teacher-muted);
     font-size: var(--teacher-meta-size);

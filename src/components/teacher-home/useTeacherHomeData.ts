@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getClass, type TeacherClassWithMembers } from '../../services/classManager';
+import { getEffectiveClassStatus } from '../../types/class.types';
 import { getTeacherResults, type TestResultRecord } from '../../services/testResults.service';
 import {
     getAIStatusSnapshot,
@@ -56,7 +57,7 @@ export function usePendingClassJoinRequests(
     const candidateClassIds = useMemo(
         () =>
             classes
-                .filter((row) => row.status === 'active' && row.pendingRequestCount > 0)
+                .filter((row) => getEffectiveClassStatus(row) === 'active' && row.pendingRequestCount > 0)
                 .sort((a, b) => b.pendingRequestCount - a.pendingRequestCount)
                 .slice(0, MAX_PENDING_CLASSES_TO_HYDRATE)
                 .map((row) => row.id),
@@ -84,7 +85,7 @@ export function usePendingClassJoinRequests(
             settled.forEach((entry) => {
                 if (entry.status !== 'fulfilled' || !entry.value) return;
                 const cls = entry.value;
-                if (cls.status !== 'active') return;
+                if (getEffectiveClassStatus(cls) !== 'active') return;
                 const allStudents = Object.entries(cls.students ?? {});
                 const activeCount = allStudents.filter(
                     ([, student]) => !student.status || student.status === 'active',

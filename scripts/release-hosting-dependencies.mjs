@@ -22,8 +22,13 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)) workers.add('luyentap-external-notifications');
     const scheduleChange = /^cloudflare\/(?:wrangler\.teacher-schedule(?:-spare)?\.jsonc|teacher-schedule-(?:worker|store)\.ts)$/u.test(file)
+      || file === 'src/types/class.types.ts'
+      || file === 'src/types/classAttendance.types.ts'
       || file === 'src/services/teacherSchedule.domain.ts'
       || file === 'src/services/teacherSchedule.service.ts'
+      || file === 'src/services/classSchedule.domain.ts'
+      || file === 'src/services/classAttendance.domain.ts'
+      || file === 'src/services/classScheduleAttendance.service.ts'
       || file === 'src/services/notificationTemplates.ts';
     if (scheduleChange && file !== 'cloudflare/wrangler.teacher-schedule-spare.jsonc') workers.add('luyentap-teacher-schedule');
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);

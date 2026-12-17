@@ -66,7 +66,7 @@ export function deriveAssignedStudents(
 ): AssignedStudent[] {
     if (!homework) return [];
 
-    if (homework.target.type === 'class') {
+    if (homework.target?.type === 'class') {
         if (students.length > 0) {
             const assigned = students.map((student) => ({
                 studentId: student.uid,
@@ -92,9 +92,9 @@ export function deriveAssignedStudents(
         }));
     }
 
-    if (homework.target.type === 'students') {
+    if (homework.target?.type === 'students') {
         const target = homework.target;
-        return target.studentIds.map((studentId, index) => ({
+        return (target.studentIds ?? []).map((studentId, index) => ({
             studentId,
             studentName:
                 target.studentNames?.[index]
@@ -103,8 +103,8 @@ export function deriveAssignedStudents(
         }));
     }
 
-    if (homework.target.type === 'group') {
-        return homework.target.studentIds.map((studentId) => ({
+    if (homework.target?.type === 'group') {
+        return (homework.target.studentIds ?? []).map((studentId) => ({
             studentId,
             studentName: latestSubmissionByStudent.get(studentId)?.studentName || studentId,
         }));
@@ -146,7 +146,7 @@ export function deriveSubmissionRows(
                     ? Math.round(submission.percentage)
                     : null,
                 attemptNumber: submission?.attemptNumber ?? 0,
-                maxAttempts: homework.config.maxAttempts,
+                maxAttempts: homework.config?.maxAttempts ?? null,
                 timeSpent: submission?.timeSpent,
                 submittedAt: submission?.submittedAt,
                 isLate: Boolean(submission?.isLate),
@@ -234,8 +234,8 @@ export function deriveHomeworkAlerts(
     if (!homework) return [];
     const nextAlerts: HomeworkAlertItem[] = [];
     const now = Date.now();
-    const availableFrom = homework.scheduling.availableFrom;
-    const dueDate = homework.scheduling.dueDate;
+    const availableFrom = homework.scheduling?.availableFrom;
+    const dueDate = homework.scheduling?.dueDate;
 
     if (homework.status === 'scheduled' && availableFrom && availableFrom > now && availableFrom - now <= DAY_IN_MS) {
         nextAlerts.push({
@@ -245,7 +245,7 @@ export function deriveHomeworkAlerts(
             message: `This homework becomes available in ${formatRelativeTime(availableFrom)}.`,
         });
     }
-    if (homework.status === 'active' && dueDate > now && dueDate - now <= DAY_IN_MS) {
+    if (homework.status === 'active' && typeof dueDate === 'number' && dueDate > now && dueDate - now <= DAY_IN_MS) {
         nextAlerts.push({
             id: 'deadline',
             tone: 'warning',
@@ -269,7 +269,7 @@ export function deriveHomeworkAlerts(
             message: 'You can review late submissions, averages, and individual results from the table below.',
         });
     }
-    if (homework.target.type === 'class' && rosterError) {
+    if (homework.target?.type === 'class' && rosterError) {
         nextAlerts.push({
             id: 'roster-error',
             tone: 'warning',

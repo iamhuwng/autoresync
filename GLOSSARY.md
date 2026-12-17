@@ -142,6 +142,36 @@ _Avoid_: Account settings, onboarding form
 A student's account-management page holding sign-in details, the assigned Student ID, linked Google account, teacher invitation redemption, external notification consent and opt-out preferences, study reminder defaults, and scheduled account deletion.
 _Avoid_: Profile settings, preferences tab
 
+## Class schedule & attendance
+
+**Class term**:
+The bounded start and end dates (`Asia/Ho_Chi_Minh`) defining when a class runs, how many regular sessions are planned, and when new student joins close; can be extended or carried forward via Smart Reuse.
+_Avoid_: Subscription period, class expiry
+
+**Studying schedule**:
+A class's weekly timetable of one or more recurring day-and-time slots across its class term, generating the class's regular sessions on the teacher calendar and enrolled students' views.
+_Avoid_: Ad-hoc event list, personal agenda
+
+**Schedule exception**:
+A single-session adjustment to a class's studying schedule: **Day off** (canceling a regular session, optionally paired with a make-up), **Rescheduled** (moving a session to a different date or time), **Make-up** (a session added to replace a Day off), or **Extra** (an additional class session).
+_Avoid_: Timetable override, ad-hoc deletion
+
+**Class attendance**:
+The per-session record of student participation in a class, recorded through **Roll-call** (marking each student Present, Late, Absent, or Excused, with optional per-student notes) and summarized in the ledger by **Attendance rate** (`(Present + Late) / (Present + Late + Absent)`) alongside explicit `P / L / A / E` counts.
+_Avoid_: Module attendance, participation score
+
+**Completed class**:
+A term-managed class whose class term end date has passed; new student joins and new assignments stop while past results, delivered books, in-flight homework submissions, feedback, attendance history, and extend or reuse actions remain available.
+_Avoid_: Archived class, expired class
+
+**Smart Reuse**:
+The two-step flow for starting a class's next term by creating a new class with an updated term and studying schedule while selectively carrying forward linked courses (with fresh progress) and registered students.
+_Avoid_: Class clone, duplicate class
+
+**Session lesson note**:
+A short, optional teacher note attached to one scheduled class session (such as lesson topic or materials covered), hidden on canceled Day off sessions and shown read-only to enrolled students and on archived classes.
+_Avoid_: Student attendance note, class description
+
 ## Retirement & review boundaries
 
 **Retired Feature**:

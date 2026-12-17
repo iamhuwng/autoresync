@@ -27,6 +27,7 @@ export default defineConfig({
       'test/external-notifications*.test.ts',
       'test/student-agenda-*.test.ts',
       'test/teacher-schedule.test.ts',
+      'test/class-schedule-attendance.test.ts',
     ],
     deps: {
       optimizer: {

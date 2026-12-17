@@ -16,6 +16,7 @@ import type {
     ResultVisibilityUnresolvedReason,
 } from '../types/results.types';
 import type { ResultContext } from '../types/solo.types';
+import { isTermAwareActiveOrCompleted } from '../types/class.types';
 
 type HomeworkRecord = {
     createdBy?: string | null;
@@ -40,6 +41,7 @@ type ClassRecord = {
     createdBy?: string | null;
     className?: string | null;
     status?: string | null;
+    term?: unknown;
     students?: Record<string, { status?: string }>;
     courseId?: string | null;
 };
@@ -644,7 +646,8 @@ async function resolveSoloPracticeOwnership(
 ): Promise<ResultOwnershipResolutionResult> {
     if (identifiers.selectedTeacherId) {
         const classRecord = identifiers.classId ? await dependencies.getClass(identifiers.classId) : null;
-        if (classRecord?.createdBy === identifiers.selectedTeacherId && classRecord.status === 'active'
+        if (classRecord?.createdBy === identifiers.selectedTeacherId
+            && isTermAwareActiveOrCompleted(classRecord.status, Boolean(classRecord.term))
             && identifiers.studentId && classRecord.students?.[identifiers.studentId]?.status === 'active') {
             return resolvedResult({ identifiers: { ...identifiers, sourceType: 'class', sourceId: identifiers.classId,
                 courseId: classRecord.courseId ?? null },
