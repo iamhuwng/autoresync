@@ -94,19 +94,19 @@ export function validateParsedAnswerKey(
   const answerKey: ParsedAnswerKeyResult['answerKey'] = {};
 
   for (const [rawKey, rawVal] of entries) {
+    const questionNumber = parseQuestionNumberKey(rawKey);
+    if (
+      questionNumber === null
+      || questionNumber < bounds.startQuestion
+      || questionNumber > bounds.endQuestion
+    ) {
+      continue;
+    }
     const normalizedVal = normalizeParsedAnswerValue(rawVal);
     if (normalizedVal === null) {
       return { ok: false, message: `Invalid answer value for key "${rawKey}"` };
     }
-    const questionNumber = parseQuestionNumberKey(rawKey);
-    if (questionNumber === null) {
-      continue;
-    }
-    if (
-      questionNumber >= bounds.startQuestion
-      && questionNumber <= bounds.endQuestion
-      && normalizedVal.length > 0
-    ) {
+    if (normalizedVal.length > 0) {
       answerKey[questionNumber] = normalizedVal;
     }
   }
@@ -150,16 +150,16 @@ export function validateInferredAnswerKey(
   const answerKey: Record<number, string> = {};
 
   for (const [rawKey, rawVal] of entries) {
-    const normalizedVal = normalizeAnswerValue(rawVal);
-    if (normalizedVal === null) {
-      return { ok: false, message: `Invalid inferred answer value for key "${rawKey}"` };
-    }
     const questionNumber = parseQuestionNumberKey(rawKey);
     if (questionNumber === null) {
       continue;
     }
     if (allowedNumbers && !allowedNumbers.has(questionNumber)) {
       continue;
+    }
+    const normalizedVal = normalizeAnswerValue(rawVal);
+    if (normalizedVal === null) {
+      return { ok: false, message: `Invalid inferred answer value for key "${rawKey}"` };
     }
     if (normalizedVal.length > 0) {
       answerKey[questionNumber] = normalizedVal;

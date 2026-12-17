@@ -83,8 +83,29 @@ test('local gateway resolves emulator profiles and enforces super-admin access',
     const status = await request('/ai/run', uid, { method: 'POST', body: { taskId: 'ai.status', input: {} } });
     assert.equal(status.status, 200);
     const payload = await status.json();
-    assert.deepEqual(payload, { available: false, checkedAt: payload.checkedAt });
+    assert.deepEqual(payload, {
+      available: false,
+      checkedAt: payload.checkedAt,
+      routes: { light: { available: false }, heavy: { available: false } },
+    });
   }
+  const badStatus = await request('/ai/run', 'teacher', { method: 'POST', body: { taskId: 'ai.status', input: { extra: 1 } } });
+  assert.equal(badStatus.status, 400);
+  assert.deepEqual(await badStatus.json(), { error: 'invalid_request', meta: { attempts: [] } });
+
+  const corsAllowed = await fetch(`${gateway}/ai/run`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:5174' },
+  });
+  assert.equal(corsAllowed.status, 204);
+  assert.equal(corsAllowed.headers.get('access-control-allow-origin'), 'http://localhost:5174');
+  assert.match(corsAllowed.headers.get('access-control-allow-headers') ?? '', /X-Request-Id/i);
+
+  const corsRejected = await fetch(`${gateway}/ai/run`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://evil.example' },
+  });
+  assert.equal(corsRejected.headers.get('access-control-allow-origin'), null);
   const modelId = 'groq/qwen3.8-27b';
   for (const [path, options] of [
     ['/ai/health', {}],

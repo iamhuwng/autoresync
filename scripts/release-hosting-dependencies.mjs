@@ -18,7 +18,7 @@ export function selectHostingDependencyScope(files) {
     if (/^r2-backup-worker\//u.test(file) || sharedHomeworkInputs.includes(file)) workers.add('r2-backup-worker');
     if (/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|notification-firestore-(?:bridge|auth)\.ts|course-enrollment-approval-(?:handler|route)\.ts)/u.test(file) || file === 'src/services/notificationTemplates.ts') workers.add('luyentap-notification-command');
     if (/^cloudflare\/(?:wrangler\.notification-firestore-bridge\.jsonc|notification-release\/notification-firestore-)/u.test(file)) workers.add('luyentap-notification-firestore-qa');
-    if (/^cloudflare\/(?:wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/)/u.test(file)) workers.add('thcs-gemma');
+    if (/^cloudflare\/(?:wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/|src\/shared\/)/u.test(file)) workers.add('thcs-gemma');
     if (/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)) workers.add('luyentap-external-notifications');
     const scheduleChange = /^cloudflare\/(?:wrangler\.teacher-schedule(?:-spare)?\.jsonc|teacher-schedule-(?:worker|store)\.ts)$/u.test(file)
@@ -37,7 +37,7 @@ export function selectHostingDependencyScope(files) {
     if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
-      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web)\.jsonc$/u.test(file)
+      && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|thcs-gemma-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web)\.jsonc$/u.test(file)
       && !/^cloudflare\/web-static-fallback-worker\.js$/u.test(file)
       && !/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)
       && !/^cloudflare\/(?:wrangler\.external-notifications\.jsonc|external-notifications-worker\.ts|external-notifications\/)/u.test(file)

@@ -4,6 +4,7 @@ import { firestore as db } from './firebase';
 import { deepRemoveUndefined } from './draftCloudService';
 import { withRestoreGuard } from './restoreGuard';
 import { runWritingSuggestions } from './ai-port';
+import type { AiPortErrorCode } from './ai-port/client';
 import { getAIAvailability } from './ai-status.service';
 import { segmentEssayIntoSentences, type SentenceSegment } from '../utils/writingEssaySentences';
 import {
@@ -76,6 +77,16 @@ const VALID_VOCABULARY_FAMILIES = new Set<WritingSuggestionIssueFamily>([
     'register',
     'awkward-phrase',
     'task1-reporting',
+]);
+
+// Errors where splitting into 4 focused quadrants cannot help and would cause a 5x retry storm.
+const NON_RETRYABLE_SUGGESTION_ERRORS = new Set<AiPortErrorCode>([
+    'rate_limited',
+    'denied',
+    'unavailable',
+    'too_large',
+    'invalid_request',
+    'blocked',
 ]);
 
 interface NormalizedSuggestionTaskResult {
@@ -679,7 +690,12 @@ async function persistSuggestionArtifact(
     submissionId: string,
     artifact: Omit<WritingSuggestionRunArtifact, 'expiresAt'> & { expiresAt: number | Timestamp },
 ): Promise<void> {
-    await setDoc(getSuggestionArtifactRef(submissionId, artifact.runId, artifact.attemptId), deepRemoveUndefined(artifact));
+    try {
+        await setDoc(getSuggestionArtifactRef(submissionId, artifact.runId, artifact.attemptId), deepRemoveUndefined(artifact));
+    } catch (error) {
+        // Artifact logging is best-effort telemetry; never abort suggestion generation or strand a generating lease.
+        console.warn('[WritingSuggestions] Failed to persist generation artifact (continuing):', error);
+    }
 }
 
 /**
@@ -1233,6 +1249,17 @@ function alignFindingToScope(
     };
 }
 
+type SuggestionAttemptResult =
+    | {
+        success: true;
+        data: WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string };
+    }
+    | {
+        success: false;
+        error: string;
+        errorCode?: AiPortErrorCode;
+    };
+
 async function runSuggestionAttempt(
     submissionId: string,
     task: WritingSubmissionTask,
@@ -1241,7 +1268,7 @@ async function runSuggestionAttempt(
     priorFindingsLedger: WritingSuggestionLedgerItem[],
     sentences: SentenceSegment[],
     plan: WritingSuggestionAttemptPlan,
-): Promise<Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>> {
+): Promise<SuggestionAttemptResult> {
     const request = buildSuggestionRequest(task, plan.scope, plan.maxFindings, priorFindingsLedger, sentences);
     const attemptId = createAttemptId(plan.scope);
     const result = await runWritingSuggestions(request);
@@ -1265,7 +1292,11 @@ async function runSuggestionAttempt(
             expiresAt: createArtifactExpiresAt(now),
             hasMorePotential: null,
         });
-        return { success: false, error: !result.ok ? (result.message || result.error || 'Suggestion attempt failed.') : 'Suggestion attempt failed.' };
+        return {
+            success: false,
+            error: !result.ok ? (result.message || result.error || 'Suggestion attempt failed.') : 'Suggestion attempt failed.',
+            ...(!result.ok ? { errorCode: result.error } : {}),
+        };
     }
 
     const portData = result.data;
@@ -1420,8 +1451,23 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
         return { success: true, data: cache };
     }
 
-    // Combined attempt failed -> fall back sequentially across the 4 focused quadrants,
-    // updating ledger, diagnostics sums, and lease heartbeats after EACH quadrant.
+    // Terminal / non-retryable gateway errors (rate_limited, denied, unavailable, too_large,
+    // invalid_request, blocked) must short-circuit immediately instead of fanning out 4x.
+    if (!combinedAttempt.success && combinedAttempt.errorCode && NON_RETRYABLE_SUGGESTION_ERRORS.has(combinedAttempt.errorCode)) {
+        cache = await finalizeTaskCache(cache, task.taskNumber, {
+            status: 'failed',
+            acceptedCount: 0,
+            hasMorePotential: null,
+            taskResult: cache.perTask[task.taskNumber] || createEmptyTaskResult(task.taskNumber),
+            reviewState: cache.reviewStateByTask[task.taskNumber] || {},
+            diagnostics: cache.diagnosticsByTask?.[task.taskNumber] || {},
+            error: combinedAttempt.error,
+        });
+        return { success: true, data: cache };
+    }
+
+    // Combined attempt failed with a retryable output/truncation error -> fall back sequentially
+    // across the 4 focused quadrants, updating ledger, diagnostics sums, and lease heartbeats after EACH quadrant.
     cache = await updateRunHeartbeat(cache, task.taskNumber, 'split-retry', acceptedCount);
     const splitPlans = buildSplitAttemptPlans();
     let failedQuadrants = 0;
@@ -1430,8 +1476,9 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
     let aggregatedHasMorePotential = false;
     let lastError = (!combinedAttempt.success ? combinedAttempt.error : null) || 'Suggestion generation failed.';
 
-    for (const plan of splitPlans) {
-        let attemptResult: Result<WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string }>;
+    for (let planIdx = 0; planIdx < splitPlans.length; planIdx += 1) {
+        const plan = splitPlans[planIdx]!;
+        let attemptResult: SuggestionAttemptResult;
         try {
             attemptResult = await runSuggestionAttempt(
                 submission.id,
@@ -1448,9 +1495,13 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             continue;
         }
 
-        if (!attemptResult.success || !attemptResult.data) {
+        if (!attemptResult.success) {
+            lastError = attemptResult.error || lastError;
+            if (attemptResult.errorCode && NON_RETRYABLE_SUGGESTION_ERRORS.has(attemptResult.errorCode)) {
+                failedQuadrants += splitPlans.length - planIdx;
+                break;
+            }
             failedQuadrants += 1;
-            lastError = (!attemptResult.success ? attemptResult.error : null) || lastError;
             cache = await updateRunHeartbeat(cache, task.taskNumber, `split-${plan.scope}`, acceptedCount);
             continue;
         }

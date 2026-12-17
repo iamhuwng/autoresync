@@ -71,6 +71,21 @@ export interface AiGatewayHealth {
   readonly pools: readonly AiPoolHealthEntry[];
 }
 
+export interface AiRouteAvailability {
+  readonly available: boolean;
+  readonly shortestCooldownRemaining?: number;
+}
+
+export interface AiGatewayStatusResponse {
+  readonly available: boolean;
+  readonly checkedAt: number;
+  readonly shortestCooldownRemaining?: number;
+  readonly routes?: {
+    readonly light: AiRouteAvailability;
+    readonly heavy: AiRouteAvailability;
+  };
+}
+
 export interface ReconcileAiKeysResult {
   readonly reconciled: boolean;
   readonly added: number;
@@ -88,6 +103,32 @@ const KNOWN_RUN_ERRORS = new Set<AiRunErrorCode>([
   'truncated',
   'blocked',
 ]);
+
+const VALID_PROVIDERS = new Set<AiRunMetaSuccess['provider']>(['groq', 'workers-ai', 'gemini']);
+
+async function readJsonObjectSafely(response: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const raw: unknown = await response.json();
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidRouteAvailability(raw: unknown): raw is AiRouteAvailability {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.available !== 'boolean') return false;
+  if (
+    obj.shortestCooldownRemaining !== undefined
+    && (typeof obj.shortestCooldownRemaining !== 'number' || !Number.isFinite(obj.shortestCooldownRemaining))
+  ) {
+    return false;
+  }
+  return true;
+}
 
 function gatewayEndpoint(): string | undefined {
   return import.meta.env.VITE_THCS_GEMMA_WORKER_URL?.trim().replace(/\/+$/, '');
@@ -169,15 +210,7 @@ export async function run<TOutput = string>(
     };
   }
 
-  let parsedBody: Record<string, unknown> | null = null;
-  try {
-    const raw = await response.json();
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      parsedBody = raw as Record<string, unknown>;
-    }
-  } catch {
-    parsedBody = null;
-  }
+  const parsedBody = await readJsonObjectSafely(response);
 
   const metaObj =
     parsedBody?.meta && typeof parsedBody.meta === 'object'
@@ -209,12 +242,29 @@ export async function run<TOutput = string>(
     };
   }
 
-  const text = typeof parsedBody?.text === 'string' ? parsedBody.text : '';
+  if (
+    !parsedBody
+    || typeof parsedBody.text !== 'string'
+    || typeof metaObj?.provider !== 'string'
+    || !VALID_PROVIDERS.has(metaObj.provider as AiRunMetaSuccess['provider'])
+    || typeof metaObj.model !== 'string'
+    || !metaObj.model.trim()
+  ) {
+    return {
+      ok: false,
+      error: 'unavailable',
+      status: response.status,
+      message: 'Invalid AI gateway response envelope',
+      meta: { attempts },
+    };
+  }
+
+  const text = parsedBody.text;
   const meta: AiRunMetaSuccess = {
-    provider: (metaObj?.provider as AiRunMetaSuccess['provider']) ?? 'gemini',
-    model: (metaObj?.model as ModelId) ?? 'gemini/gemini-3.5-flash-lite',
-    taskVersion: typeof metaObj?.taskVersion === 'number' ? metaObj.taskVersion : 1,
-    ...(metaObj?.usage && typeof metaObj.usage === 'object'
+    provider: metaObj.provider as AiRunMetaSuccess['provider'],
+    model: metaObj.model as ModelId,
+    taskVersion: typeof metaObj.taskVersion === 'number' ? metaObj.taskVersion : 1,
+    ...(metaObj.usage && typeof metaObj.usage === 'object'
       ? { usage: metaObj.usage as AiRunMetaSuccess['usage'] }
       : {}),
     attempts,
@@ -303,9 +353,15 @@ async function authenticatedRequest<T>(path: string, init: RequestInit = {}): Pr
       ...init.headers,
     },
   });
-  const body = await response.json();
+  const body = await readJsonObjectSafely(response);
   if (!response.ok) {
-    throw new Error(`${response.status} ${String(body?.error ?? 'AI gateway request failed')}`);
+    const errorText = typeof body?.error === 'string' && body.error
+      ? body.error
+      : 'AI gateway request failed';
+    throw new Error(`${response.status} ${errorText}`);
+  }
+  if (!body) {
+    throw new Error('Invalid JSON response from AI gateway');
   }
   return body as T;
 }
@@ -326,12 +382,21 @@ export async function setAiModelSwitch(
   return result.switches;
 }
 
-export async function getAiGatewayStatus() {
-  const result = await authenticatedRequest<{ available: boolean; checkedAt: number; shortestCooldownRemaining?: number }>('/ai/run', {
+export async function getAiGatewayStatus(): Promise<AiGatewayStatusResponse> {
+  const result = await authenticatedRequest<AiGatewayStatusResponse>('/ai/run', {
     method: 'POST', body: JSON.stringify({ taskId: 'ai.status', input: {} }), signal: AbortSignal.timeout(5000),
   });
+  const routesValid =
+    result.routes === undefined
+    || (
+      result.routes !== null
+      && typeof result.routes === 'object'
+      && isValidRouteAvailability(result.routes.light)
+      && isValidRouteAvailability(result.routes.heavy)
+    );
   if (typeof result.available !== 'boolean' || !Number.isFinite(result.checkedAt)
-    || (result.shortestCooldownRemaining !== undefined && !Number.isFinite(result.shortestCooldownRemaining))) {
+    || (result.shortestCooldownRemaining !== undefined && !Number.isFinite(result.shortestCooldownRemaining))
+    || !routesValid) {
     throw new Error('Invalid availability response');
   }
   return result;

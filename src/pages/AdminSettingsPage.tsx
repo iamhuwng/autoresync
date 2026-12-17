@@ -155,15 +155,25 @@ const AddKeyDialog: React.FC<AddKeyDialogProps> = ({
       : { name: 'Groq', placeholder: 'gsk_...' };
 
   const submitKey = async () => {
-    if (!label.trim() || !apiKey.trim()) {
+    const trimmedLabel = label.trim();
+    const trimmedKey = apiKey.trim();
+    if (!trimmedLabel || !trimmedKey) {
       setError('Enter both a label and an API key.');
+      return;
+    }
+    if (trimmedLabel.length > 80) {
+      setError('Key label must be 80 characters or fewer.');
+      return;
+    }
+    if (trimmedKey.length < 16 || trimmedKey.length > 256 || /\s/.test(trimmedKey)) {
+      setError('API key must be 16–256 characters with no spaces.');
       return;
     }
 
     setSubmitting(true);
     setError('');
     try {
-      await onAdd(provider, label.trim(), apiKey.trim());
+      await onAdd(provider, trimmedLabel, trimmedKey);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save API key.');
@@ -482,6 +492,7 @@ const AdminSettingsPage: React.FC = () => {
   // AI Keys state
   const [config, setConfig] = useState<APIKeysConfig | null>(null);
   const [loadingKeys, setLoadingKeys] = useState(true);
+  const [keysError, setKeysError] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addModalProvider, setAddModalProvider] = useState<AIProvider | null>(null);
   const [pendingDeleteKey, setPendingDeleteKey] = useState<{
@@ -524,10 +535,28 @@ const AdminSettingsPage: React.FC = () => {
     syncUrlTabRef.current?.(nextTab);
   }, []);
 
+  const loadAPIKeys = useCallback(async (force = false) => {
+    setLoadingKeys(true);
+    setKeysError(null);
+    try {
+      const data = await getAPIKeys(force);
+      setConfig(data);
+    } catch (error) {
+      setKeysError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not reach the AI gateway to load API keys.',
+      );
+    } finally {
+      setLoadingKeys(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isSuperAdmin) return;
     const unsubscribe = subscribeToAPIKeys((newConfig) => {
       setConfig(newConfig);
+      setKeysError(null);
       setLoadingKeys(false);
     });
     return () => unsubscribe();
@@ -535,13 +564,8 @@ const AdminSettingsPage: React.FC = () => {
 
   useEffect(() => {
     if (!isSuperAdmin) return;
-    getAPIKeys()
-      .then((data) => {
-        setConfig(data);
-        setLoadingKeys(false);
-      })
-      .catch(() => setLoadingKeys(false));
-  }, [isSuperAdmin]);
+    void loadAPIKeys(false);
+  }, [isSuperAdmin, loadAPIKeys]);
 
   const loadVerifiedOwners = useCallback(async () => {
     if (!authContext) return;
@@ -625,15 +649,20 @@ const AdminSettingsPage: React.FC = () => {
   );
 
   const handleKeysReconciled = useCallback(async () => {
-    const refreshed = await getAPIKeys(true);
-    setConfig(refreshed);
-  }, []);
+    await loadAPIKeys(true);
+  }, [loadAPIKeys]);
 
   const handleAddKey = useCallback(
     async (provider: AIProvider, label: string, key: string) => {
       if (!user?.uid) throw new Error('Not authenticated');
       try {
-        await addAPIKey(provider, label, key);
+        const saved = await addAPIKey(provider, label, key);
+        if (saved && saved.created === false) {
+          toast.info(
+            `This ${provider} key is already in the pool as "${saved.label || 'an existing key'}".`,
+          );
+          return;
+        }
         reportingService.trackAction('adminPanel', 'addAIKey', { provider });
         logAuditEvent(
           {
@@ -646,7 +675,8 @@ const AdminSettingsPage: React.FC = () => {
         );
         toast.success(`Added ${provider} key.`);
       } catch (error) {
-        toast.error(`Could not add ${provider} key.`);
+        const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+        toast.error(`Could not add ${provider} key${detail}.`);
         throw error;
       }
     },
@@ -669,8 +699,9 @@ const AdminSettingsPage: React.FC = () => {
           authContext,
         );
         toast.success(`${provider} key ${isActive ? 'activated' : 'deactivated'}.`);
-      } catch {
-        toast.error(`Could not update ${provider} key.`);
+      } catch (error) {
+        const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+        toast.error(`Could not update ${provider} key${detail}.`);
       }
     },
     [user?.uid, authContext],
@@ -694,8 +725,9 @@ const AdminSettingsPage: React.FC = () => {
       );
       setPendingDeleteKey(null);
       toast.success(`Removed ${provider} key.`);
-    } catch {
-      toast.error(`Could not remove ${provider} key.`);
+    } catch (error) {
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+      toast.error(`Could not remove ${provider} key${detail}.`);
     } finally {
       setDeletingKey(false);
     }
@@ -822,10 +854,26 @@ const AdminSettingsPage: React.FC = () => {
               onTrackAction={trackAdminAction}
             />
 
-            {loadingKeys ? (
+            {loadingKeys && !config ? (
               <AdminStateBlock variant="loading" title="Loading API key pool metadata…" />
+            ) : keysError && !config ? (
+              <AdminStateBlock
+                variant="error"
+                title="Could not load API keys."
+                detail={keysError}
+                onRetry={() => void loadAPIKeys(true)}
+              />
             ) : (
               <>
+                {keysError && (
+                  <AdminStateBlock
+                    variant="error"
+                    compact
+                    title="API key list may be stale."
+                    detail={keysError}
+                    onRetry={() => void loadAPIKeys(true)}
+                  />
+                )}
                 <ProviderKeyPoolSheet
                   provider="gemini"
                   title="Google Gemini API Keys"

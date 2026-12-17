@@ -5,6 +5,21 @@
   "compatibility_date": "2026-01-20",
   "workers_dev": true,
   "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
   "ai": { "binding": "AI" },
   "kv_namespaces": [
     { "binding": "AI_KEYS", "id": "3dcc67de4309453fb6ba789b7a357215" }
@@ -28,12 +43,33 @@
     "FIREBASE_PROJECT_ID": "temp-a1437",
     "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com"
   },
+  "secrets": {
+    "required": [
+      "GEMINI_RELAY_TOKEN",
+      "TELEMETRY_HMAC_SECRET"
+    ]
+  },
   "env": {
     "qualification": {
       "name": "thcs-gemma-qualification",
       "workers_dev": false,
       "kv_namespaces": [],
       "preview_urls": false,
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "persist": true,
+          "invocation_logs": false
+        },
+        "traces": {
+          "enabled": false,
+          "persist": true,
+          "head_sampling_rate": 1
+        }
+      },
       "ai": { "binding": "AI" },
       "durable_objects": {
         "bindings": [{ "name": "AI_QUOTA_LEDGER", "class_name": "AiQuotaLedger" }]
@@ -47,6 +83,9 @@
         "AI_LISTENING_ONLY": "true",
         "FIREBASE_PROJECT_ID": "luyentap-pdf-qa-20261021",
         "FIREBASE_DB_URL": "https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app"
+      },
+      "secrets": {
+        "required": []
       }
     }
   }

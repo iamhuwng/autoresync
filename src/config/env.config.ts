@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { getActiveKeyIds } from '../services/api-keys.service';
 
 /**
  * Environment variable schema
@@ -67,8 +66,3 @@ export const getEnv = (): Env => {
   }
   return cachedEnv;
 };
-
-/**
- * Load all Gemini API keys (with rotation support)
- */
-export const loadAllGeminiApiKeys = (): Promise<string[]> => getActiveKeyIds('gemini');

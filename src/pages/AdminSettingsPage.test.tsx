@@ -309,4 +309,63 @@ describe('AdminSettingsPage', () => {
       expect(mockGetAPIKeys).toHaveBeenCalled();
     });
   });
+
+  it('shows an error state with Retry instead of false empty pools when getAPIKeys fails', async () => {
+    mockSubscribeToAPIKeys.mockImplementation(() => vi.fn());
+    mockGetAPIKeys.mockRejectedValueOnce(new Error('503 ai_unavailable'));
+
+    render(
+      <MemoryRouter initialEntries={['/admin/settings']}>
+        <AdminSettingsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Could not load API keys.')).toBeInTheDocument();
+      expect(screen.getByText('503 ai_unavailable')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No Gemini keys configured/i)).not.toBeInTheDocument();
+
+    mockGetAPIKeys.mockResolvedValueOnce(SAMPLE_KEYS);
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Gemini Prod 1')).toBeInTheDocument();
+    });
+  });
+
+  it('announces duplicate keys honestly with toast.info without logging a misleading CREATE audit event', async () => {
+    mockAddAPIKey.mockResolvedValueOnce({
+      id: 'gem_1',
+      provider: 'gemini',
+      label: 'Gemini Prod 1',
+      keyPreview: 'AIza...9999',
+      isActive: true,
+      createdAt: Date.UTC(2026, 10, 1),
+      createdBy: 'super_admin_uid_001',
+      created: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/admin/settings']}>
+        <AdminSettingsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Gemini Prod 1')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Gemini Key/i }));
+    fireEvent.change(screen.getByLabelText('Key Label'), { target: { value: 'Duplicate Label' } });
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'AIzaSyDuplicateKeyValue123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Key' }));
+
+    await waitFor(() => {
+      expect(mockToastInfo).toHaveBeenCalledWith(
+        'This gemini key is already in the pool as "Gemini Prod 1".',
+      );
+    });
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+    expect(mockLogAuditEvent).not.toHaveBeenCalled();
+  });
 });

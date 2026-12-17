@@ -198,10 +198,11 @@ describe('gradeWritingQuestions', () => {
         // Tier 1 exact match should NOT escalate to AI
         expect(mockGradeWritingAnswer).not.toHaveBeenCalled();
 
-        // Should update RTDB with auto-correct result
+        // Should update RTDB with sanitized auto-correct result (no undefined aiFeedback)
         expect(update).toHaveBeenCalled();
         const updateCall = (update as any).mock.calls[0];
         expect(updateCall[1].writingResult.gradingTier).toBe('auto-correct');
+        expect('aiFeedback' in updateCall[1].writingResult).toBe(false);
         expect(updateCall[1].pointsEarned).toBeGreaterThan(0);
         expect(updateCall[1].isCorrect).toBe(true);
         await vi.runOnlyPendingTimersAsync();
@@ -446,8 +447,55 @@ describe('gradeWritingQuestions', () => {
         // Both should be Tier 1 auto-correct, no AI calls
         expect(mockGradeWritingAnswer).not.toHaveBeenCalled();
 
-        // Should have 2 RTDB updates
-        expect(update).toHaveBeenCalledTimes(2);
+        // Should have 2 per-question RTDB updates + 1 recalculated session-summary update
+        expect(update).toHaveBeenCalledTimes(3);
+        const summaryCall = (update as any).mock.calls[2];
+        expect(summaryCall[1]).toMatchObject({
+            totalPoints: 2,
+            maxPoints: 2,
+            scaledScore: 10,
+            gradingStatus: 'fully-graded',
+        });
+    });
+
+    it('strips sentence starters using normalized text without chopping characters mid-word', async () => {
+        const sections = [makeWritingSection([{
+            questionNumber: 1,
+            type: 'sentence-rewrite',
+            originalSentence: 'She has been living here for five years.',
+            modelAnswers: ['living here for five years'],
+            autoGradeWriting: true,
+            sentenceStarter: 'She  has   been',
+        }])];
+        const result = makeGradingResult({ 1: 'She has   been living here for five years.' });
+
+        const graded = await gradePendingWritingResultsInMemory(result, sections);
+        expect(mockGradeWritingAnswer).not.toHaveBeenCalled();
+        expect(graded.questionResults[1]?.writingResult?.gradingTier).toBe('auto-correct');
+        expect(graded.questionResults[1]?.pointsEarned).toBe(1);
+    });
+
+    it('does not auto-correct sentence-rewrite-keyword in Tier 1 when required keyword is missing despite >=80% similarity', async () => {
+        mockGradeWritingAnswer.mockResolvedValueOnce({
+            ok: true,
+            data: { score: 35, feedback: 'Missing required keyword "enough".' },
+        });
+        const sections = [makeWritingSection([{
+            questionNumber: 1,
+            type: 'sentence-rewrite-keyword',
+            originalSentence: 'It is too cold to swim.',
+            modelAnswers: ['It is not warm enough to swim in the river today.'],
+            autoGradeWriting: true,
+            keyword: 'enough',
+        }])];
+        // Omits "enough" while remaining >=80% similar to the model answer.
+        const result = makeGradingResult({ 1: 'It is not warm to swim in the river today.' });
+
+        const graded = await gradePendingWritingResultsInMemory(result, sections);
+        expect(mockGradeWritingAnswer).toHaveBeenCalledTimes(1);
+        expect(mockGradeWritingAnswer.mock.calls[0]?.[0]).toMatchObject({ keyword: 'enough' });
+        expect(graded.questionResults[1]?.writingResult?.gradingTier).toBe('ai-incorrect');
+        expect(graded.questionResults[1]?.pointsEarned).toBe(0);
     });
 
     it('should gracefully handle questions with missing model answers', async () => {

@@ -163,6 +163,7 @@ export function createInMemoryLedger(initialKeys = []) {
         if (row && row.cooldownUntil > nowMs) {
           return {
             error: 'rate_limited',
+            ...(row.cooldownReason === 'daily_exhausted' ? { daily: true } : {}),
             retryAfter: Math.max(1, Math.ceil((row.cooldownUntil - nowMs) / 1_000)),
           };
         }
@@ -171,6 +172,7 @@ export function createInMemoryLedger(initialKeys = []) {
         if (limits?.requestsPerDay != null && reqDay >= limits.requestsPerDay) {
           return {
             error: 'rate_limited',
+            daily: true,
             retryAfter: Math.max(1, Math.ceil((nextDailyResetMs(provider, nowMs) - nowMs) / 1_000)),
           };
         }
@@ -189,6 +191,7 @@ export function createInMemoryLedger(initialKeys = []) {
 
       const usable = [];
       let quotaLimitedCount = 0;
+      let dailyLimitedCount = 0;
       let soonestRetryAfter;
       const trackRetry = (sec) => {
         soonestRetryAfter = soonestRetryAfter === undefined ? sec : Math.min(soonestRetryAfter, sec);
@@ -200,6 +203,7 @@ export function createInMemoryLedger(initialKeys = []) {
         if (row && row.cooldownUntil > nowMs) {
           if (NON_QUOTA_COOLDOWN_REASONS.has(row.cooldownReason)) continue;
           quotaLimitedCount += 1;
+          if (row.cooldownReason === 'daily_exhausted') dailyLimitedCount += 1;
           trackRetry(Math.max(1, Math.ceil((row.cooldownUntil - nowMs) / 1_000)));
           continue;
         }
@@ -207,6 +211,7 @@ export function createInMemoryLedger(initialKeys = []) {
         const reqDay = row && row.dayBucket === curDay ? row.requestsToday : 0;
         if (limits?.requestsPerDay != null && reqDay >= limits.requestsPerDay) {
           quotaLimitedCount += 1;
+          dailyLimitedCount += 1;
           trackRetry(Math.max(1, Math.ceil((nextDailyResetMs(provider, nowMs) - nowMs) / 1_000)));
           continue;
         }
@@ -222,6 +227,7 @@ export function createInMemoryLedger(initialKeys = []) {
         if (quotaLimitedCount === 0) return { error: 'no_keys' };
         return {
           error: 'rate_limited',
+          ...(dailyLimitedCount === quotaLimitedCount ? { daily: true } : {}),
           ...(soonestRetryAfter !== undefined ? { retryAfter: soonestRetryAfter } : {}),
         };
       }
@@ -344,13 +350,29 @@ const authenticate = async (request) => {
   }
 };
 
-const responseHeaders = (request) => ({
-  'Access-Control-Allow-Origin': request.headers.origin === allowedOrigin ? allowedOrigin : allowedOrigin,
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'Cache-Control': 'no-store',
-  'Content-Type': 'application/json',
-});
+const isAllowedLocalOrigin = (origin) => {
+  if (typeof origin !== 'string' || !origin) return false;
+  if (origin === allowedOrigin) return true;
+  const match = /^http:\/\/localhost:(\d{4,5})$/u.exec(origin);
+  if (!match) return false;
+  const port = Number(match[1]);
+  return (port >= 5173 && port <= 5182) || (port >= 5193 && port <= 5299);
+};
+
+const responseHeaders = (request) => {
+  const origin = request.headers.origin;
+  const corsOrigin = origin
+    ? (isAllowedLocalOrigin(origin) ? origin : null)
+    : allowedOrigin;
+  return {
+    ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
+    Vary: 'Origin',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Cache-Control': 'no-store',
+    'Content-Type': 'application/json',
+  };
+};
 
 const sendJson = (request, response, body, status = 200) => {
   response.writeHead(status, responseHeaders(request));
@@ -545,8 +567,12 @@ export function createLocalAiGatewayServer({
         }
 
         if (body.taskId === 'ai.status') {
-          if (!['teacher', 'student', 'super_admin'].includes(auth.role)) return sendJson(request, response, { error: 'denied' }, 403);
-          if (!validStatusInput(body)) return sendJson(request, response, { error: 'invalid_request' }, 400);
+          if (!['teacher', 'student', 'super_admin'].includes(auth.role)) {
+            return sendJson(request, response, { error: 'denied', meta: { attempts: [] } }, 403);
+          }
+          if (!validStatusInput(body)) {
+            return sendJson(request, response, { error: 'invalid_request', meta: { attempts: [] } }, 400);
+          }
           return sendJson(request, response, await readStatus(ledger, false, true));
         }
         const task = getTask(body.taskId, taskRegistry);

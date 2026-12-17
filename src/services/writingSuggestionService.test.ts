@@ -497,15 +497,15 @@ describe('writingSuggestionService', () => {
         expect(corrections[0]?.reviewKey).not.toContain('.');
     });
 
-    it('marks run as failed (not incomplete) when combined and all 4 split quadrants fail', async () => {
+    it('short-circuits terminal gateway errors without fanning out to 4 split quadrants', async () => {
         vi.mocked(getDoc).mockResolvedValue({
             exists: () => false,
             data: () => undefined,
         } as any);
         vi.mocked(runWritingSuggestions).mockResolvedValue({
             ok: false,
-            error: 'unavailable',
-            message: 'Gateway unavailable',
+            error: 'rate_limited',
+            message: 'Too many requests',
             meta: { attempts: [] },
         } as any);
 
@@ -518,8 +518,81 @@ describe('writingSuggestionService', () => {
 
         expect(result.success).toBe(true);
         if (!result.success) throw new Error('expected result');
+        expect(runWritingSuggestions).toHaveBeenCalledTimes(1);
         expect(result.data.runStateByTask?.[1]?.status).toBe('failed');
         expect(result.data.status).toBe('failed');
+    });
+
+    it('marks run as failed when combined and all 4 split quadrants fail with retryable invalid_output', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => false,
+            data: () => undefined,
+        } as any);
+        vi.mocked(runWritingSuggestions).mockResolvedValue({
+            ok: false,
+            error: 'invalid_output',
+            message: 'Malformed JSON',
+            meta: { attempts: [] },
+        } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask()]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-split-fail',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) throw new Error('expected result');
+        expect(runWritingSuggestions).toHaveBeenCalledTimes(5);
+        expect(result.data.runStateByTask?.[1]?.status).toBe('failed');
+        expect(result.data.status).toBe('failed');
+    });
+
+    it('continues finalizing suggestions even when artifact persistence rejects', async () => {
+        vi.mocked(getDoc).mockResolvedValue({
+            exists: () => false,
+            data: () => undefined,
+        } as any);
+        vi.mocked(setDoc).mockImplementation(async (targetRef: unknown) => {
+            if (String(targetRef).includes('generation_runs')) {
+                throw new Error('Firestore artifact write failed');
+            }
+        });
+        vi.mocked(runWritingSuggestions).mockResolvedValue({
+            ok: true,
+            data: {
+                findings: [
+                    {
+                        sentenceIndex: 0,
+                        anchorText: 'show',
+                        title: 'Verb agreement',
+                        reason: 'Use the singular verb form.',
+                        focus: 'grammar',
+                        kind: 'correction',
+                        issueFamily: 'agreement',
+                        replacementText: 'shows',
+                        confidence: 91,
+                    },
+                ],
+                hasMorePotential: false,
+            },
+            meta: { provider: 'groq', model: 'groq/qwen3.8-27b', attempts: [], taskVersion: 2 },
+            text: '{}',
+        } as any);
+
+        const result = await getOrCreateWritingSuggestionCache(createSubmission([createTask()]), {
+            taskNumber: 1,
+            force: true,
+            source: 'force',
+            sessionId: 'session-artifact-err',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) throw new Error('expected result');
+        expect(result.data.runStateByTask?.[1]?.status).toBe('complete');
+        expect(result.data.runStateByTask?.[1]?.lease).toBeNull();
+        expect(result.data.perTask[1]?.grammar.corrections).toHaveLength(1);
     });
 
     it('short-circuits empty essays without invoking AI gateway', async () => {

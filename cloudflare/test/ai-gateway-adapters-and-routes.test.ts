@@ -74,18 +74,79 @@ afterEach(() => {
 });
 
 describe('Provider adapters (§5.4)', () => {
-  it('blocks Workers AI text when the response has no stop finish marker', async () => {
-    const invoke = createProviderInvoker({
-      aiBinding: { run: async () => ({ response: 'Unfinished text' }) },
+  it('accepts native Workers AI { response } payloads, blocks choices missing finish_reason stop, classifies malformed JSON, and enforces timeout', async () => {
+    const invokeNative = createProviderInvoker({
+      aiBinding: { run: async () => ({ response: 'Completed native text', usage: { prompt_tokens: 12, completion_tokens: 5 } }) },
     });
-    const result = await invoke({
+    expect(await invokeNative({
       model: models['cf/gemma-4-26b-a4b-it'],
       apiKey: null,
       prompt: { system: '', user: 'Test' },
       responseFormat: 'text',
       maxOutputTokens: 256,
+    })).toEqual({
+      ok: true,
+      finish: 'stop',
+      text: 'Completed native text',
+      usage: { promptTokens: 12, completionTokens: 5 },
     });
-    expect(result).toEqual({ ok: true, finish: 'blocked', text: 'Unfinished text' });
+
+    const invokeUnfinishedChoice = createProviderInvoker({
+      aiBinding: { run: async () => ({ choices: [{ message: { content: 'Unfinished text' } }] }) },
+    });
+    expect(await invokeUnfinishedChoice({
+      model: models['cf/gemma-4-26b-a4b-it'],
+      apiKey: null,
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'text',
+      maxOutputTokens: 256,
+    })).toEqual({ ok: true, finish: 'blocked', text: 'Unfinished text' });
+
+    const invokeMalformedWorkersAi = createProviderInvoker({
+      aiBinding: { run: async () => 'not-an-object' },
+    });
+    expect(await invokeMalformedWorkersAi({
+      model: models['cf/gemma-4-26b-a4b-it'],
+      apiKey: null,
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'text',
+      maxOutputTokens: 256,
+    })).toEqual({ ok: false, kind: 'invalid_provider_output' });
+
+    const invokeWorkersAiTimeout = createProviderInvoker({
+      aiBinding: { run: () => new Promise(() => undefined) },
+      timeoutMs: 25,
+    });
+    expect(await invokeWorkersAiTimeout({
+      model: models['cf/gemma-4-26b-a4b-it'],
+      apiKey: null,
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'text',
+      maxOutputTokens: 256,
+    })).toEqual({ ok: false, kind: 'timeout' });
+
+    const invokeMalformedGemini = createProviderInvoker({
+      geminiRelayToken: 'relay-secret',
+      fetchImpl: (async () => new Response('<html>502 Bad Gateway</html>', { status: 200 })) as typeof fetch,
+    });
+    expect(await invokeMalformedGemini({
+      model: models['gemini/gemini-3.5-flash-lite'],
+      apiKey: 'gemini-key',
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'json',
+      maxOutputTokens: 256,
+    })).toEqual({ ok: false, kind: 'invalid_provider_output' });
+
+    const invokeMalformedGroq = createProviderInvoker({
+      fetchImpl: (async () => new Response('not-json', { status: 200 })) as typeof fetch,
+    });
+    expect(await invokeMalformedGroq({
+      model: models['groq/qwen3.8-27b'],
+      apiKey: 'groq-key',
+      prompt: { system: '', user: 'Test' },
+      responseFormat: 'json',
+      maxOutputTokens: 256,
+    })).toEqual({ ok: false, kind: 'invalid_provider_output' });
   });
 
   it('classifies Gemini 400 API_KEY_INVALID as auth BEFORE generic 400 -> config_error, and distinguishes relay errors', () => {
@@ -296,10 +357,11 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     'Content-Type': 'application/json',
   };
 
-  it.each(['teacher', 'student', 'super_admin'])('reports sanitized non-generative status for %s', async role => {
+  it.each(['teacher', 'student', 'super_admin'])('reports sanitized non-generative light and heavy status for %s without consuming rate-limit quota', async role => {
     const ledger = makeIsolatedLedgerBinding();
     const stub = ledger.stub();
     const run = vi.fn();
+    const rateLimitSpy = vi.fn(async () => ({ success: false }));
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role })));
     const worker = makeWorker();
     const status = async () => {
@@ -307,24 +369,92 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
         method: 'POST', headers: baseHeaders, body: JSON.stringify({ taskId: 'ai.status', input: {} }),
       }), {
         FIREBASE_DB_URL: 'https://firebase.example', AI: { run }, AI_KEYS: cfEnv.AI_KEYS,
-        AI_QUOTA_LEDGER: ledger, THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+        AI_QUOTA_LEDGER: ledger, THCS_RATE_LIMITER: { limit: rateLimitSpy },
       });
       expect(response.status).toBe(200);
       return response.json();
     };
     const id = 'cf/gemma-4-26b-a4b-it';
     await stub.setSwitch('groq/qwen3.8-27b', true);
-    expect(await status()).toEqual({ available: true, checkedAt: expect.any(Number) });
+    expect(await status()).toEqual({
+      available: true,
+      checkedAt: expect.any(Number),
+      routes: { light: { available: true }, heavy: { available: false } },
+    });
+    expect(rateLimitSpy).not.toHaveBeenCalled();
     expect((await stub.getHealth()).pools).toHaveLength(0);
     await stub.setSwitch(id, true);
-    expect(await status()).toEqual({ available: false, checkedAt: expect.any(Number) });
+    expect(await status()).toEqual({
+      available: false,
+      checkedAt: expect.any(Number),
+      routes: { light: { available: false }, heavy: { available: false } },
+    });
     await stub.setSwitch(id, false);
     await stub.report({ provider: 'workers-ai', keyId: 'account', model: models[id].providerModel }, 'rate_limited', 60);
-    expect(await status()).toEqual({ available: false, checkedAt: expect.any(Number), shortestCooldownRemaining: expect.any(Number) });
+    expect(await status()).toEqual({
+      available: false,
+      checkedAt: expect.any(Number),
+      shortestCooldownRemaining: expect.any(Number),
+      routes: {
+        light: { available: false, shortestCooldownRemaining: expect.any(Number) },
+        heavy: { available: false },
+      },
+    });
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('returns 503 without changing ledger metadata when PATCH cannot read the KV secret', async () => {
+  it('treats Gemini as unconfigured in ai.status when GEMINI_RELAY_URL is invalid and GEMINI_DIRECT is off', async () => {
+    const ledgerBinding = makeIsolatedLedgerBinding();
+    const stub = ledgerBinding.stub();
+    await stub.createKey({
+      provider: 'gemini',
+      label: 'Relay URL Check',
+      key: 'AIzaSyInvalidRelayStatusCheck01',
+      createdBy: 'admin',
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher' })));
+    const worker = makeWorker();
+
+    const invalidRelayResp = await worker.fetch(new Request('https://worker.example/ai/run', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ taskId: 'ai.status', input: {} }),
+    }), {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+      GEMINI_RELAY_TOKEN: 'relay-secret',
+      GEMINI_RELAY_URL: 'http://insecure.example/relay',
+    });
+    expect(invalidRelayResp.status).toBe(200);
+    expect(await invalidRelayResp.json()).toEqual({
+      available: false,
+      checkedAt: expect.any(Number),
+      routes: { light: { available: false }, heavy: { available: false } },
+    });
+
+    const directOverrideResp = await worker.fetch(new Request('https://worker.example/ai/run', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ taskId: 'ai.status', input: {} }),
+    }), {
+      FIREBASE_DB_URL: 'https://firebase.example',
+      THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      AI_KEYS: cfEnv.AI_KEYS,
+      AI_QUOTA_LEDGER: ledgerBinding,
+      GEMINI_DIRECT: 'true',
+      GEMINI_RELAY_URL: 'http://insecure.example/relay',
+    });
+    expect(directOverrideResp.status).toBe(200);
+    expect(await directOverrideResp.json()).toEqual({
+      available: true,
+      checkedAt: expect.any(Number),
+      routes: { light: { available: true }, heavy: { available: true } },
+    });
+  });
+
+  it('allows deactivating a key when KV secret is missing while blocking re-activation with 503', async () => {
     const ledgerBinding = makeIsolatedLedgerBinding();
     const stub = ledgerBinding.stub();
     const { key } = await stub.createKey({
@@ -339,14 +469,20 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
       AI_KEYS: cfEnv.AI_KEYS,
       AI_QUOTA_LEDGER: ledgerBinding,
     };
-    const response = await worker.fetch(new Request(`https://worker.example/ai/keys/${key.id}`, {
+    const deactivateResponse = await worker.fetch(new Request(`https://worker.example/ai/keys/${key.id}`, {
       method: 'PATCH', headers: baseHeaders, body: JSON.stringify({ isActive: false }),
     }), workerEnv);
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'ai_unavailable' });
+    expect(deactivateResponse.status).toBe(200);
+    expect(await deactivateResponse.json()).toMatchObject({ key: { id: key.id, isActive: false } });
+
+    const reactivateResponse = await worker.fetch(new Request(`https://worker.example/ai/keys/${key.id}`, {
+      method: 'PATCH', headers: baseHeaders, body: JSON.stringify({ isActive: true }),
+    }), workerEnv);
+    expect(reactivateResponse.status).toBe(503);
+    expect(await reactivateResponse.json()).toEqual({ error: 'ai_unavailable' });
 
     const list = await worker.fetch(new Request('https://worker.example/ai/keys', { headers: baseHeaders }), workerEnv);
-    expect(await list.json()).toMatchObject({ keys: [{ id: key.id, isActive: true }] });
+    expect(await list.json()).toMatchObject({ keys: [{ id: key.id, isActive: false }] });
   });
 
   it('envelopes wrong methods and dependency rejections on /ai/run', async () => {
@@ -410,25 +546,25 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
   });
 
   it.each(['missing_project_id', 'jwks_unavailable', 'invalid_token'])(
-    'handles Firebase verifier result %s on /ai/run and legacy routes', async (reason) => {
+    'handles Firebase verifier result %s on /ai/run and admin routes with 503 on runtime failures', async (reason) => {
       const worker = createThcsGemmaWorker({
         firebaseVerifier: { verifyAuthorizationHeader: async () => ({ valid: false, reason }) },
       });
-      const request = (path: string) => new Request(`https://worker.example${path}`, {
-        method: 'POST', headers: baseHeaders, body: '{}',
+      const request = (path: string, method = 'POST') => new Request(`https://worker.example${path}`, {
+        method, headers: baseHeaders, ...(method === 'POST' ? { body: '{}' } : {}),
       });
       const invalidToken = reason === 'invalid_token';
       const result = await worker.fetch(request('/ai/run'), {});
       expect(result.status).toBe(invalidToken ? 401 : 503);
       expect(await result.json()).toEqual({ error: invalidToken ? 'denied' : 'unavailable', meta: { attempts: [] } });
 
-      const legacy = await worker.fetch(request('/ai/gemini'), {});
-      expect(legacy.status).toBe(401);
-      expect(await legacy.json()).toEqual({ error: 'Unauthorized' });
+      const admin = await worker.fetch(request('/ai/health', 'GET'), {});
+      expect(admin.status).toBe(invalidToken ? 401 : 503);
+      expect(await admin.json()).toEqual({ error: invalidToken ? 'Unauthorized' : 'ai_unavailable' });
     },
   );
 
-  it('preserves legacy verbatim shell errors on /ai/gemini while emitting /ai/run envelopes strictly on /ai/run', async () => {
+  it('preserves shell errors on admin routes while emitting /ai/run envelopes strictly on /ai/run', async () => {
     const worker = makeWorker();
     const ledgerBinding = makeIsolatedLedgerBinding();
     const baseEnv = {
@@ -438,7 +574,7 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
       AI_QUOTA_LEDGER: ledgerBinding,
     };
 
-    // 1. Unauthenticated -> /ai/run gets { error: 'denied', meta: { attempts: [] } }, legacy gets { error: 'Unauthorized' }.
+    // 1. Unauthenticated -> /ai/run gets { error: 'denied', meta: { attempts: [] } }, admin routes get { error: 'Unauthorized' }.
     const runUnauth = await worker.fetch(
       new Request('https://worker.example/ai/run', { method: 'POST', headers: { Origin: 'http://localhost:5173' } }),
       baseEnv,
@@ -446,12 +582,12 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(runUnauth.status).toBe(401);
     expect(await runUnauth.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
 
-    const legacyUnauth = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', { method: 'POST', headers: { Origin: 'http://localhost:5173' } }),
+    const adminUnauth = await worker.fetch(
+      new Request('https://worker.example/ai/health', { method: 'GET', headers: { Origin: 'http://localhost:5173' } }),
       baseEnv,
     );
-    expect(legacyUnauth.status).toBe(401);
-    expect(await legacyUnauth.json()).toEqual({ error: 'Unauthorized' });
+    expect(adminUnauth.status).toBe(401);
+    expect(await adminUnauth.json()).toEqual({ error: 'Unauthorized' });
 
     // 2. Profile unavailable
     vi.stubGlobal('fetch', vi.fn(async () => new Response('err', { status: 500 })));
@@ -462,12 +598,12 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(runProf.status).toBe(503);
     expect(await runProf.json()).toEqual({ error: 'unavailable', meta: { attempts: [] } });
 
-    const legacyProf = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', { method: 'POST', headers: baseHeaders, body: '{}' }),
+    const adminProf = await worker.fetch(
+      new Request('https://worker.example/ai/health', { method: 'GET', headers: baseHeaders }),
       baseEnv,
     );
-    expect(legacyProf.status).toBe(503);
-    expect(await legacyProf.json()).toEqual({ error: 'profile_unavailable' });
+    expect(adminProf.status).toBe(503);
+    expect(await adminProf.json()).toEqual({ error: 'profile_unavailable' });
 
     // 3. Account disabled
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', disabled: true })));
@@ -478,12 +614,12 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(runDisabled.status).toBe(403);
     expect(await runDisabled.json()).toEqual({ error: 'denied', meta: { attempts: [] } });
 
-    const legacyDisabled = await worker.fetch(
-      new Request('https://worker.example/ai/groq', { method: 'POST', headers: baseHeaders, body: '{}' }),
+    const adminDisabled = await worker.fetch(
+      new Request('https://worker.example/ai/switches', { method: 'GET', headers: baseHeaders }),
       baseEnv,
     );
-    expect(legacyDisabled.status).toBe(403);
-    expect(await legacyDisabled.json()).toEqual({ error: 'account_disabled' });
+    expect(adminDisabled.status).toBe(403);
+    expect(await adminDisabled.json()).toEqual({ error: 'account_disabled' });
 
     // 4. Missing AI_KEYS / AI_QUOTA_LEDGER in routes.js guard
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ role: 'teacher', status: 'active' })));
@@ -639,7 +775,7 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(badInput.status).toBe(400);
     expect(await badInput.json()).toEqual({ error: 'invalid_request', meta: { attempts: [] } });
 
-    // 6. Happy path + structured log without leaking source text
+    // 6. Happy path + structured log with HMAC actorHash and without leaking raw UID or source text
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const secretSourceText = 'CONFIDENTIAL_STUDENT_ESSAY_TEXT_999';
     vi.stubGlobal(
@@ -656,12 +792,13 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     const okRes = await worker.fetch(
       new Request('https://worker.example/ai/run', {
         method: 'POST',
-        headers: baseHeaders,
+        headers: { ...baseHeaders, 'X-Request-Id': 'req-ai-run-1', 'cf-ray': '8a7b6c5d-SGN' },
         body: JSON.stringify({ taskId: 'demo.echo', input: { text: secretSourceText } }),
       }),
-      baseEnv,
+      { ...baseEnv, FIREBASE_PROJECT_ID: 'temp-a1437', TELEMETRY_HMAC_SECRET: 'ai-gateway-test-hmac' },
     );
     expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('X-Request-Id')).toBe('req-ai-run-1');
     expect(await okRes.json()).toEqual({
       text: '{"ok":true}',
       meta: {
@@ -675,125 +812,114 @@ describe('Worker shell boundaries, /ai/run, admin routes, and legacy ledger wiri
     expect(logSpy).toHaveBeenCalledTimes(1);
     const loggedRaw = String(logSpy.mock.calls[0]?.[0] ?? '');
     expect(loggedRaw).not.toContain(secretSourceText);
-    expect(JSON.parse(loggedRaw)).toMatchObject({
-      event: 'ai_gateway_run',
-      taskId: 'demo.echo',
-      taskVersion: 2,
-      role: 'teacher',
-      outcome: 'ok',
-      model: 'groq/qwen3.8-27b',
+    expect(loggedRaw).not.toContain('user-1');
+    const parsedLog = JSON.parse(loggedRaw) as Record<string, unknown>;
+    expect(parsedLog).toMatchObject({
+      schemaVersion: 1,
+      service: 'thcs-gemma',
+      environment: 'production',
+      requestId: 'req-ai-run-1',
+      cfRay: '8a7b6c5d-SGN',
+      action: 'ai.run:demo.echo',
+      outcome: 'success',
+      status: 200,
     });
+    expect(parsedLog.actorHash).toMatch(/^hmac_[0-9a-f]{24}$/u);
+    expect(typeof parsedLog.durationMs).toBe('number');
   });
 
-  it('wires legacy /ai/gemini through AiQuotaLedger (key_rate_limited, DO isActive over stale KV, acquire per 503 retry, no retry on throw, report on 400 API_KEY_INVALID)', async () => {
+  it('supports env-configurable GEMINI_RELAY_URL and GEMINI_DIRECT mode using x-goog-api-key header', async () => {
     const worker = makeWorker();
     const ledgerBinding = makeIsolatedLedgerBinding();
     const stub = ledgerBinding.stub();
-    const created = await stub.createKey({
+    await stub.createKey({
       provider: 'gemini',
-      label: 'Legacy Test Key',
-      key: 'AIzaSyLegacyGeminiKeySecret9999',
+      label: 'Direct/Relay Config Key',
+      key: 'AIzaSyConfiguredGeminiKey9999',
       createdBy: 'admin',
     });
-    const keyId = created.key.id;
+    await stub.setSwitch('groq/qwen3.8-27b', true);
+    await stub.setSwitch('cf/gemma-4-26b-a4b-it', true);
 
-    // Make KV entry look stale (isActive: false) while DO has isActive: true -> MUST STILL SUCCEED!
-    await cfEnv.AI_KEYS.put(
-      `ai-key:${keyId}`,
-      JSON.stringify({
-        id: keyId,
-        provider: 'gemini',
-        label: 'Legacy Test Key',
-        key: 'AIzaSyLegacyGeminiKeySecret9999',
-        isActive: false,
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
+        calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+        return Response.json({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true}' }] } }],
+        });
       }),
     );
 
     const baseEnv = {
       FIREBASE_DB_URL: 'https://example.firebaseio.test',
       THCS_RATE_LIMITER: { limit: async () => ({ success: true }) },
-      GEMINI_RELAY_TOKEN: 'relay-token-xyz',
       AI_KEYS: cfEnv.AI_KEYS,
       AI_QUOTA_LEDGER: ledgerBinding,
     };
 
-    // 1. Thrown error (e.g. TimeoutError) MUST NOT be retried!
-    let upstreamCalls = 0;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: RequestInfo | URL) => {
-        if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
-        upstreamCalls += 1;
-        const err = new Error('timed out');
-        err.name = 'TimeoutError';
-        throw err;
-      }),
-    );
-    const timeoutResp = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', {
+    // 1. Custom HTTPS GEMINI_RELAY_URL
+    const customRelayRes = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
         method: 'POST',
         headers: baseHeaders,
-        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+        body: JSON.stringify({ taskId: 'demo.echo', input: { text: 'custom relay' } }),
       }),
-      baseEnv,
+      {
+        ...baseEnv,
+        GEMINI_RELAY_TOKEN: 'relay-token-custom',
+        GEMINI_RELAY_URL: 'https://custom-relay.example.net/generateContent',
+      },
     );
-    expect(timeoutResp.status).toBe(503);
-    expect(await timeoutResp.json()).toEqual({ error: 'provider_unavailable' });
-    expect(upstreamCalls).toBe(1);
+    expect(customRelayRes.status).toBe(200);
+    expect(calls[0]?.url).toBe('https://custom-relay.example.net/generateContent');
+    expect(calls[0]?.headers.Authorization).toBe('Bearer relay-token-custom');
 
-    // 2. Gemini 400 API_KEY_INVALID calls report(..., 'auth'), so next call gets 429 key_rate_limited!
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: RequestInfo | URL) => {
-        if (String(url).includes('firebase')) return Response.json({ role: 'teacher', status: 'active' });
-        return Response.json(
-          {
-            error: {
-              code: 400,
-              status: 'INVALID_ARGUMENT',
-              details: [{ reason: 'API_KEY_INVALID' }],
-            },
-          },
-          { status: 400 },
-        );
-      }),
-    );
-    const invalidKeyResp = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', {
+    // 2. Non-HTTPS GEMINI_RELAY_URL fails closed as config_error
+    calls.length = 0;
+    const badRelayRes = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
         method: 'POST',
         headers: baseHeaders,
-        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+        body: JSON.stringify({ taskId: 'demo.echo', input: { text: 'bad relay' } }),
       }),
-      baseEnv,
+      {
+        ...baseEnv,
+        GEMINI_RELAY_TOKEN: 'relay-token-custom',
+        GEMINI_RELAY_URL: 'http://insecure-relay.example/generateContent',
+      },
     );
-    expect(invalidKeyResp.status).toBe(400);
+    expect(badRelayRes.status).toBe(503);
+    expect(calls).toHaveLength(0);
 
-    // Next legacy call hits ledger cooldown -> distinct 429 key_rate_limited!
-    const deniedResp = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', {
+    // 3. GEMINI_DIRECT=true calls Google directly with x-goog-api-key header (never ?key= in URL) and reports available in ai.status
+    const statusRes = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
         method: 'POST',
         headers: baseHeaders,
-        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+        body: JSON.stringify({ taskId: 'ai.status', input: {} }),
       }),
-      baseEnv,
+      { ...baseEnv, GEMINI_DIRECT: 'true' },
     );
-    expect(deniedResp.status).toBe(429);
-    const deniedJson = await deniedResp.json() as { error: string; retryAfter?: number };
-    expect(deniedJson.error).toBe('key_rate_limited');
-    expect(deniedJson.retryAfter).toBeGreaterThan(0);
+    expect(statusRes.status).toBe(200);
+    expect(await statusRes.json()).toMatchObject({ available: true });
 
-    // 3. Deactivating key in DO -> 404 key_unavailable
-    await stub.updateKey(keyId, { isActive: false });
-    const inactiveResp = await worker.fetch(
-      new Request('https://worker.example/ai/gemini', {
+    const directRes = await worker.fetch(
+      new Request('https://worker.example/ai/run', {
         method: 'POST',
         headers: baseHeaders,
-        body: JSON.stringify({ keyId, model: 'gemini-2.5-flash', prompt: 'Hello' }),
+        body: JSON.stringify({ taskId: 'demo.echo', input: { text: 'direct mode' } }),
       }),
-      baseEnv,
+      { ...baseEnv, GEMINI_DIRECT: 'true' },
     );
-    expect(inactiveResp.status).toBe(404);
-    expect(await inactiveResp.json()).toEqual({ error: 'key_unavailable' });
+    expect(directRes.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+    expect(calls[0]?.url).not.toContain('key=');
+    expect(calls[0]?.headers['x-goog-api-key']).toBe('AIzaSyConfiguredGeminiKey9999');
   });
 
   it('sends multimodal inlineData to Gemini and image_url arrays to Workers AI, and applies 300 KB cap only to listening.pdf_ocr', async () => {

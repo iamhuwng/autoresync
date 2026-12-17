@@ -1,11 +1,23 @@
-﻿import { getAiGatewayStatus } from './ai-port/client';
-export interface AIAvailability { available: boolean; inconclusive?: boolean; shortestCooldownRemaining?: number; reason?: string; checkedAt: number }
+﻿import { getAiGatewayStatus, type AiRouteAvailability } from './ai-port/client';
+export interface AIAvailability {
+  available: boolean;
+  inconclusive?: boolean;
+  shortestCooldownRemaining?: number;
+  routes?: {
+    light: AiRouteAvailability;
+    heavy: AiRouteAvailability;
+  };
+  reason?: string;
+  checkedAt: number;
+}
 export interface AIStatusSnapshot { loaded: boolean; details: AIAvailability | null }
 const CACHE_TTL_MS = 15_000;
 const POLL_INTERVAL_MS = 30_000;
+const CONSECUTIVE_FAILURE_THRESHOLD = 2;
 const listeners = new Set<() => void>();
 let cached: AIAvailability | null = null;
 let cacheAt = 0;
+let consecutiveFailures = 0;
 let inFlight: Promise<AIAvailability> | null = null;
 let snapshot: AIStatusSnapshot = { loaded: false, details: null };
 let interval: ReturnType<typeof setInterval> | null = null;
@@ -13,13 +25,32 @@ function emit() { listeners.forEach((listener) => listener()); }
 async function fetchStatus(force = false): Promise<AIAvailability> {
   if (!force && cached && Date.now() - cacheAt < CACHE_TTL_MS) return cached;
   if (inFlight) return inFlight;
-  inFlight = getAiGatewayStatus().then(({ available, checkedAt, shortestCooldownRemaining }) => ({
-    available, checkedAt, shortestCooldownRemaining,
-    reason: available ? undefined : 'AI service is temporarily unavailable.',
-  })).catch(() => ({
-    available: true, inconclusive: true,
-    reason: 'AI availability could not be verified.', checkedAt: Date.now(),
-  })).then((value) => {
+  inFlight = getAiGatewayStatus().then(({ available, checkedAt, shortestCooldownRemaining, routes }) => {
+    consecutiveFailures = 0;
+    return {
+      available,
+      checkedAt,
+      ...(shortestCooldownRemaining !== undefined ? { shortestCooldownRemaining } : {}),
+      ...(routes ? { routes } : {}),
+      reason: available ? undefined : 'AI service is temporarily unavailable.',
+    };
+  }).catch(() => {
+    consecutiveFailures += 1;
+    if (consecutiveFailures >= CONSECUTIVE_FAILURE_THRESHOLD) {
+      return {
+        available: false,
+        inconclusive: false,
+        reason: 'AI service is temporarily unavailable.',
+        checkedAt: Date.now(),
+      };
+    }
+    return {
+      available: true,
+      inconclusive: true,
+      reason: 'AI availability could not be verified.',
+      checkedAt: Date.now(),
+    };
+  }).then((value) => {
     cached = value;
     cacheAt = Date.now();
     return value;
@@ -57,5 +88,6 @@ export function getAIStatusSnapshot() { return snapshot; }
 export function invalidateAIStatusCache() {
   cached = null;
   cacheAt = 0;
+  consecutiveFailures = 0;
   if (listeners.size) void refreshAIStatus();
 }

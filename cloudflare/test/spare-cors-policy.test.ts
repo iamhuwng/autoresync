@@ -102,6 +102,17 @@ describe('spare localhost CORS policy', () => {
     for (const origin of ['http://localhost:5175', 'http://localhost:5182', 'http://localhost:54321']) {
       await expectUploadOrigin(origin, productionEnv, 403);
     }
+
+    const authenticatedUploadWorker = createUploadWorker({
+      firebaseVerifier: { verifyAuthorizationHeader: vi.fn(async () => ({ valid: true, uid: 'teacher-1' })) },
+    });
+    const retiredGemma = await authenticatedUploadWorker.fetch(new Request('https://worker.test/thcs/gemma', {
+      method: 'POST',
+      headers: { Origin: 'http://localhost:5173', Authorization: 'Bearer valid', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemMessage: 'sys', prompt: 'hi' }),
+    }), uploadEnv);
+    expect(retiredGemma.status).toBe(404);
+    expect(await retiredGemma.json()).toEqual({ error: 'not_found' });
   });
 
   it('threads spare origins through the Book router and document worker', async () => {
