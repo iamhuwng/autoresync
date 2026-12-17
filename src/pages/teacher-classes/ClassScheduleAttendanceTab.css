@@ -470,16 +470,6 @@
     display: none;
 }
 
-@media (pointer: coarse) {
-    .csa-cal-hint--pointer {
-        display: none;
-    }
-
-    .csa-cal-hint--touch {
-        display: inline;
-    }
-}
-
 :where(:root[data-input-mode='touch']) .csa-cal-hint--pointer {
     display: none;
 }
