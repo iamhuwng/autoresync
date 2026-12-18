@@ -13,9 +13,10 @@ import {
     IconSettings,
     IconUsers,
 } from '@tabler/icons-react';
-import { useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useRouteQuery } from '../hooks/useRouteQuery';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useHomeworkList } from '../hooks/useHomeworkList';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
@@ -137,11 +138,11 @@ function parseScheduleView(view?: string | null): ScheduleSubView {
 const TeacherClassDetailPage: React.FC = () => {
     const { classId } = useParams<{ classId: string }>();
     const location = useLocation();
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [classQuery, setClassQuery] = useRouteQuery('TEACHER_CLASS_DETAIL');
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const { user, profile, loading: authLoading } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
     const { writeText } = useClipboard();
 
@@ -163,9 +164,7 @@ const TeacherClassDetailPage: React.FC = () => {
     const [notFound, setNotFound] = useState(false);
     const [accessDenied, setAccessDenied] = useState(false);
 
-    const urlTab = searchParams.get('tab');
-    const urlView = searchParams.get('view');
-    const urlOccurrence = searchParams.get('occurrence');
+    const { tab: urlTab, view: urlView, occurrence: urlOccurrence } = classQuery;
 
     const [activeTab, setActiveTab] = useState<DetailTab>(() =>
         parseDetailTab(urlTab ?? originState?.tab),
@@ -232,26 +231,23 @@ const TeacherClassDetailPage: React.FC = () => {
         if (urlView && VALID_SCHEDULE_VIEWS.includes(urlView as ScheduleSubView)) {
             setScheduleView(urlView as ScheduleSubView);
         }
-        if (urlOccurrence !== null) {
+        if (urlOccurrence !== undefined) {
             setSelectedOccurrenceId(urlOccurrence || null);
         }
     }, [urlOccurrence, urlTab, urlView]);
 
     const syncUrlParams = useCallback(
         (nextTab: DetailTab, nextView: ScheduleSubView, nextOccurrence: string | null) => {
-            const next = new URLSearchParams();
-            if (nextTab !== 'students') {
-                next.set('tab', nextTab);
-            }
-            if (nextTab === 'schedule') {
-                next.set('view', nextView);
-                if (nextOccurrence) {
-                    next.set('occurrence', nextOccurrence);
-                }
-            }
-            setSearchParams(next, { replace: true });
+            setClassQuery(
+                {
+                    tab: nextTab !== 'students' ? nextTab : undefined,
+                    view: nextTab === 'schedule' ? nextView : undefined,
+                    occurrence: nextTab === 'schedule' && nextOccurrence ? nextOccurrence : undefined,
+                },
+                { replace: true, preserveUnknown: false },
+            );
         },
-        [setSearchParams],
+        [setClassQuery],
     );
 
     const homeworkTargetClassId =
@@ -409,9 +405,9 @@ const TeacherClassDetailPage: React.FC = () => {
         setSyncingCourseId(null);
         handleDirtyChange(false);
         setPendingDirtyExit(null);
-        setActiveTab(parseDetailTab(searchParams.get('tab') ?? originState?.tab));
-        setScheduleView(parseScheduleView(searchParams.get('view') ?? originState?.view));
-        setSelectedOccurrenceId(searchParams.get('occurrence') ?? originState?.occurrence ?? null);
+        setActiveTab(parseDetailTab(classQuery.tab ?? originState?.tab));
+        setScheduleView(parseScheduleView(classQuery.view ?? originState?.view));
+        setSelectedOccurrenceId(classQuery.occurrence ?? originState?.occurrence ?? null);
         setLoading(Boolean(classId));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [classId]);
@@ -587,12 +583,11 @@ const TeacherClassDetailPage: React.FC = () => {
         runGuardedNavigation(() => {
             if (originState) {
                 navigateTo(originState.originRoute, originState.originParams, {
-                    reason: 'teacher_class_detail_return',
                     state: createTeacherOriginState(originState),
                 });
                 return;
             }
-            navigateTo('TEACHER_CLASSES', {}, { reason: 'back_to_classes' });
+            navigateTo('TEACHER_CLASSES');
         });
     }, [navigateTo, originState, runGuardedNavigation]);
 
@@ -816,7 +811,7 @@ const TeacherClassDetailPage: React.FC = () => {
                     trackAction('deleteClass', { classId });
                     toast.success(`Deleted class "${classData?.name || 'Class'}".`);
                     setConfirmRequest(null);
-                    navigateTo('TEACHER_CLASSES', {}, { reason: 'class_deleted' });
+                    navigateTo('TEACHER_CLASSES');
                     return;
                 }
 
@@ -846,7 +841,7 @@ const TeacherClassDetailPage: React.FC = () => {
                 trackAction('deleteClass', { classId });
                 toast.success(`Deleted class "${classData?.name || 'Class'}".`);
                 setConfirmRequest(null);
-                navigateTo('TEACHER_CLASSES', {}, { reason: 'class_deleted' });
+                navigateTo('TEACHER_CLASSES');
                 return;
             }
 
@@ -1557,7 +1552,6 @@ const TeacherClassDetailPage: React.FC = () => {
                                         'RESULT_DETAIL',
                                         { resultId: result.resultId },
                                         {
-                                            reason: 'open_student_result_from_class_roster',
                                             state: buildClassOriginState('students'),
                                         },
                                     );
@@ -1579,7 +1573,6 @@ const TeacherClassDetailPage: React.FC = () => {
                                 const studentId = student.uid || student.id;
                                 runGuardedNavigation(() => {
                                     navigateTo('TEACHER_STUDENT_HISTORY', { studentId }, {
-                                        reason: 'view_student_history_from_class',
                                         state: buildClassOriginState('students'),
                                     });
                                 });
@@ -1647,7 +1640,6 @@ const TeacherClassDetailPage: React.FC = () => {
                             onOpenCourseProfile={(courseId) =>
                                 runGuardedNavigation(() => {
                                     navigateTo('TEACHER_COURSE_DETAIL', { courseId }, {
-                                        reason: 'open_course_profile_from_class',
                                         state: buildClassOriginState('courses'),
                                     });
                                 })
@@ -1683,8 +1675,7 @@ const TeacherClassDetailPage: React.FC = () => {
                             onOpenHomeworkDashboard={() => {
                                 runGuardedNavigation(() => {
                                     if (classId) trackAction('openHomeworkDashboard', { classId });
-                                    navigateTo('TEACHER_HOMEWORK', {}, {
-                                        reason: 'view_all_homework_from_class',
+                                    navigateTo('TEACHER_HOMEWORK', undefined, {
                                         state: buildClassOriginState('homework'),
                                     });
                                 });
@@ -1693,7 +1684,6 @@ const TeacherClassDetailPage: React.FC = () => {
                                 runGuardedNavigation(() => {
                                     if (classId) trackAction('openHomeworkDetail', { classId, homeworkId });
                                     navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
-                                        reason: 'teacher_open_class_homework_detail',
                                         state: buildClassOriginState('homework'),
                                     });
                                 });
@@ -1713,8 +1703,7 @@ const TeacherClassDetailPage: React.FC = () => {
                             readOnly={isMutationsLocked}
                             onAssignNewTest={() =>
                                 runGuardedNavigation(() => {
-                                    navigateTo('LOBBY', {}, {
-                                        reason: 'assign_test_from_class',
+                                    navigateTo('LOBBY', undefined, {
                                         state: {
                                             ...buildClassOriginState('assignments'),
                                             preselectedClassId: classData.id,
@@ -1727,7 +1716,6 @@ const TeacherClassDetailPage: React.FC = () => {
                             onViewResults={() =>
                                 runGuardedNavigation(() => {
                                     navigateTo('TEACHER_TEST_RESULTS', { sessionCode: classData.id }, {
-                                        reason: 'view_results_from_class',
                                         state: buildClassOriginState('assignments'),
                                     });
                                 })
@@ -1820,14 +1808,11 @@ const TeacherClassDetailPage: React.FC = () => {
                     setShowReuseDialog(false);
                     navigateTo('TEACHER_CLASS_DETAIL', { classId: newClassId }, {
                         query: { tab: 'schedule', view: 'timetable' },
-                        reason: 'open_reused_class_schedule',
                     });
                 }}
                 onOpenClass={(newClassId) => {
                     setShowReuseDialog(false);
-                    navigateTo('TEACHER_CLASS_DETAIL', { classId: newClassId }, {
-                        reason: 'open_reused_class',
-                    });
+                    navigateTo('TEACHER_CLASS_DETAIL', { classId: newClassId });
                 }}
             />
 

@@ -10,8 +10,7 @@
  * Allowed Roles: super_admin only
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useInRouterContext, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   IconAlertCircle,
   IconBellRinging,
@@ -24,8 +23,11 @@ import {
   IconTool,
   IconTrash,
 } from '@tabler/icons-react';
+import type { AdminSettingsTab } from '../constants/routeQuerySchemas';
+import type { RouteName } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useRouteQuery } from '../hooks/useRouteQuery';
 import { AiGatewayControlsPanel } from '../components/admin/AiGatewayControlsPanel';
 import { AdminLayout } from '../components/navigation';
 import { Button, toast } from '../components/modern';
@@ -61,14 +63,19 @@ import { reportingService } from '../services/reportingService';
 import { getAllUsersSecure, type UserProfile } from '../services/userService';
 import type { SecurityAuthContext } from '../types/security.types';
 
-export type PlatformConfigTab = 'ai' | 'notifications' | 'maintenance';
+export type PlatformConfigTab = AdminSettingsTab;
 
-function parsePlatformConfigTab(raw: string | null): PlatformConfigTab {
-  if (raw === 'notifications' || raw === 'maintenance' || raw === 'ai') {
-    return raw;
-  }
-  return 'ai';
-}
+const ADMIN_SIDEBAR_ROUTES = {
+  dashboard: 'ADMIN_DASHBOARD',
+  materials: 'ADMIN_MATERIALS',
+  users: 'ADMIN_USERS',
+  courses: 'ADMIN_COURSES',
+  classes: 'ADMIN_CLASSES',
+  sessions: 'ADMIN_SESSIONS',
+  settings: 'ADMIN_SETTINGS',
+  backup: 'ADMIN_BACKUP',
+  reports: 'ADMIN_REPORTS',
+} as const satisfies Record<string, RouteName>;
 
 function formatKeyDate(timestamp?: number): string {
   if (!timestamp) return 'Not recorded';
@@ -78,44 +85,6 @@ function formatKeyDate(timestamp?: number): string {
     year: 'numeric',
   });
 }
-
-const RouterTabBridge: React.FC<{
-  activeTab: PlatformConfigTab;
-  onTabFromUrl: (tab: PlatformConfigTab) => void;
-  syncUrlTabRef: React.MutableRefObject<((tab: PlatformConfigTab) => void) | null>;
-}> = ({ activeTab, onTabFromUrl, syncUrlTabRef }) => {
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  useEffect(() => {
-    syncUrlTabRef.current = (tab: PlatformConfigTab) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (tab === 'ai') {
-            next.delete('tab');
-          } else {
-            next.set('tab', tab);
-          }
-          return next;
-        },
-        { replace: true },
-      );
-    };
-    return () => {
-      syncUrlTabRef.current = null;
-    };
-  }, [setSearchParams, syncUrlTabRef]);
-
-  const urlTab = searchParams.get('tab');
-  useEffect(() => {
-    const parsed = parsePlatformConfigTab(urlTab);
-    if (parsed !== activeTab && urlTab !== null) {
-      onTabFromUrl(parsed);
-    }
-  }, [urlTab, activeTab, onTabFromUrl]);
-
-  return null;
-};
 
 interface AddKeyDialogProps {
   opened: boolean;
@@ -479,15 +448,10 @@ const ProviderKeyPoolSheet: React.FC<ProviderKeyPoolSheetProps> = ({
 
 const AdminSettingsPage: React.FC = () => {
   const { user, profile, logout } = useAuth();
-  const { navigateTo } = useNavigation('admin');
-  const inRouter = useInRouterContext();
-  const syncUrlTabRef = useRef<((tab: PlatformConfigTab) => void) | null>(null);
+  const { navigateTo } = useAppNavigate();
+  const [settingsQuery, setSettingsQuery] = useRouteQuery('ADMIN_SETTINGS');
+  const activeTab: PlatformConfigTab = settingsQuery.tab;
   const ownerSelectId = useId();
-
-  const [activeTab, setActiveTab] = useState<PlatformConfigTab>(() => {
-    if (typeof window === 'undefined') return 'ai';
-    return parsePlatformConfigTab(new URLSearchParams(window.location.search).get('tab'));
-  });
 
   // AI Keys state
   const [config, setConfig] = useState<APIKeysConfig | null>(null);
@@ -530,10 +494,15 @@ const AdminSettingsPage: React.FC = () => {
     };
   }, [user?.uid, profile?.role]);
 
-  const handleTabChange = useCallback((nextTab: PlatformConfigTab) => {
-    setActiveTab(nextTab);
-    syncUrlTabRef.current?.(nextTab);
-  }, []);
+  const handleTabChange = useCallback(
+    (nextTab: PlatformConfigTab) => {
+      setSettingsQuery(
+        { tab: nextTab === 'ai' ? undefined : nextTab },
+        { replace: true },
+      );
+    },
+    [setSettingsQuery],
+  );
 
   const loadAPIKeys = useCallback(async (force = false) => {
     setLoadingKeys(true);
@@ -620,24 +589,13 @@ const AdminSettingsPage: React.FC = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+    navigateTo('LOGIN', undefined, { replace: true });
   };
 
   const handleSidebarNavigate = (page: string) => {
-    const pageRoutes: Record<string, string> = {
-      dashboard: 'ADMIN_DASHBOARD',
-      materials: 'ADMIN_MATERIALS',
-      users: 'ADMIN_USERS',
-      courses: 'ADMIN_COURSES',
-      classes: 'ADMIN_CLASSES',
-      sessions: 'ADMIN_SESSIONS',
-      settings: 'ADMIN_SETTINGS',
-      backup: 'ADMIN_BACKUP',
-      reports: 'ADMIN_REPORTS',
-    };
-    const route = pageRoutes[page];
-    if (route) {
-      navigateTo(route as never, {}, { reason: `admin_nav_${page}` });
+    if (Object.prototype.hasOwnProperty.call(ADMIN_SIDEBAR_ROUTES, page)) {
+      const route = ADMIN_SIDEBAR_ROUTES[page as keyof typeof ADMIN_SIDEBAR_ROUTES];
+      navigateTo(route);
     }
   };
 
@@ -816,14 +774,6 @@ const AdminSettingsPage: React.FC = () => {
       onLogout={handleLogout}
       userRole={profile?.role}
     >
-      {inRouter ? (
-        <RouterTabBridge
-          activeTab={activeTab}
-          onTabFromUrl={setActiveTab}
-          syncUrlTabRef={syncUrlTabRef}
-        />
-      ) : null}
-
       <div
         style={{
           maxWidth: '1200px',

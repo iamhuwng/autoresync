@@ -98,6 +98,15 @@ export type StudentPracticeQueryInput =
 
 export type AdminSettingsTab = 'ai' | 'notifications' | 'maintenance';
 
+export type TeacherSearchKindQuery =
+  | 'Materials'
+  | 'Homework'
+  | 'Classes'
+  | 'Courses'
+  | 'Students';
+
+export type TeacherSearchSourceQuery = 'Your work' | 'Public Library';
+
 // ---------------------------------------------------------------------------
 // Write-Input & Read-Output Maps
 // ---------------------------------------------------------------------------
@@ -106,9 +115,9 @@ export interface RouteQueryInputMap {
   STUDENT_PRACTICE: StudentPracticeQueryInput;
   TEACHER_SEARCH: {
     readonly q?: string;
-    readonly type?: string;
-    readonly types?: readonly string[];
-    readonly source?: readonly string[];
+    readonly type?: TeacherSearchKindQuery;
+    readonly types?: readonly TeacherSearchKindQuery[];
+    readonly source?: readonly TeacherSearchSourceQuery[];
   };
   TEACHER_CLASS_DETAIL: {
     readonly tab?: string;
@@ -135,9 +144,9 @@ export interface RouteQueryParsedMap {
       };
   TEACHER_SEARCH: {
     readonly q: string;
-    readonly type?: string;
-    readonly types: readonly string[];
-    readonly source: readonly string[];
+    readonly type?: TeacherSearchKindQuery;
+    readonly types: readonly TeacherSearchKindQuery[];
+    readonly source: readonly TeacherSearchSourceQuery[];
   };
   TEACHER_CLASS_DETAIL: {
     readonly tab?: string;
@@ -169,7 +178,7 @@ export type RouteQueryInputFor<R extends RouteName> =
 
 export const TEACHER_INVITE_CODE_PATTERN = /^[A-Z0-9]{1,32}$/i;
 
-const VALID_TEACHER_SEARCH_TYPES = new Set([
+const VALID_TEACHER_SEARCH_TYPES = new Set<TeacherSearchKindQuery>([
   'Materials',
   'Homework',
   'Classes',
@@ -177,7 +186,7 @@ const VALID_TEACHER_SEARCH_TYPES = new Set([
   'Students',
 ]);
 
-const VALID_TEACHER_SEARCH_SOURCES = new Set([
+const VALID_TEACHER_SEARCH_SOURCES = new Set<TeacherSearchSourceQuery>([
   'Your work',
   'Public Library',
 ]);
@@ -193,12 +202,27 @@ function readOptionalNonEmpty(params: URLSearchParams, key: string): string | un
   return value && value.length > 0 ? value : undefined;
 }
 
-function parseCommaTokenList(raw: string | null, allowlist: ReadonlySet<string>): string[] {
+function parseCommaTokenList<T extends string>(
+  raw: string | null | undefined,
+  allowlist: ReadonlySet<T>,
+): T[] {
   if (!raw) return [];
   return raw
     .split(',')
     .map((item) => item.trim())
-    .filter((item) => item.length > 0 && allowlist.has(item));
+    .filter((item): item is T => item.length > 0 && allowlist.has(item as T));
+}
+
+export function parseTeacherSearchTypes(
+  raw: string | null | undefined,
+): TeacherSearchKindQuery[] {
+  return parseCommaTokenList(raw, VALID_TEACHER_SEARCH_TYPES);
+}
+
+export function parseTeacherSearchSources(
+  raw: string | null | undefined,
+): TeacherSearchSourceQuery[] {
+  return parseCommaTokenList(raw, VALID_TEACHER_SEARCH_SOURCES);
 }
 
 function serializeCommaList(values: readonly string[] | undefined): string | undefined {
@@ -333,9 +357,13 @@ export const ROUTE_QUERY_SCHEMAS: { readonly [K in RouteQuerySchemaKey]: RouteQu
   TEACHER_SEARCH: {
     parse(params) {
       const q = params.get('q') ?? '';
-      const type = readOptionalNonEmpty(params, 'type');
-      const types = parseCommaTokenList(params.get('types'), VALID_TEACHER_SEARCH_TYPES);
-      const source = parseCommaTokenList(params.get('source'), VALID_TEACHER_SEARCH_SOURCES);
+      const rawType = readOptionalNonEmpty(params, 'type');
+      const type: TeacherSearchKindQuery | undefined =
+        rawType && VALID_TEACHER_SEARCH_TYPES.has(rawType as TeacherSearchKindQuery)
+          ? (rawType as TeacherSearchKindQuery)
+          : undefined;
+      const types = parseTeacherSearchTypes(params.get('types'));
+      const source = parseTeacherSearchSources(params.get('source'));
       return {
         q,
         ...(type !== undefined ? { type } : {}),

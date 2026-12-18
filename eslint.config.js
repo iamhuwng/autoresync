@@ -121,6 +121,7 @@ export default defineConfig([
       'luyentap/prefer-with-restore-guard': 'error',
       'luyentap/no-aliased-import-meta': 'error',
       'luyentap/no-hardcoded-route-path': 'error',
+      'luyentap/no-legacy-use-navigation': 'error',
     },
   },
 ])
