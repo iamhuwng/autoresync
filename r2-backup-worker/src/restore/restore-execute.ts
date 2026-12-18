@@ -23,7 +23,11 @@ import { TokenCache } from '../auth/google-oauth';
 import { extractBackupZip } from '../utils/zip';
 import { createBackupZip } from '../utils/zip';
 import { buildBackupManifest, buildMediaManifest } from '../utils/manifest';
-import { filterGdprEntities } from './gdpr-filter';
+import {
+    collectCompletedDeletedUserIds,
+    filterFirestoreCollectionForRestore,
+    filterGdprEntities,
+} from './gdpr-filter';
 import {
     BOOK_METADATA_EXCLUSIVE_TOP_LEVEL_ROOTS,
     BOOK_METADATA_DELEGATED_TOP_LEVEL_ROOTS,
@@ -490,6 +494,25 @@ export async function executeRestore(
                 ? firestoreCollections
                 : firestoreCollections.filter(c => options.scope.includes(c));
 
+            // Union live + backup completed deleted_users so restores never resurrect GDPR-purged students.
+            let liveDeletedUsers: Record<string, unknown> | null = null;
+            try {
+                const deletedToken = await tokenCache.getToken();
+                const liveDelRes = await fetch(
+                    `${env.FIREBASE_DB_URL}/deleted_users.json?access_token=${deletedToken}`,
+                );
+                if (liveDelRes.ok) {
+                    const parsed = await liveDelRes.json();
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        liveDeletedUsers = parsed as Record<string, unknown>;
+                    }
+                }
+            } catch {
+                // Proceed with backup deleted_users if live read fails.
+            }
+            const backupDeletedUsers = extracted.rtdb?.deleted_users as Record<string, unknown> | undefined;
+            const deletedUserIds = collectCompletedDeletedUserIds(liveDeletedUsers, backupDeletedUsers);
+
             for (const collName of firestoreToRestore) {
                 currentIndex++;
                 const progress = 75 + Math.floor((currentIndex / totalEntities) * 15);
@@ -502,23 +525,34 @@ export async function executeRestore(
                 const collData = firestoreData[collName] as Record<string, unknown>;
                 if (!collData) continue;
 
+                const gdprFiltered = filterFirestoreCollectionForRestore(
+                    collName,
+                    collData,
+                    deletedUserIds,
+                );
+
                 try {
                     const currentToken = await tokenCache.getToken();
                     const collResult = await restoreFirestoreCollection(
                         env,
                         collName,
-                        collData,
+                        gdprFiltered.filtered,
                         currentToken
                     );
+                    const totalSkipped = collResult.skipped + gdprFiltered.skippedCount;
 
                     entitiesRestored += collResult.restored;
-                    entitiesSkipped += collResult.skipped;
+                    entitiesSkipped += totalSkipped;
                     entitiesFailed += collResult.failed;
-                    details[`${collName} (Firestore)`] = collResult;
+                    details[`${collName} (Firestore)`] = {
+                        restored: collResult.restored,
+                        skipped: totalSkipped,
+                        failed: collResult.failed,
+                    };
                 } catch (err: unknown) {
                     console.error(`[Restore] Failed to restore Firestore ${collName}:`, err);
                     entitiesFailed++;
-                    details[`${collName} (Firestore)`] = { restored: 0, skipped: 0, failed: 1 };
+                    details[`${collName} (Firestore)`] = { restored: 0, skipped: gdprFiltered.skippedCount, failed: 1 };
                 }
             }
         }
@@ -673,6 +707,8 @@ async function restoreRtdbNode(
 
 // ─── Firestore Collection Restore ──────────────────────────────────────
 
+const FIRESTORE_RESTORE_BATCH_SIZE = 25;
+
 async function restoreFirestoreCollection(
     env: WorkerEnv,
     collectionId: string,
@@ -682,28 +718,37 @@ async function restoreFirestoreCollection(
     let restored = 0;
     const skipped = 0;
     let failed = 0;
+    const entries = Object.entries(docsData);
+    if (entries.length === 0) {
+        return { restored: 0, skipped: 0, failed: 0 };
+    }
 
-    for (const [docId, fields] of Object.entries(docsData)) {
+    const commitUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`;
+    for (let i = 0; i < entries.length; i += FIRESTORE_RESTORE_BATCH_SIZE) {
+        const chunk = entries.slice(i, i + FIRESTORE_RESTORE_BATCH_SIZE);
+        const writes = chunk.map(([docId, fields]) => ({
+            update: {
+                name: `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionId}/${docId}`,
+                fields,
+            },
+        }));
         try {
-            // PATCH creates or overwrites the document
-            const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionId}/${docId}`;
-            const res = await fetch(url, {
-                method: 'PATCH',
+            const res = await fetch(commitUrl, {
+                method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ fields }),
+                body: JSON.stringify({ writes }),
             });
-
             if (res.ok) {
-                restored++;
+                restored += chunk.length;
             } else {
-                console.error(`[Restore] Firestore PATCH ${collectionId}/${docId} failed: ${res.status}`);
-                failed++;
+                console.error(`[Restore] Firestore :commit ${collectionId} batch failed: ${res.status}`);
+                failed += chunk.length;
             }
         } catch {
-            failed++;
+            failed += chunk.length;
         }
     }
 
