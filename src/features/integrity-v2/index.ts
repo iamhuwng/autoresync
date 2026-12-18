@@ -9,6 +9,7 @@ export { createAudioWakeLockController } from './audioWakeLock';
 export { INACTIVE_GUARD_FLAGS } from './types';
 export type {
   IntegrityGuardFlags,
+  IntegrityFlushResult,
   IntegrityRuntimeConfig,
   IntegrityAttemptContextValue,
 } from './types';

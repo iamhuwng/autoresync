@@ -691,9 +691,11 @@ export default function WritingPracticeView({
                 throw new Error('Homework submission context is incomplete. Please reopen this assignment from the homework page.');
             }
 
+            let flushMeta: Record<string, unknown> | undefined;
             if (isHomework) {
                 // Guaranteed pre-submit telemetry flush before server sealing.
-                await integrityV2.flushNow();
+                const flushed = await integrityV2.flushNow();
+                if (flushed) flushMeta = { ...flushed };
             }
 
             if (isHomework && homeworkSubmissionId && homeworkServerAuthorityEnabled() && isV2AttemptId(homeworkSubmissionId)) {
@@ -723,6 +725,7 @@ export default function WritingPracticeView({
                         tasks: workerTasks,
                         totalElapsedTimeSeconds: Math.round((Date.now() - startedAtRef.current) / 1000),
                         ...(data.note ? { studentNote: data.note } : {}),
+                        ...(flushMeta ? { inlineBatch: flushMeta } : {}),
                     },
                 });
                 accepted = true;

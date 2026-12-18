@@ -65,7 +65,7 @@ function getSelectedTextForTarget(target: EventTarget | null): string {
   return '';
 }
 
-function isCopyOutAllowed(skill: IntegritySkill, text: string): boolean {
+export function isCopyOutAllowed(skill: IntegritySkill, text: string): boolean {
   if (skill === 'listening' || skill === 'writing') {
     return false;
   }
@@ -85,6 +85,7 @@ export function attachInputGuard(options: InputGuardOptions): InputGuardControll
   const { container, skill, guardFlags, clientId, onEvent, getInternalClipboard, setInternalClipboard } = options;
   const now = options.now ?? (() => Date.now());
   const composingElements = new WeakSet<EventTarget>();
+  const compositionStartValue = new WeakMap<EventTarget, string>();
   const lastKnownValue = new WeakMap<EventTarget, string>();
   const restoredAttrs: Array<{
     el: HTMLElement;
@@ -211,14 +212,54 @@ export function attachInputGuard(options: InputGuardOptions): InputGuardControll
   };
 
   const handleCompositionStart = (event: CompositionEvent): void => {
-    if (event.target) composingElements.add(event.target);
+    if (!event.target) return;
+    composingElements.add(event.target);
+    const target = event.target;
+    const current =
+      target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
+        ? target.value
+        : target instanceof HTMLElement && target.isContentEditable
+          ? (target.textContent ?? '')
+          : '';
+    compositionStartValue.set(target, current);
   };
 
   const handleCompositionEnd = (event: CompositionEvent): void => {
     if (!event.target) return;
-    composingElements.delete(event.target);
-    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
-      lastKnownValue.set(event.target, event.target.value);
+    const target = event.target;
+    composingElements.delete(target);
+    const startVal = compositionStartValue.get(target) ?? lastKnownValue.get(target) ?? '';
+    compositionStartValue.delete(target);
+
+    const currentValue =
+      target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
+        ? target.value
+        : target instanceof HTMLElement && target.isContentEditable
+          ? (target.textContent ?? '')
+          : '';
+    lastKnownValue.set(target, currentValue);
+
+    if (!guardFlags.bulkInputDetection || !isEditableTarget(target)) return;
+
+    // Inspect committed composition delta non-destructively:
+    // - 1-word Vietnamese Telex/VNI IME commits (< 3 words & < 25 chars) log 0 events.
+    // - Multi-word OS voice dictation (Win+H / macOS Dictation) logs bulk_input_detected without reverting text.
+    const rawCommitted = typeof event.data === 'string' && event.data.length > 0
+      ? event.data
+      : currentValue.length > startVal.length
+        ? currentValue.slice(startVal.length)
+        : '';
+    const normalized = normalizeClipboardText(rawCommitted).trim();
+    if (!normalized) return;
+    const internal = getInternalClipboard();
+    if (internal !== null && normalizeClipboardText(rawCommitted) === internal) return;
+
+    if (countWords(normalized) >= BULK_INPUT_MIN_WORDS || normalized.length >= BULK_INPUT_MIN_CHARS) {
+      onEvent({
+        type: 'bulk_input_detected',
+        at: Math.floor(now()),
+        clientId,
+      });
     }
   };
 

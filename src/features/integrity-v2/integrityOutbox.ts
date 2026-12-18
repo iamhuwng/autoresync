@@ -5,6 +5,8 @@ import {
   type IntegrityBatchUploadEvent,
 } from '../../services/homeworkIntegrityBatchClient';
 
+import type { IntegrityFlushResult } from './types';
+
 export interface StoredIntegrityBatch {
   readonly batchId: string;
   readonly attemptId: string;
@@ -28,7 +30,7 @@ export interface IntegrityOutboxOptions {
 export interface IntegrityOutboxController {
   enqueueEvent: (event: IntegrityBatchUploadEvent) => void;
   enqueueWritingPoint: (point: WritingTimelinePoint) => void;
-  flushNow: (options?: { keepalive?: boolean }) => Promise<void>;
+  flushNow: (options?: { keepalive?: boolean }) => Promise<IntegrityFlushResult>;
   flushUrgentBeacon: () => void;
   dispose: () => void;
 }
@@ -38,7 +40,7 @@ const STORE_NAME = 'batches';
 const MAX_EVENTS_PER_BATCH = 50;
 const MAX_POINTS_PER_BATCH = 50;
 const MAX_BATCH_PAYLOAD_BYTES = 14 * 1024;
-const DEFAULT_FLUSH_INTERVAL_MS = 75_000;
+const DEFAULT_FLUSH_INTERVAL_MS = 180_000;
 
 function readConfiguredFlushIntervalMs(): number {
   try {
@@ -147,7 +149,9 @@ export function createIntegrityOutbox(options: IntegrityOutboxOptions): Integrit
   let disposed = false;
   let sealed = false;
   let seq = 0;
+  let lastAcceptedSeq = -1;
   let lastChainHash = 'genesis';
+  let hadDeliveryFailure = false;
   let attemptToken = options.attemptToken;
 
   let pendingEvents: IntegrityBatchUploadEvent[] = [];
@@ -260,6 +264,7 @@ export function createIntegrityOutbox(options: IntegrityOutboxOptions): Integrit
       }
 
       if (result.ok) {
+        lastAcceptedSeq = Math.max(lastAcceptedSeq, batch.seq);
         memoryQueue.shift();
         await idbDeleteBatches(db, [batch.batchId]);
         continue;
@@ -275,13 +280,20 @@ export function createIntegrityOutbox(options: IntegrityOutboxOptions): Integrit
         break;
       }
 
-      // Transient network/server failure — keep in outbox for next periodic or pre-submit flush.
+      // Transient network/server failure — mark incomplete and keep in outbox for retry.
+      hadDeliveryFailure = true;
       break;
     }
   };
 
-  const flushNow = async (flushOpts?: { keepalive?: boolean }): Promise<void> => {
-    if (sealed) return;
+  const getFlushSnapshot = (): IntegrityFlushResult => ({
+    finalSeq: Math.max(0, lastAcceptedSeq),
+    batchChainHash: lastChainHash,
+    telemetryIncomplete: hadDeliveryFailure || memoryQueue.length > 0 || pendingEvents.length > 0 || pendingPoints.length > 0,
+  });
+
+  const flushNow = async (flushOpts?: { keepalive?: boolean }): Promise<IntegrityFlushResult> => {
+    if (sealed) return getFlushSnapshot();
     if (inFlightFlush) {
       flushRequestedWhileRunning = true;
       await inFlightFlush;
@@ -289,7 +301,7 @@ export function createIntegrityOutbox(options: IntegrityOutboxOptions): Integrit
         flushRequestedWhileRunning = false;
         return flushNow(flushOpts);
       }
-      return;
+      return getFlushSnapshot();
     }
     inFlightFlush = drainQueue(flushOpts?.keepalive === true).finally(() => {
       inFlightFlush = null;
@@ -297,8 +309,9 @@ export function createIntegrityOutbox(options: IntegrityOutboxOptions): Integrit
     await inFlightFlush;
     if (flushRequestedWhileRunning && !sealed) {
       flushRequestedWhileRunning = false;
-      await flushNow(flushOpts);
+      return flushNow(flushOpts);
     }
+    return getFlushSnapshot();
   };
 
   const flushUrgentBeacon = (): void => {

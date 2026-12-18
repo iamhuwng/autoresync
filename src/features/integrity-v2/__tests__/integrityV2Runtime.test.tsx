@@ -131,20 +131,28 @@ describe('Homework Integrity v2 client runtime', () => {
       textarea.dispatchEvent(internalPaste);
       expect(internalPaste.defaultPrevented).toBe(false);
 
-      // 3. Vietnamese IME Telex/VNI composition MUST NOT trigger bulk_input_detected or mutate value!
+      // 3. Vietnamese IME Telex/VNI single-word composition MUST NOT trigger bulk_input_detected or mutate value!
       textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-      textarea.value = 'Tiếng Việt có dấu rất đẹp';
+      textarea.value = 'Tiếng';
       textarea.dispatchEvent(new InputEvent('input', {
         bubbles: true,
         isComposing: true,
-        data: 'Tiếng Việt có dấu rất đẹp',
+        data: 'Tiếng',
         inputType: 'insertCompositionText',
       }));
-      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'Tiếng' }));
       expect(events.filter((e) => e.type === 'bulk_input_detected')).toHaveLength(0);
-      expect(textarea.value).toBe('Tiếng Việt có dấu rất đẹp');
+      expect(textarea.value).toBe('Tiếng');
 
-      // 4. Multi-word voice/bulk input logs bulk_input_detected NON-DESTRUCTIVELY (never deletes text!)
+      // 3b. Multi-word OS voice dictation via compositionend (Win+H / macOS Dictation) logs bulk_input_detected NON-DESTRUCTIVELY!
+      const dictationText = 'this multi word voice dictation arrived via composition';
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      textarea.value = `Tiếng ${dictationText}`;
+      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: dictationText }));
+      expect(events.filter((e) => e.type === 'bulk_input_detected')).toHaveLength(1);
+      expect(textarea.value).toBe(`Tiếng ${dictationText}`);
+
+      // 4. Multi-word voice/bulk input via plain input event logs bulk_input_detected NON-DESTRUCTIVELY (never deletes text!)
       const beforeBulk = textarea.value;
       const voiceChunk = 'this entire sentence came from voice dictation';
       textarea.value = `${beforeBulk} ${voiceChunk}`;
@@ -154,7 +162,7 @@ describe('Homework Integrity v2 client runtime', () => {
         data: voiceChunk,
         inputType: 'insertText',
       }));
-      expect(events.filter((e) => e.type === 'bulk_input_detected')).toHaveLength(1);
+      expect(events.filter((e) => e.type === 'bulk_input_detected')).toHaveLength(2);
       expect(textarea.value).toBe(`${beforeBulk} ${voiceChunk}`);
     } finally {
       guard.dispose();
@@ -202,12 +210,31 @@ describe('Homework Integrity v2 client runtime', () => {
     expect(touchCtx.defaultPrevented).toBe(false);
     expect(queryByRole('menu')).toBeNull();
 
-    // Desktop mouse right-click -> SafeContextMenu opens!
+    // Desktop mouse right-click -> SafeContextMenu opens with Undo/Redo/Select All on editable targets!
     const mouseDown = new Event('pointerdown', { bubbles: true });
     Object.defineProperty(mouseDown, 'pointerType', { value: 'mouse' });
     box.dispatchEvent(mouseDown);
     fireEvent.contextMenu(box, { clientX: 120, clientY: 140 });
-    expect(queryByRole('menu')).not.toBeNull();
+    const menuEl = queryByRole('menu');
+    expect(menuEl).not.toBeNull();
+    expect(menuEl?.textContent).toContain('Undo');
+    expect(menuEl?.textContent).toContain('Redo');
+    expect(menuEl?.textContent).toContain('Select All');
+
+    // Copy-out bypass closed: long Reading passage selection disables Copy in SafeContextMenu!
+    const passage = document.createElement('p');
+    passage.textContent = 'This reading passage excerpt has far more than five words so copying must be blocked.';
+    box.parentElement?.appendChild(passage);
+    vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => passage.textContent ?? '',
+    } as Selection);
+    passage.dispatchEvent(mouseDown);
+    fireEvent.contextMenu(passage, { clientX: 100, clientY: 100 });
+    const copyBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((b) => b.textContent?.includes('Copy'));
+    expect(copyBtn?.disabled).toBe(true);
+    expect(copyBtn?.textContent).toContain('blocked');
+    passage.remove();
   });
 
   it('merges blur+visibilitychange within 1s, tags duringAudio, and flushes Writing points before submit', async () => {

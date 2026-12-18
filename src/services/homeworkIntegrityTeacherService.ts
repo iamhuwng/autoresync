@@ -290,14 +290,40 @@ export async function setTeacherStudentAccommodation(input: {
 export async function getHomeworkIntegrityOverride(
   homeworkId: string,
   studentId: string,
+  teacherId?: string,
 ): Promise<HomeworkIntegrityOverrideDoc | null> {
-  const id = `${safeSegment(homeworkId, 'homeworkId')}_${safeSegment(studentId, 'studentId')}`;
+  const hwId = safeSegment(homeworkId, 'homeworkId');
+  const stuId = safeSegment(studentId, 'studentId');
+  if (teacherId && SAFE_SEGMENT.test(teacherId)) {
+    const q = query(
+      collection(db, OVERRIDES_COLLECTION),
+      where('homeworkId', '==', hwId),
+      where('teacherId', '==', teacherId),
+    );
+    const snapshot = await getDocs(q);
+    for (const docSnap of snapshot.docs) {
+      const data = docSnap.data() as Record<string, unknown>;
+      if (data.studentId === stuId) {
+        return {
+          homeworkId: hwId,
+          studentId: stuId,
+          teacherId,
+          mode: data.mode === 'open' ? 'open' : 'monitored',
+          accommodated: data.accommodated === true,
+          ...(typeof data.note === 'string' ? { note: data.note } : {}),
+          updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+        };
+      }
+    }
+    return null;
+  }
+  const id = `${hwId}_${stuId}`;
   const snap = await getDoc(doc(db, OVERRIDES_COLLECTION, id));
   if (!snap.exists()) return null;
   const data = snap.data() as Record<string, unknown>;
   return {
-    homeworkId,
-    studentId,
+    homeworkId: hwId,
+    studentId: stuId,
     teacherId: typeof data.teacherId === 'string' ? data.teacherId : '',
     mode: data.mode === 'open' ? 'open' : 'monitored',
     accommodated: data.accommodated === true,

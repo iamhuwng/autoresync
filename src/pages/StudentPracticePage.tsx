@@ -66,6 +66,7 @@ import {
 import { notifyCommittedEvent } from '../services/notificationProducerClient';
 import {
     IntegrityAttemptProvider,
+    type IntegrityFlushResult,
     type IntegrityRuntimeConfig,
 } from '../features/integrity-v2';
 import type { IntegritySkill } from '../../shared/integrity/assessmentIntegrity.types';
@@ -601,7 +602,7 @@ const StudentPracticePageContent: React.FC = () => {
     const [integrityBootstrapState, setIntegrityBootstrapState] = useState<HomeworkAttemptStartResult | null>(
         locationState.integrityBootstrap ?? null,
     );
-    const integrityFlushRef = useRef<((options?: { keepalive?: boolean }) => Promise<void>) | null>(null);
+    const integrityFlushRef = useRef<((options?: { keepalive?: boolean }) => Promise<IntegrityFlushResult | null>) | null>(null);
     const [lisv2PinnedVersionId, setLisv2PinnedVersionId] = useState<string | null>(null);
     const [lisv2MaterialKind, setLisv2MaterialKind] = useState<ListeningV2PublishedMaterialKind | undefined>(undefined);
     const [lisv2PlacementId, setLisv2PlacementId] = useState<string | undefined>(undefined);
@@ -1205,8 +1206,9 @@ const StudentPracticePageContent: React.FC = () => {
         });
 
         try {
+            let flushMeta: IntegrityFlushResult | null = null;
             if (isV2HomeworkAuthorityActive) {
-                await integrityFlushRef.current?.();
+                flushMeta = (await integrityFlushRef.current?.()) ?? null;
             } else {
                 await flushReadingV2IntegrityEvents('reading_v2_practice_submit');
             }
@@ -1224,6 +1226,7 @@ const StudentPracticePageContent: React.FC = () => {
                     homeworkId: locationState.homeworkId,
                     attemptId: homeworkSubmissionId,
                     timeElapsed: elapsedSeconds,
+                    ...(flushMeta ? { inlineBatch: { ...flushMeta } } : {}),
                     courseId: locationState.courseId,
                     moduleId: locationState.moduleId,
                     sourceName: locationState.context?.source?.name ?? readingV2Projection?.content.title,
@@ -1454,6 +1457,7 @@ const StudentPracticePageContent: React.FC = () => {
             skill: integritySkill,
             guardFlags,
             attemptToken: integrityBootstrapState?.attemptToken,
+            resumed: integrityBootstrapState?.resumed,
         };
     }, [
         effectiveAttemptId,

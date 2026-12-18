@@ -16,6 +16,7 @@ import { SafeContextMenu, type SafeContextMenuHandle } from './SafeContextMenu';
 import {
   INACTIVE_GUARD_FLAGS,
   type IntegrityAttemptContextValue,
+  type IntegrityFlushResult,
   type IntegrityRuntimeConfig,
 } from './types';
 import {
@@ -29,7 +30,7 @@ const DEFAULT_CONTEXT: IntegrityAttemptContextValue = {
   mode: null,
   skill: null,
   guardFlags: INACTIVE_GUARD_FLAGS,
-  flushNow: async () => {},
+  flushNow: async () => null,
   recordWritingActivity: () => {},
   setAudioPlaying: () => {},
   getInternalClipboard: () => null,
@@ -42,7 +43,7 @@ export interface IntegrityAttemptProviderProps {
   readonly config: IntegrityRuntimeConfig | null;
   readonly children: ReactNode;
   readonly className?: string;
-  readonly flushRef?: React.MutableRefObject<((options?: { keepalive?: boolean }) => Promise<void>) | null>;
+  readonly flushRef?: React.MutableRefObject<((options?: { keepalive?: boolean }) => Promise<IntegrityFlushResult | null>) | null>;
 }
 
 function createClientTabId(): string {
@@ -95,11 +96,12 @@ export function IntegrityAttemptProvider({
     writingTrackerRef.current?.recordActivity(wordCount, isTyping);
   }, []);
 
-  const flushNow = useCallback(async (options?: { keepalive?: boolean }) => {
+  const flushNow = useCallback(async (options?: { keepalive?: boolean }): Promise<IntegrityFlushResult | null> => {
     writingTrackerRef.current?.emitSnapshotNow();
     if (outboxRef.current) {
-      await outboxRef.current.flushNow(options);
+      return outboxRef.current.flushNow(options);
     }
+    return null;
   }, []);
 
   useEffect(() => {
@@ -139,6 +141,7 @@ export function IntegrityAttemptProvider({
     const awayTracker = attachAwayTracker({
       attemptId: config.attemptId,
       clientId,
+      resumed: config.resumed,
       isAudioPlaying: () => audioPlayingRef.current,
       onEvent: (event) => outbox.enqueueEvent(event),
       onUrgentExit: () => outbox.flushUrgentBeacon(),
@@ -219,6 +222,15 @@ export function IntegrityAttemptProvider({
         <SafeContextMenu
           ref={contextMenuRef}
           enabled={safeContextMenuEnabled}
+          skill={config?.skill ?? null}
+          copyOutDetection={activeGuardFlags.copyOutDetection}
+          onBlockedCopyOut={() => {
+            outboxRef.current?.enqueueEvent({
+              type: 'blocked_copy_out',
+              at: Date.now(),
+              clientId: clientIdRef.current,
+            });
+          }}
           getInternalClipboard={getInternalClipboard}
           setInternalClipboard={setInternalClipboard}
         />

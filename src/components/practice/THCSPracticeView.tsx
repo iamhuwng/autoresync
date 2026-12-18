@@ -658,8 +658,10 @@ const THCSPracticeInner: React.FC<{
         try {
             if (timerRef.current) clearInterval(timerRef.current);
 
+            let flushMeta: Record<string, unknown> | undefined;
             if (isHomework) {
-                await integrityV2.flushNow();
+                const flushed = await integrityV2.flushNow();
+                if (flushed) flushMeta = { ...flushed };
             }
 
             if (homeworkServerAuthorityEnabled() && (!isHomework || isV2AttemptId(practiceContext.submissionId))) {
@@ -674,6 +676,7 @@ const THCSPracticeInner: React.FC<{
                     courseId: practiceContext.courseId,
                     moduleId: practiceContext.moduleId,
                     courseName: practiceContext.courseName,
+                    ...(flushMeta ? { inlineBatch: flushMeta } : {}),
                 });
                 setQuestionResults(submitRes.questionCorrectMap ?? {});
                 setScoreDisplay({

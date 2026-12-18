@@ -7,6 +7,12 @@ export interface IntegrityGuardFlags {
   readonly bulkInputDetection: boolean;
 }
 
+export interface IntegrityFlushResult {
+  readonly finalSeq: number;
+  readonly batchChainHash: string;
+  readonly telemetryIncomplete: boolean;
+}
+
 export interface IntegrityRuntimeConfig {
   readonly attemptId: string;
   readonly homeworkId: string;
@@ -15,6 +21,7 @@ export interface IntegrityRuntimeConfig {
   readonly skill: IntegritySkill;
   readonly guardFlags: IntegrityGuardFlags;
   readonly attemptToken?: string;
+  readonly resumed?: boolean;
   readonly flushIntervalMs?: number;
   readonly workerOrigin?: string;
 }
@@ -25,7 +32,7 @@ export interface IntegrityAttemptContextValue {
   readonly mode: HomeworkAttemptMode | null;
   readonly skill: IntegritySkill | null;
   readonly guardFlags: IntegrityGuardFlags;
-  readonly flushNow: (options?: { keepalive?: boolean }) => Promise<void>;
+  readonly flushNow: (options?: { keepalive?: boolean }) => Promise<IntegrityFlushResult | null>;
   readonly recordWritingActivity: (wordCount: number, isTyping?: boolean) => void;
   readonly setAudioPlaying: (playing: boolean) => void;
   readonly getInternalClipboard: () => string | null;

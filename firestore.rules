@@ -508,6 +508,11 @@ service cloud.firestore {
     // Previously: NO RULES (default-deny blocked all operations)
     // ═══════════════════════════════════════════════════════════════════════════
 
+    function isValidOptionalIntegrityMode(data) {
+      return !('integrityMode' in data)
+        || (data.integrityMode is string && data.integrityMode in ['open', 'monitored']);
+    }
+
     // Homework assignments — teachers create, students read their assigned ones
     match /homework_assignments/{assignmentId} {
       // A service read must be path/claim scoped and cannot depend on the
@@ -545,6 +550,7 @@ service cloud.firestore {
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.id == assignmentId
           && !request.resource.data.keys().hasAny(['privateListeningPlayback'])
+          && isValidOptionalIntegrityMode(request.resource.data)
           && isValidReadingPassageHomeworkPayload(request.resource.data)
         ) || (
           isExactBookHomeworkCompatibilityService(assignmentId, request.resource.data.createdBy)
@@ -566,6 +572,7 @@ service cloud.firestore {
             resource.data.createdBy == request.auth.uid
             && request.resource.data.createdBy == resource.data.createdBy
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'createdAt', 'materialId', 'materialType', 'materialSkill', 'contentRef', 'target', 'assignmentKind'])
+            && isValidOptionalIntegrityMode(request.resource.data)
             && isValidReadingPassageHomeworkPayload(request.resource.data)
           )
           || isStudentStatsOnlyHomeworkUpdate()
@@ -993,6 +1000,76 @@ service cloud.firestore {
 
     match /users/{userId}/settings/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // HOMEWORK ASSESSMENT INTEGRITY V2 (Stage 2a additive, non-breaking rules)
+    // Strictly teacher-only reads on reports/timelines; zero client writes.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    match /homework_integrity_reports/{attemptId} {
+      allow get: if request.auth != null && (
+        (resource != null && resource.data.teacherId == request.auth.uid)
+        || (
+          resource == null
+          && exists(/databases/$(database)/documents/homework_submissions/$(attemptId))
+          && get(/databases/$(database)/documents/homework_submissions/$(attemptId)).data.teacherId == request.auth.uid
+        )
+      );
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /homework_integrity_timelines/{attemptId} {
+      allow get: if request.auth != null && (
+        (resource != null && resource.data.teacherId == request.auth.uid)
+        || (
+          exists(/databases/$(database)/documents/homework_integrity_reports/$(attemptId))
+          && get(/databases/$(database)/documents/homework_integrity_reports/$(attemptId)).data.teacherId == request.auth.uid
+        )
+      );
+      allow list, write: if false;
+    }
+
+    match /teacher_student_accommodations/{docId} {
+      allow get: if request.auth != null && (
+        (resource != null && resource.data.teacherId == request.auth.uid)
+        || (resource == null && docId.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$'))
+      );
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow create, update: if request.auth != null
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.studentId is string
+        && request.resource.data.studentId.size() > 0
+        && docId == request.auth.uid + '_' + request.resource.data.studentId;
+      allow delete: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && docId == request.auth.uid + '_' + resource.data.studentId;
+    }
+
+    match /homework_integrity_overrides/{docId} {
+      allow get: if request.auth != null && resource != null && resource.data.teacherId == request.auth.uid;
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow create, update: if request.auth != null
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.homeworkId is string
+        && request.resource.data.studentId is string
+        && request.resource.data.homeworkId.size() > 0
+        && request.resource.data.studentId.size() > 0
+        && docId == request.resource.data.homeworkId + '_' + request.resource.data.studentId
+        && exists(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId))
+        && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid;
+      allow delete: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && docId == resource.data.homeworkId + '_' + resource.data.studentId;
+    }
+
+    match /homework_assignment_student_stats/{docId} {
+      allow read, write: if false;
+    }
+
+    match /homework_start_idempotency/{docId} {
+      allow read, write: if false;
     }
   }
 }

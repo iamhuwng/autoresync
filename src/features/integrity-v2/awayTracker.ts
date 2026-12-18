@@ -3,6 +3,7 @@ import type { IntegrityBatchUploadEvent } from '../../services/homeworkIntegrity
 export interface AwayTrackerOptions {
   readonly attemptId: string;
   readonly clientId: string;
+  readonly resumed?: boolean;
   readonly isAudioPlaying: () => boolean;
   readonly now?: () => number;
   readonly onEvent: (event: IntegrityBatchUploadEvent) => void;
@@ -31,19 +32,19 @@ export function attachAwayTracker(options: AwayTrackerOptions): AwayTrackerContr
   let exitDuringAudio = false;
   let lastStartEventAt = 0;
 
-  // Detect resume of an existing attempt across page reloads.
+  // Detect resume of an existing attempt across reloads OR across tabs (server hint or localStorage marker).
   try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const markerKey = `${RESUME_MARKER_PREFIX}${options.attemptId}`;
-      if (window.sessionStorage.getItem(markerKey) === '1') {
-        options.onEvent({
-          type: 'session_resume',
-          at: Math.floor(now()),
-          clientId: options.clientId,
-        });
-      } else {
-        window.sessionStorage.setItem(markerKey, '1');
-      }
+    const markerKey = `${RESUME_MARKER_PREFIX}${options.attemptId}`;
+    const seenLocally = typeof window !== 'undefined' && window.localStorage?.getItem(markerKey) === '1';
+    if (options.resumed === true || seenLocally) {
+      options.onEvent({
+        type: 'session_resume',
+        at: Math.floor(now()),
+        clientId: options.clientId,
+      });
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(markerKey, '1');
     }
   } catch {
     // Ignore storage errors in restricted browsing modes.

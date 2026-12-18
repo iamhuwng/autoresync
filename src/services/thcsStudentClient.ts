@@ -160,7 +160,7 @@ export async function readThcsSourceReview(
 
 export async function submitThcsStudentAttempt(
   input: {
-    readonly mode: 'homework' | 'course_material' | 'self_study';
+    readonly mode: 'homework' | 'course_material' | 'self_study' | 'live_session';
     readonly testId: string;
     readonly answers: Record<string, string | string[]>;
     readonly timeElapsed: number;
@@ -170,6 +170,8 @@ export async function submitThcsStudentAttempt(
     readonly courseId?: string;
     readonly moduleId?: string;
     readonly courseName?: string;
+    readonly sessionCode?: string;
+    readonly inlineBatch?: Record<string, unknown>;
   },
   options: ThcsStudentRequestOptions = {},
 ): Promise<ThcsStudentSubmitResponse> {
@@ -184,6 +186,8 @@ export async function submitThcsStudentAttempt(
     ...(input.courseId ? { courseId: input.courseId } : {}),
     ...(input.moduleId ? { moduleId: input.moduleId } : {}),
     ...(input.courseName ? { courseName: input.courseName } : {}),
+    ...(input.sessionCode ? { sessionCode: input.sessionCode } : {}),
+    ...(input.inlineBatch ? { inlineBatch: input.inlineBatch } : {}),
   }, options);
 
   const resultId = typeof payload.resultId === 'string' ? payload.resultId : '';

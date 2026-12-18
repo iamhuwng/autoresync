@@ -8,7 +8,14 @@ import {
   forwardRef,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { isEditableTarget, normalizeClipboardText } from './inputGuard';
+import type { IntegritySkill } from '../../../shared/integrity/assessmentIntegrity.types';
+import { toast } from '../../components/modern/ToastNotification';
+import {
+  isAnswerSurface,
+  isCopyOutAllowed,
+  isEditableTarget,
+  normalizeClipboardText,
+} from './inputGuard';
 import './SafeContextMenu.css';
 
 export interface SafeContextMenuHandle {
@@ -18,6 +25,9 @@ export interface SafeContextMenuHandle {
 
 export interface SafeContextMenuProps {
   readonly enabled: boolean;
+  readonly skill: IntegritySkill | null;
+  readonly copyOutDetection: boolean;
+  readonly onBlockedCopyOut?: () => void;
   readonly getInternalClipboard: () => string | null;
   readonly setInternalClipboard: (text: string) => void;
 }
@@ -26,8 +36,10 @@ interface MenuPosition {
   readonly x: number;
   readonly y: number;
   readonly target: HTMLElement | null;
+  readonly editable: boolean;
   readonly canCut: boolean;
   readonly canCopy: boolean;
+  readonly copyBlockedByPolicy: boolean;
   readonly canPaste: boolean;
 }
 
@@ -85,10 +97,14 @@ function cutSelection(target: HTMLElement): string {
  * Bubble-phase desktop mouse & keyboard custom right-click menu for Monitored Homework:
  * - Yields if an inner handler already called event.preventDefault() (e.g. Reading V2 MCQ cross-out).
  * - Never interferes with touch/pen long-press selection handles.
- * - Offers Cut, Copy, and Paste (from this test's in-memory clipboard only).
+ * - Enforces the exact same copy-out policy as inputGuard (never copies forbidden prompt/passage text).
+ * - Offers Cut, Copy, Paste (this test), Undo, Redo, and Select All on editable fields.
  */
 export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenuProps>(function SafeContextMenu({
   enabled,
+  skill,
+  copyOutDetection,
+  onBlockedCopyOut,
   getInternalClipboard,
   setInternalClipboard,
 }, ref) {
@@ -122,24 +138,30 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
       event.preventDefault();
       const target = event.target instanceof HTMLElement ? event.target : null;
       const editable = isEditableTarget(target);
-      const selected = getSelectedText(target);
+      const selected = normalizeClipboardText(getSelectedText(target));
       const hasInternalClip = Boolean(getInternalClipboard());
+      const allowedToCopy =
+        selected.length > 0
+        && (isAnswerSurface(target) || !copyOutDetection || !skill || isCopyOutAllowed(skill, selected));
+      const copyBlockedByPolicy = selected.length > 0 && !allowedToCopy;
 
       const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
       const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
       const x = Math.max(8, Math.min(event.clientX || 16, viewportW - 220));
-      const y = Math.max(8, Math.min(event.clientY || 16, viewportH - 180));
+      const y = Math.max(8, Math.min(event.clientY || 16, viewportH - 310));
 
       setMenu({
         x,
         y,
         target,
+        editable,
         canCut: editable && selected.length > 0,
-        canCopy: selected.length > 0,
+        canCopy: allowedToCopy,
+        copyBlockedByPolicy,
         canPaste: editable && hasInternalClip,
       });
     },
-  }), [enabled, getInternalClipboard]);
+  }), [copyOutDetection, enabled, getInternalClipboard, skill]);
 
   useEffect(() => {
     if (!enabled) {
@@ -174,7 +196,7 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
       try {
         el.showPopover();
       } catch {
-        // Fallback to fixed positioning when popover invocation is unavailable in test/older engines.
+        // Fallback to fixed positioning when popover invocation is unavailable.
       }
     }
     const firstEnabled = el.querySelector<HTMLButtonElement>('button:not(:disabled)');
@@ -185,11 +207,21 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
 
   const handleCopy = () => {
     const selected = normalizeClipboardText(getSelectedText(menu.target));
-    if (selected) {
-      setInternalClipboard(selected);
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(selected).catch(() => {});
-      }
+    if (!selected) {
+      closeMenu();
+      return;
+    }
+    const allowed =
+      isAnswerSurface(menu.target) || !copyOutDetection || !skill || isCopyOutAllowed(skill, selected);
+    if (!allowed) {
+      onBlockedCopyOut?.();
+      toast.info('Copying passages or prompts is disabled during Monitored Homework.');
+      closeMenu();
+      return;
+    }
+    setInternalClipboard(selected);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(selected).catch(() => {});
     }
     closeMenu();
   };
@@ -211,6 +243,33 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
     const internal = getInternalClipboard();
     if (menu.target && isEditableTarget(menu.target) && internal) {
       insertTextAtCursor(menu.target, internal);
+    }
+    closeMenu();
+  };
+
+  const handleUndo = () => {
+    if (menu.target && isEditableTarget(menu.target)) {
+      menu.target.focus();
+      document.execCommand('undo');
+    }
+    closeMenu();
+  };
+
+  const handleRedo = () => {
+    if (menu.target && isEditableTarget(menu.target)) {
+      menu.target.focus();
+      document.execCommand('redo');
+    }
+    closeMenu();
+  };
+
+  const handleSelectAll = () => {
+    if (menu.target && (menu.target instanceof HTMLTextAreaElement || menu.target instanceof HTMLInputElement)) {
+      menu.target.focus();
+      menu.target.select();
+    } else if (menu.target && menu.target.isContentEditable) {
+      menu.target.focus();
+      document.execCommand('selectAll');
     }
     closeMenu();
   };
@@ -242,9 +301,10 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
         role="menuitem"
         className="lt-safe-ctx-menu__item"
         disabled={!menu.canCopy}
+        title={menu.copyBlockedByPolicy ? 'Copying passages or prompts is disabled in Monitored Homework' : undefined}
         onClick={handleCopy}
       >
-        <span>Copy</span>
+        <span>{menu.copyBlockedByPolicy ? 'Copy (blocked)' : 'Copy'}</span>
         <span className="lt-safe-ctx-menu__hint">Ctrl+C</span>
       </button>
       <button
@@ -257,6 +317,37 @@ export const SafeContextMenu = forwardRef<SafeContextMenuHandle, SafeContextMenu
         <span>Paste (this test)</span>
         <span className="lt-safe-ctx-menu__hint">Ctrl+V</span>
       </button>
+      {menu.editable ? (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            className="lt-safe-ctx-menu__item"
+            onClick={handleUndo}
+          >
+            <span>Undo</span>
+            <span className="lt-safe-ctx-menu__hint">Ctrl+Z</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="lt-safe-ctx-menu__item"
+            onClick={handleRedo}
+          >
+            <span>Redo</span>
+            <span className="lt-safe-ctx-menu__hint">Ctrl+Y</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="lt-safe-ctx-menu__item"
+            onClick={handleSelectAll}
+          >
+            <span>Select All</span>
+            <span className="lt-safe-ctx-menu__hint">Ctrl+A</span>
+          </button>
+        </>
+      ) : null}
     </div>
   );
 });
