@@ -59,6 +59,7 @@ import {
 import { verifyIntegrityAttemptToken } from './src/upload-worker/homework-integrity/index.ts';
 import { createReadingV2HomeworkHandlers } from './src/upload-worker/homework-integrity/readingV2.ts';
 import { createWritingHomeworkHandlers } from './src/upload-worker/homework-integrity/writing.ts';
+import { createThcsStudentHandlers } from './src/upload-worker/thcs-student/handler.ts';
 
 /**
  * R2 Upload Worker with Smart Cleanup Support
@@ -121,6 +122,7 @@ export function createUploadWorker({
   homeworkIntegrityHandlers = createHomeworkIntegrityWorkerHandlers(),
   readingV2HomeworkHandlers = createReadingV2HomeworkHandlers(),
   writingHomeworkHandlers = createWritingHomeworkHandlers(),
+  thcsStudentHandlers = createThcsStudentHandlers(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -328,9 +330,25 @@ export function createUploadWorker({
               ? 'homework-integrity:reading-v2-submit'
               : url.pathname === '/api/homework/writing/submit'
                 ? 'homework-integrity:submit'
-                : undefined;
+                : url.pathname === '/api/thcs/student/read'
+                  ? 'thcs:student-read'
+                  : url.pathname === '/api/thcs/student/submit'
+                    ? 'thcs:student-submit'
+                    : undefined;
         await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? listeningImportGroup ?? playbackGroup ?? homeworkGroup });
 
+        if (request.method === 'POST' && url.pathname === '/api/thcs/student/read') {
+          const response = await thcsStudentHandlers.read(request, env, uid, now());
+          const headers = new Headers(response.headers);
+          Object.entries(corsHeaders).forEach(([k, v]) => headers.set(k, v));
+          return new Response(response.body, { status: response.status, headers });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/thcs/student/submit') {
+          const response = await thcsStudentHandlers.submit(request, env, uid, now());
+          const headers = new Headers(response.headers);
+          Object.entries(corsHeaders).forEach(([k, v]) => headers.set(k, v));
+          return new Response(response.body, { status: response.status, headers });
+        }
         if (request.method === 'POST' && url.pathname === '/api/homework/reading-v2/submit') {
           const result = await readingV2HomeworkHandlers.submit({ request, env, uid, now: now() });
           return json(result.body, result.init);
