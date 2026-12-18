@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { getEnrollmentsByStudent, unenrollStudent } from '../services/enrollmentManager';
 import { getCourse, getMaterialsByCourse, getStudentCourseProgress } from '../services/courseManager';
 import { getUserById } from '../services/userService';
@@ -142,7 +142,7 @@ function CourseProgressBar({ value }: { value: number }) {
 const StudentCoursesPage: React.FC = () => {
   const { user, profile } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { enrolledClasses } = useResolvedStudentShellData();
   const initialCacheEntry = getStudentCoursesCache(user?.uid);
   const { isMobile } = useScreenSize();
@@ -424,7 +424,7 @@ const StudentCoursesPage: React.FC = () => {
               style={{ width: isMobile ? '100%' : 'auto' }}
               onClick={() => {
                 trackAction('openCourseCatalog');
-                navigateTo('STUDENT_COURSE_CATALOG', undefined, { reason: 'courses_empty_catalog' });
+                navigateTo('STUDENT_COURSE_CATALOG');
               }}
             >
               Browse Course Catalog
@@ -587,7 +587,7 @@ const StudentCoursesPage: React.FC = () => {
             style={{ width: isMobile ? '100%' : 'auto' }}
             onClick={() => {
               trackAction('openCourseCatalog');
-              navigateTo('STUDENT_COURSE_CATALOG', undefined, { reason: 'courses_header_catalog' });
+              navigateTo('STUDENT_COURSE_CATALOG');
             }}
           >
             Browse Course Catalog

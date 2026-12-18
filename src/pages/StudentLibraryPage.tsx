@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation } from 'react-router-dom';
 import { useMaterialLibrary, preloadMaterialLibraryData } from '../hooks/useMaterialLibrary';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useScreenSize } from '../core/platform';
@@ -37,7 +37,7 @@ function areKindListsEqual(a: readonly string[] | undefined, b: readonly string[
 
 export const StudentLibraryPage: React.FC = () => {
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.materials);
   const { isMobile } = useScreenSize();
   const location = useLocation();
@@ -235,7 +235,6 @@ export const StudentLibraryPage: React.FC = () => {
       'STUDENT_PRACTICE',
       { materialId },
       {
-        reason: resumeFrom ? 'student_library_resume_practice' : 'student_library_start_practice',
         state: {
           context: { type: 'self_study', source: { type: 'library', id: materialId, name: title } },
           returnContext,
@@ -273,7 +272,6 @@ export const StudentLibraryPage: React.FC = () => {
       { materialId: target.materialId },
       {
         query: target.query,
-        reason: 'student_library_public_book_open',
         state: { returnContext },
       },
     );
@@ -776,9 +774,7 @@ export const StudentLibraryPage: React.FC = () => {
                       data-testid="library-all-books-link"
                       onClick={() => {
                         trackAction('openAllBooksFromLibrary');
-                        navigateTo('STUDENT_LIBRARY_BOOKS', undefined, {
-                          reason: 'library_bookshelf_all_books',
-                        });
+                        navigateTo('STUDENT_LIBRARY_BOOKS');
                       }}
                     >
                       All books <span aria-hidden="true">↗</span>

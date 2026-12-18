@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
 import {
   deriveAcademicRecordBookResults,
@@ -158,7 +158,7 @@ function resolveReturnRouteFromPath(path: string): { route: RouteName; params?: 
  */
 export const AcademicRecordPage: React.FC = () => {
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const {
     homeworkItems,
     isLoading: isHomeworkLoading,
@@ -664,7 +664,6 @@ export const AcademicRecordPage: React.FC = () => {
     if (validatedReturnDestination) {
       navigateTo(validatedReturnDestination.route, validatedReturnDestination.params, {
         replace: true,
-        reason: 'academic_record_panel_return_context',
       });
       return;
     }
@@ -680,7 +679,6 @@ export const AcademicRecordPage: React.FC = () => {
       });
       if (row.resultHandle) {
         navigateTo('RESULT_DETAIL', { resultId: row.resultHandle }, {
-          reason: 'student_academic_record_book_activity_result',
           state: {
             returnContext: {
               route: 'STUDENT_ACADEMIC_RECORD',
@@ -690,9 +688,7 @@ export const AcademicRecordPage: React.FC = () => {
         });
         return;
       }
-      navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: row.homeworkId }, {
-        reason: 'student_academic_record_book_activity_homework',
-      });
+      navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: row.homeworkId });
     },
     [navigateTo, persistView, trackAction],
   );
@@ -701,7 +697,6 @@ export const AcademicRecordPage: React.FC = () => {
     persistView();
     trackAction('openRecordHistory', { source });
     navigateTo('STUDENT_ACADEMIC_RECORD_HISTORY', undefined, {
-      reason: 'academic_record_open_history',
       ...(source === 'pending' ? { query: { status: 'pending', period: dateRange } } : {}),
       state: { recordReturn: { source, position: getSheetPosition() } },
     });

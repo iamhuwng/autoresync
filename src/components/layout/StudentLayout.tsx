@@ -6,8 +6,11 @@ import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useDocumentTitle, useScreenSize } from '../../core/platform';
 import { useStudentShellDataContext } from '../../context/StudentShellDataContext';
-import { useStudentShellData, type StudentShellLiveSession } from '../../hooks/useStudentShellData';
-import type { StudentRightRailShellData } from './StudentRightRail';
+import {
+  useStudentShellData,
+  type StudentShellData,
+  type StudentShellLiveSession,
+} from '../../hooks/useStudentShellData';
 import { enrollStudent } from '../../services/classManager';
 import { sessionService } from '../../services/sessionService';
 import { verifyLiveSessionActive } from '../../services/liveSessionVerification';
@@ -24,17 +27,16 @@ import { StudentShellOverlays } from './student-shell/StudentShellOverlays';
 import '../../styles/studentWorkspace.css';
 import './student-shell/studentShell.css';
 
+export type StudentRightRailShellData = Pick<
+  StudentShellData,
+  'classLiveSessions' | 'enrolledClasses' | 'sortedAssignments'
+>;
+
 export interface StudentLayoutProps {
   children: React.ReactNode;
-  /** Accepted for backward compatibility with unconverted pages; permanent sidebar is retired (SH-1). */
-  sidebar?: React.ReactNode;
-  /** Accepted for backward compatibility with unconverted pages; permanent right rail is retired (SH-1). */
-  rightPanel?: React.ReactNode;
   shellData?: StudentRightRailShellData;
   mobileTitle: string;
   desktopDate?: string;
-  mobileRightAction?: React.ReactNode;
-  rightRailVariant?: 'default' | 'academic-record' | 'dashboard';
   /** Optional hook for Phase 3 GlobalSearchOverlay integration. */
   onOpenSearch?: () => void;
 }

@@ -38,10 +38,9 @@ import type { WritingSubmission } from '../types/ielts-writing.types';
 import { deriveSessionReleaseState, getReleaseVisibility } from '../types/releaseState.types';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useScreenSize } from '../core/platform';
 import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
 import { mobileStyles, studentTokens } from '../components/layout/studentLayoutStyles';
 import {
   isSourceMaterialRemovedResult,
@@ -140,9 +139,8 @@ const sectionHeadingStyle: React.CSSProperties = {
 export const StudentTestResultsPage: React.FC = () => {
   const { sessionCode } = useParams<{ sessionCode: string }>();
   const location = useLocation();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
-  const sidebar = <StudentSidebar activePage="records" />;
   const { isMobile } = useScreenSize();
 
   const [loading, setLoading] = useState(true);
@@ -280,7 +278,7 @@ export const StudentTestResultsPage: React.FC = () => {
           if (!legacySessionSnap.exists()) {
             const directResult = await getTestResult(sessionCode);
             if (!cancelled && directResult) {
-              navigateTo('RESULT_DETAIL', { resultId: sessionCode }, { replace: true, reason: 'legacy_student_result_redirect' });
+              navigateTo('RESULT_DETAIL', { resultId: sessionCode }, { replace: true });
               return;
             }
           }
@@ -539,7 +537,7 @@ export const StudentTestResultsPage: React.FC = () => {
    */
   if (loading) {
     return (
-      <StudentLayout sidebar={sidebar} mobileTitle="Test Results">
+      <StudentLayout mobileTitle="Test Results">
         <div style={centerStateStyle}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
             <span aria-label="Loading" style={spinnerStyle} />
@@ -556,7 +554,7 @@ export const StudentTestResultsPage: React.FC = () => {
    */
   if (error || !session || !testData || (!results && !writingSubmission)) {
     return (
-      <StudentLayout sidebar={sidebar} mobileTitle="Test Results">
+      <StudentLayout mobileTitle="Test Results">
         <div style={centerStateStyle}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', textAlign: 'center' }}>
             <div style={{ ...microLabelStyle, fontSize: '0.72rem' }}>Results Unavailable</div>
@@ -567,7 +565,7 @@ export const StudentTestResultsPage: React.FC = () => {
               variant="primary"
               onClick={() => {
                 trackAction('returnToDashboard', { source: 'student_results_error_state' });
-                navigateTo('STUDENT_DASHBOARD', {}, { reason: 'student_results_error_return' });
+                navigateTo('STUDENT_DASHBOARD');
               }}
               style={primaryActionStyle}
             >
@@ -596,7 +594,7 @@ export const StudentTestResultsPage: React.FC = () => {
   // PRD-0030 Task 6.1.1: Writing test — render WritingResultView
   if (writingSubmission && (testData.skill || '').toLowerCase() === 'writing') {
     return (
-      <StudentLayout sidebar={sidebar} mobileTitle="Test Results">
+      <StudentLayout mobileTitle="Test Results">
         <div
           className="student-view-root"
           style={{
@@ -634,7 +632,7 @@ export const StudentTestResultsPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   trackAction('returnToDashboard', { source: 'student_writing_result_page' });
-                  navigateTo('STUDENT_DASHBOARD', {}, { reason: 'student_writing_results_return' });
+                  navigateTo('STUDENT_DASHBOARD');
                 }}
                 style={{
                   ...primaryActionStyle,
@@ -725,7 +723,7 @@ export const StudentTestResultsPage: React.FC = () => {
 
   // PRD-0040 Task 4.4: Release-state governance for session-scoped results
   return (
-    <StudentLayout sidebar={sidebar} mobileTitle="Test Results">
+    <StudentLayout mobileTitle="Test Results">
       <div
         className="student-view-root"
         style={{
@@ -1177,7 +1175,7 @@ export const StudentTestResultsPage: React.FC = () => {
             aria-label="Return to Home"
             onClick={() => {
               trackAction('returnToDashboard', { source: 'student_test_results_page' });
-              navigateTo('STUDENT_DASHBOARD', {}, { reason: 'student_results_return' });
+              navigateTo('STUDENT_DASHBOARD');
             }}
             style={{
               ...primaryActionStyle,

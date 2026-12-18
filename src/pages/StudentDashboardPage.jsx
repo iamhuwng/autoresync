@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useScreenSize } from '../core/platform';
@@ -72,7 +72,7 @@ function formatTodayHeaderDate() {
 
 const StudentDashboardPage = () => {
   const { user, profile } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.studentDashboard);
   const { isMobile } = useScreenSize();
   const shellData = useResolvedStudentShellData();
@@ -285,11 +285,7 @@ const StudentDashboardPage = () => {
         }
         trackAction('joinLiveSession', { code: item.liveSession.code, source: 'home_attention' });
         sessionService.setPlayerData(studentId, displayName, item.liveSession.code);
-        navigateTo(
-          'STUDENT_WAITING',
-          { gameSessionId: item.liveSession.code },
-          { reason: 'home_attention_live_join' },
-        );
+        navigateTo('STUDENT_WAITING', { gameSessionId: item.liveSession.code });
         return;
       }
 
@@ -308,7 +304,6 @@ const StudentDashboardPage = () => {
           'STUDENT_HOMEWORK',
           undefined,
           {
-            reason: 'home_attention_homework_inspect',
             state: {
               intent: {
                 homeworkId: item.homeworkItem.homework.id,
@@ -326,7 +321,6 @@ const StudentDashboardPage = () => {
     (homeworkId) => {
       trackAction('openHomeworkAssignment', { homeworkId, source: 'home_agenda' });
       navigateTo('STUDENT_HOMEWORK', undefined, {
-        reason: 'home_agenda_homework_inspect',
         state: {
           intent: {
             homeworkId,
@@ -341,7 +335,6 @@ const StudentDashboardPage = () => {
     (view, deadline) => {
       trackAction('openHomeworkList', { view, deadline: deadline || 'all', source: 'home_assigned_work' });
       navigateTo('STUDENT_HOMEWORK', undefined, {
-        reason: 'home_assigned_work_filter',
         state: {
           intent: {
             view,
@@ -360,7 +353,6 @@ const StudentDashboardPage = () => {
         'STUDENT_PRACTICE',
         { materialId: activity.materialId },
         {
-          reason: 'home_independent_resume',
           state: {
             ...(activity.materialKind ? { materialKind: activity.materialKind } : {}),
             ...(activity.readingV2ProjectionId ? { readingV2ProjectionId: activity.readingV2ProjectionId } : {}),
@@ -377,12 +369,12 @@ const StudentDashboardPage = () => {
 
   const handleOpenLibrary = useCallback(() => {
     trackAction('shellQuickJump', { route: 'STUDENT_LIBRARY', source: 'home_independent' });
-    navigateTo('STUDENT_LIBRARY', undefined, { reason: 'home_open_library' });
+    navigateTo('STUDENT_LIBRARY');
   }, [navigateTo, trackAction]);
 
   const handleOpenFullAgenda = useCallback(() => {
     trackAction('shellQuickJump', { route: 'STUDENT_AGENDA', source: 'home_agenda' });
-    navigateTo('STUDENT_AGENDA', undefined, { reason: 'home_open_agenda' });
+    navigateTo('STUDENT_AGENDA');
   }, [navigateTo, trackAction]);
 
   const handleQuickAddStudy = useCallback(
@@ -419,7 +411,6 @@ const StudentDashboardPage = () => {
         { materialId: launchTarget.materialId },
         {
           query: launchTarget.query,
-          reason: 'home_agenda_linked_material_open',
           state: {
             context: { type: 'self_study', source: { type: 'library', id: item.materialId, name: item.title } },
             returnContext: {
@@ -448,7 +439,7 @@ const StudentDashboardPage = () => {
 
   const handleOpenAcademicRecord = useCallback(() => {
     trackAction('shellQuickJump', { route: 'STUDENT_ACADEMIC_RECORD', source: 'home_review' });
-    navigateTo('STUDENT_ACADEMIC_RECORD', undefined, { reason: 'home_open_academic_record' });
+    navigateTo('STUDENT_ACADEMIC_RECORD');
   }, [navigateTo, trackAction]);
 
   const handleOpenReviewResult = useCallback(

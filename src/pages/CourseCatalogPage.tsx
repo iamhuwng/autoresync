@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { getPublicCourses, getCourseByCode } from '../services/courseManager';
@@ -20,7 +20,7 @@ interface CatalogCourse extends Course {
 
 const CourseCatalogPage: React.FC = () => {
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
   const { isMobile } = useScreenSize();
   const overlayVariant = isMobile ? 'bottom-sheet' : 'dialog';
@@ -237,7 +237,7 @@ const CourseCatalogPage: React.FC = () => {
               type="button"
               className="student-btn student-btn--ghost"
               style={{ padding: '0 10px', minWidth: 44 }}
-              onClick={() => navigateTo('STUDENT_COURSES', undefined, { reason: 'course_catalog_back' })}
+              onClick={() => navigateTo('STUDENT_COURSES')}
               aria-label="Back to My Courses"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

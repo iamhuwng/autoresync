@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { buildPublicBookLaunchTarget } from './library';
 import type { PublicBookCatalogReadiness } from '../../services/materialCatalog/publicBookCatalogReadiness.service';
 import { studentTokens } from '../layout/studentLayoutStyles';
@@ -21,7 +21,7 @@ const buttonStyle: React.CSSProperties = {
 };
 
 export const StudentPublicBooksPanel: React.FC<Props> = ({ books, loading, error, hasMore, onRetry, onLoadMore, onAction }) => {
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   return (
     <section aria-labelledby="student-public-books-title" style={{ paddingTop: 18 }}>
       <h2 id="student-public-books-title">Books</h2>
@@ -38,7 +38,6 @@ export const StudentPublicBooksPanel: React.FC<Props> = ({ books, loading, error
               { materialId: target.materialId },
               {
                 query: target.query,
-                reason: 'student_library_public_book_open',
               },
             );
           }}>Open Book</button>

@@ -20,7 +20,6 @@ import {
   type BookResultBrowserClient,
 } from '../../services/bookResult.browser';
 import { StudentLayout } from '../layout/StudentLayout';
-import { StudentSidebar } from '../layout/StudentSidebar';
 import { toast } from '../modern';
 import { AttemptHistory, type AttemptHistoryItem } from './AttemptHistory';
 import { BookGroupedResultView } from './BookGroupedResultView';
@@ -578,10 +577,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
 
   if (viewerRole === 'student') {
     return (
-      <StudentLayout
-        mobileTitle="Activity results"
-        sidebar={<StudentSidebar activePage="records" />}
-      >
+      <StudentLayout mobileTitle="Activity results">
         <main className="book-result-adapter-main book-result-adapter-main--student">{content}</main>
       </StudentLayout>
     );

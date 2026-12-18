@@ -15,7 +15,7 @@ import { DeferredResultSlidePanel } from '../components/results/DeferredResultSl
 import { buildReleasedHomeworkResultIds } from '../components/student/home/homeSelectors';
 import { StudentMarkedHeading, StudentSectionState, useScrollFade } from '../components/student/ui';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useScreenSize } from '../core/platform';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useStudentAgenda } from '../hooks/useStudentAgenda';
@@ -69,7 +69,7 @@ export const StudentHomeworkListPage: React.FC = () => {
   const { homeworkId: routeHomeworkId } = useParams<{ homeworkId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { isMobile } = useScreenSize();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
 
@@ -419,7 +419,6 @@ export const StudentHomeworkListPage: React.FC = () => {
         'STUDENT_HOMEWORK_DETAIL',
         { homeworkId },
         {
-          reason: 'student_homework_detail_from_list',
           state: {
             fullDetail: true,
             returnContext: {
@@ -464,7 +463,6 @@ export const StudentHomeworkListPage: React.FC = () => {
           'STUDENT_PRACTICE',
           { materialId: homework.materialId },
           {
-            reason: isResume ? 'student_homework_continue' : 'student_homework_start',
             state: {
               isHomework: true,
               homeworkId: homework.id,
@@ -687,7 +685,7 @@ export const StudentHomeworkListPage: React.FC = () => {
                     setDismissedMissingHomeworkId(inspectedHomeworkId);
                     setInspectedHomeworkId(null);
                     if (routeHomeworkId) {
-                      navigateTo('STUDENT_HOMEWORK', undefined, { replace: true, reason: 'dismiss_missing_homework' });
+                      navigateTo('STUDENT_HOMEWORK', undefined, { replace: true });
                     }
                   }}
                 >
@@ -892,7 +890,7 @@ export const StudentHomeworkListPage: React.FC = () => {
           setInspectedHomeworkId(null);
           setInspectedAttemptId(null);
           if (routeHomeworkId) {
-            navigateTo('STUDENT_HOMEWORK', undefined, { replace: true, reason: 'close_homework_deep_link_inspect' });
+            navigateTo('STUDENT_HOMEWORK', undefined, { replace: true });
           }
         }}
         onLaunch={(item) => {

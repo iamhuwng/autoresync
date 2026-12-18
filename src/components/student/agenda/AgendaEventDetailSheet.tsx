@@ -16,6 +16,7 @@ import {
   type StudentMaterialSearchItem,
 } from '../../../services/studentMaterialSearch.service';
 import { buildPublicBookLaunchTarget } from '../library';
+import type { StudentPracticeQueryInput } from '../../../constants/routeQuerySchemas';
 import {
   EDIT_SCOPE_OPTIONS,
   OCCURRENCE_STATUS_OPTIONS,
@@ -28,7 +29,7 @@ import './studentAgenda.css';
 
 export interface AgendaLinkedMaterialLaunchTarget {
   readonly materialId: string;
-  readonly query?: Record<string, string>;
+  readonly query?: StudentPracticeQueryInput;
 }
 
 export interface AgendaEventDetailSheetProps {
