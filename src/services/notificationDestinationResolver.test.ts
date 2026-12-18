@@ -464,4 +464,57 @@ describe('notification destination resolver', () => {
             { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/lobby', role: 'teacher' },
         )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
     });
+
+    it('accepts buildRoute-encoded %252E Listening solo links while blocking raw/double/triple encoded traversal and malformed %25ZZ escapes', async () => {
+        const listeningResultId = 'listening_solo__student-1__attempt-2026-12-05T10%2E20%2E30Z';
+        mockGet.mockResolvedValueOnce({
+            exists: () => true,
+            val: () => ({ studentId: 'student-1' }),
+        });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${encodeURIComponent(listeningResultId)}` }),
+            studentContext,
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'RESULT_DETAIL',
+            params: { resultId: listeningResultId },
+        });
+
+        const rejectedLinks = [
+            '/result/foo%2Fbar',
+            '/result/foo%5Cbar',
+            '/result/foo%00bar',
+            '/result/foo%ZZbar',
+            '/result/foo%2',
+            '/result/foo%252Fbar',
+            '/result/foo%255Cbar',
+            '/result/foo%2500bar',
+            '/result/foo%25252Fbar',
+            '/result/foo%25ZZbar',
+            '/result/foo%252',
+        ];
+        for (const badLink of rejectedLinks) {
+            await expect(
+                resolveNotificationDestination(baseNotification({ link: badLink }), studentContext),
+            ).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+        }
+    });
+
+    it('allows TEACHER_HOME for teachers and ADMIN_OVERVIEW for admins', async () => {
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher/home' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/lobby', role: 'teacher' },
+        )).resolves.toEqual({ status: 'allowed', destination: 'TEACHER_HOME', params: {} });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/admin/overview' }),
+            { userId: 'admin-1', authUserId: 'admin-1', currentPath: '/admin/dashboard', role: 'admin' },
+        )).resolves.toEqual({ status: 'allowed', destination: 'ADMIN_OVERVIEW', params: {} });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/admin/overview' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher' },
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+    });
 });

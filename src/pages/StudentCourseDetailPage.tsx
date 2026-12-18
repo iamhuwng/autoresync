@@ -31,7 +31,7 @@ import {
   createCourseBookPlacementBrowserClient,
   isCourseBookPlacementPresentationEnabled,
 } from '../services/book-delivery/courseBookPlacement.browser';
-import { buildBookPlacementPracticeRouteParams } from '../services/book-delivery/bookPlacementLaunch.browser';
+import { buildBookPlacementPracticeTarget } from '../services/book-delivery/bookPlacementLaunch.browser';
 import { CourseBookPrepareAction } from '../components/course/CourseBookPrepareAction';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -886,16 +886,18 @@ const StudentCourseDetailPage: React.FC = () => {
                                     ) {
                                       throw new Error('course_book_canonical_projection_required');
                                     }
+                                    const target = buildBookPlacementPracticeTarget(material.materialId, {
+                                      kind: 'course',
+                                      surface: 'course',
+                                      courseMaterialId: material.id,
+                                      bindingId: candidate.bindingId,
+                                    });
                                     navigateTo(
                                       'STUDENT_PRACTICE',
-                                      buildBookPlacementPracticeRouteParams(material.materialId, {
-                                        kind: 'course',
-                                        surface: 'course',
-                                        courseMaterialId: material.id,
-                                        bindingId: candidate.bindingId,
-                                      }),
+                                      target.params,
                                       {
                                         force: true,
+                                        query: target.query,
                                         reason: 'course_book_runtime_launch',
                                         state: { returnContext: buildCourseReturnContext() },
                                       },

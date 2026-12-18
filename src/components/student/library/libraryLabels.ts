@@ -198,6 +198,20 @@ export function countActiveFacetSelections(facets: StudentMaterialSearchFacets):
   );
 }
 
-export function buildPublicBookLaunchMaterialId(bookId: string): string {
-  return `${bookId}?bookSurface=public&bookId=${encodeURIComponent(bookId)}`;
+export interface PublicBookLaunchTarget {
+  readonly materialId: string;
+  readonly query: {
+    readonly bookSurface: 'public';
+    readonly bookId: string;
+  };
+}
+
+export function buildPublicBookLaunchTarget(bookId: string): PublicBookLaunchTarget {
+  return {
+    materialId: bookId,
+    query: {
+      bookSurface: 'public',
+      bookId,
+    },
+  };
 }

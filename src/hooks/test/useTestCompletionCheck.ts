@@ -9,6 +9,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { buildRoute, ROUTES } from '../../constants/routes';
 import { ref, onValue } from 'firebase/database';
 // @ts-ignore - firebase.js is a JS file
 import { database } from '../../services/firebase';
@@ -177,7 +178,7 @@ export const useTestCompletionCheck = ({
 
           hasCheckedRef.current = true;
           hasRedirectedRef.current = true;
-          navigate(`/student/homework/${homeworkId}`, { replace: true });
+          navigate(buildRoute('STUDENT_HOMEWORK_DETAIL', { homeworkId }), { replace: true });
         }
       } catch (error) {
         if (!cancelled) {
@@ -231,7 +232,7 @@ export const useTestCompletionCheck = ({
       }
 
       if (testSkill === 'Writing') {
-        navigate('/submission-complete', {
+        navigate(ROUTES.SUBMISSION_COMPLETE, {
           replace: true,
           state: {
             sessionCode,
@@ -240,7 +241,7 @@ export const useTestCompletionCheck = ({
           },
         });
       } else {
-        navigate(`/student-wait/${sessionCode}`, {
+        navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
           replace: true,
           state: { showResults: true, sessionCode, testId: playerData.testId },
         });

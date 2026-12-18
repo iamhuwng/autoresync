@@ -6,7 +6,7 @@
  * and student answer/essay payloads never leak into client telemetry or logs.
  */
 
-import { ROUTES } from '../constants/routes';
+import { COMPAT_ROUTE_PATHS, ROUTES } from '../constants/routes';
 
 export const REDACTED_EMAIL = '[REDACTED_EMAIL]';
 export const REDACTED_TOKEN = '[REDACTED_TOKEN]';
@@ -159,12 +159,7 @@ const COLLECTION_PARENT_SEGMENTS = new Set([
   'writing',
 ]);
 
-const EXTRA_KNOWN_ROUTE_TEMPLATES: readonly string[] = [
-  '/student/solo-test/:materialId',
-  '/student/homework/:homeworkId/test',
-  '/student/results/:sessionCode',
-  '/student',
-];
+const EXTRA_KNOWN_ROUTE_TEMPLATES: readonly string[] = COMPAT_ROUTE_PATHS;
 
 interface ParsedRouteTemplate {
   readonly segments: readonly string[];

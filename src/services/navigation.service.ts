@@ -51,9 +51,90 @@ class NavigationService {
   } | null = null;
   private maxRetries = 3;
   private retryDelay = 150; // ms between retries
+  private lockTimerId: ReturnType<typeof setTimeout> | null = null;
+  private retryTimerId: ReturnType<typeof setTimeout> | null = null;
+  private syncedLocation: { pathname: string; search: string; hash: string } | null = null;
+  private windowUrlAtSync: string | null = null;
+  private activeConsumers = new Set<object>();
 
   private constructor() {
     // Private constructor for singleton
+  }
+
+  /**
+   * Register a React hook consumer token for router location synchronization.
+   */
+  registerConsumer(token: object): void {
+    this.activeConsumers.add(token);
+  }
+
+  /**
+   * Unregister a React hook consumer token; clears syncedLocation when no consumers remain.
+   */
+  unregisterConsumer(token: object): void {
+    this.activeConsumers.delete(token);
+    if (this.activeConsumers.size === 0) {
+      this.syncedLocation = null;
+      this.windowUrlAtSync = null;
+    }
+  }
+
+  private readWindowUrl(): string {
+    if (typeof window === 'undefined' || !window.location) {
+      return '/';
+    }
+    return `${window.location.pathname || '/'}${window.location.search || ''}${window.location.hash || ''}`;
+  }
+
+  /**
+   * Synchronize current React Router location (pathname, search, hash).
+   */
+  syncLocation(location: { pathname?: string; search?: string; hash?: string } | null): void {
+    if (!location) {
+      this.syncedLocation = null;
+      this.windowUrlAtSync = null;
+      return;
+    }
+    this.syncedLocation = {
+      pathname: location.pathname ?? '/',
+      search: location.search ?? '',
+      hash: location.hash ?? '',
+    };
+    this.windowUrlAtSync = this.readWindowUrl();
+  }
+
+  private getCurrentUrl(): string {
+    const currentWindowUrl = this.readWindowUrl();
+    if (!this.syncedLocation) {
+      return currentWindowUrl;
+    }
+    // During an in-flight BrowserRouter startTransition / Suspense navigation,
+    // window.location advances immediately while committed useLocation() stays on
+    // the previous route. Prefer the newer browser URL so cancelling back to the
+    // previous route is never swallowed as already_at_destination.
+    if (this.windowUrlAtSync !== null && currentWindowUrl !== this.windowUrlAtSync) {
+      return currentWindowUrl;
+    }
+    return `${this.syncedLocation.pathname}${this.syncedLocation.search}${this.syncedLocation.hash}`;
+  }
+
+  private clearLockTimer(): void {
+    if (this.lockTimerId !== null) {
+      clearTimeout(this.lockTimerId);
+      this.lockTimerId = null;
+    }
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimerId !== null) {
+      clearTimeout(this.retryTimerId);
+      this.retryTimerId = null;
+    }
+  }
+
+  private clearPendingNavigation(): void {
+    this.pendingNavigation = null;
+    this.clearRetryTimer();
   }
 
   /**
@@ -85,6 +166,54 @@ class NavigationService {
     params?: RouteParams,
     options?: NavigationOptions
   ): NavigationResult {
+    const basePath = buildRoute(destination, params);
+
+    if (typeof basePath !== 'string' || basePath.length === 0) {
+      this.log('❌ Invalid destination route', { destination, params });
+      return { success: false, reason: 'invalid_route' };
+    }
+
+    if (/\/:[A-Za-z0-9_]+(?=\/|\?|#|$)/.test(basePath)) {
+      if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+        console.error('[NavigationService] Blocked navigation with unresolved route params:', {
+          destination,
+          params,
+          basePath,
+        });
+      }
+      return { success: false, reason: 'missing_route_params' };
+    }
+
+    const normalizedSearch = options?.search
+      ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
+      : '';
+
+    let to = normalizedSearch ? `${basePath}${normalizedSearch}` : basePath;
+    if (options?.query) {
+      const searchParams = new URLSearchParams();
+      for (const [key, val] of Object.entries(options.query)) {
+        if (val === undefined || val === null) continue;
+        const strVal = String(val);
+        if (strVal.length > 0) {
+          searchParams.set(key, strVal);
+        }
+      }
+      const queryString = searchParams.toString();
+      if (queryString) {
+        to = `${to}${to.includes('?') ? '&' : '?'}${queryString}`;
+      }
+    }
+
+    if (typeof options?.hash === 'string' && options.hash.length > 0) {
+      if (/[\r\n]/.test(options.hash)) {
+        return { success: false, reason: 'invalid_route' };
+      }
+      const normalizedHash = options.hash.replace(/^#/, '');
+      if (normalizedHash.length > 0) {
+        to = `${to}#${normalizedHash}`;
+      }
+    }
+
     // Guard: Check if already navigating (explicit user clicks always win)
     if (this.context.isNavigating && !options?.force && !options?.userInitiated) {
       this.log('⚠️ Navigation blocked - already navigating', { destination });
@@ -101,44 +230,21 @@ class NavigationService {
           options: { ...options, force: true }, // Force on retry
           retryCount: 0
         };
-        // Schedule retry
+        // Schedule retry (replaces any prior retry timer)
         this.scheduleRetry();
       }
 
       return { success: false, blocked: true, reason: 'already_navigating' };
     }
 
-    const normalizedSearch = options?.search
-      ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
-      : '';
-    const from = `${window.location.pathname}${window.location.search || ''}`;
-    const baseTo = buildRoute(destination, params);
-
-    if (typeof baseTo !== 'string' || baseTo.length === 0) {
-      this.log('❌ Invalid destination route', { destination, params });
-      return { success: false, reason: 'invalid_route' };
-    }
-
-    let to = normalizedSearch ? `${baseTo}${normalizedSearch}` : baseTo;
-    if (options?.query) {
-      const searchParams = new URLSearchParams();
-      for (const [key, val] of Object.entries(options.query)) {
-        if (typeof val === 'string' && val.length > 0) {
-          searchParams.set(key, val);
-        }
-      }
-      const queryString = searchParams.toString();
-      if (queryString) {
-        to = `${to}${to.includes('?') ? '&' : '?'}${queryString}`;
-      }
-    }
+    const from = this.getCurrentUrl();
 
     // Guard: Check if already at destination
     if (from === to && !options?.force) {
       this.log('ℹ️ Already at destination', { from, to });
       // Clear pending if we've reached destination
       if (this.pendingNavigation?.destination === destination) {
-        this.pendingNavigation = null;
+        this.clearPendingNavigation();
       }
       return { success: true, destination: to, reason: 'already_at_destination' };
     }
@@ -160,12 +266,17 @@ class NavigationService {
       return { success: false, blocked: true, reason: 'loop_detected' };
     }
 
+    // Guard: Verify router navigate function before engaging lock
+    if (!this.navigateFunction) {
+      this.log('❌ Navigate function not initialized');
+      return { success: false, reason: 'not_initialized' };
+    }
+
     // Execute navigation
     try {
+      this.clearLockTimer();
+      this.clearPendingNavigation();
       this.context.isNavigating = true;
-
-      // Clear pending since we're now navigating
-      this.pendingNavigation = null;
 
       // Record navigation
       const record: NavigationRecord = {
@@ -185,26 +296,14 @@ class NavigationService {
 
       this.log('➡️ Navigating', { from, to, reason: options?.reason });
 
-      if (this.navigateFunction) {
-        if (options?.delay) {
-          // Delayed navigation
-          setTimeout(() => {
-            this.navigateFunction!(to, { replace: options?.replace, state: options?.state ?? params });
-          }, options.delay);
-        } else {
-          // Immediate navigation - pass params as state for routes that don't use URL params
-          this.navigateFunction(to, { replace: options?.replace, state: options?.state ?? params });
-        }
+      // Immediate navigation - pass params as state for routes that don't use URL params
+      this.navigateFunction(to, { replace: options?.replace, state: options?.state ?? params });
 
-        return { success: true, destination: to };
-      } else {
-        this.log('❌ Navigate function not initialized');
-        return { success: false, reason: 'not_initialized' };
-      }
+      return { success: true, destination: to };
     } finally {
-      // Reset navigating flag after a longer delay to allow route to render
-      // Increased from 100ms to 300ms to prevent race conditions with rapid Firebase updates
-      setTimeout(() => {
+      // Reset navigating flag after a short delay to prevent race conditions with rapid Firebase updates
+      this.lockTimerId = setTimeout(() => {
+        this.lockTimerId = null;
         this.context.isNavigating = false;
         // Process any pending navigation after flag is reset
         this.processPendingNavigation();
@@ -216,7 +315,9 @@ class NavigationService {
    * Schedule a retry for pending navigation
    */
   private scheduleRetry(): void {
-    setTimeout(() => {
+    this.clearRetryTimer();
+    this.retryTimerId = setTimeout(() => {
+      this.retryTimerId = null;
       this.processPendingNavigation();
     }, this.retryDelay);
   }
@@ -230,7 +331,7 @@ class NavigationService {
 
       if (pending.retryCount >= this.maxRetries) {
         this.log('❌ Max retries reached for navigation', { destination: pending.destination });
-        this.pendingNavigation = null;
+        this.clearPendingNavigation();
         return;
       }
 
@@ -305,24 +406,6 @@ class NavigationService {
           );
         }
         break;
-    }
-  }
-
-  /**
-   * Handle test ID changes
-   * Called when testId is added or removed from session
-   */
-  handleTestChange(
-    testId: string | null,
-    sessionCode?: string
-  ): void {
-    // If test ID cleared while in test, return to waiting room
-    if (!testId && this.context.currentState === 'in_test') {
-      this.log('⚠️ Test ended - navigating to waiting room');
-      this.navigateTo('STUDENT_WAITING',
-        { gameSessionId: sessionCode },
-        { reason: 'test_ended' }
-      );
     }
   }
 
@@ -424,6 +507,11 @@ class NavigationService {
    * Useful for testing
    */
   reset(): void {
+    this.clearLockTimer();
+    this.clearPendingNavigation();
+    this.syncedLocation = null;
+    this.windowUrlAtSync = null;
+    this.activeConsumers.clear();
     this.context = {
       currentState: 'login',
       role: 'student',

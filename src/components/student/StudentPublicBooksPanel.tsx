@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigation } from '../../hooks/useNavigation';
+import { buildPublicBookLaunchTarget } from './library';
 import type { PublicBookCatalogReadiness } from '../../services/materialCatalog/publicBookCatalogReadiness.service';
 import { studentTokens } from '../layout/studentLayoutStyles';
 
@@ -31,9 +32,15 @@ export const StudentPublicBooksPanel: React.FC<Props> = ({ books, loading, error
           <h3 style={{ flex: '1 1 180px', margin: 0, overflowWrap: 'anywhere' }}>{book.title}</h3>
           <button type="button" style={buttonStyle} onClick={() => {
             onAction('openPublicBook', { bookId: book.bookId });
-            navigateTo('STUDENT_PRACTICE', {
-              materialId: `${book.bookId}?bookSurface=public&bookId=${encodeURIComponent(book.bookId)}`,
-            }, { reason: 'student_library_public_book_open' });
+            const target = buildPublicBookLaunchTarget(book.bookId);
+            navigateTo(
+              'STUDENT_PRACTICE',
+              { materialId: target.materialId },
+              {
+                query: target.query,
+                reason: 'student_library_public_book_open',
+              },
+            );
           }}>Open Book</button>
         </article>
       ))}

@@ -23,6 +23,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { buildRoute, ROUTES } from '../../constants/routes';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -306,11 +307,11 @@ const THCSPracticeInner: React.FC<{
     const handleBack = useCallback(() => {
         void studentResumeService.clearResume();
         if (practiceContext.type === 'homework') {
-            navigate('/student/homework');
+            navigate(ROUTES.STUDENT_HOMEWORK);
         } else if (practiceContext.courseId) {
-            navigate(`/student/courses/${practiceContext.courseId}`);
+            navigate(buildRoute('STUDENT_COURSE_DETAIL', { courseId: practiceContext.courseId }));
         } else {
-            navigate('/student/library');
+            navigate(ROUTES.STUDENT_LIBRARY);
         }
     }, [navigate, practiceContext]);
 
@@ -948,12 +949,12 @@ const THCSPracticeInner: React.FC<{
             // Navigate after showing results briefly
             setTimeout(() => {
                 if (isHomework) {
-                    navigate('/student/homework', {
+                    navigate(ROUTES.STUDENT_HOMEWORK, {
                         replace: true,
                         state: { justSubmitted: true },
                     });
                 } else {
-                    navigate('/student/academic-record', {
+                    navigate(ROUTES.STUDENT_ACADEMIC_RECORD, {
                         replace: true,
                         state: { resultId, showResult: true },
                     });

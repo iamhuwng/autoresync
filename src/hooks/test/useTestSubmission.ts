@@ -8,6 +8,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { buildRoute, ROUTES } from '../../constants/routes';
 import { sessionService } from '../../services/sessionService';
 import { calculateIELTSReadingBandScore } from '../../config/scoring.config';
 // @ts-ignore - Firebase is a .js file
@@ -723,14 +724,14 @@ export const useTestSubmission = ({
       const testSkill = testData.skill || '';
       if (testSkill === 'Listening' || testSkill === 'Reading') {
         console.log(`✅ [PRD-0019] Redirecting to waiting lobby with results modal for ${testSkill} test`);
-        navigate(`/student-wait/${sessionCode}`, {
+        navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
           replace: true,
           state: { showResults: Boolean(resultId), sessionCode, testId: testData.id },
         });
       } else if (testSkill === 'Writing') {
         // Writing tests: redirect to submission confirmation
         console.log('✅ [PRD-0019] Redirecting to submission confirmation for Writing test');
-        navigate('/submission-complete', {
+        navigate(ROUTES.SUBMISSION_COMPLETE, {
           state: {
             sessionCode,
             testId: testData.id,
@@ -740,7 +741,7 @@ export const useTestSubmission = ({
       } else {
         // Fallback for unknown skills: redirect to waiting lobby with results
         console.log(`✅ [PRD-0019] Redirecting to waiting lobby for unknown skill: ${testSkill}`);
-        navigate(`/student-wait/${sessionCode}`, {
+        navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
           replace: true,
           state: { showResults: true, sessionCode, testId: testData.id },
         });

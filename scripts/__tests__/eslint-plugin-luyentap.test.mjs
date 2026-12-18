@@ -54,3 +54,63 @@ test('no-aliased-import-meta blocks aliasing/destructuring/passing bare import.m
   assert.equal(lint('export const url = new URL("./worker.js", import.meta.url);', 'no-aliased-import-meta').length, 0);
   assert.equal(lint('export const v = (import.meta as { env?: Record<string, string> }).env?.VITE_FOO;', 'no-aliased-import-meta').length, 0);
 });
+
+test('no-hardcoded-route-path flags hardcoded internal route strings across navigation sinks, expressions, and aliases', () => {
+  const invalidCases = [
+    "navigate('/teacher/home');",
+    "navigate('/teacher/home' + suffix);",
+    "navigate(prefix + '/teacher/home');",
+    'navigate(`/teacher-lobby/${code}`);',
+    'navigate(`${origin}/teacher/home`);',
+    "navigate(ok ? '/student' : '/lobby');",
+    "navigate(a ?? '/login');",
+    "navigate({ pathname: '/profile' });",
+    "import { Link as RouterLink } from 'react-router-dom'; export const V = () => <RouterLink to={ok ? '/a' : '/teacher/home'} />;",
+    "import { useNavigate as useNav } from 'react-router-dom'; export function C() { const go = useNav(); go('/admin/overview'); }",
+    "globalThis.location.href = '/';",
+    "window.location.assign('/student/dashboard');",
+  ];
+
+  for (const snippet of invalidCases) {
+    const violations = lint(snippet, 'no-hardcoded-route-path');
+    assert.ok(violations.length >= 1, `Expected violation for: ${snippet}`);
+  }
+});
+
+test('no-hardcoded-route-path allows ROUTES.*, buildRoute(), navigate(-1), external/API/static paths, and exempt files', () => {
+  const validCases = [
+    'navigate(ROUTES.TEACHER_HOME);',
+    "navigate(buildRoute('TEACHER_LOBBY', { sessionCode }));",
+    "navigate({ pathname: ROUTES.LOGIN_PAGE, search: '?invite=ABC' });",
+    'navigate(-1);',
+    "navigate(base + '/');",
+    'navigate(`${a}/${b}`);',
+    'export const V = () => <Link to={ROUTES.LOGIN_PAGE} />;',
+    "window.open('https://hocthem.net/result/123');",
+    "window.location.assign('/api/v1/health');",
+    "window.open('/assets/guide.pdf');",
+    "window.open('/fonts/inter.woff2');",
+    "navigate('/__smoke/book-runtime');",
+  ];
+
+  for (const snippet of validCases) {
+    const violations = lint(snippet, 'no-hardcoded-route-path');
+    assert.deepEqual(violations, [], `Unexpected violation for: ${snippet}`);
+  }
+
+  // Exempt files
+  const exemptFiles = [
+    'src/constants/routes.ts',
+    'src/config/routeSecurity.ts',
+    'src/config/featureRegistry.ts',
+    'src/services/telemetryRedaction.ts',
+    'src/config/adminCapabilityRegistry.ts',
+    'src/routes/teacherRoutes.tsx',
+    'src/test/routerHelper.tsx',
+    'src/pages/__tests__/Navigation.tsx',
+    'src/pages/LoginPage.test.tsx',
+  ];
+  for (const file of exemptFiles) {
+    assert.equal(lint("navigate('/teacher/home');", 'no-hardcoded-route-path', file).length, 0, `Expected exempt: ${file}`);
+  }
+});

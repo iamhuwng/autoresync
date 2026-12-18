@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../../constants/routes';
 import { Button } from '../modern';
 import { SessionStartConfigModal } from './SessionStartConfigModal';
 import { dispatchTeacherMonitorAudioResumeRequest } from './teacherMonitorAudioEvents';
@@ -146,7 +147,7 @@ export const TeacherTestControlBar: React.FC<TeacherTestControlBarProps> = ({
 
         {/* Left: Navigation & Session */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <Button variant="glass" size="sm" onClick={() => navigate(`/teacher-lobby/${sessionCode}`)} style={{ padding: '0.5rem' }}>
+          <Button variant="glass" size="sm" onClick={() => navigate(buildRoute('TEACHER_LOBBY', { sessionCode }))} style={{ padding: '0.5rem' }}>
             ←
           </Button>
           <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>

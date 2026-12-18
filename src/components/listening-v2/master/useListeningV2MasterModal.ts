@@ -300,7 +300,7 @@ export function useListeningV2MasterModal(options: UseListeningV2MasterModalOpti
   const { refresh, readPart, clone, restore } = useMasterPartActions(options, session);
   const openPartStudio = ({ intent, partMaterialId }: { readonly intent: 'edit' | 'remake'; readonly partMaterialId?: string }) => {
     const path = intent === 'remake' || !partMaterialId
-      ? `${buildRoute('TEACHER_LISTENING_V2_CREATE')}?intent=part`
+      ? buildRoute('TEACHER_LISTENING_V2_CREATE', undefined, { query: { intent: 'part' } })
       : buildRoute('TEACHER_LISTENING_V2_DRAFT', { testId: partMaterialId });
     trackAction(intent === 'remake' ? 'listening_v2_master_part_repaired' : 'listening_v2_master_part_edit_opened',
       { action: intent, masterId: session.master?.masterId, partMaterialId });

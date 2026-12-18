@@ -14,6 +14,7 @@
 
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../../constants/routes';
 import { ref, get } from 'firebase/database';
 // @ts-ignore - firebase.js is a JS file
 import { database } from '../../services/firebase';
@@ -85,7 +86,7 @@ export const useTeacherEndRedirect = ({ sessionCode }: UseTeacherEndRedirectOpti
 
                     // PRD-TEST-END-FLOW: Navigate to waiting room with showResults flag
                     // PRD-0040: Also pass releaseState so the modal knows what to show
-                    navigate(`/student-wait/${sessionCode}`, {
+                    navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
                         replace: true,
                         state: {
                             showResults: true,

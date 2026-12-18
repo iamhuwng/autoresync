@@ -197,7 +197,28 @@ const parseLegacyDestination = (
 
     for (const destination of INTERNAL_NOTIFICATION_ROUTES) {
         const params = extractParams(destination, url.pathname);
-        if (params && safeParams(destination, params)) {
+        if (!params) continue;
+        if (destination === 'RESULT_DETAIL' && typeof params.resultId === 'string') {
+            const rawId = params.resultId;
+            // Step 1 (unconditional, BEFORE %25 check): reject oversized inputs, malformed % escapes, & raw encoded separators/nulls
+            if (rawId.length > 512 || /%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00)/iu.test(rawId)) continue;
+            let normalizedId = rawId;
+            // Step 2 (only when single-encoded %25 is present): decode once & reject decoded separators/nulls, malformed % escapes (%25ZZ -> %ZZ), or residual %25
+            if (rawId.includes('%25')) {
+                try {
+                    normalizedId = decodeURIComponent(rawId);
+                } catch {
+                    continue;
+                }
+                if (/[/\\\0]|%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00|25)/iu.test(normalizedId)) continue;
+            }
+            const candidateParams = { ...params, resultId: normalizedId };
+            if (safeParams(destination, candidateParams)) {
+                return { destination, params: candidateParams };
+            }
+            continue;
+        }
+        if (safeParams(destination, params)) {
             return { destination, params };
         }
     }

@@ -55,7 +55,6 @@ vi.mock('../hooks/useNavigation', () => ({
   useNavigation: () => ({
     navigateTo: mockNavigateTo,
     handleSessionChange: vi.fn(),
-    handleTestChange: vi.fn(),
     currentPath: '/student-test/FMQYME',
     isNavigating: false,
     navigationHistory: [],

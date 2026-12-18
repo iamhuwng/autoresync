@@ -1555,7 +1555,7 @@ const TeacherClassDetailPage: React.FC = () => {
                                 runGuardedNavigation(() => {
                                     navigateTo(
                                         'RESULT_DETAIL',
-                                        { resultId: encodeURIComponent(result.resultId) },
+                                        { resultId: result.resultId },
                                         {
                                             reason: 'open_student_result_from_class_roster',
                                             state: buildClassOriginState('students'),

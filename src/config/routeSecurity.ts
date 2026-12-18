@@ -68,6 +68,18 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
         description: 'Login page'
     },
+    '/access-denied': {
+        path: '/access-denied',
+        accessLevel: 'public',
+        allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+        description: 'Access denied notice'
+    },
+    '/blocked': {
+        path: '/blocked',
+        accessLevel: 'public',
+        allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+        description: 'Blocked account notice'
+    },
     '/guest-join': {
         path: '/guest-join',
         accessLevel: 'public',
@@ -91,6 +103,9 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
     // =========================================================================
     // ADMIN ROUTES - super_admin ONLY
     // =========================================================================
+    '/admin': {
+        path: '/admin', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Admin root redirect to overview'
+    },
     '/admin/overview': {
         path: '/admin/overview', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Admin operations overview'
     },
@@ -520,6 +535,14 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         ownershipField: 'homeworkId',
         description: 'Homework detail (should verify student is assigned this homework)'
     },
+    '/student/homework/:homeworkId/test': {
+        path: '/student/homework/:homeworkId/test',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        requiresOwnership: true,
+        ownershipField: 'homeworkId',
+        description: 'Student homework test runtime'
+    },
     '/student/library': {
         path: '/student/library',
         accessLevel: 'role-restricted',
@@ -531,6 +554,12 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         accessLevel: 'role-restricted',
         allowedRoles: ['student'],
         description: 'Solo practice page for self-study or course material (PRD-0025)'
+    },
+    '/student/solo-test/:materialId': {
+        path: '/student/solo-test/:materialId',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Legacy solo test alias for StudentPracticePage'
     },
 
     // =========================================================================
@@ -761,6 +790,7 @@ export const resolvePostLoginRedirectTarget = (
     // for super_admin, so never redirect super_admin to teacher routes such as /lobby.
     if (
         role === 'super_admin'
+        && matchedConfig.path !== '/admin'
         && !matchedConfig.path.startsWith('/admin/')
         && matchedConfig.path !== '/profile'
         && matchedConfig.path !== '/result/:resultId'

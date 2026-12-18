@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../constants/routes';
 import { sessionService } from '../../services/sessionService';
 
 interface TestHeaderProps {
@@ -55,11 +56,11 @@ export const TestHeader: React.FC<TestHeaderProps> = ({
 
   const handleReturnHome = () => {
     if (isSoloMode) {
-      navigate('/student/dashboard');
+      navigate(ROUTES.STUDENT_DASHBOARD);
     } else {
       // Clear session data and return to login
       sessionService.clearSession();
-      navigate('/');
+      navigate(ROUTES.LOGIN);
     }
   };
 

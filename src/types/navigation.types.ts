@@ -59,10 +59,10 @@ export interface NavigationOptions {
   force?: boolean;
   /** Explicit user-initiated click; never blocked by programmatic loop/concurrency guards */
   userInitiated?: boolean;
-  /** Delay navigation by X milliseconds */
-  delay?: number;
   /** Optional query string parameters appended to the built route */
-  query?: Record<string, string | undefined>;
+  query?: Record<string, string | number | boolean | null | undefined>;
+  /** Optional hash fragment appended to the built route (with or without leading #) */
+  hash?: string;
   /** Explicit router state to forward to the destination (e.g. { resultId, showResult }) */
   state?: unknown;
   /** Optional query string to append to the registered route (e.g. '?skill=Listening&draft=...') */
@@ -106,7 +106,6 @@ export interface SessionChangeEvent {
 export interface UseNavigationReturn {
   navigateTo: (destination: string, params?: any, options?: NavigationOptions) => NavigationResult;
   handleSessionChange: (status: SessionStatus, sessionCode?: string) => void;
-  handleTestChange: (testId: string | null, sessionCode?: string) => void;
   currentPath: string;
   isNavigating: boolean;
   navigationHistory: NavigationRecord[];

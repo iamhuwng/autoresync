@@ -216,7 +216,7 @@ export const TeacherStudentHistoryPage: React.FC = () => {
             studentId: result.studentId,
             sessionCode: result.sessionCode,
         });
-        navigate(buildRoute('RESULT_DETAIL', { resultId: encodeURIComponent(result.resultId) }), {
+        navigate(buildRoute('RESULT_DETAIL', { resultId: result.resultId }), {
             state: createTeacherOriginState({
                 originRoute: 'TEACHER_STUDENT_HISTORY',
                 originLabel: studentName !== 'Student' ? `${studentName}'s History` : 'Student History',

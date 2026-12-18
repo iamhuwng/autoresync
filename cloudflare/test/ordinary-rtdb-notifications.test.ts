@@ -514,7 +514,7 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
         type: 'success',
         title: 'Test Complete',
         message: 'You completed "Cambridge 18 Test 1". View your result.',
-        link: `/result/${listeningResultId}`,
+        link: `/result/${encodeURIComponent(listeningResultId)}`,
       });
     });
 

@@ -10,7 +10,7 @@ import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { createClassBookPlacementBrowserClient } from '../services/book-delivery/classBookPlacement.browser';
-import { buildBookPlacementPracticeRouteParams } from '../services/book-delivery/bookPlacementLaunch.browser';
+import { buildBookPlacementPracticeTarget } from '../services/book-delivery/bookPlacementLaunch.browser';
 import { getEffectiveClassStatus, isTermAwareActiveOrCompleted } from '../types/class.types';
 import { isTeacherScheduleWorkerConfigured } from '../services/teacherSchedule.service';
 import {
@@ -657,19 +657,21 @@ const StudentClassDetailPage = () => {
       ) {
         throw new Error('class_book_canonical_projection_required');
       }
+      const target = buildBookPlacementPracticeTarget(placement.pins.bookId, {
+        kind: 'class',
+        surface: 'class',
+        classId,
+        copyId: placement.copyId,
+        classPlacementId: placement.classPlacementId,
+        classCourseMaterialId: placement.courseMaterialId,
+        bindingId: projection.bindingId,
+      });
       navigateTo(
         'STUDENT_PRACTICE',
-        buildBookPlacementPracticeRouteParams(placement.pins.bookId, {
-          kind: 'class',
-          surface: 'class',
-          classId,
-          copyId: placement.copyId,
-          classPlacementId: placement.classPlacementId,
-          classCourseMaterialId: placement.courseMaterialId,
-          bindingId: projection.bindingId,
-        }),
+        target.params,
         {
           force: true,
+          query: target.query,
           reason: 'class_book_runtime_launch',
           state: { returnContext: buildClassReturnContext() },
         },

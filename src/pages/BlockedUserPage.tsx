@@ -16,6 +16,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Card, CardBody } from '../components/modern';
 import { IconBan, IconLogout, IconMail } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
+import { ROUTES } from '../constants/routes';
 
 interface BlockedUserPageProps {
     /** Optional custom message */
@@ -34,10 +35,10 @@ const BlockedUserPage: React.FC<BlockedUserPageProps> = ({
     const handleLogout = async () => {
         try {
             await logout();
-            navigate('/', { replace: true });
+            navigate(ROUTES.LOGIN, { replace: true });
         } catch (error) {
             console.error('Logout failed:', error);
-            navigate('/', { replace: true });
+            navigate(ROUTES.LOGIN, { replace: true });
         }
     };
 
