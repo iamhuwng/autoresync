@@ -135,15 +135,41 @@ describe('AccessDeniedPage', () => {
             });
         });
 
-        it('should navigate back when clicking "Go Back" and history exists', () => {
-            // Mock window.history.length
-            Object.defineProperty(window, 'history', {
-                value: { length: 5 },
-                writable: true,
-            });
-            renderWithProviders();
+        it('should navigate back when clicking "Go Back" in a multi-entry MemoryRouter history', () => {
+            render(
+                <MemoryRouter
+                    initialEntries={['/student/dashboard', { pathname: '/access-denied', key: 'entry-2' }]}
+                    initialIndex={1}
+                >
+                    <AccessDeniedPage />
+                </MemoryRouter>
+            );
             fireEvent.click(screen.getByText('Go Back'));
             expect(mockNavigate).toHaveBeenCalledWith(-1);
+        });
+
+        it('should navigate back when synced BrowserRouter history.state has idx > 0', () => {
+            const originalState = window.history.state;
+            window.history.replaceState({ idx: 1, key: 'default', usr: null }, '', '/access-denied');
+            try {
+                renderWithProviders();
+                fireEvent.click(screen.getByText('Go Back'));
+                expect(mockNavigate).toHaveBeenCalledWith(-1);
+            } finally {
+                window.history.replaceState(originalState, '', '/');
+            }
+        });
+
+        it('should replace-navigate to dashboard on cold entry when clicking "Go Back"', () => {
+            const originalState = window.history.state;
+            window.history.replaceState({ idx: 0, key: 'default', usr: null }, '', '/access-denied');
+            try {
+                renderWithProviders();
+                fireEvent.click(screen.getByText('Go Back'));
+                expect(mockNavigate).toHaveBeenCalledWith('/student/dashboard', { replace: true });
+            } finally {
+                window.history.replaceState(originalState, '', '/');
+            }
         });
     });
 

@@ -1,55 +1,53 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useRouteQuery } from '../hooks/useRouteQuery';
 import {
   redeemTeacherInvite,
   TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
 } from '../services/invitationService';
 import { ROUTES } from '../constants/routes';
+import { TEACHER_INVITE_CODE_PATTERN } from '../constants/routeQuerySchemas';
 import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
 import { Card, CardBody, Button, Input } from '../components/modern';
 import { IconArrowLeft } from '@tabler/icons-react';
 
-const INVITE_CODE_PATTERN = /^[A-Z0-9]{1,32}$/i;
+type InviteFallbackRoute =
+  | 'STUDENT_DASHBOARD'
+  | 'TEACHER_HOME'
+  | 'ADMIN_OVERVIEW'
+  | 'LOGIN_PAGE';
 
-function parseInviteCodeFromSearch(search) {
-  const params = new URLSearchParams(search || '');
-  const raw = (params.get('code') || params.get('invite') || '').trim();
-  if (!raw || !INVITE_CODE_PATTERN.test(raw)) {
-    return '';
-  }
-  return raw.toUpperCase();
-}
-
-function getRoleFallbackRoute(role) {
+function getRoleFallbackRoute(role?: string): InviteFallbackRoute {
   switch (role) {
     case 'student':
-      return ROUTES.STUDENT_DASHBOARD;
+      return 'STUDENT_DASHBOARD';
     case 'teacher':
-      return ROUTES.TEACHER_HOME;
+      return 'TEACHER_HOME';
     case 'super_admin':
-      return ROUTES.ADMIN_OVERVIEW;
+      return 'ADMIN_OVERVIEW';
     default:
-      return ROUTES.LOGIN_PAGE;
+      return 'LOGIN_PAGE';
   }
 }
 
-const TeacherInvitePage = () => {
-  const navigate = useNavigate();
+const TeacherInvitePage: React.FC = () => {
+  const { navigateTo } = useAppNavigate();
   const location = useLocation();
+  const [inviteQuery] = useRouteQuery('TEACHER_INVITE');
   const { user, profile, loading } = useAuth();
-  const [inviteCode, setInviteCode] = useState(() => parseInviteCodeFromSearch(location.search));
-  const [inviteError, setInviteError] = useState(null);
-  const [inviteSuccess, setInviteSuccess] = useState(false);
-  const [processingInvite, setProcessingInvite] = useState(false);
-  const redirectTimerRef = useRef(null);
+  const [inviteCode, setInviteCode] = useState<string>(() => inviteQuery.normalizedCode);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSuccess, setInviteSuccess] = useState<boolean>(false);
+  const [processingInvite, setProcessingInvite] = useState<boolean>(false);
+  const redirectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const queryCode = parseInviteCodeFromSearch(location.search);
-    if (queryCode) {
-      setInviteCode((current) => current || queryCode);
+    if (inviteQuery.normalizedCode) {
+      setInviteCode((current) => current || inviteQuery.normalizedCode);
     }
-  }, [location.search]);
+  }, [inviteQuery.normalizedCode]);
 
   useEffect(() => () => {
     if (redirectTimerRef.current !== null) {
@@ -60,32 +58,28 @@ const TeacherInvitePage = () => {
 
   const handleSignInClick = () => {
     const trimmedCode = inviteCode.trim().toUpperCase();
-    const validCode = INVITE_CODE_PATTERN.test(trimmedCode) ? trimmedCode : '';
+    const validCode = TEACHER_INVITE_CODE_PATTERN.test(trimmedCode) ? trimmedCode : '';
     const normalizedFromSearch = validCode
       ? `?code=${encodeURIComponent(validCode)}`
       : location.search;
-    navigate(
-      {
-        pathname: ROUTES.LOGIN_PAGE,
-        search: validCode ? `?invite=${encodeURIComponent(validCode)}` : '',
-      },
-      {
-        state: {
-          from: {
-            pathname: location.pathname,
-            search: normalizedFromSearch,
-            hash: location.hash,
-          },
+
+    navigateTo('LOGIN_PAGE', undefined, {
+      query: validCode ? { invite: validCode } : undefined,
+      state: {
+        from: {
+          pathname: location.pathname,
+          search: normalizedFromSearch,
+          hash: location.hash,
         },
       },
-    );
+    });
   };
 
   const handleBack = () => {
-    navigate(getRoleFallbackRoute(profile?.role));
+    navigateTo(getRoleFallbackRoute(profile?.role));
   };
 
-  const handleRedeemInvite = async (e) => {
+  const handleRedeemInvite = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!user || !profile) {
@@ -244,7 +238,7 @@ const TeacherInvitePage = () => {
                 label="Invitation Code"
                 placeholder="ABC123"
                 value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setInviteCode(e.target.value.toUpperCase())}
                 disabled={processingInvite}
                 style={{ textTransform: 'uppercase', letterSpacing: '0.1em' }}
                 required

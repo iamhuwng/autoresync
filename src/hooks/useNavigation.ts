@@ -31,6 +31,10 @@ export interface UseNavigationReturn {
 
 /**
  * Hook for accessing centralized navigation
+ * @deprecated For ordinary UI links and programmatic navigation, prefer `<AppLink>`
+ * (`src/components/navigation/AppLink.tsx`) or `useAppNavigate()` (`src/hooks/useAppNavigate.ts`).
+ * `useNavigation` remains reserved for legacy callers and active test-taking / live-session guards
+ * (e.g., `ListeningTestPage` `handleSessionChange`, `StudentLayout` handshake).
  * @param role - User role for role-based navigation
  * @returns Navigation utilities and state
  */

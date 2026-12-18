@@ -8,7 +8,7 @@ const GuestJoinPage = lazyWithRetry(() => import('../pages/GuestJoinPage.jsx'));
 const GuestResultsPage = lazyWithRetry(() => import('../pages/GuestResultsPage'));
 const AccessDeniedPage = lazyWithRetry(() => import('../pages/AccessDeniedPage'));
 const BlockedUserPage = lazyWithRetry(() => import('../pages/BlockedUserPage'));
-const TeacherInvitePage = lazyWithRetry(() => import('../pages/TeacherInvitePage.jsx'));
+const TeacherInvitePage = lazyWithRetry(() => import('../pages/TeacherInvitePage'));
 const AuthenticatedRoutes = lazyWithRetry(() => import('./AuthenticatedRoutes'));
 
 export const preloadAuthenticatedRoutes = () => AuthenticatedRoutes.preload?.();

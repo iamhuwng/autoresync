@@ -8,30 +8,36 @@
  */
 
 import React from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Button, Card, CardBody } from '../components/modern';
 import { IconLock, IconHome, IconLogout, IconArrowLeft } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
-import { ROUTES } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 
 interface LocationState {
     from?: string;
     reason?: 'role' | 'ownership' | 'blocked' | 'session' | 'unknown';
 }
 
+type DashboardFallbackRoute =
+    | 'STUDENT_DASHBOARD'
+    | 'TEACHER_HOME'
+    | 'ADMIN_OVERVIEW'
+    | 'LOGIN_PAGE';
+
 /**
- * Get role-appropriate dashboard path
+ * Get role-appropriate dashboard route name
  */
-const getDashboardPath = (role?: string): string => {
+const getDashboardRoute = (role?: string): DashboardFallbackRoute => {
     switch (role) {
         case 'student':
-            return ROUTES.STUDENT_DASHBOARD;
+            return 'STUDENT_DASHBOARD';
         case 'teacher':
-            return ROUTES.TEACHER_HOME;
+            return 'TEACHER_HOME';
         case 'super_admin':
-            return ROUTES.ADMIN_OVERVIEW;
+            return 'ADMIN_OVERVIEW';
         default:
-            return ROUTES.LOGIN_PAGE;
+            return 'LOGIN_PAGE';
     }
 };
 
@@ -54,7 +60,7 @@ const getReasonText = (reason?: string): string => {
 };
 
 const AccessDeniedPage: React.FC = () => {
-    const navigate = useNavigate();
+    const { navigateTo, goBack } = useAppNavigate();
     const location = useLocation();
     const { profile, logout } = useAuth();
 
@@ -62,29 +68,24 @@ const AccessDeniedPage: React.FC = () => {
     const attemptedPath = state?.from || 'this page';
     const reason = state?.reason || 'unknown';
 
-    const dashboardPath = getDashboardPath(profile?.role);
+    const dashboardRoute = getDashboardRoute(profile?.role);
     const reasonText = getReasonText(reason);
 
     const handleGoBack = () => {
-        // Try to go back in history, or go to dashboard
-        if (window.history.length > 2) {
-            navigate(-1);
-        } else {
-            navigate(dashboardPath);
-        }
+        goBack(dashboardRoute);
     };
 
     const handleGoToDashboard = () => {
-        navigate(dashboardPath);
+        navigateTo(dashboardRoute);
     };
 
     const handleLogout = async () => {
         try {
             await logout();
-            navigate(ROUTES.LOGIN_PAGE);
+            navigateTo('LOGIN_PAGE');
         } catch (error) {
             console.error('Logout failed:', error);
-            navigate(ROUTES.LOGIN_PAGE);
+            navigateTo('LOGIN_PAGE');
         }
     };
 

@@ -10,6 +10,7 @@ import {
   createCourseBookPlacementBrowserClient,
   type CourseBookPlacementClient,
 } from './courseBookPlacement.browser';
+import type { StudentPracticeBookQueryInput } from '../../constants/routeQuerySchemas';
 import type { BookRuntimeDeliveryProjection } from './bookDelivery.types';
 import { resolveBookDeliveryWorkerOrigin } from './bookDelivery.browser';
 import { isBookIntegrityPolicyValid } from '../book-activity/bookIntegrityCapture.service';
@@ -592,7 +593,7 @@ export const resolveBookPlacementLaunchProjection = async (
 
 export interface BookPlacementPracticeTarget {
   readonly params: { readonly materialId: string };
-  readonly query: Record<string, string>;
+  readonly query: StudentPracticeBookQueryInput;
 }
 
 /**
@@ -604,25 +605,36 @@ export const buildBookPlacementPracticeTarget = (
   launch: ValidBookPlacementLaunch,
 ): BookPlacementPracticeTarget => {
   if (!SAFE_ID.test(materialId)) throw new Error('book_launch_material_id_invalid');
-  const query: Record<string, string> = {
-    bookSurface: launch.surface,
-    ...(launch.kind === 'course'
+  const query: StudentPracticeBookQueryInput =
+    launch.kind === 'course'
       ? {
+        bookSurface: 'course',
         courseMaterialId: launch.courseMaterialId,
         bindingId: launch.bindingId,
-      } : launch.kind === 'class'
+      }
+      : launch.kind === 'class'
         ? {
+          bookSurface: 'class',
           classId: launch.classId,
           copyId: launch.copyId,
           classPlacementId: launch.classPlacementId,
           classCourseMaterialId: launch.classCourseMaterialId,
           bindingId: launch.bindingId,
-        } : launch.kind === 'public'
-          ? { bookId: launch.bookId }
+        }
+        : launch.kind === 'public'
+          ? {
+            bookSurface: 'public',
+            bookId: launch.bookId,
+          }
           : launch.kind === 'homework'
-            ? { homeworkId: launch.homeworkId }
-            : { contextId: launch.contextId }),
-  };
+            ? {
+              bookSurface: 'homework',
+              homeworkId: launch.homeworkId,
+            }
+            : {
+              bookSurface: 'solo',
+              contextId: launch.contextId,
+            };
   return {
     params: { materialId },
     query,

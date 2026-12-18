@@ -12,11 +12,10 @@
  */
 
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Button, Card, CardBody } from '../components/modern';
 import { IconBan, IconLogout, IconMail } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
-import { ROUTES } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 
 interface BlockedUserPageProps {
     /** Optional custom message */
@@ -29,16 +28,16 @@ const BlockedUserPage: React.FC<BlockedUserPageProps> = ({
     message,
     reason = 'Your account has been blocked by an administrator.',
 }) => {
-    const navigate = useNavigate();
+    const { navigateTo } = useAppNavigate();
     const { logout, user } = useAuth();
 
     const handleLogout = async () => {
         try {
             await logout();
-            navigate(ROUTES.LOGIN, { replace: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (error) {
             console.error('Logout failed:', error);
-            navigate(ROUTES.LOGIN, { replace: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         }
     };
 

@@ -286,8 +286,14 @@ export const luyentapPlugin = {
         if (isHardcodedRouteExemptFile(rel)) return {};
 
         const linkComponentNames = new Set(['Link', 'NavLink', 'Navigate']);
+        const appLinkComponentNames = new Set(['AppLink']);
         const useNavigateAliases = new Set(['useNavigate']);
+        const useAppNavigateAliases = new Set(['useAppNavigate']);
         const navigateVarNames = new Set(['navigate']);
+        const appNavigateFnNames = new Set();
+        const appNavigateObjectNames = new Set();
+        const routesObjectNames = new Set(['ROUTES']);
+        const buildRouteFnNames = new Set(['buildRoute']);
         const reportedNodes = new Set();
 
         const reportHardcoded = (node, routeText) => {
@@ -297,6 +303,85 @@ export const luyentapPlugin = {
             node,
             message: `Avoid hardcoded internal route "${routeText}". Use ROUTES.* or buildRoute(...) from src/constants/routes instead.`,
           });
+        };
+
+        const reportRouteNameMisuse = (node, message) => {
+          if (reportedNodes.has(node)) return;
+          reportedNodes.add(node);
+          context.report({ node, message });
+        };
+
+        const checkRouteNameExpr = (expr) => {
+          if (!expr) return;
+          if (expr.type === 'JSXExpressionContainer') {
+            checkRouteNameExpr(expr.expression);
+            return;
+          }
+          if (TS_EXPRESSION_WRAPPERS.has(expr.type)) {
+            checkRouteNameExpr(expr.expression);
+            return;
+          }
+          if (expr.type === 'Literal' && typeof expr.value === 'string') {
+            if (isHardcodedAppRoute(expr.value, true)) {
+              reportRouteNameMisuse(
+                expr,
+                `Avoid passing hardcoded path "${expr.value}" to AppLink/useAppNavigate. Pass a RouteName key (e.g. "LOGIN_PAGE") instead.`,
+              );
+            }
+            return;
+          }
+          if (expr.type === 'TemplateLiteral') {
+            for (let i = 0; i < expr.quasis.length; i += 1) {
+              const quasi = expr.quasis[i];
+              const text = quasi.value?.cooked ?? quasi.value?.raw ?? '';
+              if (isHardcodedAppRoute(text, i === 0)) {
+                reportRouteNameMisuse(
+                  expr,
+                  `Avoid passing hardcoded path template "${text}" to AppLink/useAppNavigate. Pass a RouteName key (e.g. "LOGIN_PAGE") instead.`,
+                );
+                return;
+              }
+            }
+            return;
+          }
+          if (
+            expr.type === 'MemberExpression'
+            && !expr.computed
+            && expr.object?.type === 'Identifier'
+            && routesObjectNames.has(expr.object.name)
+            && expr.property?.type === 'Identifier'
+          ) {
+            reportRouteNameMisuse(
+              expr,
+              `Pass the RouteName key "${expr.property.name}" instead of ${expr.object.name}.${expr.property.name} to AppLink/useAppNavigate.`,
+            );
+            return;
+          }
+          if (
+            expr.type === 'CallExpression'
+            && expr.callee?.type === 'Identifier'
+            && buildRouteFnNames.has(expr.callee.name)
+          ) {
+            reportRouteNameMisuse(
+              expr,
+              'Do not pass buildRoute(...) to AppLink/useAppNavigate. Pass the RouteName key and params/options directly instead.',
+            );
+            return;
+          }
+          if (expr.type === 'ConditionalExpression') {
+            checkRouteNameExpr(expr.consequent);
+            checkRouteNameExpr(expr.alternate);
+            return;
+          }
+          if (expr.type === 'LogicalExpression') {
+            checkRouteNameExpr(expr.left);
+            checkRouteNameExpr(expr.right);
+            return;
+          }
+          if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+            checkRouteNameExpr(expr.left);
+            checkRouteNameExpr(expr.right);
+          }
         };
 
         const checkExpr = (expr, allowExactRoot) => {
@@ -352,34 +437,121 @@ export const luyentapPlugin = {
 
         return {
           ImportDeclaration(node) {
-            if (node.source?.value !== 'react-router-dom') return;
-            for (const specifier of node.specifiers) {
-              if (specifier.type !== 'ImportSpecifier') continue;
-              const importedName = specifier.imported?.name;
-              const localName = specifier.local?.name;
-              if (!importedName || !localName) continue;
-              if (importedName === 'Link' || importedName === 'NavLink' || importedName === 'Navigate') {
-                linkComponentNames.add(localName);
-              } else if (importedName === 'useNavigate') {
-                useNavigateAliases.add(localName);
+            const source = typeof node.source?.value === 'string' ? node.source.value : '';
+            if (source === 'react-router-dom') {
+              for (const specifier of node.specifiers) {
+                if (specifier.type !== 'ImportSpecifier') continue;
+                const importedName = specifier.imported?.name;
+                const localName = specifier.local?.name;
+                if (!importedName || !localName) continue;
+                if (importedName === 'Link' || importedName === 'NavLink' || importedName === 'Navigate') {
+                  linkComponentNames.add(localName);
+                } else if (importedName === 'useNavigate') {
+                  useNavigateAliases.add(localName);
+                }
+              }
+              return;
+            }
+
+            const isLocalOrAlias = source.startsWith('./') || source.startsWith('../') || source.startsWith('@/');
+            if (!isLocalOrAlias) return;
+
+            if (/\/AppLink(?:\.tsx?)?$/.test(source)) {
+              for (const specifier of node.specifiers) {
+                const localName = specifier.local?.name;
+                if (!localName) continue;
+                if (
+                  specifier.type === 'ImportDefaultSpecifier'
+                  || (specifier.type === 'ImportSpecifier' && specifier.imported?.name === 'AppLink')
+                ) {
+                  appLinkComponentNames.add(localName);
+                }
+              }
+              return;
+            }
+
+            if (/\/useAppNavigate(?:\.ts)?$/.test(source)) {
+              for (const specifier of node.specifiers) {
+                const localName = specifier.local?.name;
+                if (!localName) continue;
+                if (
+                  specifier.type === 'ImportDefaultSpecifier'
+                  || (specifier.type === 'ImportSpecifier' && specifier.imported?.name === 'useAppNavigate')
+                ) {
+                  useAppNavigateAliases.add(localName);
+                }
+              }
+              return;
+            }
+
+            if (/\/constants\/routes(?:\.ts)?$/.test(source)) {
+              for (const specifier of node.specifiers) {
+                if (specifier.type !== 'ImportSpecifier') continue;
+                const importedName = specifier.imported?.name;
+                const localName = specifier.local?.name;
+                if (!importedName || !localName) continue;
+                if (importedName === 'ROUTES') {
+                  routesObjectNames.add(localName);
+                } else if (importedName === 'buildRoute') {
+                  buildRouteFnNames.add(localName);
+                }
               }
             }
           },
 
           VariableDeclarator(node) {
             if (
-              node.id?.type === 'Identifier'
-              && node.init?.type === 'CallExpression'
+              node.init?.type === 'CallExpression'
               && node.init.callee?.type === 'Identifier'
-              && useNavigateAliases.has(node.init.callee.name)
             ) {
-              navigateVarNames.add(node.id.name);
+              const calleeName = node.init.callee.name;
+              if (node.id?.type === 'Identifier' && useNavigateAliases.has(calleeName)) {
+                navigateVarNames.add(node.id.name);
+                return;
+              }
+              if (useAppNavigateAliases.has(calleeName)) {
+                if (node.id?.type === 'Identifier') {
+                  appNavigateObjectNames.add(node.id.name);
+                  return;
+                }
+                if (node.id?.type === 'ObjectPattern') {
+                  for (const prop of node.id.properties) {
+                    if (prop.type !== 'Property' || prop.computed) continue;
+                    const keyName = prop.key?.type === 'Identifier'
+                      ? prop.key.name
+                      : prop.key?.type === 'Literal'
+                        ? prop.key.value
+                        : null;
+                    if (
+                      (keyName === 'navigateTo' || keyName === 'goBack')
+                      && prop.value?.type === 'Identifier'
+                    ) {
+                      appNavigateFnNames.add(prop.value.name);
+                    }
+                  }
+                }
+              }
             }
           },
 
           CallExpression(node) {
             if (node.callee?.type === 'Identifier' && navigateVarNames.has(node.callee.name)) {
               checkExpr(node.arguments[0], true);
+              return;
+            }
+            if (node.callee?.type === 'Identifier' && appNavigateFnNames.has(node.callee.name)) {
+              checkRouteNameExpr(node.arguments[0]);
+              return;
+            }
+            if (
+              node.callee?.type === 'MemberExpression'
+              && !node.callee.computed
+              && node.callee.object?.type === 'Identifier'
+              && appNavigateObjectNames.has(node.callee.object.name)
+              && node.callee.property?.type === 'Identifier'
+              && (node.callee.property.name === 'navigateTo' || node.callee.property.name === 'goBack')
+            ) {
+              checkRouteNameExpr(node.arguments[0]);
               return;
             }
             if (isLocationMethodCall(node.callee) || isWindowOpenCall(node.callee)) {
@@ -390,12 +562,13 @@ export const luyentapPlugin = {
           JSXAttribute(node) {
             if (node.name?.type !== 'JSXIdentifier' || node.name.name !== 'to') return;
             const opening = node.parent;
-            if (
-              opening?.type === 'JSXOpeningElement'
-              && opening.name?.type === 'JSXIdentifier'
-              && linkComponentNames.has(opening.name.name)
-            ) {
+            if (opening?.type !== 'JSXOpeningElement' || opening.name?.type !== 'JSXIdentifier') {
+              return;
+            }
+            if (linkComponentNames.has(opening.name.name)) {
               checkExpr(node.value, true);
+            } else if (appLinkComponentNames.has(opening.name.name)) {
+              checkRouteNameExpr(node.value);
             }
           },
 
