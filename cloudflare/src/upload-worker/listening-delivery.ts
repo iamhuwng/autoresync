@@ -750,14 +750,14 @@ export const authorizeListeningHomework = async (input: {
       && (!isRecord(student) || student.status === undefined || student.status === 'active'));
   } else if (target.type === 'group') {
     const groupId = assertHomeworkId(typeof target.groupId === 'string' ? target.groupId : undefined);
-    const group = await readWorkerDatabaseValue(env, `student_groups/${groupId}`);
-    const groupRecord = isRecord(group) ? group : {};
-    const groupStudents = Array.isArray(groupRecord.studentIds)
+    const group = await readHomeworkDocument(env, `student_groups/${groupId}`, authorization).catch(() => null);
+    const groupRecord = isRecord(group) ? group : null;
+    const groupStudents = groupRecord && Array.isArray(groupRecord.studentIds)
       ? groupRecord.studentIds
-      : isRecord(groupRecord.students)
+      : groupRecord && isRecord(groupRecord.students)
         ? Object.keys(groupRecord.students)
         : [];
-    const ownerMatches = groupRecord.teacherId === undefined || groupRecord.teacherId === homework.createdBy;
+    const ownerMatches = Boolean(groupRecord) && (groupRecord!.teacherId === undefined || groupRecord!.teacherId === homework.createdBy);
     member = ownerMatches && groupStudents.includes(scope.studentId);
   }
   if (!member) throw new ListeningDeliveryWorkerError('delivery_not_authorized', 403);

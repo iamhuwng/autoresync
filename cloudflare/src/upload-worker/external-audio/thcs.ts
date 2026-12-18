@@ -173,9 +173,10 @@ async function authorizeThcs(input: Input, role: unknown, scope: ThcsScope, allo
       if (classroom.status === 'deleted' || !Object.entries(members).some(([id, row]) =>
         (id === uid || record(row).uid === uid) && [undefined, 'active'].includes(record(row).status as string | undefined))) fail('playback_denied');
     } else if (target.type === 'group') {
-      const group = record(await readAppValue(`student_groups/${key(target.groupId)}`));
+      const groupId = key(target.groupId);
+      const group = record(await readListeningHomeworkDocument(env, `student_groups/${groupId}`, authorization).catch(() => null));
       const groupStudents = Array.isArray(group.studentIds) ? group.studentIds : Object.keys(record(group.students));
-      if ((group.teacherId !== undefined && group.teacherId !== hw.createdBy) || !groupStudents.includes(uid)) fail('playback_denied');
+      if (!Object.keys(group).length || (group.teacherId !== undefined && group.teacherId !== hw.createdBy) || !groupStudents.includes(uid)) fail('playback_denied');
     } else if (target.type !== 'students' || !Array.isArray(target.studentIds) || !target.studentIds.includes(uid)) fail('playback_denied');
     return snapshot;
   }

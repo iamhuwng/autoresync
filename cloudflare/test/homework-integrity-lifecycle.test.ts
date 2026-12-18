@@ -87,8 +87,12 @@ describe('Homework Integrity v2 Worker lifecycle & fetch-budget contracts', () =
       fetchCount += 1;
       const url = String(input);
       if (url.includes('system_flags/restore_in_progress.json')) return Response.json(false);
-      if (url.includes('student_groups/grp-1.json')) {
-        return Response.json({ teacherId: 'teacher-1', studentIds: ['student-1'] });
+      if (url.endsWith('/documents/student_groups/grp-1')) {
+        return Response.json({
+          name: 'projects/demo-luyentap-local/databases/(default)/documents/student_groups/grp-1',
+          updateTime: '2026-12-18T00:00:00Z',
+          fields: fsFields({ id: 'grp-1', teacherId: 'teacher-1', studentIds: ['student-1'] }),
+        });
       }
       if (url.endsWith('/documents/homework_assignments/hw-1')) {
         return Response.json({

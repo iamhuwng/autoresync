@@ -249,6 +249,49 @@ function firestoreFields(record: Record<string, unknown>): Record<string, unknow
     );
 }
 
+function firestoreDocumentUrl(env: WorkerEnv, collectionId: string, documentId: string): string {
+    const baseUrl = isLocalHomeworkEmulator(env)
+        ? `http://${env.FIRESTORE_EMULATOR_HOST}/v1`
+        : 'https://firestore.googleapis.com/v1';
+    return baseUrl + '/projects/' +
+        encodeURIComponent(env.FIREBASE_PROJECT_ID) +
+        '/databases/(default)/documents/' +
+        encodeURIComponent(collectionId) +
+        '/' +
+        encodeURIComponent(documentId);
+}
+
+async function readFirestoreDoc(
+    env: WorkerEnv,
+    accessToken: string,
+    collectionId: string,
+    documentId: string,
+): Promise<Record<string, any> | null> {
+    const response = await fetch(firestoreDocumentUrl(env, collectionId, documentId), {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (response.status === 404) return null;
+    const text = await response.text();
+    const body = parseJsonBody(text);
+    if (!response.ok) {
+        throw new Error('Firestore GET ' + collectionId + '/' + documentId + ' failed (' + response.status + '): ' + firebaseErrorMessage(body));
+    }
+    if (!isRecord(body) || !isRecord(body.fields)) return null;
+    const decode = (v: any): any => {
+        if (!isRecord(v)) return undefined;
+        if ('stringValue' in v) return String(v.stringValue ?? '');
+        if ('integerValue' in v) return Number(v.integerValue ?? 0);
+        if ('doubleValue' in v) return Number(v.doubleValue ?? 0);
+        if ('booleanValue' in v) return Boolean(v.booleanValue);
+        if ('nullValue' in v) return null;
+        if (isRecord(v.arrayValue)) return (Array.isArray(v.arrayValue.values) ? v.arrayValue.values : []).map(decode);
+        if (isRecord(v.mapValue)) return Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, val]) => [k, decode(val)]));
+        return undefined;
+    };
+    return Object.fromEntries(Object.entries(body.fields).map(([k, val]) => [k, decode(val)]));
+}
+
 async function createFirestoreDoc(
     env: WorkerEnv,
     accessToken: string,
@@ -603,7 +646,7 @@ async function resolveTarget(
             return assignmentError('INVALID_ASSIGNMENT_REQUEST', 'Missing group target.', 400);
         }
 
-        const groupData = await readRtdb<Record<string, any>>(env, accessToken, 'student_groups/' + groupId);
+        const groupData = await readFirestoreDoc(env, accessToken, 'student_groups', groupId);
         if (!groupData) {
             return assignmentError('TARGET_NOT_ALLOWED', 'Student group target was not found.', 403);
         }

@@ -113,14 +113,15 @@ export async function authorizeHomeworkAssignmentForStudent(
     }
   } else if (target.type === 'group') {
     const groupId = typeof target.groupId === 'string' ? target.groupId : '';
-    const group = groupId ? asRecord(await client.readRtdb(`student_groups/${groupId}`)) : {};
+    const fsGroup = groupId ? await client.readDoc(`student_groups/${groupId}`).catch(() => null) : null;
+    const group = fsGroup ? fsGroup.data : {};
     const groupStudents = Array.isArray(group.studentIds)
       ? group.studentIds
       : Object.keys(asRecord(group.students));
     const ownerMismatch = typeof data.createdBy === 'string'
       && group.teacherId !== undefined
       && group.teacherId !== data.createdBy;
-    if (!groupId || !groupStudents.includes(uid) || ownerMismatch) {
+    if (!groupId || !fsGroup || !groupStudents.includes(uid) || ownerMismatch) {
       throw new HomeworkIntegrityError('homework_forbidden', 403);
     }
   } else if (target.type === 'class') {

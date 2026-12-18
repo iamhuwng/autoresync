@@ -58,11 +58,9 @@ beforeEach(async () => {
         'student-1': { role: 'student' },
         'student-2': { role: 'student' },
       },
-      student_groups: {
-        'grp-1': { teacherId: 'teacher-1', studentIds: ['student-1', 'student-2'] },
-      },
     });
     const fs = ctx.firestore();
+    await fs.doc('student_groups/grp-1').set({ id: 'grp-1', teacherId: 'teacher-1', studentIds: ['student-1', 'student-2'] });
     await fs.doc('homework_assignments/hw-monitored').set({
       id: 'hw-monitored',
       createdBy: 'teacher-1',
