@@ -12,6 +12,11 @@ import ExtendStudentDeadlineModal from '../components/homework/ExtendStudentDead
 import ExemptStudentModal from '../components/homework/ExemptStudentModal';
 import { ResultDetailModal } from '../components/results/ResultDetailModal';
 import { IntegrityDetailPanel } from '../components/test/IntegrityDetailPanel';
+import { IntegrityReportDrawer } from '../components/homework/integrity/IntegrityReportDrawer';
+import {
+    getHomeworkIntegrityReports,
+    type HomeworkIntegrityReportDoc,
+} from '../services/homeworkIntegrityTeacherService';
 import { useHomeworkDetail } from '../hooks/useHomeworkDetail';
 import { useClassRoster } from '../hooks/useClassRoster';
 import { useAuth } from '../hooks/useAuth';
@@ -105,7 +110,27 @@ function TeacherHomeworkDetailPage() {
     );
     const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
     const [selectedIntegrity, setSelectedIntegrity] = useState<{ report: HomeworkIntegrity; studentName: string } | null>(null);
+    const [selectedIntegrityV2, setSelectedIntegrityV2] = useState<{ report: HomeworkIntegrityReportDoc; studentName: string } | null>(null);
+    const [integrityReportsByStudent, setIntegrityReportsByStudent] = useState<Map<string, HomeworkIntegrityReportDoc>>(() => new Map());
     const [remindAllLoading, setRemindAllLoading] = useState(false);
+
+    useEffect(() => {
+        if (!homeworkId || !user?.uid || homework?.integrityMode === 'open') {
+            setIntegrityReportsByStudent(new Map());
+            return;
+        }
+        let cancelled = false;
+        void getHomeworkIntegrityReports(homeworkId, user.uid)
+            .then((map) => {
+                if (!cancelled) setIntegrityReportsByStudent(map);
+            })
+            .catch((err) => {
+                console.warn('[TeacherHomeworkDetailPage] Failed to load integrity reports:', err);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [homeworkId, homework?.integrityMode, submissions.length, user?.uid]);
 
     const handleBack = useCallback(() => {
         if (originState) {
@@ -147,8 +172,11 @@ function TeacherHomeworkDetailPage() {
         [homework, latestSubmissionByStudent, students],
     );
     const rows = useMemo(
-        () => deriveSubmissionRows(homework, assignedStudents, latestSubmissionByStudent),
-        [assignedStudents, homework, latestSubmissionByStudent],
+        () => deriveSubmissionRows(homework, assignedStudents, latestSubmissionByStudent).map((row) => ({
+            ...row,
+            integrityReportV2: integrityReportsByStudent.get(row.studentId) ?? null,
+        })),
+        [assignedStudents, homework, integrityReportsByStudent, latestSubmissionByStudent],
     );
 
     useEffect(() => {
@@ -281,6 +309,16 @@ function TeacherHomeworkDetailPage() {
             violationCount: report.violationCount,
         });
         setSelectedIntegrity({ report, studentName });
+    }, [homework?.id]);
+
+    const handleIntegrityReportV2Click = useCallback((report: HomeworkIntegrityReportDoc, studentName: string) => {
+        reportingService.trackAction('homework', 'viewIntegrityDetails', {
+            homeworkId: homework?.id,
+            studentName,
+            level: report.summary.level,
+            attemptId: report.attemptId,
+        });
+        setSelectedIntegrityV2({ report, studentName });
     }, [homework?.id]);
 
     const resolvedTitle = homework?.title || homework?.materialTitle || 'Homework Detail';
@@ -420,7 +458,11 @@ function TeacherHomeworkDetailPage() {
                         })
                     }
                     onViewResult={setSelectedResultId}
+                    homeworkId={homeworkId}
+                    teacherId={user?.uid}
+                    integrityMode={homework.integrityMode ?? 'monitored'}
                     onIntegrityClick={handleIntegrityClick}
+                    onIntegrityReportV2Click={handleIntegrityReportV2Click}
                     onExtendDeadline={lifecycle.setExtendTarget}
                     onExempt={lifecycle.setExemptTarget}
                     onEditNote={lifecycle.setNoteTarget}
@@ -486,6 +528,7 @@ function TeacherHomeworkDetailPage() {
                 <HomeworkDetailSubmissions
                     rows={rows}
                     inspectedStudentId={inspectedStudentId}
+                    integrityMode={homework.integrityMode ?? 'monitored'}
                     onInspectStudent={(row) => setInspectedStudentId(row.studentId)}
                     onViewResult={(row) => {
                         setInspectedStudentId(row.studentId);
@@ -494,6 +537,7 @@ function TeacherHomeworkDetailPage() {
                         }
                     }}
                     onIntegrityClick={handleIntegrityClick}
+                    onIntegrityReportV2Click={handleIntegrityReportV2Click}
                 />
 
                 <details className="hw-detail-disclosure hw-detail-disclosure--secondary">
@@ -594,6 +638,12 @@ function TeacherHomeworkDetailPage() {
                     onClose={() => setSelectedIntegrity(null)}
                 />
             ) : null}
+            <IntegrityReportDrawer
+                opened={Boolean(selectedIntegrityV2)}
+                report={selectedIntegrityV2?.report ?? null}
+                studentName={selectedIntegrityV2?.studentName ?? ''}
+                onClose={() => setSelectedIntegrityV2(null)}
+            />
         </RecordDetailLayout>
     );
 }

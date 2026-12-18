@@ -1,0 +1,41 @@
+.hw-integrity-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.hw-integrity-mode__option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #dfdCD4;
+  background: #fffdf9;
+  color: #242926;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hw-integrity-mode__option[aria-pressed='true'] {
+  border-color: #4f46e5;
+  background: #f4f3ff;
+}
+
+.hw-integrity-mode__option:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+
+.hw-integrity-mode__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.hw-integrity-mode__desc {
+  font-size: 0.78rem;
+  color: #5c6560;
+  line-height: 1.35;
+}

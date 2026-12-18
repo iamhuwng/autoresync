@@ -19,6 +19,11 @@ import {
 import { getUserById, type UserProfile } from '../../services/userService';
 import { getHomeworkByClass } from '../../services/homeworkManager';
 import { getStudentSubmissions } from '../../services/homeworkSubmissionService';
+import {
+    getTeacherStudentAccommodation,
+    setTeacherStudentAccommodation,
+} from '../../services/homeworkIntegrityTeacherService';
+import { toast } from '../../components/modern/ToastNotification';
 import type { ClassStudent } from '../../types/class.types';
 import type {
     AttendanceClassLedger,
@@ -553,6 +558,50 @@ export const RosterStudentInspector: React.FC<RosterStudentInspectorProps> = ({
             active = false;
         };
     }, [teacherId, normalizedClassId, studentUid, reloadNonce, hasClassHomeworkProp]);
+
+    const [integrityAccommodated, setIntegrityAccommodated] = useState(false);
+    const [savingAccommodation, setSavingAccommodation] = useState(false);
+
+    useEffect(() => {
+        if (!teacherId || !studentUid) {
+            setIntegrityAccommodated(false);
+            return;
+        }
+        let active = true;
+        void getTeacherStudentAccommodation(teacherId, studentUid)
+            .then((doc) => {
+                if (active) setIntegrityAccommodated(Boolean(doc?.active));
+            })
+            .catch(() => {
+                if (active) setIntegrityAccommodated(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [teacherId, studentUid]);
+
+    const handleToggleStudentAccommodation = async () => {
+        if (!teacherId || !studentUid || savingAccommodation) return;
+        const next = !integrityAccommodated;
+        setSavingAccommodation(true);
+        try {
+            await setTeacherStudentAccommodation({
+                teacherId,
+                studentId: studentUid,
+                active: next,
+            });
+            setIntegrityAccommodated(next);
+            toast.success(
+                next
+                    ? 'Monitored homework accommodation enabled for this student.'
+                    : 'Monitored homework accommodation removed for this student.',
+            );
+        } catch {
+            toast.error('Could not update student accommodation.');
+        } finally {
+            setSavingAccommodation(false);
+        }
+    };
 
     const headerEmail = useMemo(() => {
         const fromProfile = readNestedString(studentProfile, 'email');
@@ -1575,6 +1624,37 @@ export const RosterStudentInspector: React.FC<RosterStudentInspectorProps> = ({
                     )}
 
                     {/* Section 5 — Latest Submissions Feed */}
+                    {teacherId && studentUid ? (
+                        <div className="rsi-section" data-testid="rsi-integrity-accommodation">
+                            <div className="rsi-section__head">
+                                <h4 className="rsi-section__title">Homework Integrity Accommodation</h4>
+                            </div>
+                            <button
+                                type="button"
+                                className="rsi-feed__row"
+                                aria-pressed={integrityAccommodated}
+                                disabled={savingAccommodation}
+                                onClick={() => void handleToggleStudentAccommodation()}
+                            >
+                                <span className="rsi-feed__copy">
+                                    <span className="rsi-feed__title">
+                                        {integrityAccommodated
+                                            ? 'Accommodated on all monitored homework'
+                                            : 'Standard monitored homework rules'}
+                                    </span>
+                                    <span className="rsi-feed__meta">
+                                        {integrityAccommodated
+                                            ? 'Allows assistive tools/paste and marks teacher reports Accommodated.'
+                                            : 'Click to enable accommodation for assistive tools or accessibility needs.'}
+                                    </span>
+                                </span>
+                                <span className={`rsi-feed__badge${integrityAccommodated ? '' : ' is-muted'}`}>
+                                    {integrityAccommodated ? 'Active' : 'Off'}
+                                </span>
+                            </button>
+                        </div>
+                    ) : null}
+
                     <div className="rsi-section rsi-section--last" data-testid="rsi-latest-submissions">
                         <div className="rsi-section__head">
                             <h4 className="rsi-section__title">Latest Submissions</h4>

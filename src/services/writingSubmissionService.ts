@@ -1701,9 +1701,10 @@ export async function getRecentlyGradedSubmissions(
         const graded = new Map<string, WritingSubmission>();
         for (const snapshot of snapshots) {
             snapshot.forEach(docSnap => {
-                const submission = docSnap.data() as WritingSubmission;
+                const submission = docSnap.data() as WritingSubmission & { archivedByReset?: boolean };
                 if (
-                    submission.markingStatus === 'graded'
+                    submission.archivedByReset !== true
+                    && submission.markingStatus === 'graded'
                     && (submission.context?.assigningTeacherId === teacherId || submission.context?.selectedTeacherId === teacherId)
                 ) {
                     const id = docSnap.id || submission.id;
@@ -1826,8 +1827,8 @@ export async function getPendingSubmissions(
         const pending = new Map<string, WritingSubmission>();
         for (const snapshot of snapshots) {
             snapshot.forEach(docSnap => {
-                const submission = docSnap.data() as WritingSubmission;
-                if (submission.markingStatus === 'pending-review' &&
+                const submission = docSnap.data() as WritingSubmission & { archivedByReset?: boolean };
+                if (submission.archivedByReset !== true && submission.markingStatus === 'pending-review' &&
                     (submission.context?.assigningTeacherId === teacherId || submission.context?.selectedTeacherId === teacherId)) {
                     const id = docSnap.id || submission.id;
                     pending.set(id, { ...submission, id });
