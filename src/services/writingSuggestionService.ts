@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 // @ts-ignore - JS service file
 import { firestore as db } from './firebase';
 import { deepRemoveUndefined } from './draftCloudService';
@@ -33,7 +33,6 @@ import type {
     WritingSuggestionReviewLinksByTask,
     WritingSuggestionReviewStateByTask,
     WritingSuggestionReviewStatus,
-    WritingSuggestionRunArtifact,
     WritingSuggestionRunScope,
     WritingSuggestionRunStateByTask,
     WritingSuggestionTaskResult,
@@ -49,13 +48,9 @@ import type {
 } from './ai/ai.service';
 
 const WRITING_SUGGESTION_CACHE_COLLECTION = 'writing_grading_ai_cache';
-const WRITING_SUGGESTION_ARTIFACTS_SUBCOLLECTION = 'generation_runs';
 const WRITING_SUGGESTION_PROMPT_VERSION = 'gateway-v3';
 const WRITING_SUGGESTION_RUN_CAP = 24;
 const WRITING_SUGGESTION_SPLIT_SCOPE_CAP = 12;
-const WRITING_SUGGESTION_ARTIFACT_TTL_MS = 24 * 60 * 60 * 1000;
-const WRITING_SUGGESTION_COMBINED_TOKEN_BUDGET = 16_384;
-const WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET = 8_192;
 
 const VALID_GRAMMAR_FAMILIES = new Set<WritingSuggestionIssueFamily>([
     'tense',
@@ -118,23 +113,14 @@ interface GenerateTaskSuggestionsOptions {
 interface WritingSuggestionAttemptPlan {
     scope: WritingSuggestionScope;
     maxFindings: number;
-    tokenBudget: number;
 }
 
 function createRunId() {
     return `wsr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function createAttemptId(scope: WritingSuggestionScope) {
-    return `${scope}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
 function getSuggestionCacheRef(submissionId: string) {
     return doc(db, WRITING_SUGGESTION_CACHE_COLLECTION, submissionId);
-}
-
-function getSuggestionArtifactRef(submissionId: string, runId: string, attemptId: string) {
-    return doc(collection(getSuggestionCacheRef(submissionId), WRITING_SUGGESTION_ARTIFACTS_SUBCOLLECTION), `${runId}__${attemptId}`);
 }
 
 function createEmptyItemSet(): WritingSuggestionItemSet {
@@ -224,14 +210,6 @@ function fnv1aHash(value: string): number {
 export function createWritingSuggestionEssayHash(essayText: string): string {
     const normalized = `${WRITING_SUGGESTION_PROMPT_VERSION}::${essayText.replace(/\r\n/g, '\n')}`;
     return `essay_${djb2Hash(normalized).toString(36)}_${fnv1aHash(normalized).toString(36)}`;
-}
-
-function createArtifactExpiresAt(now: number): number | Timestamp {
-    const millis = now + WRITING_SUGGESTION_ARTIFACT_TTL_MS;
-    if (Timestamp && typeof Timestamp.fromMillis === 'function') {
-        return Timestamp.fromMillis(millis);
-    }
-    return millis;
 }
 
 function buildEssayParagraphs(sentences: SentenceSegment[]): WritingSuggestionParagraphInput[] {
@@ -684,18 +662,6 @@ function mapCacheDoc(submissionId: string, value: Record<string, unknown>): Writ
         diagnosticsByTask: normalizeDiagnosticsByTask(value.diagnosticsByTask),
         runStateByTask: normalizeRunStateByTask(value.runStateByTask),
     };
-}
-
-async function persistSuggestionArtifact(
-    submissionId: string,
-    artifact: Omit<WritingSuggestionRunArtifact, 'expiresAt'> & { expiresAt: number | Timestamp },
-): Promise<void> {
-    try {
-        await setDoc(getSuggestionArtifactRef(submissionId, artifact.runId, artifact.attemptId), deepRemoveUndefined(artifact));
-    } catch (error) {
-        // Artifact logging is best-effort telemetry; never abort suggestion generation or strand a generating lease.
-        console.warn('[WritingSuggestions] Failed to persist generation artifact (continuing):', error);
-    }
 }
 
 /**
@@ -1186,7 +1152,6 @@ function buildCombinedAttemptPlan(): WritingSuggestionAttemptPlan {
     return {
         scope: 'combined',
         maxFindings: WRITING_SUGGESTION_RUN_CAP,
-        tokenBudget: WRITING_SUGGESTION_COMBINED_TOKEN_BUDGET,
     };
 }
 
@@ -1201,7 +1166,6 @@ function buildSplitAttemptPlans(): WritingSuggestionAttemptPlan[] {
     return scopes.map((scope) => ({
         scope,
         maxFindings: WRITING_SUGGESTION_SPLIT_SCOPE_CAP,
-        tokenBudget: WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET,
     }));
 }
 
@@ -1252,7 +1216,7 @@ function alignFindingToScope(
 type SuggestionAttemptResult =
     | {
         success: true;
-        data: WritingSuggestionBatchResponse & { scope: WritingSuggestionScope; attemptId: string };
+        data: WritingSuggestionBatchResponse & { scope: WritingSuggestionScope };
     }
     | {
         success: false;
@@ -1261,37 +1225,15 @@ type SuggestionAttemptResult =
     };
 
 async function runSuggestionAttempt(
-    submissionId: string,
     task: WritingSubmissionTask,
-    source: WritingSuggestionGenerationSource,
-    runId: string,
     priorFindingsLedger: WritingSuggestionLedgerItem[],
     sentences: SentenceSegment[],
     plan: WritingSuggestionAttemptPlan,
 ): Promise<SuggestionAttemptResult> {
     const request = buildSuggestionRequest(task, plan.scope, plan.maxFindings, priorFindingsLedger, sentences);
-    const attemptId = createAttemptId(plan.scope);
     const result = await runWritingSuggestions(request);
 
     if (!result.ok || !result.data) {
-        const now = Date.now();
-        await persistSuggestionArtifact(submissionId, {
-            taskNumber: task.taskNumber,
-            runId,
-            attemptId,
-            source,
-            scope: plan.scope,
-            provider: !result.ok ? result.provider : undefined,
-            model: !result.ok ? result.model : undefined,
-            promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
-            tokenBudget: plan.tokenBudget,
-            rawPrompt: JSON.stringify(request),
-            rawResponse: !result.ok ? (result.rawText || result.error || '') : '',
-            acceptedFindingsCount: 0,
-            createdAt: now,
-            expiresAt: createArtifactExpiresAt(now),
-            hasMorePotential: null,
-        });
         return {
             success: false,
             error: !result.ok ? (result.message || result.error || 'Suggestion attempt failed.') : 'Suggestion attempt failed.',
@@ -1317,7 +1259,6 @@ async function runSuggestionAttempt(
             ...resultData,
             findings,
             scope: plan.scope,
-            attemptId,
         },
     };
 }
@@ -1391,10 +1332,7 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
     let acceptedCount = 0;
 
     const combinedAttempt = await runSuggestionAttempt(
-        submission.id,
         task,
-        options.source,
-        runId,
         priorFindingsLedger,
         sentences,
         buildCombinedAttemptPlan(),
@@ -1415,29 +1353,6 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
         latestTaskResult = appended.taskResult;
         latestReviewState = appended.reviewState;
         const hasMorePotential = combinedAttempt.data.hasMorePotential;
-        const now = Date.now();
-
-        await persistSuggestionArtifact(submission.id, {
-            taskNumber: task.taskNumber,
-            runId,
-            attemptId: combinedAttempt.data.attemptId,
-            source: options.source,
-            scope: combinedAttempt.data.scope,
-            provider: combinedAttempt.data.provider,
-            model: combinedAttempt.data.model,
-            promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
-            tokenBudget: WRITING_SUGGESTION_COMBINED_TOKEN_BUDGET,
-            rawPrompt: combinedAttempt.data.rawPrompt,
-            rawResponse: combinedAttempt.data.rawResponse,
-            repairedParsedJson: combinedAttempt.data.repairedParsedJson,
-            acceptedFindingsCount: normalized.acceptedCount,
-            droppedByReason: normalized.droppedByReason,
-            finishReason: combinedAttempt.data.finishReason,
-            usageMetadata: combinedAttempt.data.usageMetadata,
-            hasMorePotential,
-            createdAt: now,
-            expiresAt: createArtifactExpiresAt(now),
-        });
 
         cache = await finalizeTaskCache(cache, task.taskNumber, {
             status: 'complete',
@@ -1481,10 +1396,7 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
         let attemptResult: SuggestionAttemptResult;
         try {
             attemptResult = await runSuggestionAttempt(
-                submission.id,
                 task,
-                options.source,
-                runId,
                 createSuggestionLedger(latestTaskResult),
                 sentences,
                 plan,
@@ -1524,29 +1436,6 @@ const generateWritingSuggestionCacheGuarded = withRestoreGuard<Result<WritingSug
             hasTrustworthyContinuationSignal = true;
             aggregatedHasMorePotential = aggregatedHasMorePotential || attempt.hasMorePotential;
         }
-
-        const now = Date.now();
-        await persistSuggestionArtifact(submission.id, {
-            taskNumber: task.taskNumber,
-            runId,
-            attemptId: attempt.attemptId,
-            source: options.source,
-            scope: attempt.scope,
-            provider: attempt.provider,
-            model: attempt.model,
-            promptVersion: WRITING_SUGGESTION_PROMPT_VERSION,
-            tokenBudget: WRITING_SUGGESTION_SPLIT_TOKEN_BUDGET,
-            rawPrompt: attempt.rawPrompt,
-            rawResponse: attempt.rawResponse,
-            repairedParsedJson: attempt.repairedParsedJson,
-            acceptedFindingsCount: normalized.acceptedCount,
-            droppedByReason: normalized.droppedByReason,
-            finishReason: attempt.finishReason,
-            usageMetadata: attempt.usageMetadata,
-            hasMorePotential: attempt.hasMorePotential,
-            createdAt: now,
-            expiresAt: createArtifactExpiresAt(now),
-        });
 
         cache = await updateRunHeartbeat(cache, task.taskNumber, `split-${plan.scope}`, acceptedCount);
     }
