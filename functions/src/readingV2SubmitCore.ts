@@ -24,6 +24,7 @@ export interface ReadingV2TrustedSubmissionRequest {
     surface?: ReadingV2SubmitSurface;
     sessionCode?: string;
     homeworkId?: string;
+    attemptId?: string;
     courseId?: string;
     classId?: string;
     moduleId?: string;
@@ -168,6 +169,7 @@ export const parseReadingV2TrustedSubmissionRequest = (
       surface: parseSurface(body.context.surface),
       sessionCode: optionalString(body.context.sessionCode),
       homeworkId: optionalString(body.context.homeworkId),
+      attemptId: optionalString(body.context.attemptId),
       courseId: optionalString(body.context.courseId),
       classId: optionalString(body.context.classId),
       moduleId: optionalString(body.context.moduleId),
@@ -1127,7 +1129,7 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     studentId: input.auth.uid,
     sourceSnapshotVersionId: snapshotVersionId,
     context: attemptContext,
-    integrityReport: input.request.integrityReport ?? null,
+    ...(mode === 'homework' ? {} : { integrityReport: input.request.integrityReport ?? null }),
     answers: Object.fromEntries(input.request.answers.map((answer) => [
       answer.interactionId,
       {
@@ -1254,7 +1256,7 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     moduleId: context.moduleId ?? input.records.session?.moduleId ?? null,
     visibility,
     context: buildResultContext(mode, context, materialId, testTitle),
-    integrityReport: input.request.integrityReport ?? null,
+    ...(mode === 'homework' ? {} : { integrityReport: input.request.integrityReport ?? null }),
     deliveryEngine: READING_V2_ENGINE,
     readingV2: {
       result,

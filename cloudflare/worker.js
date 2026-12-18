@@ -57,6 +57,7 @@ import {
   handleStudentIntegrityPurge,
 } from './src/upload-worker/homework-integrity/worker.ts';
 import { verifyIntegrityAttemptToken } from './src/upload-worker/homework-integrity/index.ts';
+import { createReadingV2HomeworkHandlers } from './src/upload-worker/homework-integrity/readingV2.ts';
 
 /**
  * R2 Upload Worker with Smart Cleanup Support
@@ -117,6 +118,7 @@ export function createUploadWorker({
   importListeningV2 = createListeningV2ImportWorkerHandler(),
   importOcrListeningV2 = createListeningV2PdfOcrWorkerHandler(),
   homeworkIntegrityHandlers = createHomeworkIntegrityWorkerHandlers(),
+  readingV2HomeworkHandlers = createReadingV2HomeworkHandlers(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -320,9 +322,15 @@ export function createUploadWorker({
           ? 'homework-integrity:start'
           : url.pathname === '/api/homework/integrity/batch'
             ? 'homework-integrity:batch'
-            : undefined;
+            : url.pathname === '/api/homework/reading-v2/submit'
+              ? 'homework-integrity:reading-v2-submit'
+              : undefined;
         await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? listeningImportGroup ?? playbackGroup ?? homeworkGroup });
 
+        if (request.method === 'POST' && url.pathname === '/api/homework/reading-v2/submit') {
+          const result = await readingV2HomeworkHandlers.submit({ request, env, uid, now: now() });
+          return json(result.body, result.init);
+        }
         if (request.method === 'POST' && url.pathname === '/api/homework/attempts/start') {
           const result = await handleHomeworkAttemptStart({ request, env, uid, now: now(), handlers: homeworkIntegrityHandlers });
           return json(result.body, result.init);
