@@ -15,3 +15,10 @@ Only irreducible non-lintable design taste, domain traps, ADRs, and external ops
 | [`documentation/ops/admin-operations.md`](ops/admin-operations.md) | Admin console privilege boundaries, governance postures, Tier-1/Tier-2 danger confirmations, `/audit_logs` contract, and backup/AI controls |
 | [`.agents/skills/release-safety/SKILL.md`](../.agents/skills/release-safety/SKILL.md) | Executable Hosting, Worker, Rules, and Spare release/rollback commands |
 | [`.agents/skills/imamanager/SKILL.md`](../.agents/skills/imamanager/SKILL.md) | Multi-slice implementation orchestration & independent review skill |
+
+## Architecture Decision Records (`docs/adr/`)
+
+| ADR | Decision |
+|---|---|
+| [`0001-homework-first-assessment-integrity-v2.md`](../docs/adr/0001-homework-first-assessment-integrity-v2.md) | Homework-first two-mode (`Open`/`Monitored` + reserved `Exam`) Assessment Integrity v2 replacing PRD-0036 while keeping Live Sessions & Books parked |
+| [`0002-server-side-homework-grading-and-submission-authority.md`](../docs/adr/0002-server-side-homework-grading-and-submission-authority.md) | Server-side THCS grading, Worker-owned Homework submission authority, batched append-only integrity ledger, and safe rule-lockout sequencing |
