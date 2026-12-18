@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { get, ref } from 'firebase/database';
 import {
     IconAlertTriangle,
@@ -16,11 +16,11 @@ import {
 } from '@tabler/icons-react';
 import { database } from '../services/firebase';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useSecureService } from '../hooks/useSecureService';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { ROUTES, type RouteName } from '../constants/routes';
+import { resolveAdminSectionRoute } from '../components/navigation/adminSectionRoutes';
 import { getAllUsersSecure } from '../services/userService';
 import { logAuditEvent } from '../services/auditService';
 import {
@@ -86,18 +86,6 @@ type SessionConfirmState =
     | { readonly kind: 'bulk-close-selected'; readonly targets: readonly SessionRow[] }
     | { readonly kind: 'close-single'; readonly session: SessionRow }
     | { readonly kind: 'delete-single'; readonly session: SessionRow };
-
-const PAGE_ROUTES: Readonly<Record<string, RouteName>> = {
-    dashboard: 'ADMIN_DASHBOARD',
-    materials: 'ADMIN_MATERIALS',
-    users: 'ADMIN_USERS',
-    courses: 'ADMIN_COURSES',
-    classes: 'ADMIN_CLASSES',
-    sessions: 'ADMIN_SESSIONS',
-    settings: 'ADMIN_SETTINGS',
-    backup: 'ADMIN_BACKUP',
-    reports: 'ADMIN_REPORTS',
-};
 
 const ICT_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -198,9 +186,8 @@ function deriveStatusPresentation(derivedStatus?: string): {
 }
 
 const AdminSessionsPage: React.FC = () => {
-    const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const { navigateTo } = useNavigation('admin');
+    const { navigateTo } = useAppNavigate();
     const { logout, profile, user } = useAuth();
     const { authContext } = useSecureService();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.adminPanel);
@@ -435,16 +422,16 @@ const AdminSessionsPage: React.FC = () => {
 
     const handleSidebarNavigate = (page: string) => {
         trackAction('navigateAdminSection', { page });
-        const route = PAGE_ROUTES[page];
+        const route = resolveAdminSectionRoute(page);
         if (route) {
-            navigateTo(route, {}, { reason: `admin_nav_${page}` });
+            navigateTo(route);
         }
     };
 
     const handleLogout = async () => {
         trackAction('adminLogout');
         await logout();
-        navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+        navigateTo('LOGIN', undefined, { replace: true });
     };
 
     const handleExtendSession = async (session: SessionRow) => {
@@ -936,11 +923,9 @@ const AdminSessionsPage: React.FC = () => {
                                                           />
                                                       ),
                                                       onSelect: () =>
-                                                          navigate(
-                                                              `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(
-                                                                  hostId
-                                                              )}`
-                                                          ),
+                                                          navigateTo('ADMIN_PEOPLE', undefined, {
+                                                              query: { inspect: hostId },
+                                                          }),
                                                   },
                                               ]
                                             : []),
@@ -1225,11 +1210,9 @@ const AdminSessionsPage: React.FC = () => {
                                                 type="button"
                                                 className="admin-entity-link"
                                                 onClick={() =>
-                                                    navigate(
-                                                        `${ROUTES.ADMIN_PEOPLE}?inspect=${encodeURIComponent(
-                                                            inspectedHostId
-                                                        )}`
-                                                    )
+                                                    navigateTo('ADMIN_PEOPLE', undefined, {
+                                                        query: { inspect: inspectedHostId },
+                                                    })
                                                 }
                                             >
                                                 {resolveHostLabel(inspectedHostId)}
@@ -1247,11 +1230,12 @@ const AdminSessionsPage: React.FC = () => {
                                                 type="button"
                                                 className="admin-entity-link"
                                                 onClick={() =>
-                                                    navigate(
-                                                        `${ROUTES.ADMIN_ACADEMICS}?tab=classes&inspect=${encodeURIComponent(
-                                                            inspectedSession.classId as string
-                                                        )}`
-                                                    )
+                                                    navigateTo('ADMIN_ACADEMICS', undefined, {
+                                                        query: {
+                                                            tab: 'classes',
+                                                            inspect: inspectedSession.classId as string,
+                                                        },
+                                                    })
                                                 }
                                             >
                                                 {inspectedClassName || inspectedSession.classId}

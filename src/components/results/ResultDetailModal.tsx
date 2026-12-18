@@ -9,7 +9,7 @@ import { isEligibleForSavedResultFeedback, useFeedbackAutoTrigger } from '../../
 import { isPermissionDeniedError, AccessLostState, ACCESS_LOST_INITIAL } from '../../utils/rtdbAccessLost';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import { useAuth } from '../../hooks/useAuth';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { classifyTeacherResultVisibility } from '../../services/resultVisibility.service';
 import { getAuthorizedTeacherResult } from '../../services/feedbackService';
 import WritingTeacherResultSurface from '../writing-results/WritingTeacherResultSurface';
@@ -60,7 +60,7 @@ const SubmissionReview: React.FC<ResultDetailModalProps> = ({ opened, onClose, r
     const dialogRef = useRef<HTMLDialogElement>(null);
     const titleId = React.useId();
     const { user } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<TeacherResult | null>(null);
@@ -154,7 +154,7 @@ const SubmissionReview: React.FC<ResultDetailModalProps> = ({ opened, onClose, r
         return () => { cancelled = true; };
     }, [isWritingResult, result]);
 
-    const openFullReport = () => { reportingService.trackAction(FEATURE_IDS.results, 'viewResults', { source: 'ResultDetailModal' }); navigateTo('RESULT_DETAIL', { resultId }, { reason: 'teacher_saved_result_open_full_report', force: true, userInitiated: true, state: createTeacherOriginState(originState || { originRoute: 'TEACHER_HOMEWORK', originLabel: 'Homework' }) }); };
+    const openFullReport = () => { reportingService.trackAction(FEATURE_IDS.results, 'viewResults', { source: 'ResultDetailModal' }); navigateTo('RESULT_DETAIL', { resultId }, { state: createTeacherOriginState(originState || { originRoute: 'TEACHER_HOMEWORK', originLabel: 'Homework' }) }); };
     const renderBody = () => {
         if (accessLost.isAccessLost) return <div className="rdm-state" data-testid="rdm-access-lost"><div><strong>Access Revoked</strong><p>This student result is no longer available because access changed.</p></div><button type="button" className="rdm-secondary-button" onClick={onClose}>Close</button></div>;
         if (loading) return <div className="rdm-state" role="status"><div className="rdm-shimmer" aria-hidden="true" /><p>Loading student submission...</p></div>;
@@ -171,8 +171,8 @@ const SubmissionReview: React.FC<ResultDetailModalProps> = ({ opened, onClose, r
                         data={buildWritingResultSurfaceData(writingSubmission, { viewerMode: verdict.shouldAllowTeacherActions ? 'teacher-actionable' : 'teacher-read-only', canRevealPublishedData: true })}
                         submission={writingSubmission}
                         onClose={onClose}
-                        onOpenGrading={verdict.shouldAllowTeacherActions ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_saved_result_writing_grade', state: { ...resolvedOrigin, gradingIntent: openIntent } }) : undefined}
-                        onReopen={verdict.shouldAllowTeacherActions ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { reason: 'teacher_saved_result_writing_reopen', state: { ...resolvedOrigin, gradingIntent: 'grade' } }) : undefined}
+                        onOpenGrading={verdict.shouldAllowTeacherActions ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { state: { ...resolvedOrigin, gradingIntent: openIntent } }) : undefined}
+                        onReopen={verdict.shouldAllowTeacherActions ? () => navigateTo('TEACHER_GRADING_DETAIL', { submissionId: writingSubmission.id }, { state: { ...resolvedOrigin, gradingIntent: 'grade' } }) : undefined}
                     />
                 </div>
             );

@@ -47,12 +47,6 @@ vi.mock('../hooks/useAuth', () => ({
     }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-    useNavigation: () => ({
-        navigateTo: vi.fn(),
-    }),
-}));
-
 vi.mock('../hooks/useSecureService', () => ({
     useSecureService: () => ({
         authContext: { userId: 'admin-1', role: 'super_admin' },

@@ -1,11 +1,11 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import RetiredMaterialNoticePage from './RetiredMaterialNoticePage';
 import { buildRoute } from '../constants/routes';
 
 const mockTrackAction = vi.fn();
-const mockNavigateTo = vi.fn();
 
 vi.mock('../hooks/useFeatureTracking', () => ({
   useFeatureTracking: () => ({
@@ -13,11 +13,19 @@ vi.mock('../hooks/useFeatureTracking', () => ({
   }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({
-    navigateTo: mockNavigateTo,
-  }),
-}));
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="current-pathname">{location.pathname}</div>;
+}
+
+function renderWithRouter(ui: React.ReactElement) {
+  return render(
+    <MemoryRouter initialEntries={['/retired']}>
+      {ui}
+      <LocationDisplay />
+    </MemoryRouter>,
+  );
+}
 
 describe('RetiredMaterialNoticePage', () => {
   beforeEach(() => {
@@ -25,7 +33,7 @@ describe('RetiredMaterialNoticePage', () => {
   });
 
   it('renders generic unavailable copy for missing retired material routes', () => {
-    render(<RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />);
+    renderWithRouter(<RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />);
 
     expect(screen.getByText('Material no longer available')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Quiz Mode has been retired' })).toBeInTheDocument();
@@ -37,7 +45,7 @@ describe('RetiredMaterialNoticePage', () => {
   });
 
   it('renders a generic unavailable-source notice without retired Quiz wording', () => {
-    render(<RetiredMaterialNoticePage audience="student" retiredFeature="material" />);
+    renderWithRouter(<RetiredMaterialNoticePage audience="student" retiredFeature="material" />);
 
     expect(screen.getAllByText('Material no longer available')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Material no longer available' })).toBeInTheDocument();
@@ -50,14 +58,19 @@ describe('RetiredMaterialNoticePage', () => {
   });
 
   it('uses registered return routes for teacher and student notices', () => {
-    const { rerender } = render(<RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />);
+    const { rerender } = renderWithRouter(<RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />);
 
     expect(screen.getByRole('button', { name: 'Back to Teacher Lobby' })).toHaveAttribute(
       'data-return-route',
       buildRoute('LOBBY'),
     );
 
-    rerender(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />);
+    rerender(
+      <MemoryRouter initialEntries={['/retired']}>
+        <RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />
+        <LocationDisplay />
+      </MemoryRouter>,
+    );
 
     expect(screen.getByRole('button', { name: 'Back to Student Dashboard' })).toHaveAttribute(
       'data-return-route',
@@ -66,7 +79,7 @@ describe('RetiredMaterialNoticePage', () => {
   });
 
   it('tracks return actions before navigating through the registered route helper target', () => {
-    render(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />);
+    renderWithRouter(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to Student Dashboard' }));
 
@@ -75,8 +88,6 @@ describe('RetiredMaterialNoticePage', () => {
       retiredFeature: 'quiz',
       returnRoute: 'STUDENT_DASHBOARD',
     });
-    expect(mockNavigateTo).toHaveBeenCalledWith('STUDENT_DASHBOARD', undefined, {
-      reason: 'retired_quiz_notice_return',
-    });
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent(buildRoute('STUDENT_DASHBOARD'));
   });
 });

@@ -22,8 +22,8 @@ import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetyp
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
 import type { TeacherBreadcrumbItem } from '../context/TeacherShellContext';
 import { parseBookResultRouteHandle } from '../services/bookResult.browser';
-import { buildRoute, ROUTES, type RouteName, type RouteParams } from '../constants/routes';
-import { useNavigation } from '../hooks/useNavigation';
+import { buildRoute, type RouteName, type RouteParams } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import {
     buildOriginBackLabel,
     createTeacherOriginState,
@@ -89,7 +89,7 @@ export const ResultDetailPage: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { user, profile, loading: authLoading, logout } = useAuth();
-    const { navigateTo } = useNavigation(profile?.role === 'student' ? 'student' : profile?.role === 'teacher' ? 'teacher' : 'admin');
+    const { navigateTo, goBack } = useAppNavigate();
     const bookResultAddress = parseBookResultRouteHandle(resultId);
     const returnContext = (location.state as { returnContext?: ResultReturnContext } | null)?.returnContext;
     const validatedStudentReturnTarget = resolveValidatedStudentReturnTarget(returnContext);
@@ -98,11 +98,11 @@ export const ResultDetailPage: React.FC = () => {
     const handleLogout = React.useCallback(async () => {
         try {
             await logout();
-            navigate(ROUTES.LOGIN, { replace: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (error) {
             console.error('[ResultDetailPage] Logout failed:', error);
         }
-    }, [logout, navigate]);
+    }, [logout, navigateTo]);
 
     const handleReturn = React.useCallback(() => {
         if (originState) {
@@ -115,14 +115,15 @@ export const ResultDetailPage: React.FC = () => {
                     filters: originState.filters,
                 };
             }
-            navigate(
-                buildRoute(originState.originRoute, originState.originParams),
+            navigateTo(
+                originState.originRoute,
+                originState.originParams,
                 Object.keys(nextState).length > 0 ? { state: nextState } : undefined,
             );
             return;
         }
-        navigate(-1);
-    }, [navigate, originState]);
+        goBack(profile?.role === 'student' ? 'STUDENT_DASHBOARD' : 'TEACHER_HOME');
+    }, [goBack, navigateTo, originState, profile?.role]);
 
     const pageTitle = bookResultAddress ? 'Activity Result' : 'Result Detail';
 
@@ -196,7 +197,7 @@ export const ResultDetailPage: React.FC = () => {
                     variant="error"
                     title="No result ID provided"
                     actionLabel="Return to Dashboard"
-                    onAction={() => navigate(profile?.role === 'student' ? ROUTES.STUDENT_DASHBOARD : buildRoute('TEACHER_HOME'))}
+                    onAction={() => navigateTo(profile?.role === 'student' ? 'STUDENT_DASHBOARD' : 'TEACHER_HOME')}
                 />
             </div>
         );
@@ -232,10 +233,13 @@ export const ResultDetailPage: React.FC = () => {
                         navigate(validatedStudentReturnTarget);
                         return;
                     }
-                    if (bookResultAddress.contextKind === 'public') navigateTo('STUDENT_LIBRARY');
-                    else navigate(bookResultAddress.homeworkId
-                        ? buildRoute('STUDENT_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId })
-                        : buildRoute('STUDENT_HOMEWORK'));
+                    if (bookResultAddress.contextKind === 'public') {
+                        navigateTo('STUDENT_LIBRARY');
+                    } else if (bookResultAddress.homeworkId) {
+                        navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId });
+                    } else {
+                        navigateTo('STUDENT_HOMEWORK');
+                    }
                 }}
             />
         );
@@ -261,9 +265,13 @@ export const ResultDetailPage: React.FC = () => {
                     routeHandle={resultId}
                     viewerRole="teacher"
                     viewerId={user?.uid}
-                    onBackToHomework={() => navigate(bookResultAddress.homeworkId
-                        ? buildRoute('TEACHER_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId })
-                        : buildRoute('TEACHER_HOMEWORK'))}
+                    onBackToHomework={() => {
+                        if (bookResultAddress.homeworkId) {
+                            navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId: bookResultAddress.homeworkId });
+                        } else {
+                            navigateTo('TEACHER_HOMEWORK');
+                        }
+                    }}
                 />
             ) : bookResultAddress ? (
                 <TeacherStateBlock

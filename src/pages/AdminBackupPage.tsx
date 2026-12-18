@@ -28,8 +28,9 @@ import {
 import * as backupService from '../services/backupService';
 import { logAuditEvent } from '../services/auditService';
 import { AdminLayout } from '../components/navigation';
+import { resolveAdminSectionRoute } from '../components/navigation/adminSectionRoutes';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { NativeDialog } from '../components/assignment/NativeDialog';
 import { Button, toast } from '../components/modern';
 import {
@@ -187,7 +188,7 @@ const AdminBackupPage: React.FC = () => {
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const { user, profile, logout } = useAuth();
-  const { navigateTo } = useNavigation('admin');
+  const { navigateTo } = useAppNavigate();
 
   const authContext = useMemo<SecurityAuthContext | null>(() => {
     if (!user?.uid || !profile?.role) return null;
@@ -202,24 +203,13 @@ const AdminBackupPage: React.FC = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+    navigateTo('LOGIN', undefined, { replace: true });
   };
 
   const handleSidebarNavigate = (page: string) => {
-    const pageRoutes: Record<string, string> = {
-      dashboard: 'ADMIN_DASHBOARD',
-      materials: 'ADMIN_MATERIALS',
-      users: 'ADMIN_USERS',
-      courses: 'ADMIN_COURSES',
-      classes: 'ADMIN_CLASSES',
-      sessions: 'ADMIN_SESSIONS',
-      settings: 'ADMIN_SETTINGS',
-      backup: 'ADMIN_BACKUP',
-      reports: 'ADMIN_REPORTS',
-    };
-    const route = pageRoutes[page];
+    const route = resolveAdminSectionRoute(page);
     if (route) {
-      navigateTo(route as never, {}, { reason: `admin_nav_${page}` });
+      navigateTo(route);
     }
   };
 

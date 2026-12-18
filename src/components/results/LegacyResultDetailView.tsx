@@ -41,7 +41,7 @@ import type {
 import { TeacherStateBlock } from '../teacher-ui/TeacherStateBlock';
 import { ResultContextBadge } from './ResultContextBadge';
 import { SharedSavedResultCore } from './SharedSavedResultCore';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { createTeacherOriginState } from '../../utils/teacherOriginState';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import WritingTeacherResultSurface from '../writing-results/WritingTeacherResultSurface';
@@ -62,7 +62,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
     onReturn,
 }) => {
     const { user, profile } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<TestResultRecord | null>(null);
@@ -573,7 +573,6 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
                                     'TEACHER_GRADING_DETAIL',
                                     { submissionId: writingSubmission.id },
                                     {
-                                        reason: 'teacher_result_detail_writing_grade',
                                         state: {
                                             ...createTeacherOriginState({
                                                 originRoute: 'RESULT_DETAIL',
@@ -590,7 +589,6 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
                                     'TEACHER_GRADING_DETAIL',
                                     { submissionId: writingSubmission.id },
                                     {
-                                        reason: 'teacher_result_detail_writing_reopen',
                                         state: {
                                             ...createTeacherOriginState({
                                                 originRoute: 'RESULT_DETAIL',

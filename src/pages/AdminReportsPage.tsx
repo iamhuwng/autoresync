@@ -8,12 +8,8 @@
  * Allowed Roles: super_admin only
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  useInRouterContext,
-  useNavigate,
-  useSearchParams,
-} from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   IconActivity,
   IconAlertTriangle,
@@ -54,8 +50,9 @@ import {
 } from '../components/admin/shell';
 import { ExternalAudioImpactCounts } from '../components/external-audio/ExternalAudioStorage';
 import { AdminLayout } from '../components/navigation';
+import { resolveAdminSectionRoute } from '../components/navigation/adminSectionRoutes';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { aiPort, type AiGatewayHealth } from '../services/ai-port';
 import { getRecentAuditLogs, logAuditEvent } from '../services/auditService';
 import {
@@ -647,68 +644,11 @@ function buildExistingScopedMap(
   return map;
 }
 
-/**
- * Router bridge mounted only when rendered inside a React Router context.
- * Syncs `?tab=` query param and exposes SPA navigate without breaking routerless unit tests.
- */
-const RouterTabBridge: React.FC<{
-  activeTab: HealthAuditTab;
-  onTabFromUrl: (tab: HealthAuditTab) => void;
-  navigateRef: React.MutableRefObject<((to: string) => void) | null>;
-  syncUrlTabRef: React.MutableRefObject<((tab: HealthAuditTab) => void) | null>;
-}> = ({ activeTab, onTabFromUrl, navigateRef, syncUrlTabRef }) => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    navigateRef.current = (to: string) => navigate(to);
-    return () => {
-      navigateRef.current = null;
-    };
-  }, [navigate, navigateRef]);
-
-  useEffect(() => {
-    syncUrlTabRef.current = (tab: HealthAuditTab) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (tab === 'observability') {
-            next.delete('tab');
-          } else {
-            next.set('tab', tab);
-          }
-          return next;
-        },
-        { replace: true },
-      );
-    };
-    return () => {
-      syncUrlTabRef.current = null;
-    };
-  }, [setSearchParams, syncUrlTabRef]);
-
-  const urlTab = searchParams.get('tab');
-  useEffect(() => {
-    const parsed = parseHealthAuditTab(urlTab);
-    if (parsed !== activeTab && urlTab !== null) {
-      onTabFromUrl(parsed);
-    }
-  }, [urlTab, activeTab, onTabFromUrl]);
-
-  return null;
-};
-
 const AdminReportsPage: React.FC = () => {
   const { user, profile, logout } = useAuth();
-  const { navigateTo } = useNavigation('admin');
-  const inRouter = useInRouterContext();
-  const routerNavigateRef = useRef<((to: string) => void) | null>(null);
-  const syncUrlTabRef = useRef<((tab: HealthAuditTab) => void) | null>(null);
-
-  const [activeTab, setActiveTab] = useState<HealthAuditTab>(() => {
-    if (typeof window === 'undefined') return 'observability';
-    return parseHealthAuditTab(new URLSearchParams(window.location.search).get('tab'));
-  });
+  const { navigateTo } = useAppNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = parseHealthAuditTab(searchParams.get('tab'));
 
   const [reportingMode, setReportingMode] = useState<ReportingMode>('errors-only');
   const [savingMode, setSavingMode] = useState(false);
@@ -808,31 +748,34 @@ const AdminReportsPage: React.FC = () => {
     return origin ? createExternalAudioClient(origin, () => user.getIdToken()) : null;
   }, [user]);
 
-  const handleTabChange = useCallback((nextTab: HealthAuditTab) => {
-    setActiveTab(nextTab);
-    syncUrlTabRef.current?.(nextTab);
-  }, []);
+  const handleTabChange = useCallback(
+    (nextTab: HealthAuditTab) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextTab === 'observability') {
+            next.delete('tab');
+          } else {
+            next.set('tab', nextTab);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   const navigateToPeopleInspect = useCallback(
     (entityId: string) => {
-      const targetUrl = `/admin/people?inspect=${encodeURIComponent(entityId)}`;
-      if (routerNavigateRef.current) {
-        routerNavigateRef.current(targetUrl);
-        return;
-      }
-      navigateTo('ADMIN_PEOPLE', {}, { reason: `inspect_${entityId}` });
+      navigateTo('ADMIN_PEOPLE', undefined, { query: { inspect: entityId } });
     },
     [navigateTo],
   );
 
   const navigateToSettingsTab = useCallback(
     (tab: 'ai' | 'notifications' | 'maintenance') => {
-      const targetUrl = `/admin/settings?tab=${tab}`;
-      if (routerNavigateRef.current) {
-        routerNavigateRef.current(targetUrl);
-        return;
-      }
-      navigateTo('ADMIN_SETTINGS', {}, { reason: `reports_settings_${tab}` });
+      navigateTo('ADMIN_SETTINGS', undefined, { query: { tab } });
     },
     [navigateTo],
   );
@@ -1172,25 +1115,13 @@ const AdminReportsPage: React.FC = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+    navigateTo('LOGIN', undefined, { replace: true });
   };
 
   const handleSidebarNavigate = (page: string) => {
-    const pageRoutes: Record<string, string> = {
-      dashboard: 'ADMIN_DASHBOARD',
-      materials: 'ADMIN_MATERIALS',
-      users: 'ADMIN_USERS',
-      courses: 'ADMIN_COURSES',
-      classes: 'ADMIN_CLASSES',
-      sessions: 'ADMIN_SESSIONS',
-      settings: 'ADMIN_SETTINGS',
-      backup: 'ADMIN_BACKUP',
-      reports: 'ADMIN_REPORTS',
-    };
-
-    const route = pageRoutes[page];
+    const route = resolveAdminSectionRoute(page);
     if (route) {
-      navigateTo(route as never, {}, { reason: `admin_nav_${page}` });
+      navigateTo(route);
     }
   };
 
@@ -1467,15 +1398,6 @@ const AdminReportsPage: React.FC = () => {
       onLogout={handleLogout}
       userRole={profile?.role}
     >
-      {inRouter ? (
-        <RouterTabBridge
-          activeTab={activeTab}
-          onTabFromUrl={setActiveTab}
-          navigateRef={routerNavigateRef}
-          syncUrlTabRef={syncUrlTabRef}
-        />
-      ) : null}
-
       <div className="admin-reports-page">
         <AdminPageHeader
           title="Health & Audit"
@@ -1498,9 +1420,7 @@ const AdminReportsPage: React.FC = () => {
                 variant="outline"
                 className="admin-reports-btn-touch"
                 icon={<IconArrowLeft size={18} aria-hidden="true" />}
-                onClick={() =>
-                  navigateTo('ADMIN_DASHBOARD', {}, { reason: 'reports_back' })
-                }
+                onClick={() => navigateTo('ADMIN_OVERVIEW')}
               >
                 Overview
               </Button>

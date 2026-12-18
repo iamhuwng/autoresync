@@ -527,7 +527,7 @@ export function scoreTestFile(file, content, ctx, runtime = null) {
     addSignal('smoke-or-fixture-ceremony', 65, 'Tests dev smoke page, visual mock fixture, or static budget/matrix table');
   }
   if (
-    /\.(?:types|contract|config)\.test\.|(?:Taxonomy|Templates|Factories|Paths|Registry|Manifest|Registrations|MatrixConformance|InstructionsContent|Rollout|rolloutGate|OrphanInventory|TaskComponentContracts|NonMigrationGuards|EngineDiscriminator|MaterialMetadata|OperationalStates|Capabilities|LegacyResultDetailView|TeacherHeader|AdminMigrationPage|legacy-rate-limit|legacyTestMaterialSummary)\.test\./i.test(baseName) ||
+    /\.(?:types|contract|config)\.test\.|(?:Taxonomy|Templates|Factories|Paths|Registry|Manifest|Registrations|MatrixConformance|InstructionsContent|Rollout|rolloutGate|OrphanInventory|TaskComponentContracts|NonMigrationGuards|EngineDiscriminator|MaterialMetadata|OperationalStates|Capabilities|LegacyResultDetailView|TeacherHeader|legacy-rate-limit|legacyTestMaterialSummary)\.test\./i.test(baseName) ||
     /void\s*\(\s*0\s+as\s+unknown\s+as/.test(content) ||
     /contributorTicket\s*===\s*['"]#/.test(content)
   ) {
