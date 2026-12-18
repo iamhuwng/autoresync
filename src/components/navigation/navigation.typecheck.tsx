@@ -103,7 +103,10 @@ export function AppLinkTypecheckCases() {
   // @ts-expect-error STUDENT_PRACTICE rejects Book query carrying non-Book courseId
   const err9 = <AppLink to="STUDENT_PRACTICE" params={{ materialId: 'm1' }} query={{ bookSurface: 'public', bookId: 'b1', courseId: 'x' }}>Invalid mix 2</AppLink>;
 
-  void [ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, err1, err2, err3, err4, err5, err6, err7, err8, err9];
+  // @ts-expect-error TEACHER_SEARCH rejects unknown kind literal in types
+  const err10 = <AppLink to="TEACHER_SEARCH" query={{ types: ['NotAKind'] }}>Invalid kind</AppLink>;
+
+  void [ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, err1, err2, err3, err4, err5, err6, err7, err8, err9, err10];
   return null;
 }
 
@@ -135,6 +138,9 @@ export function UseAppNavigateTypecheckCases() {
 
   // @ts-expect-error navigateTo rejects unknown query key occurrenceId on TEACHER_CLASS_DETAIL
   navigateTo('TEACHER_CLASS_DETAIL', { classId: 'c1' }, { query: { occurrenceId: 'o1' } });
+
+  // @ts-expect-error navigateTo rejects unknown kind literal in TEACHER_SEARCH.types
+  navigateTo('TEACHER_SEARCH', undefined, { query: { types: ['NotAKind'] } });
 
   // @ts-expect-error goBack requires classId for mixed union
   goBack(mixedNarrow);

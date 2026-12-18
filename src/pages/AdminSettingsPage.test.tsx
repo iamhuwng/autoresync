@@ -1,5 +1,5 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,9 +36,10 @@ vi.mock('../hooks/useAuth', () => ({
   }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({
+vi.mock('../hooks/useAppNavigate', () => ({
+  useAppNavigate: () => ({
     navigateTo: mockNavigateTo,
+    goBack: vi.fn(),
   }),
 }));
 
@@ -367,5 +368,33 @@ describe('AdminSettingsPage', () => {
     });
     expect(mockToastSuccess).not.toHaveBeenCalled();
     expect(mockLogAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('syncs tab query param via useRouteQuery, omits ?tab for default ai, and falls back on invalid tab', async () => {
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/admin/settings?tab=bogus']}>
+        <AdminSettingsPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('tab', { name: /AI Gateway & Keys/i })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: /External Notifications/i }));
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?tab=notifications');
+    expect(screen.getByRole('tab', { name: /External Notifications/i })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: /AI Gateway & Keys/i }));
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
+    expect(screen.getByRole('tab', { name: /AI Gateway & Keys/i })).toHaveAttribute('aria-selected', 'true');
+
+    await waitFor(() => {
+      expect(mockGetAPIKeys).toHaveBeenCalled();
+    });
   });
 });

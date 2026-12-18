@@ -1,13 +1,17 @@
 ﻿import { useEffect, useRef } from 'react';
 import { IconArrowLeft, IconSearch } from '@tabler/icons-react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { WorkspaceLedgerLayout } from '../components/teacher-ui';
-import { useNavigation } from '../hooks/useNavigation';
+import {
+  parseTeacherSearchSources,
+  parseTeacherSearchTypes,
+} from '../constants/routeQuerySchemas';
+import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useRouteQuery } from '../hooks/useRouteQuery';
 import { createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
 import {
   kinds,
   searchFilterSources,
-  searchFilterTypes,
   SearchRows,
   useSearchResults,
   type Kind,
@@ -16,75 +20,114 @@ import {
 import type { TeacherSearchGroup, TeacherSearchKind, TeacherSearchResult } from '../services/teacherGlobalSearch.service';
 import './TeacherSearchPage.css';
 
-function parseMultiTypes(raw: string | null | undefined): TeacherSearchKind[] {
-  if (!raw) return [];
-  const valid = new Set<string>(searchFilterTypes);
-  return raw.split(',').map((item) => item.trim()).filter((item): item is TeacherSearchKind => valid.has(item));
-}
-
-function parseSources(raw: string | null | undefined): TeacherSearchGroup[] {
-  if (!raw) return [];
-  const valid = new Set<string>(searchFilterSources);
-  return raw.split(',').map((item) => item.trim()).filter((item): item is TeacherSearchGroup => valid.has(item));
-}
-
 export default function TeacherSearchPage() {
   const location = useLocation();
-  const [params,setParams] = useSearchParams();
-  const {navigateTo} = useNavigation('teacher');
+  const [searchQuery, setSearchQuery] = useRouteQuery('TEACHER_SEARCH');
+  const { navigateTo } = useAppNavigate();
   const origin = readTeacherOriginState(location.state);
-  const restored = origin?.originRoute==='TEACHER_SEARCH' ? origin : null;
-  const query = params.get('q') ?? restored?.search ?? '';
-  const multiTypes = parseMultiTypes(params.get('types') ?? restored?.filters?.types);
-  const sources = parseSources(params.get('source') ?? restored?.filters?.source);
-  const kind = multiTypes.length === 0
-    ? (kinds.find(k=>k===(params.get('type') ?? restored?.tab)) ?? 'All')
-    : (multiTypes.length === 1 ? multiTypes[0] : 'All');
+  const restored = origin?.originRoute === 'TEACHER_SEARCH' ? origin : null;
+  const query = searchQuery.q || restored?.search || '';
+  const multiTypes =
+    searchQuery.types.length > 0
+      ? searchQuery.types
+      : parseTeacherSearchTypes(restored?.filters?.types);
+  const sources =
+    searchQuery.source.length > 0
+      ? searchQuery.source
+      : parseTeacherSearchSources(restored?.filters?.source);
+  const rawType = searchQuery.type ?? restored?.tab;
+  const kind: Kind =
+    multiTypes.length === 0
+      ? (kinds.find((k) => k === rawType) ?? 'All')
+      : (multiTypes.length === 1 ? multiTypes[0] : 'All');
   const activeFilters: TeacherSearchFilterSelection | undefined =
     multiTypes.length > 0 || sources.length > 0
-      ? { types: multiTypes.length > 0 ? multiTypes : (kind !== 'All' ? [kind] : []), sources }
+      ? {
+          types: multiTypes.length > 0 ? [...multiTypes] : (kind !== 'All' ? [kind] : []),
+          sources: [...sources],
+        }
       : undefined;
   const limit = Number(location.state?.searchLimit ?? restored?.filters?.limit) || 25;
   const search = useSearchResults(query, kind, activeFilters);
   const viewport = useRef<HTMLDivElement>(null);
-  const parent = restored ? readTeacherOriginState({teacherOrigin:restored.filters?.parent ? parseParent(restored.filters.parent) : null}) : origin;
-  useEffect(()=>{
-    if (!restored) return;
-    const next = new URLSearchParams();
-    if (query) next.set('q',query);
-    if (multiTypes.length > 1) next.set('types', multiTypes.join(','));
-    else if (kind!=='All') next.set('type',kind);
-    if (sources.length > 0) next.set('source', sources.join(','));
-    setParams(next,{replace:true,state:{...location.state,teacherOrigin:parent,searchLimit:limit,searchScroll:restored.scrollTop}});
-  },[restored]);
-  useEffect(()=>{
+  const parent = restored
+    ? readTeacherOriginState({ teacherOrigin: restored.filters?.parent ? parseParent(restored.filters.parent) : null })
+    : origin;
+  const lastRestoredKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!restored || lastRestoredKeyRef.current === location.key) return;
+    lastRestoredKeyRef.current = location.key;
+    setSearchQuery(
+      {
+        q: query || undefined,
+        type: multiTypes.length <= 1 && kind !== 'All' ? kind : undefined,
+        types: multiTypes.length > 1 ? multiTypes : undefined,
+        source: sources.length > 0 ? sources : undefined,
+      },
+      {
+        replace: true,
+        preserveUnknown: false,
+        state: {
+          ...location.state,
+          teacherOrigin: parent,
+          searchLimit: limit,
+          searchScroll: restored.scrollTop,
+        },
+      },
+    );
+  }, [restored, location.key]);
+  useEffect(() => {
     if (!search.pending && viewport.current) viewport.current.scrollTop = location.state?.searchScroll ?? 0;
-  },[search.pending,location.key]);
+  }, [search.pending, location.key]);
 
-  function update(q:string,type:Kind,rows=25,scroll=0,nextMultiTypes: readonly TeacherSearchKind[] = [], nextSources: readonly TeacherSearchGroup[] = sources) {
-    const next = new URLSearchParams();
-    if(q) next.set('q',q);
-    if(nextMultiTypes.length > 1) next.set('types', nextMultiTypes.join(','));
-    else if(type!=='All') next.set('type',type);
-    if(nextSources.length > 0) next.set('source', nextSources.join(','));
-    setParams(next,{replace:true,state:{...location.state,searchLimit:rows,searchScroll:scroll}});
+  function update(
+    q: string,
+    type: Kind,
+    rows = 25,
+    scroll = 0,
+    nextMultiTypes: readonly TeacherSearchKind[] = [],
+    nextSources: readonly TeacherSearchGroup[] = sources,
+  ) {
+    setSearchQuery(
+      {
+        q: q || undefined,
+        type: nextMultiTypes.length <= 1 && type !== 'All' ? type : undefined,
+        types: nextMultiTypes.length > 1 ? nextMultiTypes : undefined,
+        source: nextSources.length > 0 ? nextSources : undefined,
+      },
+      {
+        replace: true,
+        preserveUnknown: false,
+        state: { ...location.state, searchLimit: rows, searchScroll: scroll },
+      },
+    );
   }
-  function open(row:TeacherSearchResult) {
+  function open(row: TeacherSearchResult) {
     const scrollTop = viewport.current?.scrollTop ?? 0;
-    const state = createTeacherOriginState({originRoute:'TEACHER_SEARCH',originLabel:'Search',search:query,tab:kind,
-      filters:{
-        limit:String(limit),
-        parent:JSON.stringify(parent),
+    const state = createTeacherOriginState({
+      originRoute: 'TEACHER_SEARCH',
+      originLabel: 'Search',
+      search: query,
+      tab: kind,
+      filters: {
+        limit: String(limit),
+        parent: JSON.stringify(parent),
         ...(multiTypes.length > 1 ? { types: multiTypes.join(',') } : {}),
         ...(sources.length > 0 ? { source: sources.join(',') } : {}),
-      },scrollTop});
-    navigateTo(row.destination.route,row.destination.params,{state:{...location.state,...state},force:true,userInitiated:true,reason:'teacher_search_result'});
+      },
+      scrollTop,
+    });
+    navigateTo(row.destination.route, row.destination.params, {
+      state: { ...location.state, ...state },
+    });
   }
   return <WorkspaceLedgerLayout route="TEACHER_SEARCH" pageTitle="Search" viewportRef={viewport} mainClassName="teacher-search-page">
     <div className="teacher-search-masthead">
-      <button className="teacher-search-back" type="button" onClick={()=>{
+      <button className="teacher-search-back" type="button" onClick={() => {
         search.trackAction('backToWorkspace');
-        navigateTo(parent?.originRoute ?? 'TEACHER_HOME',parent?.originParams,{state:{...location.state,teacherOrigin:parent},force:true,userInitiated:true,reason:'teacher_search_back'});
+        navigateTo(parent?.originRoute ?? 'TEACHER_HOME', parent?.originParams, {
+          state: { ...location.state, teacherOrigin: parent },
+        });
       }}><IconArrowLeft size={16}/>Back to {parent?.originLabel || 'Home'}</button>
       <span role="status">{search.count}</span>
     </div>

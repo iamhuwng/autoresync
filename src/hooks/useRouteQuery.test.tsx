@@ -177,7 +177,7 @@ describe('useRouteQuery', () => {
 
     const searchWrapper = ({ children }: { children: React.ReactNode }) => (
       <MemoryRouter
-        initialEntries={['/teacher/search?q=ielts&types=Materials,InvalidKind,Homework&source=BadSource,Your+work']}
+        initialEntries={['/teacher/search?q=ielts&type=Bogus&types=Materials,InvalidKind,Homework&source=BadSource,Your+work']}
       >
         {children}
       </MemoryRouter>
@@ -190,6 +190,22 @@ describe('useRouteQuery', () => {
       q: 'ielts',
       types: ['Materials', 'Homework'],
       source: ['Your work'],
+    });
+
+    const validTypeWrapper = ({ children }: { children: React.ReactNode }) => (
+      <MemoryRouter initialEntries={['/teacher/search?q=grammar&type=Homework']}>
+        {children}
+      </MemoryRouter>
+    );
+    const { result: validTypeResult } = renderHook(
+      () => useRouteQuery('TEACHER_SEARCH'),
+      { wrapper: validTypeWrapper },
+    );
+    expect(validTypeResult.current[0]).toEqual({
+      q: 'grammar',
+      type: 'Homework',
+      types: [],
+      source: [],
     });
 
     const badTabWrapper = ({ children }: { children: React.ReactNode }) => (
