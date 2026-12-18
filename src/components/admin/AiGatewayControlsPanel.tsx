@@ -312,7 +312,7 @@ export const AiGatewayControlsPanel: React.FC<AiGatewayControlsPanelProps> = ({
           }}
         >
           Cloudflare Worker DO/KV (<code>thcs-gemma</code>) is authoritative for gateway routing
-          and API key pools. Legacy Deno and direct browser key paths are being retired.
+          and API key pools. Legacy bypass routes and direct browser key paths are retired.
         </p>
 
         {loading ? (

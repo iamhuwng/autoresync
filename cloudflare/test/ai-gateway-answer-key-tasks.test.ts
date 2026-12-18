@@ -427,7 +427,7 @@ describe('Worker /ai/run dispatch for answerKey.* tasks', () => {
     expect((await suggestRes.json() as { meta: { model: string } }).meta.model).toBe('groq/qwen3.8-27b');
 
     expect(providerUrls[0]).toContain('groq.com');
-    expect(providerUrls[1]).toContain('gemini-us-relay');
+    expect(providerUrls[1]).toContain('luyentap-gemini-relay.vercel.app');
     expect(providerUrls[2]).toContain('groq.com');
   });
 });

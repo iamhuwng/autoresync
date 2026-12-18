@@ -2,7 +2,7 @@ import { RELAY_MAX_BYTES, utf8ByteLength } from './tasks/routing.ts';
 import type { AdapterErrorKind, AdapterResult, InvokeProviderArgs } from './router.ts';
 import type { TokenUsage } from './tasks/types.ts';
 
-export const DEFAULT_GEMINI_RELAY_URL = 'https://gemini-us-relay.hocthem.deno.net/generateContent';
+export const DEFAULT_GEMINI_RELAY_URL = 'https://luyentap-gemini-relay.vercel.app/generateContent';
 export const DEFAULT_GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
 
