@@ -5,6 +5,7 @@ import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
 import { useAppNavigate } from '../../../hooks/useAppNavigate';
 import { useOpaqueResultNavigation } from '../../../hooks/useOpaqueResultNavigation';
 import { useTestIntegrity } from '../../../hooks/test/useTestIntegrity';
+import { useIntegrityAttempt } from '../../../features/integrity-v2';
 import { useAntiCopyPaste } from '../../../hooks/test/useAntiCopyPaste';
 import {
   resolveListeningV2PartAudio,
@@ -155,6 +156,7 @@ function useListeningV2Submission({
 }) {
   const { openResultDetail } = useOpaqueResultNavigation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
+  const integrityV2 = useIntegrityAttempt();
   const operationIdRef = useRef(crypto.randomUUID());
   const handleSubmit = useCallback(
     async (payload: ListeningV2SubmitPayload) => {
@@ -165,7 +167,13 @@ function useListeningV2Submission({
         autoSubmitted: payload.autoSubmitted === true,
       });
 
-      const integrityReport = antiCheatConfig ? integrity.getIntegrityReport() : undefined;
+      if (practiceContext.mode === 'homework') {
+        await integrityV2.flushNow();
+      }
+
+      const integrityReport = practiceContext.mode !== 'homework' && antiCheatConfig
+        ? integrity.getIntegrityReport()
+        : undefined;
       const effectiveOperationId =
         practiceContext.mode === 'course_material' && draftSubmissionIdRef.current
           ? draftSubmissionIdRef.current
@@ -408,7 +416,8 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
     ],
   );
   const isHomework = practiceContext.mode === 'homework';
-  const antiCheatConfig = isHomework ? (resolvedSettings?.antiCheat ?? null) : null;
+  const integrityV2 = useIntegrityAttempt();
+  const antiCheatConfig = isHomework && integrityV2.mode === null ? (resolvedSettings?.antiCheat ?? null) : null;
 
   const integrity = useTestIntegrity({
     config: antiCheatConfig,

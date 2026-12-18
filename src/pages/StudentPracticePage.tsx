@@ -56,6 +56,18 @@ import {
     getSubmissionById,
     submitHomework,
 } from '../services/homeworkSubmissionService';
+import {
+    homeworkServerAuthorityEnabled,
+    startHomeworkAttempt,
+    type HomeworkAttemptMode,
+    type HomeworkAttemptStartResult,
+} from '../services/homeworkAttemptClient';
+import { notifyCommittedEvent } from '../services/notificationProducerClient';
+import {
+    IntegrityAttemptProvider,
+    type IntegrityRuntimeConfig,
+} from '../features/integrity-v2';
+import type { IntegritySkill } from '../../shared/integrity/assessmentIntegrity.types';
 import type { HomeworkAssignment } from '../types/homework.types';
 import type { ReadingV2DerivedProjection } from '../services/reading-v2/readingV2Projection.service';
 import {
@@ -114,6 +126,8 @@ interface PracticeLocationState {
     timerMinutes?: number | null;
     maxAttempts?: number | null;
     startedAt?: number;
+    integrityMode?: HomeworkAttemptMode;
+    integrityBootstrap?: HomeworkAttemptStartResult;
     // Resume hint
     resumeFrom?: any;
     autoResume?: boolean;
@@ -582,6 +596,11 @@ const StudentPracticePageContent: React.FC = () => {
     const [readingV2Answers, setReadingV2Answers] = useState<Readonly<Record<string, ReadingV2AnswerValue>>>({});
     const [readingV2AntiCheatConfig, setReadingV2AntiCheatConfig] = useState<AntiCheatConfig | null>(null);
     const [homeworkAntiCheatConfigState, setHomeworkAntiCheatConfigState] = useState<AntiCheatConfig | null>(null);
+    const [homeworkIntegrityModeState, setHomeworkIntegrityModeState] = useState<HomeworkAttemptMode | null>(null);
+    const [integrityBootstrapState, setIntegrityBootstrapState] = useState<HomeworkAttemptStartResult | null>(
+        locationState.integrityBootstrap ?? null,
+    );
+    const integrityFlushRef = useRef<((options?: { keepalive?: boolean }) => Promise<void>) | null>(null);
     const [lisv2PinnedVersionId, setLisv2PinnedVersionId] = useState<string | null>(null);
     const [lisv2MaterialKind, setLisv2MaterialKind] = useState<ListeningV2PublishedMaterialKind | undefined>(undefined);
     const [lisv2PlacementId, setLisv2PlacementId] = useState<string | undefined>(undefined);
@@ -618,6 +637,22 @@ const StudentPracticePageContent: React.FC = () => {
                 const homeworkForLaunch = locationState.isHomework && locationState.homeworkId
                     ? await getHomeworkById(locationState.homeworkId)
                     : null;
+                setHomeworkIntegrityModeState(
+                    locationState.isHomework
+                        ? (homeworkForLaunch?.integrityMode ?? locationState.integrityMode ?? 'monitored')
+                        : null,
+                );
+                if (locationState.isHomework && locationState.homeworkId && !locationState.integrityBootstrap && homeworkServerAuthorityEnabled()) {
+                    try {
+                        const refreshed = await startHomeworkAttempt({
+                            homeworkId: locationState.homeworkId,
+                            operationId: crypto.randomUUID(),
+                        });
+                        setIntegrityBootstrapState(refreshed);
+                    } catch {
+                        // Fall back cleanly to homework integrityMode if bootstrap refresh fails.
+                    }
+                }
                 const homeworkAntiCheatConfig = locationState.isHomework && homeworkForLaunch
                     ? (homeworkForLaunch as { antiCheatConfig?: AntiCheatConfig | null }).antiCheatConfig ?? null
                     : null;
@@ -1079,13 +1114,15 @@ const StudentPracticePageContent: React.FC = () => {
         submissionId: locationState.submissionId,
     };
 
+    // Homework Assessment Integrity v2 replaces legacy homework auto-submit and copy-paste hooks.
+    const legacyReadingV2AntiCheat = locationState.isHomework ? null : readingV2AntiCheatConfig;
     const {
         addEvent: addReadingV2IntegrityEvent,
         shouldAutoSubmit: shouldAutoSubmitReadingV2,
         flushEvents: flushReadingV2IntegrityEvents,
         getIntegrityReport: getReadingV2IntegrityReport,
     } = useTestIntegrity({
-        config: readingV2AntiCheatConfig,
+        config: legacyReadingV2AntiCheat,
         context: locationState.isHomework ? 'homework' : 'solo',
         surface: 'reading_v2_practice',
         studentId: user?.uid || '',
@@ -1113,7 +1150,7 @@ const StudentPracticePageContent: React.FC = () => {
     );
 
     const restrictReadingV2CopyPaste = Boolean(
-        readingV2AntiCheatConfig?.detectCopyPaste || readingV2AntiCheatConfig?.detectKeyboardShortcuts,
+        legacyReadingV2AntiCheat?.detectCopyPaste || legacyReadingV2AntiCheat?.detectKeyboardShortcuts,
     );
 
     useAntiCopyPaste({
@@ -1122,14 +1159,14 @@ const StudentPracticePageContent: React.FC = () => {
         containerElement: readingV2ContainerEl,
         listenOnDocument: true,
         onEvent: addReadingV2IntegrityEvent,
-        detectRightClick: readingV2AntiCheatConfig?.detectRightClick || false,
+        detectRightClick: legacyReadingV2AntiCheat?.detectRightClick || false,
         detectKeyboardShortcuts: restrictReadingV2CopyPaste,
         shouldAllowInternalCopy: shouldAllowReadingV2InternalCopy,
         shouldAllowInternalPaste: shouldAllowReadingV2InternalPaste,
     });
 
     useFullscreenMode({
-        enabled: readingV2AntiCheatConfig?.requireFullscreen || false,
+        enabled: legacyReadingV2AntiCheat?.requireFullscreen || false,
         onFullscreenExit: addReadingV2IntegrityEvent,
     });
 
@@ -1159,37 +1196,51 @@ const StudentPracticePageContent: React.FC = () => {
         });
 
         try {
-            await flushReadingV2IntegrityEvents('reading_v2_practice_submit');
+            if (locationState.isHomework) {
+                await integrityFlushRef.current?.();
+            } else {
+                await flushReadingV2IntegrityEvents('reading_v2_practice_submit');
+            }
+            const homeworkSubmissionId = locationState.isHomework ? locationState.submissionId : undefined;
             const result = await submitReadingV2RuntimeAttempt({
                 payload: {
                     ...payload,
-                    integrityReport: readingV2AntiCheatConfig ? getReadingV2IntegrityReport() : null,
+                    integrityReport: !locationState.isHomework && readingV2AntiCheatConfig
+                        ? getReadingV2IntegrityReport()
+                        : null,
                 },
                 context: {
                     surface: launchSurface,
                     homeworkId: locationState.homeworkId,
+                    attemptId: homeworkSubmissionId,
                     courseId: locationState.courseId,
                     moduleId: locationState.moduleId,
                     sourceName: locationState.context?.source?.name ?? readingV2Projection?.content.title,
                 },
             });
-            const homeworkSubmissionId = locationState.isHomework ? locationState.submissionId : undefined;
 
             if (homeworkSubmissionId) {
-                try {
-                    await submitHomework(
-                        homeworkSubmissionId,
-                        result.resultId,
-                        result.totalScore,
-                        result.maxScore,
-                        result.percentage,
-                        undefined,
-                        Math.max(0, Math.round((Date.now() - readingV2StartedAt) / 1000)),
-                    );
-                } catch (homeworkSubmitError) {
-                    if (!(homeworkSubmitError instanceof HomeworkSubmissionError
-                        && homeworkSubmitError.code === 'ALREADY_SUBMITTED')) {
-                        throw homeworkSubmitError;
+                if (homeworkServerAuthorityEnabled()) {
+                    void notifyCommittedEvent({
+                        eventKind: 'homework-submitted',
+                        submissionId: homeworkSubmissionId,
+                    }).catch(() => {});
+                } else {
+                    try {
+                        await submitHomework(
+                            homeworkSubmissionId,
+                            result.resultId,
+                            result.totalScore,
+                            result.maxScore,
+                            result.percentage,
+                            undefined,
+                            Math.max(0, Math.round((Date.now() - readingV2StartedAt) / 1000)),
+                        );
+                    } catch (homeworkSubmitError) {
+                        if (!(homeworkSubmitError instanceof HomeworkSubmissionError
+                            && homeworkSubmitError.code === 'ALREADY_SUBMITTED')) {
+                            throw homeworkSubmitError;
+                        }
                     }
                 }
             }
@@ -1357,6 +1408,54 @@ const StudentPracticePageContent: React.FC = () => {
         user?.uid,
     ]);
 
+    const integritySkill = useMemo<IntegritySkill | null>(() => {
+        if (testType === 'ReadingV2') return 'reading';
+        if (testType === 'IELTS' && testSkill === 'Writing') return 'writing';
+        if (testType === 'IELTS' && testSkill === 'Listening') return 'listening';
+        if (testType === 'THCS') return 'thcs';
+        return null;
+    }, [testType, testSkill]);
+
+    const integrityRuntimeConfig = useMemo<IntegrityRuntimeConfig | null>(() => {
+        if (!locationState.isHomework || !locationState.homeworkId || !locationState.submissionId || !integritySkill) {
+            return null;
+        }
+        const mode: HomeworkAttemptMode =
+            integrityBootstrapState?.mode
+            ?? homeworkIntegrityModeState
+            ?? locationState.integrityMode
+            ?? 'monitored';
+        const timed = Boolean(
+            resolvedSettings?.timerMinutes
+            ?? locationState.timerMinutes,
+        );
+        const defaultActive = mode === 'monitored';
+        const guardFlags = integrityBootstrapState?.guardFlags ?? {
+            pastePrevention: defaultActive,
+            copyOutDetection: defaultActive,
+            bulkInputDetection: defaultActive,
+        };
+        return {
+            attemptId: locationState.submissionId,
+            homeworkId: locationState.homeworkId,
+            mode,
+            timed,
+            skill: integritySkill,
+            guardFlags,
+            attemptToken: integrityBootstrapState?.attemptToken,
+        };
+    }, [
+        homeworkIntegrityModeState,
+        integrityBootstrapState,
+        integritySkill,
+        locationState.homeworkId,
+        locationState.integrityMode,
+        locationState.isHomework,
+        locationState.submissionId,
+        locationState.timerMinutes,
+        resolvedSettings?.timerMinutes,
+    ]);
+
     // ── Loading ────────────────────────────────────────────────────────────────
     if (loading) {
         return <ReadingV2LoadingSpinner label="Loading test..." />;
@@ -1390,6 +1489,12 @@ const StudentPracticePageContent: React.FC = () => {
 
     // ── Route to correct view ──────────────────────────────────────────────────
 
+    const wrapWithIntegrity = (content: React.ReactNode) => (
+        <IntegrityAttemptProvider config={integrityRuntimeConfig} flushRef={integrityFlushRef}>
+            {content}
+        </IntegrityAttemptProvider>
+    );
+
     if (testType === 'ReadingV2' && readingV2Projection) {
         const readingV2Lifecycle: ReadingV2RuntimeLifecycle | undefined = readingV2IntegrityAutoSubmitToken
             ? {
@@ -1398,7 +1503,7 @@ const StudentPracticePageContent: React.FC = () => {
             }
             : undefined;
 
-        return (
+        return wrapWithIntegrity(
             <div ref={handleReadingV2ContainerRef}>
                 <ReadingV2RuntimeShell
                     projection={readingV2Projection}
@@ -1432,7 +1537,7 @@ const StudentPracticePageContent: React.FC = () => {
 
     // Writing branch: IELTS + skill=Writing → WritingPracticeView
     if (testType === 'IELTS' && testSkill === 'Writing' && writingTestData) {
-        return (
+        return wrapWithIntegrity(
             <Suspense fallback={
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
                     <div style={{ textAlign: 'center' }}>
@@ -1518,7 +1623,7 @@ const StudentPracticePageContent: React.FC = () => {
                     ? { route: 'STUDENT_COURSE_DETAIL' as const, params: { courseId: locationState.courseId } }
                     : undefined);
 
-        return (
+        return wrapWithIntegrity(
             <Suspense fallback={
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
                     <div style={{ textAlign: 'center', fontSize: '1rem', color: '#64748b' }}>
@@ -1570,7 +1675,7 @@ const StudentPracticePageContent: React.FC = () => {
 
     // Listening branch: IELTS + skill=Listening → ListeningPracticeView (PRD-0045)
     if (testType === 'IELTS' && testSkill === 'Listening') {
-        return (
+        return wrapWithIntegrity(
             <Suspense fallback={
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
                     <div style={{ textAlign: 'center' }}>
@@ -1593,7 +1698,7 @@ const StudentPracticePageContent: React.FC = () => {
 
     switch (testType) {
         case 'THCS':
-            return (
+            return wrapWithIntegrity(
                 <THCSPracticeView
                     materialId={materialId}
                     practiceContext={practiceContext}

@@ -1150,6 +1150,8 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                 timerMinutes: homework.config?.timerMinutes,
                 maxAttempts: homework.config?.maxAttempts,
                 startedAt: submission?.startedAt || currentSubmission?.startedAt,
+                integrityMode: homework.integrityMode ?? 'monitored',
+                ...(submission?.integrityBootstrap ? { integrityBootstrap: submission.integrityBootstrap } : {}),
                 returnContext: {
                     route: 'STUDENT_HOMEWORK_DETAIL',
                     params: { homeworkId },

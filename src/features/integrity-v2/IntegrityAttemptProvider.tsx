@@ -42,6 +42,7 @@ export interface IntegrityAttemptProviderProps {
   readonly config: IntegrityRuntimeConfig | null;
   readonly children: ReactNode;
   readonly className?: string;
+  readonly flushRef?: React.MutableRefObject<((options?: { keepalive?: boolean }) => Promise<void>) | null>;
 }
 
 function createClientTabId(): string {
@@ -63,6 +64,7 @@ export function IntegrityAttemptProvider({
   config,
   children,
   className,
+  flushRef,
 }: IntegrityAttemptProviderProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<SafeContextMenuHandle | null>(null);
@@ -99,6 +101,14 @@ export function IntegrityAttemptProvider({
       await outboxRef.current.flushNow(options);
     }
   }, []);
+
+  useEffect(() => {
+    if (!flushRef) return;
+    flushRef.current = flushNow;
+    return () => {
+      if (flushRef.current === flushNow) flushRef.current = null;
+    };
+  }, [flushNow, flushRef]);
 
   useEffect(() => {
     internalClipboardRef.current = null;

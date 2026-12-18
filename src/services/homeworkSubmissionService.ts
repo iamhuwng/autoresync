@@ -41,6 +41,12 @@ import type { BookHomeworkProgressProjection } from './book-homework/bookHomewor
 import { validateBookHomeworkProgressProjection } from './book-homework/bookHomeworkProgress.service';
 import type { StudentBookHomeworkSummaryRecord } from './book-homework/studentBookHomeworkSummary.types';
 import { resolveBookHomeworkWorkerOrigin } from './homeworkAssignmentClient';
+import {
+    homeworkServerAuthorityEnabled,
+    resetHomeworkAttempt,
+    startHomeworkAttempt,
+    type HomeworkAttemptStartResult,
+} from './homeworkAttemptClient';
 import { notifyCommittedEvent } from './notificationProducerClient';
 import { startListeningHomework } from '../features/assessment/listening/runtime/listeningSubmissionClient';
 
@@ -310,16 +316,44 @@ export function isLateSubmission(
  * @param studentName - Student name for display
  * @returns Created submission
  */
+export type CreatedHomeworkSubmission = HomeworkSubmission & {
+    integrityBootstrap?: HomeworkAttemptStartResult;
+};
+
 export async function createSubmission(
     homeworkId: string,
     studentId: string,
     studentName?: string,
     options?: { operationId?: string }
-): Promise<HomeworkSubmission> {
+): Promise<CreatedHomeworkSubmission> {
     // Get homework to validate
     const homework = await getHomeworkById(homeworkId);
     if (!homework) {
         throw new HomeworkSubmissionError('Homework not found', 'HOMEWORK_NOT_FOUND');
+    }
+
+    if (homeworkServerAuthorityEnabled()) {
+        const started = await startHomeworkAttempt({
+            homeworkId,
+            operationId: options?.operationId ?? crypto.randomUUID(),
+        });
+        const persisted = await getSubmissionById(started.attemptId).catch(() => null);
+        const now = Date.now();
+        const base: HomeworkSubmission = persisted ?? {
+            id: started.attemptId,
+            homeworkId,
+            studentId,
+            studentName,
+            teacherId: homework.createdBy,
+            attemptNumber: 1,
+            startedAt: now,
+            isLate: isLateSubmission(homework, studentId, now),
+            status: 'in_progress',
+        };
+        return {
+            ...base,
+            integrityBootstrap: started,
+        };
     }
 
     if (homework.materialType === 'test' && (homework.materialSkill === 'listening' || homework.contentRef?.contentKind === 'ielts_listening')) {
@@ -1068,6 +1102,21 @@ export async function resetStudentHomework(
     homeworkId: string,
     studentId: string
 ): Promise<{ submissionsDeleted: number; resultsDeleted: number; resultCleanupComplete: boolean }> {
+    if (homeworkServerAuthorityEnabled()) {
+        const resetResult = await resetHomeworkAttempt({ homeworkId, studentId });
+        const notificationEnabled = Boolean(import.meta.env.VITE_HOMEWORK_NOTIFICATION_URL?.trim());
+        if (notificationEnabled && resetResult.notificationEligible && resetResult.eventId) {
+            void notifyCommittedEvent({ eventKind: 'homework-reset', eventId: resetResult.eventId }).catch((err) => {
+                console.warn('Failed to send homework reset notification:', err);
+            });
+        }
+        return {
+            submissionsDeleted: resetResult.submissionsDeleted,
+            resultsDeleted: resetResult.resultsDeleted,
+            resultCleanupComplete: resetResult.resultCleanupComplete,
+        };
+    }
+
     const teacherId = requireHomeworkTeacherId();
     // 1. Fetch all submissions for this student + homework
     const submissions = await getStudentSubmissionsForHomework(homeworkId, studentId, teacherId);

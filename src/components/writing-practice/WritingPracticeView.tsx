@@ -33,6 +33,11 @@ import { getUserById } from '../../services/userService';
 import { createSubmission, materializeSubmissionResult, readCommittedWritingSubmission } from '../../services/writingSubmissionService';
 import { getSubmissionById as getHomeworkSubmissionById, submitHomework } from '../../services/homeworkSubmissionService';
 import { verifyHomeworkResultAuthority } from '../../services/homeworkResultAuthorityClient';
+import {
+    homeworkServerAuthorityEnabled,
+    submitHomeworkSkillAttempt,
+} from '../../services/homeworkAttemptClient';
+import { useIntegrityAttempt } from '../../features/integrity-v2';
 import { toast } from '../modern/ToastNotification';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
@@ -202,9 +207,10 @@ export default function WritingPracticeView({
     timeRemainingRef.current = timeRemaining;
 
     // Hooks
+    const integrityV2 = useIntegrityAttempt();
     const activeTime = useActiveTimeTracking(taskCount as 1 | 2);
     const pastePrevention = useExternalPastePrevention({
-        enabled: isHomework ? Boolean(antiCheatConfig?.detectCopyPaste) : false,
+        enabled: isHomework && integrityV2.mode === null ? Boolean(antiCheatConfig?.detectCopyPaste) : false,
         initialPasteAttemptCount: 0,
     });
     const { pasteAttemptCount, setPasteAttemptCount, attachToTextarea } = pastePrevention;
@@ -605,8 +611,12 @@ export default function WritingPracticeView({
         essaysRef.current = updated;
         setEssays(updated);
         activeTime.onKeystroke(currentTask);
+        const totalWords =
+            (updated[1]?.trim() ? updated[1].trim().split(/\s+/u).length : 0)
+            + (updated[2]?.trim() ? updated[2].trim().split(/\s+/u).length : 0);
+        integrityV2.recordWritingActivity(totalWords, true);
         triggerAutoSave(updated, currentTask);
-    }, [activeTime, triggerAutoSave]);
+    }, [activeTime, integrityV2, triggerAutoSave]);
 
     // ── Tab switch ──────────────────────────────────────────
     const handleTabSwitch = useCallback((taskNum: 1 | 2) => {
@@ -678,6 +688,59 @@ export default function WritingPracticeView({
 
             if (isHomework && (!assignedTeacherId || !homeworkSubmissionId)) {
                 throw new Error('Homework submission context is incomplete. Please reopen this assignment from the homework page.');
+            }
+
+            if (isHomework) {
+                // Guaranteed pre-submit telemetry flush before server sealing.
+                await integrityV2.flushNow();
+            }
+
+            if (isHomework && homeworkSubmissionId && homeworkServerAuthorityEnabled()) {
+                const latestEssaysForServer = essaysRef.current;
+                activeTime.pause?.();
+                const workerTasks = testData.tasks
+                    .filter(t => {
+                        if (testData.metadata.format === 'task1-only') return t.taskNumber === 1;
+                        if (testData.metadata.format === 'task2-only') return t.taskNumber === 2;
+                        return true;
+                    })
+                    .map(t => ({
+                        taskNumber: t.taskNumber,
+                        essayText: latestEssaysForServer[t.taskNumber as 1 | 2] || '',
+                        activeTimeSeconds: activeTime.getActiveTime(t.taskNumber),
+                    }));
+                const serverSubmit = await submitHomeworkSkillAttempt({
+                    skill: 'writing',
+                    attemptId: homeworkSubmissionId,
+                    homeworkId: homeworkContext!.homeworkId,
+                    testId: testData.id,
+                    payload: {
+                        tasks: workerTasks,
+                        totalElapsedTimeSeconds: Math.round((Date.now() - startedAtRef.current) / 1000),
+                        ...(data.note ? { studentNote: data.note } : {}),
+                    },
+                });
+                accepted = true;
+                const authority = await verifyHomeworkResultAuthority(serverSubmit.resultId);
+                sharingHeld = authority.status !== 'created' && authority.status !== 'replayed';
+                void notifyCommittedEvent({ eventKind: 'homework-submitted', submissionId: homeworkSubmissionId })
+                    .catch(error => console.warn('[WritingPracticeView] Homework notification failed:', error));
+                void notifyCommittedEvent({ eventKind: 'result-completed', resultId: serverSubmit.resultId })
+                    .catch(error => console.warn('[WritingPracticeView] Notification failed:', error));
+                void removeWritingProgress({
+                    materialId,
+                    studentId,
+                    scopeContext: writingScopeContext,
+                });
+                void studentResumeService.clearResume();
+                await removePendingWritingSubmission({ materialId, studentId, scopeContext: writingScopeContext });
+                pendingSubmissionRef.current = null;
+                setPendingSubmissionId(null);
+                setSubmitted(true);
+                if (sharingHeld) toast.warning('Essay saved. Teacher sharing could not be verified.');
+                else toast.success('Essay submitted for review!');
+                navigate(buildRoute('STUDENT_HOMEWORK'), { replace: true });
+                return;
             }
 
             // Generate resultId
