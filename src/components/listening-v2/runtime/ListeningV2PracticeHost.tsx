@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '../../modern';
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
-import { useNavigation } from '../../../hooks/useNavigation';
+import { useAppNavigate } from '../../../hooks/useAppNavigate';
 import { useTestIntegrity } from '../../../hooks/test/useTestIntegrity';
 import { useAntiCopyPaste } from '../../../hooks/test/useAntiCopyPaste';
 import {
@@ -152,7 +152,7 @@ function useListeningV2Submission({
   returnContext?: unknown;
   onSubmitted?: ListeningV2PracticeHostProps['onSubmitted'];
 }) {
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
   const operationIdRef = useRef(crypto.randomUUID());
   const handleSubmit = useCallback(
@@ -358,7 +358,7 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
   onSubmitted,
   onExit,
 }) => {
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draftSubmissionIdRef = useRef<string | null>(null);
@@ -483,16 +483,12 @@ export const ListeningV2PracticeHost: React.FC<ListeningV2PracticeHostProps> = (
         navigateTo(
           'STUDENT_COURSE_DETAIL',
           { courseId: practiceContext.courseId },
-          { reason: 'listening_v2_exit_course_material', force: true, replace: true },
+          { replace: true },
         );
         return;
       }
 
-      navigateTo('STUDENT_LIBRARY', undefined, {
-        reason: 'listening_v2_exit_library',
-        force: true,
-        replace: true,
-      });
+      navigateTo('STUDENT_LIBRARY', undefined, { replace: true });
     },
     [
       effectiveVersionId,

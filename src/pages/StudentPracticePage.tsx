@@ -28,7 +28,7 @@ import { DEFAULT_PRACTICE_SETTINGS } from '../types/practice.types';
 import type { ResolvedPracticeSettings } from '../types/practice.types';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { pinnedListeningV2Launch, readPublicListeningV2PartLaunch } from '../services/listening-v2/listeningV2PartLaunch';
 import { resolveCoursePlacementForPractice } from '../services/listening-v2/listeningV2CoursePlacement.service';
 import type { ListeningV2PublishedMaterialKind } from '../types/listeningV2.types';
@@ -317,7 +317,7 @@ const BookPlacementLaunchPage: React.FC<{
 }> = ({ launch }) => {
     const { user } = useAuth();
     const location = useLocation();
-    const { navigateTo } = useNavigation('student');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
     const [projection, setProjection] = useState<import('../services/book-delivery/bookDelivery.types').BookRuntimeDeliveryProjection | null>(null);
     const [loading, setLoading] = useState(launch.kind !== 'invalid');
@@ -354,60 +354,42 @@ const BookPlacementLaunchPage: React.FC<{
             };
         } | null)?.returnContext;
         if (launch.kind === 'class') {
-            navigateTo('STUDENT_CLASS_DETAIL', { classId: launch.classId }, {
-                force: true,
-                reason: 'book_runtime_return_class',
-            });
+            navigateTo('STUDENT_CLASS_DETAIL', { classId: launch.classId });
             return;
         }
         if (launch.kind === 'homework') {
             if (incomingReturn?.route) {
-                navigateTo(incomingReturn.route, incomingReturn.params, {
-                    force: true,
-                    state: incomingReturn.state,
-                    reason: 'book_runtime_return_homework_origin',
-                });
+                navigateTo(
+                    incomingReturn.route,
+                    incomingReturn.params,
+                    incomingReturn.state !== undefined ? { state: incomingReturn.state } : undefined,
+                );
                 return;
             }
-            navigateTo('STUDENT_HOMEWORK', undefined, {
-                force: true,
-                reason: 'book_runtime_return_homework',
-            });
+            navigateTo('STUDENT_HOMEWORK');
             return;
         }
         if (incomingReturn?.route === 'STUDENT_COURSE_DETAIL' && incomingReturn.params?.courseId) {
-            navigateTo('STUDENT_COURSE_DETAIL', incomingReturn.params, {
-                force: true,
-                state: incomingReturn.state,
-                reason: 'book_runtime_return_course_detail',
-            });
+            navigateTo(
+                'STUDENT_COURSE_DETAIL',
+                { courseId: incomingReturn.params.courseId },
+                incomingReturn.state !== undefined ? { state: incomingReturn.state } : undefined,
+            );
             return;
         }
         if (incomingReturn?.route === 'STUDENT_LIBRARY_BOOKS') {
-            navigateTo('STUDENT_LIBRARY_BOOKS', undefined, {
-                force: true,
-                reason: 'book_runtime_return_all_books',
-            });
+            navigateTo('STUDENT_LIBRARY_BOOKS');
             return;
         }
         if (incomingReturn?.route === 'STUDENT_LIBRARY') {
-            navigateTo('STUDENT_LIBRARY', undefined, {
-                force: true,
-                reason: 'book_runtime_return_library',
-            });
+            navigateTo('STUDENT_LIBRARY');
             return;
         }
         if (launch.kind === 'solo' || launch.kind === 'public') {
-            navigateTo('STUDENT_LIBRARY', undefined, {
-                force: true,
-                reason: 'book_runtime_return_solo',
-            });
+            navigateTo('STUDENT_LIBRARY');
             return;
         }
-        navigateTo('STUDENT_COURSES', undefined, {
-            force: true,
-            reason: 'book_runtime_return_course',
-        });
+        navigateTo('STUDENT_COURSES');
     }, [launch, location.state, navigateTo, trackAction]);
 
     useEffect(() => {
@@ -560,7 +542,7 @@ const BookPlacementLaunchPage: React.FC<{
 const StudentPracticePageContent: React.FC = () => {
     const { materialId } = useParams<{ materialId: string }>();
     const location = useLocation();
-    const { navigateTo } = useNavigation('student');
+    const { navigateTo } = useAppNavigate();
     const { user } = useAuth();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
 
@@ -1250,37 +1232,31 @@ const StudentPracticePageContent: React.FC = () => {
                 if (incomingReturn?.route) {
                     navigateTo(incomingReturn.route, incomingReturn.params, {
                         replace: true,
-                        force: true,
                         state: {
                             ...(incomingReturn.state ?? {}),
                             justSubmitted: true,
                             ...(locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : {}),
                         },
-                        reason: 'test_submission_homework',
                     });
                     return;
                 }
                 navigateTo('STUDENT_HOMEWORK', undefined, {
                     replace: true,
-                    force: true,
                     state: {
                         justSubmitted: true,
                         ...(locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : {}),
                     },
-                    reason: 'test_submission_homework',
                 });
                 return;
             }
 
             navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
                 replace: true,
-                force: true,
                 state: {
                     resultId: result.resultId,
                     showResult: true,
                     ...(incomingReturn ? { returnContext: incomingReturn } : {}),
                 },
-                reason: 'test_submission_solo',
             });
         } catch (submitError) {
             trackAction('submitReadingV2Attempt', {
@@ -1348,32 +1324,29 @@ const StudentPracticePageContent: React.FC = () => {
         }).returnContext;
 
         if (incomingReturn?.route) {
-            navigateTo(incomingReturn.route, incomingReturn.params, {
-                reason: 'reading_v2_exit_return_context',
-                state: incomingReturn.state,
-                force: true,
-            });
+            navigateTo(
+                incomingReturn.route,
+                incomingReturn.params,
+                incomingReturn.state !== undefined ? { state: incomingReturn.state } : undefined,
+            );
             return;
         }
 
         if (locationState.isHomework) {
-            navigateTo('STUDENT_HOMEWORK', undefined, {
-                reason: 'reading_v2_exit_homework',
-                state: locationState.homeworkId ? { intent: { homeworkId: locationState.homeworkId } } : undefined,
-                force: true,
-            });
+            navigateTo(
+                'STUDENT_HOMEWORK',
+                undefined,
+                locationState.homeworkId ? { state: { intent: { homeworkId: locationState.homeworkId } } } : undefined,
+            );
             return;
         }
 
         if (locationState.courseId) {
-            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, {
-                reason: 'reading_v2_exit_course_material',
-                force: true,
-            });
+            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId });
             return;
         }
 
-        navigateTo('STUDENT_LIBRARY', undefined, { reason: 'reading_v2_exit_library', force: true });
+        navigateTo('STUDENT_LIBRARY');
     }, [
         locationState,
         materialId,
@@ -1404,10 +1377,7 @@ const StudentPracticePageContent: React.FC = () => {
                     <button
                         onClick={() => {
                             void studentResumeService.clearResume();
-                            navigateTo('STUDENT_DASHBOARD', undefined, {
-                                reason: 'practice_unavailable_return',
-                                force: true,
-                            });
+                            navigateTo('STUDENT_DASHBOARD');
                         }}
                         style={{ padding: '0.75rem 1.5rem', background: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: 600, cursor: 'pointer' }}
                     >
@@ -1582,26 +1552,16 @@ const StudentPracticePageContent: React.FC = () => {
                     onExit={lisv2Mode === 'homework' ? undefined : () => {
                         if (incomingListeningReturn?.route) {
                             navigateTo(incomingListeningReturn.route, incomingListeningReturn.params, {
-                                reason: 'listening_v2_exit_return_context',
-                                state: incomingListeningReturn.state,
-                                force: true,
+                                ...(incomingListeningReturn.state !== undefined ? { state: incomingListeningReturn.state } : {}),
                                 replace: true,
                             });
                             return;
                         }
                         if (locationState.courseId) {
-                            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, {
-                                reason: 'listening_v2_exit_course_material',
-                                force: true,
-                                replace: true,
-                            });
+                            navigateTo('STUDENT_COURSE_DETAIL', { courseId: locationState.courseId }, { replace: true });
                             return;
                         }
-                        navigateTo('STUDENT_LIBRARY', undefined, {
-                            reason: 'listening_v2_exit_library',
-                            force: true,
-                            replace: true,
-                        });
+                        navigateTo('STUDENT_LIBRARY', undefined, { replace: true });
                     }}
                 />
             </Suspense>

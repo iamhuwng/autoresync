@@ -1,5 +1,8 @@
+import React from 'react';
 import { renderHook, waitFor, act } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '../../constants/routes';
 import { useSoloSubmission } from './useSoloSubmission';
 import { getTestQuestionsFromFirebase } from '../../services/testStorage';
 import { scoreQuestion } from '../../services/autoMarking.service';
@@ -11,20 +14,44 @@ import { submitHomework } from '../../services/homeworkSubmissionService';
 import { submitListeningTest } from '../../features/assessment/listening/runtime/listeningSubmissionClient';
 
 const {
-  mockNavigateTo,
   mockTrackAntiCheatAction,
   mockToastError,
   mockToastWarning,
 } = vi.hoisted(() => ({
-  mockNavigateTo: vi.fn(() => ({ success: true })),
   mockTrackAntiCheatAction: vi.fn(),
   mockToastError: vi.fn(),
   mockToastWarning: vi.fn(),
 }));
 
-vi.mock('../useNavigation', () => ({
-  useNavigation: () => ({ navigateTo: mockNavigateTo }),
-}));
+const routerTransitions: Array<{ pathname: string; state: unknown }> = [];
+
+function LocationRecorder() {
+  const location = useLocation();
+  const lastKeyRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (lastKeyRef.current === null) {
+      lastKeyRef.current = location.key;
+      return;
+    }
+    if (lastKeyRef.current !== location.key) {
+      lastKeyRef.current = location.key;
+      routerTransitions.push({ pathname: location.pathname, state: location.state });
+    }
+  }, [location]);
+  return null;
+}
+
+const routerWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+  React.createElement(
+    MemoryRouter,
+    { initialEntries: ['/student/practice/test-1'] },
+    children,
+    React.createElement(LocationRecorder),
+  );
+
+function renderHookWithRouter<Result>(callback: () => Result) {
+  return renderHook(callback, { wrapper: routerWrapper });
+}
 
 vi.mock('../../services/testStorage', () => ({
   getTestQuestionsFromFirebase: vi.fn(),
@@ -75,6 +102,7 @@ vi.mock('../../services/antiCheatReporting', () => ({
 describe('useSoloSubmission', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    routerTransitions.length = 0;
 
     vi.mocked(getTestQuestionsFromFirebase).mockResolvedValue({
       success: true,
@@ -104,7 +132,7 @@ describe('useSoloSubmission', () => {
   it('lazy-loads grading questions at submit time and reuses them for result persistence', async () => {
     const questionsWithAnswersRef = { current: null } as any;
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -172,11 +200,12 @@ describe('useSoloSubmission', () => {
       ]),
     );
     expect(clearSoloProgress).toHaveBeenCalledWith('test-1', 'student-1', undefined);
-    expect(mockNavigateTo).toHaveBeenCalledWith('STUDENT_ACADEMIC_RECORD', undefined, {
-      replace: true,
-      state: { resultId: 'result-1', showResult: true },
-      reason: 'test_submission_solo',
-    });
+    expect(routerTransitions).toEqual([
+      {
+        pathname: buildRoute('STUDENT_ACADEMIC_RECORD'),
+        state: { resultId: 'result-1', showResult: true },
+      },
+    ]);
     expect(saveCall?.[13]).toEqual(
       expect.objectContaining({
         passageResults: expect.arrayContaining([
@@ -194,7 +223,7 @@ describe('useSoloSubmission', () => {
     vi.mocked(submitListeningTest).mockResolvedValue({ resultId: 'trusted-result', correctAnswers: 1, totalQuestions: 1,
       totalScore: 1, maxScore: 1, percentage: 100, bandScore: 9, questionResults: { 1: true } });
     const questionsWithAnswersRef = { current: null } as any;
-    const { result } = renderHook(() => useSoloSubmission({
+    const { result } = renderHookWithRouter(() => useSoloSubmission({
       testData: { id: 'test-1', versionId: 'assigned-version', skill: 'Listening', type: 'IELTS', duration: 30,
         questionCount: 1, questions: [{ ...original[0], answer: undefined }] } as any,
       answers: { 1: 'A' }, materialId: 'test-1', studentId: 'student-1', studentName: 'Student One',
@@ -253,7 +282,7 @@ describe('useSoloSubmission', () => {
       score: question.answer === studentAnswer ? 1 : 0,
     }) as any);
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -326,7 +355,7 @@ describe('useSoloSubmission', () => {
   });
 
   it('persists canonical course-material identifiers without a teacher shortcut', async () => {
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -397,7 +426,7 @@ describe('useSoloSubmission', () => {
   });
 
   it('falls back to materialId and test title when context source id/name are missing', async () => {
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -469,7 +498,7 @@ describe('useSoloSubmission', () => {
       eventSummary: '2 tab switches, 1 copy attempt',
     };
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -560,7 +589,7 @@ describe('useSoloSubmission', () => {
   it('bypasses unanswered-questions confirm when skipConfirm is true', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -612,7 +641,7 @@ describe('useSoloSubmission', () => {
       }),
     );
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -667,11 +696,15 @@ describe('useSoloSubmission', () => {
     });
 
     expect(submitListeningTest).toHaveBeenCalledTimes(1);
-    expect(mockNavigateTo).toHaveBeenCalledTimes(1);
+    expect(routerTransitions).toHaveLength(1);
+    expect(routerTransitions[0]).toEqual({
+      pathname: buildRoute('STUDENT_ACADEMIC_RECORD'),
+      state: { resultId: 'trusted-result', showResult: true },
+    });
   });
 
   it('passes stable result and operation identity to result persistence for reload recovery', async () => {
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',
@@ -721,7 +754,7 @@ describe('useSoloSubmission', () => {
   it('announces unanswered questions without browser confirm when skipConfirm is false (default)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
 
-    const { result } = renderHook(() =>
+    const { result } = renderHookWithRouter(() =>
       useSoloSubmission({
         testData: {
           id: 'test-1',

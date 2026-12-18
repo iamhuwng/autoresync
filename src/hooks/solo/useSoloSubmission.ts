@@ -1,7 +1,7 @@
 // File: src/hooks/solo/useSoloSubmission.ts
 import { useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { useNavigation } from '../useNavigation';
+import { useAppNavigate } from '../useAppNavigate';
 import { scoreQuestion } from '../../services/autoMarking.service';
 import { calculateIELTSReadingBandScore } from '../../config/scoring.config';
 import { saveTestResult } from '../../services/testResults.service';
@@ -141,7 +141,7 @@ export const useSoloSubmission = ({
         ? Math.max(0, elapsedSeconds as number)
         : Math.max(0, testData ? testData.duration * 60 - (Number.isFinite(timeRemaining) ? timeRemaining : 0) : 0);
     const isHomework = context.type === 'homework' && !!homeworkId;
-    const { navigateTo } = useNavigation('student');
+    const { navigateTo } = useAppNavigate();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [testSubmitted, setTestSubmitted] = useState(false);
     const [testResults, setTestResults] = useState<TestResults | null>(null);
@@ -521,14 +521,12 @@ export const useSoloSubmission = ({
                 navigateTo('STUDENT_HOMEWORK', undefined, {
                     replace: true,
                     state: { justSubmitted: true },
-                    reason: 'test_submission_homework',
                 });
             } else {
                 // Solo/Course: go to Academic Record page
                 navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
                     replace: true,
                     state: { resultId, showResult: true },
-                    reason: 'test_submission_solo',
                 });
             }
         } catch (err) {

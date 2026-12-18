@@ -23,7 +23,7 @@ import type { BookRuntimeDeliveryProjection } from '../../services/book-delivery
 import { resolveBookDeliveryWorkerOrigin } from '../../services/book-delivery/bookDelivery.browser';
 import { createBookIntegrityCaptureClient } from '../../services/book-activity/bookIntegrityCapture.service';
 import type { BookIntegrityCaptureClient } from '../../services/book-activity/bookIntegrityCapture.types';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { toast } from '../modern';
 
 export interface BookPlacementRuntimeHostProps {
@@ -148,7 +148,7 @@ export const BookPlacementRuntimeHost = ({
   onReturn,
   onProjectionExpired,
 }: BookPlacementRuntimeHostProps) => {
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const [activities, setActivities] = useState<readonly BookRuntimeShellActivity[]>([]);
   const [loading, setLoading] = useState(!launchError);
   const [error, setError] = useState<string | null>(launchError);
@@ -214,10 +214,7 @@ export const BookPlacementRuntimeHost = ({
       onReturn();
       return;
     }
-    navigateTo('STUDENT_COURSES', undefined, {
-      force: true,
-      reason: 'book_runtime_return',
-    });
+    navigateTo('STUDENT_COURSES');
   };
 
   useEffect(() => {
