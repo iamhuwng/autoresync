@@ -18,9 +18,11 @@ interface HomeworkContentRef {
 }
 
 interface HomeworkTarget {
-    type: 'class' | 'students';
+    type: 'class' | 'students' | 'group';
     classId?: string;
     className?: string;
+    groupId?: string;
+    groupName?: string;
     studentIds?: string[];
     studentNames?: string[];
 }
@@ -35,6 +37,7 @@ interface CreateHomeworkAssignmentRequest {
     title?: string;
     tags?: string[];
     thcsConfig?: Record<string, unknown>;
+    integrityMode?: 'open' | 'monitored';
     antiCheatConfig?: Record<string, unknown>;
 }
 
@@ -591,6 +594,43 @@ async function resolveTarget(
             },
             totalAssigned: canonicalIds.length,
             authorizedStudentIds: canonicalIds,
+        };
+    }
+
+    if (target.type === 'group') {
+        const groupId = String(target.groupId ?? '').trim();
+        if (!groupId) {
+            return assignmentError('INVALID_ASSIGNMENT_REQUEST', 'Missing group target.', 400);
+        }
+
+        const groupData = await readRtdb<Record<string, any>>(env, accessToken, 'student_groups/' + groupId);
+        if (!groupData) {
+            return assignmentError('TARGET_NOT_ALLOWED', 'Student group target was not found.', 403);
+        }
+
+        if (role !== 'super_admin' && !teacherOwnsRecord(groupData, uid)) {
+            return assignmentError('TARGET_NOT_ALLOWED', 'Teacher cannot assign to this student group.', 403);
+        }
+
+        const rawStudentIds = Array.isArray(groupData.studentIds)
+            ? groupData.studentIds.map((id) => String(id).trim()).filter(Boolean)
+            : isRecord(groupData.students)
+                ? Object.keys(groupData.students).map((id) => id.trim()).filter(Boolean)
+                : [];
+        const uniqueStudentIds = [...new Set(rawStudentIds)];
+        if (uniqueStudentIds.length === 0) {
+            return assignmentError('INVALID_ASSIGNMENT_REQUEST', 'Student group has no assigned students.', 400);
+        }
+
+        return {
+            target: stripUndefined({
+                type: 'group' as const,
+                groupId,
+                groupName: target.groupName || (typeof groupData.name === 'string' ? groupData.name : undefined),
+                studentIds: uniqueStudentIds,
+            }),
+            totalAssigned: uniqueStudentIds.length,
+            authorizedStudentIds: uniqueStudentIds,
         };
     }
 
@@ -1173,6 +1213,9 @@ function buildHomeworkRecord(input: {
             totalAssigned: input.target.totalAssigned,
         },
         thcsConfig: input.content.materialType === 'thcs-test' ? input.request.thcsConfig : undefined,
+        integrityMode: input.request.integrityMode === 'open' || input.request.integrityMode === 'monitored'
+            ? input.request.integrityMode
+            : undefined,
         antiCheatConfig: input.request.antiCheatConfig,
         readingPassageSnapshot: input.content.readingPassageSnapshot,
         readingPassageSet: input.readingV2Assignment?.readingPassageSet ?? input.content.readingPassageSet,

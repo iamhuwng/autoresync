@@ -49,6 +49,14 @@ import { createTeacherInviteWorkerHandlers } from './src/upload-worker/teacher-i
 import { handleExternalAudioRoute, resolveExternalAudioRoute } from './src/upload-worker/external-audio/route.ts';
 import { externalAudioDraftsEnabled, externalAudioThcsEnabled } from './src/upload-worker/external-audio/draft-assets.ts';
 import { handleExternalAudioContent } from './src/upload-worker/external-audio/proxy.ts';
+import {
+  createHomeworkIntegrityWorkerHandlers,
+  handleHomeworkAttemptStart,
+  handleHomeworkAttemptReset,
+  handleHomeworkIntegrityBatch,
+  handleStudentIntegrityPurge,
+} from './src/upload-worker/homework-integrity/worker.ts';
+import { verifyIntegrityAttemptToken } from './src/upload-worker/homework-integrity/index.ts';
 
 /**
  * R2 Upload Worker with Smart Cleanup Support
@@ -108,6 +116,7 @@ export function createUploadWorker({
   cloneListeningV2Part = createListeningV2ClonePartWorkerHandler(),
   importListeningV2 = createListeningV2ImportWorkerHandler(),
   importOcrListeningV2 = createListeningV2PdfOcrWorkerHandler(),
+  homeworkIntegrityHandlers = createHomeworkIntegrityWorkerHandlers(),
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
@@ -251,6 +260,50 @@ export function createUploadWorker({
           });
         }
 
+        // Keepalive/text beacon batches cannot carry a Firebase bearer token. They
+        // are accepted only with a short-lived HKDF-bound attempt token issued by
+        // the start authority. The repository still re-reads the attempt owner.
+        if (
+          request.method === 'POST'
+          && url.pathname === '/api/homework/integrity/batch'
+          && !request.headers.get('Authorization')
+          && request.headers.get('Content-Type')?.toLowerCase().startsWith('text/plain')
+        ) {
+          try {
+            const raw = await request.text();
+            if (new TextEncoder().encode(raw).byteLength > 64 * 1024) {
+              return json({ error: 'body_too_large' }, { status: 413 });
+            }
+            const body = JSON.parse(raw);
+            const token = typeof body?.attemptToken === 'string'
+              ? body.attemptToken
+              : request.headers.get('X-Attempt-Token');
+            const claims = env.LISTENING_DELIVERY_SECRET && token
+              ? await verifyIntegrityAttemptToken(env.LISTENING_DELIVERY_SECRET, token, now())
+              : null;
+            if (!claims || !body || typeof body.attemptId !== 'string' || body.attemptId !== claims.attemptId) {
+              return json({ error: 'Unauthorized' }, { status: 401 });
+            }
+            await enforceRateLimit({ env, uid: claims.uid, request, group: 'homework-integrity:batch' });
+            const payload = { ...body };
+            delete payload.attemptToken;
+            const result = await handleHomeworkIntegrityBatch({
+              request: new Request(request.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              }),
+              env,
+              uid: claims.uid,
+              now: now(),
+              handlers: homeworkIntegrityHandlers,
+            });
+            return json(result.body, result.init);
+          } catch {
+            return json({ error: 'invalid_batch' }, { status: 400 });
+          }
+        }
+
         const auth = await authenticate(request, env, firebaseVerifier, corsHeaders);
         if (auth.response) return auth.response;
         const { uid } = auth;
@@ -263,7 +316,29 @@ export function createUploadWorker({
         const playbackGroup = ['/listening-delivery/solo', '/listening-delivery/result-review', '/listening-delivery/course-open'].includes(url.pathname)
           && externalAudioDraftsEnabled(env, request)
           ? 'external-audio:playback' : undefined;
-        await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? listeningImportGroup ?? playbackGroup });
+        const homeworkGroup = url.pathname === '/api/homework/attempts/start'
+          ? 'homework-integrity:start'
+          : url.pathname === '/api/homework/integrity/batch'
+            ? 'homework-integrity:batch'
+            : undefined;
+        await enforceRateLimit({ env, uid, request, group: externalAudio?.limiterGroup ?? listeningImportGroup ?? playbackGroup ?? homeworkGroup });
+
+        if (request.method === 'POST' && url.pathname === '/api/homework/attempts/start') {
+          const result = await handleHomeworkAttemptStart({ request, env, uid, now: now(), handlers: homeworkIntegrityHandlers });
+          return json(result.body, result.init);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/homework/attempts/reset') {
+          const result = await handleHomeworkAttemptReset({ request, env, uid, now: now(), handlers: homeworkIntegrityHandlers });
+          return json(result.body, result.init);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/homework/integrity/batch') {
+          const result = await handleHomeworkIntegrityBatch({ request, env, uid, now: now(), handlers: homeworkIntegrityHandlers });
+          return json(result.body, result.init);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/account/purge-student-integrity') {
+          const result = await handleStudentIntegrityPurge({ request, env, uid, now: now(), handlers: homeworkIntegrityHandlers });
+          return json(result.body, result.init);
+        }
 
         if (externalAudio) {
           return respond(await handleExternalAudioRoute({

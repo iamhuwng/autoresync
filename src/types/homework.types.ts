@@ -478,6 +478,10 @@ export interface HomeworkAssignment {
     /** Visibility settings */
     visibility: HomeworkVisibility;
 
+    // ========== Assessment Integrity v2 ==========
+    /** Canonical frozen per-attempt integrity mode (ADR-0001). Absent pre-v2 defaults to 'open'. */
+    integrityMode?: 'open' | 'monitored';
+
     // ========== Anti-Cheat (PRD-0036) ==========
     /** Anti-cheat configuration for this homework assignment (FR-31) */
     antiCheatConfig?: import('./integrity.types').AntiCheatConfig;
@@ -564,8 +568,16 @@ export interface HomeworkStats {
  * The latest submission is used for grading.
  */
 export interface HomeworkSubmission {
+    /** Short-lived Worker token retained in navigation state for pagehide telemetry only. */
+    attemptToken?: string;
     /** Trusted text version fixed when a Listening attempt begins. */
     listeningVersionId?: string;
+    /** Attempt-scoped deterministic shuffle seed for THCS server grading parity. */
+    shuffleSeed?: string;
+    /** Frozen integrity mode persisted on the attempt at start. */
+    integrityMode?: 'open' | 'monitored';
+    /** Ordered terminal seal projection state. */
+    projectionState?: 'none' | 'pending' | 'complete';
     /** Unique submission ID */
     id: string;
 
