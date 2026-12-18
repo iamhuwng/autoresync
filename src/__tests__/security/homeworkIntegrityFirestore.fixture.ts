@@ -145,6 +145,11 @@ export function buildHomeworkTargetFirestoreRules(source: string): string {
     rules = replaceBetween(rules, '    // Homework submissions', '    // Optional post-commit proofs', attemptRules);
     rules = replaceBetween(rules, "        || (request.resource.data.kind == 'homework-submitted'",
         '    match /homework_manual_reminder_intents/', '        );\n    }\n\n');
-    return replaceBetween(rules, '    match /writing_submissions/{submissionId}',
+    rules = replaceBetween(rules, '    match /writing_submissions/{submissionId}',
         '    match /writing_notification_intents/{eventId}', writingRules);
+    const stage2aMarker = '    // ═══════════════════════════════════════════════════════════════════════════\n    // HOMEWORK ASSESSMENT INTEGRITY V2 (Stage 2a additive, non-breaking rules)';
+    if (rules.includes(stage2aMarker)) {
+        rules = replaceBetween(rules, stage2aMarker, '  }\n}', '');
+    }
+    return rules;
 }

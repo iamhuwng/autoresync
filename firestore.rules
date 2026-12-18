@@ -1037,11 +1037,18 @@ service cloud.firestore {
         || (resource == null && docId.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$'))
       );
       allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
-      allow create, update: if request.auth != null
+      allow create: if request.auth != null
         && request.resource.data.teacherId == request.auth.uid
         && request.resource.data.studentId is string
         && request.resource.data.studentId.size() > 0
+        && request.resource.data.studentId != request.auth.uid
         && docId == request.auth.uid + '_' + request.resource.data.studentId;
+      allow update: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.studentId == resource.data.studentId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'studentId'])
+        && docId == request.auth.uid + '_' + resource.data.studentId;
       allow delete: if request.auth != null
         && resource.data.teacherId == request.auth.uid
         && docId == request.auth.uid + '_' + resource.data.studentId;
@@ -1050,7 +1057,7 @@ service cloud.firestore {
     match /homework_integrity_overrides/{docId} {
       allow get: if request.auth != null && resource != null && resource.data.teacherId == request.auth.uid;
       allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
-      allow create, update: if request.auth != null
+      allow create: if request.auth != null
         && request.resource.data.teacherId == request.auth.uid
         && request.resource.data.homeworkId is string
         && request.resource.data.studentId is string
@@ -1059,6 +1066,15 @@ service cloud.firestore {
         && docId == request.resource.data.homeworkId + '_' + request.resource.data.studentId
         && exists(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId))
         && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.homeworkId == resource.data.homeworkId
+        && request.resource.data.studentId == resource.data.studentId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'homeworkId', 'studentId'])
+        && docId == resource.data.homeworkId + '_' + resource.data.studentId
+        && exists(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId))
+        && get(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId)).data.createdBy == request.auth.uid;
       allow delete: if request.auth != null
         && resource.data.teacherId == request.auth.uid
         && docId == resource.data.homeworkId + '_' + resource.data.studentId;
