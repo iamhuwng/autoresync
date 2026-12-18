@@ -1489,17 +1489,6 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                                                     </Badge>
                                                 )}
                                             </Group>
-                                            {homework.integrityMode === 'monitored' && (
-                                                <p
-                                                    style={{
-                                                        margin: '0.6rem 0 0',
-                                                        fontSize: '0.82rem',
-                                                        color: studentTokens.textBody,
-                                                    }}
-                                                >
-                                                    Monitored Homework: external paste and long passage copy-out are turned off, and paste/exit signals are shared only with your teacher. Detailed timelines expire automatically after 90 days.
-                                                </p>
-                                            )}
                                             {readingPassageSummary && (
                                                 <Stack gap="xs" style={{ marginTop: '0.75rem' }}>
                                                     {readingPassageSummary.meta.length > 0 && (

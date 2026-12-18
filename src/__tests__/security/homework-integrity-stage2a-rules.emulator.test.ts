@@ -78,9 +78,13 @@ describe('Checked-in firestore.rules Stage 2a additive Integrity v2 boundaries',
     const teacher1 = testEnv.authenticatedContext('teacher-1').firestore();
     const teacher2 = testEnv.authenticatedContext('teacher-2').firestore();
     const student1 = testEnv.authenticatedContext('student-1').firestore();
+    const unauth = testEnv.unauthenticatedContext().firestore();
 
-    // Owning teacher can get & scoped-list reports, and get timeline
+    // Owning teacher can get & scoped-list reports, read missing report cleanly (exists: false), and get timeline
     await assertSucceeds(teacher1.doc('homework_integrity_reports/hw_att_1').get());
+    const missingReport = await assertSucceeds(teacher1.doc('homework_integrity_reports/nonexistent_attempt').get());
+    expect(missingReport.exists).toBe(false);
+    await assertFails(unauth.doc('homework_integrity_reports/nonexistent_attempt').get());
     await assertSucceeds(
       teacher1
         .collection('homework_integrity_reports')
@@ -134,7 +138,12 @@ describe('Checked-in firestore.rules Stage 2a additive Integrity v2 boundaries',
       active: true,
     }));
 
-    // Overrides: assignment owner can write ID-bound override and list; peer teacher & student denied
+    // Overrides: missing-doc get succeeds with exists: false for authenticated teacher (denied for unauth);
+    // assignment owner can write ID-bound override and list; peer teacher & student denied on existing doc
+    const unauth = testEnv.unauthenticatedContext().firestore();
+    const missingOverride = await assertSucceeds(teacher1.doc('homework_integrity_overrides/hw-1_student-1').get());
+    expect(missingOverride.exists).toBe(false);
+    await assertFails(unauth.doc('homework_integrity_overrides/hw-1_student-1').get());
     await assertSucceeds(teacher1.doc('homework_integrity_overrides/hw-1_student-1').set({
       homeworkId: 'hw-1',
       studentId: 'student-1',
@@ -143,6 +152,8 @@ describe('Checked-in firestore.rules Stage 2a additive Integrity v2 boundaries',
       accommodated: true,
       updatedAt: 1_700_000_000_000,
     }));
+    await assertSucceeds(teacher1.doc('homework_integrity_overrides/hw-1_student-1').get());
+    await assertFails(teacher2.doc('homework_integrity_overrides/hw-1_student-1').get());
     await assertSucceeds(
       teacher1
         .collection('homework_integrity_overrides')

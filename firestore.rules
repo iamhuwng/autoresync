@@ -1008,14 +1008,7 @@ service cloud.firestore {
     // ═══════════════════════════════════════════════════════════════════════════
 
     match /homework_integrity_reports/{attemptId} {
-      allow get: if request.auth != null && (
-        (resource != null && resource.data.teacherId == request.auth.uid)
-        || (
-          resource == null
-          && exists(/databases/$(database)/documents/homework_submissions/$(attemptId))
-          && get(/databases/$(database)/documents/homework_submissions/$(attemptId)).data.teacherId == request.auth.uid
-        )
-      );
+      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
       allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
       allow write: if false;
     }
@@ -1055,7 +1048,7 @@ service cloud.firestore {
     }
 
     match /homework_integrity_overrides/{docId} {
-      allow get: if request.auth != null && resource != null && resource.data.teacherId == request.auth.uid;
+      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
       allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.data.teacherId == request.auth.uid
