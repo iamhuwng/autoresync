@@ -484,6 +484,7 @@
 }
 
 .student-view-root.student-workspace-shell .student-mobile-dock__btn {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -498,6 +499,7 @@
   font-family: var(--student-font-body);
   font-size: 0.68rem;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -531,6 +533,7 @@
 }
 
 .student-view-root.student-workspace-shell .student-menu-row {
+  box-sizing: border-box;
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
@@ -546,6 +549,7 @@
   justify-content: space-between;
   gap: 10px;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 

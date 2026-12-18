@@ -166,6 +166,7 @@
 }
 
 .teacher-workspace-breadcrumb-link {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -179,6 +180,7 @@
     font: inherit;
     cursor: pointer;
     text-align: center;
+    text-decoration: none;
     overflow-wrap: break-word;
     transition: background-color 140ms ease-out, color 140ms ease-out, scale 140ms ease-out;
 }
@@ -312,12 +314,15 @@
     from { opacity: 0; }
 }
 
-.teacher-workspace-panel button {
-    display: block;
+.teacher-workspace-panel :is(button, a) {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
     inline-size: 100%;
     min-block-size: var(--teacher-control-size);
     padding: 8px 12px;
     text-align: start;
+    text-decoration: none;
     background: transparent;
     border: 0;
     border-radius: 8px;
@@ -326,8 +331,8 @@
     cursor: pointer;
 }
 
-.teacher-workspace-panel button:hover,
-.teacher-workspace-panel button[aria-current="page"] {
+.teacher-workspace-panel :is(button, a):hover,
+.teacher-workspace-panel :is(button, a)[aria-current="page"] {
     background: var(--teacher-accent-soft);
     color: var(--teacher-accent);
 }
@@ -538,7 +543,7 @@
     display: none;
 }
 
-:where(:root[data-input-mode='touch']) .teacher-workspace-panel button {
+:where(:root[data-input-mode='touch']) .teacher-workspace-panel :is(button, a) {
         min-block-size: 44px;
     }
 

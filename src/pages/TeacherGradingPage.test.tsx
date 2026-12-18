@@ -44,6 +44,10 @@ vi.mock('../hooks/useNavigation', () => ({
     useNavigation: () => ({ navigateTo: mockNavigateTo }),
 }));
 
+vi.mock('../hooks/useAppNavigate', () => ({
+    useAppNavigate: () => ({ navigateTo: mockNavigateTo, goBack: vi.fn() }),
+}));
+
 vi.mock('../hooks/useFeatureTracking', () => ({
     useFeatureTracking: () => ({ trackAction: mockTrackAction }),
 }));

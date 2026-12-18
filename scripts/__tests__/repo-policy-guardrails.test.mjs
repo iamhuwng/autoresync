@@ -131,7 +131,7 @@ test('ESLint legacy ratchet lists contain only existing production files (downwa
   assert.deepEqual(missing, [], `Stale entries in config/eslint-legacy-ratchet.json must be removed: ${missing.join(', ')}`);
 });
 
-const MAX_LEGACY_NAVIGATION_RATCHET = 74;
+const MAX_LEGACY_NAVIGATION_RATCHET = 67;
 
 test('no-legacy-use-navigation ratchet is sorted, unique, POSIX-normalized, non-stale, and within downward ceiling', () => {
   const ratchet = JSON.parse(read('config/eslint-legacy-ratchet.json'));

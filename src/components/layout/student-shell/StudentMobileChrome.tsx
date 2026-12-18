@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { RouteName } from '../../../constants/routes';
+import { AppLink, isPlainLeftClick } from '../../navigation/AppLink';
+import { buildIntentionalHomeVisitState } from '../../../routes/studentHomeVisitState';
 
 export interface StudentMobileChromeProps {
   dockOpen: boolean;
@@ -8,7 +10,7 @@ export interface StudentMobileChromeProps {
   onOpenSearch: () => void;
   onOpenAvatar: () => void;
   onOpenMore: () => void;
-  onSelectRoute: (route: RouteName) => void;
+  onTrackRouteJump: (route: RouteName) => void;
   currentPath: string;
   unreadCount: number;
   avatarInitials: string;
@@ -39,7 +41,7 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
   onOpenSearch,
   onOpenAvatar,
   onOpenMore,
-  onSelectRoute,
+  onTrackRouteJump,
   currentPath,
   unreadCount,
   avatarInitials,
@@ -61,6 +63,11 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
       document.activeElement.blur();
     }
     el.inert = !dockOpen;
+    if (!dockOpen) {
+      el.setAttribute('inert', '');
+    } else {
+      el.removeAttribute('inert');
+    }
   }, [dockOpen]);
 
   // Inactivity timer (~5s, pausing while keyboard focus is inside dock)
@@ -149,6 +156,15 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
         onCloseDock();
       }, DOCK_INACTIVITY_MS);
     }
+  };
+
+  const handleDockLinkClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    route: RouteName,
+  ) => {
+    if (!isPlainLeftClick(event)) return;
+    onCloseDock();
+    onTrackRouteJump(route);
   };
 
   const isHome = currentPath === '/student' || currentPath === '/student/dashboard';
@@ -241,14 +257,12 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
         onFocus={handleDockFocus}
         onBlur={handleDockBlur}
       >
-        <button
-          type="button"
+        <AppLink
+          to="STUDENT_DASHBOARD"
+          state={buildIntentionalHomeVisitState()}
           className={`student-mobile-dock__btn ${isHome ? 'student-mobile-dock__btn--active' : ''}`}
           aria-current={isHome ? 'page' : undefined}
-          onClick={() => {
-            onCloseDock();
-            onSelectRoute('STUDENT_DASHBOARD');
-          }}
+          onClick={(event) => handleDockLinkClick(event, 'STUDENT_DASHBOARD')}
         >
           <svg
             className="student-mobile-dock__icon"
@@ -263,16 +277,13 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
             <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" />
           </svg>
           <span>Home</span>
-        </button>
+        </AppLink>
 
-        <button
-          type="button"
+        <AppLink
+          to="STUDENT_HOMEWORK"
           className={`student-mobile-dock__btn ${isHomework ? 'student-mobile-dock__btn--active' : ''}`}
           aria-current={isHomework ? 'page' : undefined}
-          onClick={() => {
-            onCloseDock();
-            onSelectRoute('STUDENT_HOMEWORK');
-          }}
+          onClick={(event) => handleDockLinkClick(event, 'STUDENT_HOMEWORK')}
         >
           <svg
             className="student-mobile-dock__icon"
@@ -288,16 +299,13 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
             <path d="M9 8h6M9 12h6M9 16h3" />
           </svg>
           <span>Homework</span>
-        </button>
+        </AppLink>
 
-        <button
-          type="button"
+        <AppLink
+          to="STUDENT_LIBRARY"
           className={`student-mobile-dock__btn ${isLibrary ? 'student-mobile-dock__btn--active' : ''}`}
           aria-current={isLibrary ? 'page' : undefined}
-          onClick={() => {
-            onCloseDock();
-            onSelectRoute('STUDENT_LIBRARY');
-          }}
+          onClick={(event) => handleDockLinkClick(event, 'STUDENT_LIBRARY')}
         >
           <svg
             className="student-mobile-dock__icon"
@@ -312,16 +320,13 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
             <path d="M5 5h3v14H5zM10 5h3v14h-3zM15.5 5.5 18.5 5l2.5 13.5-3 .5z" />
           </svg>
           <span>Library</span>
-        </button>
+        </AppLink>
 
-        <button
-          type="button"
+        <AppLink
+          to="STUDENT_ACADEMIC_RECORD"
           className={`student-mobile-dock__btn ${isRecords ? 'student-mobile-dock__btn--active' : ''}`}
           aria-current={isRecords ? 'page' : undefined}
-          onClick={() => {
-            onCloseDock();
-            onSelectRoute('STUDENT_ACADEMIC_RECORD');
-          }}
+          onClick={(event) => handleDockLinkClick(event, 'STUDENT_ACADEMIC_RECORD')}
         >
           <svg
             className="student-mobile-dock__icon"
@@ -336,7 +341,7 @@ export const StudentMobileChrome: React.FC<StudentMobileChromeProps> = ({
             <path d="M4 19h16M5 5v14M8 14l3.5-3.5 3 2.5L19 8" />
           </svg>
           <span>Records</span>
-        </button>
+        </AppLink>
 
         <button
           type="button"

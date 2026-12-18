@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TeacherGlobalSearch } from './TeacherGlobalSearch';
 import type { TeacherSearchIndex, TeacherSearchResult } from '../../services/teacherGlobalSearch.service';
 
 const mocks = vi.hoisted(() => ({
   navigateTo: vi.fn(),
+  useRealNavigate: false,
   trackAction: vi.fn(),
   loadIndex: vi.fn(),
   snapshot: null as TeacherSearchIndex | undefined | null,
@@ -21,11 +22,18 @@ vi.mock('../../hooks/useAuth', () => ({
   }),
 }));
 
-vi.mock('../../hooks/useNavigation', () => ({
-  useNavigation: () => ({
-    navigateTo: mocks.navigateTo,
-  }),
-}));
+vi.mock('../../hooks/useAppNavigate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../hooks/useAppNavigate')>();
+  return {
+    ...actual,
+    useAppNavigate: () => {
+      const realNav = actual.useAppNavigate();
+      return mocks.useRealNavigate
+        ? realNav
+        : { navigateTo: mocks.navigateTo, goBack: vi.fn() };
+    },
+  };
+});
 
 vi.mock('../../hooks/useFeatureTracking', () => ({
   useFeatureTracking: () => ({
@@ -94,6 +102,7 @@ function renderSearch(props: Partial<Parameters<typeof TeacherGlobalSearch>[0]> 
 describe('TeacherGlobalSearch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.useRealNavigate = false;
     mocks.snapshot = {
       results: SAMPLE_RESULTS,
       unavailableSources: [],
@@ -210,7 +219,11 @@ describe('TeacherGlobalSearch', () => {
       expect(mocks.navigateTo).toHaveBeenCalledWith(
         'TEACHER_HOMEWORK_DETAIL',
         { homeworkId: 'hw-1' },
-        expect.objectContaining({ reason: 'teacher_search' }),
+        expect.objectContaining({
+          state: expect.objectContaining({
+            teacherOrigin: expect.objectContaining({ originRoute: 'TEACHER_HOME' }),
+          }),
+        }),
       );
     });
 
@@ -231,9 +244,41 @@ describe('TeacherGlobalSearch', () => {
           query: expect.objectContaining({
             q: 'de kiem',
             type: 'Homework',
-            source: 'Your work',
+            source: ['Your work'],
           }),
         }),
+      );
+    });
+  });
+
+  it('serializes real /teacher/search query URL end-to-end through unmocked useAppNavigate and MemoryRouter', async () => {
+    mocks.useRealNavigate = true;
+
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="real-location">{`${location.pathname}${location.search}`}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/home']}>
+        <TeacherGlobalSearch workspaceRoute="TEACHER_HOME" pageTitle="Teacher Home" />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Search workspace' });
+    fireEvent.focus(input);
+    const typeGroup = await screen.findByRole('group', { name: 'Filter by type' });
+    const sourceGroup = screen.getByRole('group', { name: 'Filter by source' });
+
+    fireEvent.change(input, { target: { value: 'de kiem' } });
+    fireEvent.click(within(typeGroup).getByRole('button', { name: /^Homework/i }));
+    fireEvent.click(within(sourceGroup).getByRole('button', { name: 'My' }));
+    fireEvent.click(screen.getByRole('button', { name: /View all results/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('real-location')).toHaveTextContent(
+        '/teacher/search?q=de+kiem&type=Homework&source=Your+work',
       );
     });
   });

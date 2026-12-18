@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate, type AppNavigateOptions } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useDocumentTitle, useScreenSize } from '../../core/platform';
@@ -16,7 +17,6 @@ import {
   type NotificationBellHandle,
 } from '../notifications/NotificationBell';
 import type { RouteName, RouteParams } from '../../constants/routes';
-import type { NavigationOptions } from '../../types/navigation.types';
 import { buildIntentionalHomeVisitState } from '../../routes/studentHomeVisitState';
 import { StudentDesktopFloatingBar } from './student-shell/StudentDesktopFloatingBar';
 import { StudentMobileChrome } from './student-shell/StudentMobileChrome';
@@ -72,7 +72,8 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   onOpenSearch,
 }) => {
   const { user, profile, logout } = useAuth();
-  const { currentPath = '', navigateTo } = useNavigation('student');
+  const { pathname: currentPath } = useLocation();
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.studentDashboard);
   const { isMobile } = useScreenSize();
   useDocumentTitle(mobileTitle);
@@ -166,16 +167,21 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
     return () => window.removeEventListener('scroll', handleScroll);
   }, [isMobile, navOpen, avatarOpen, searchOpen, notificationOpen]);
 
-  const handleNavigateRoute = useCallback(
-    (route: RouteName, params?: RouteParams, options?: NavigationOptions) => {
+  const handleTrackRouteJump = useCallback(
+    (route: RouteName) => {
       trackAction('shellQuickJump', { route });
-      const isHomeRoute = route === 'STUDENT_DASHBOARD';
-      navigateTo(route, params, {
-        reason: `student_shell_${route.toLowerCase()}`,
-        userInitiated: true,
-        ...(isHomeRoute ? { state: buildIntentionalHomeVisitState() } : {}),
-        ...options,
-      });
+    },
+    [trackAction],
+  );
+
+  const handleNavigateRoute = useCallback(
+    (route: RouteName, params?: RouteParams, options?: AppNavigateOptions) => {
+      trackAction('shellQuickJump', { route });
+      const nextOptions: AppNavigateOptions | undefined =
+        route === 'STUDENT_DASHBOARD' && !(options && 'state' in options)
+          ? { ...options, state: buildIntentionalHomeVisitState() }
+          : options;
+      navigateTo(route, params, nextOptions);
     },
     [navigateTo, trackAction],
   );
@@ -186,7 +192,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   const handleCloseSearch = useCallback(() => setSearchOpen(false), []);
 
   const handleNavigateToSettings = useCallback(() => {
-    navigateTo('STUDENT_SETTINGS', undefined, { reason: 'student_notifications_settings' });
+    navigateTo('STUDENT_SETTINGS');
   }, [navigateTo]);
 
   const handleOpenSearch = useCallback(() => {
@@ -264,7 +270,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
     trackAction('shellSignOut');
     try {
       await logout?.();
-      navigateTo('LOGIN', undefined, { replace: true, reason: 'student_shell_sign_out' });
+      navigateTo('LOGIN', undefined, { replace: true });
     } catch {
       toast.error('Could not sign out right now. Please try again.');
     }
@@ -288,11 +294,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
       }
       trackAction('joinLiveSession', { code: session.code, source: 'student_shell' });
       sessionService.setPlayerData(user.uid, displayName, session.code);
-      navigateTo(
-        'STUDENT_WAITING',
-        { gameSessionId: session.code },
-        { reason: 'student_shell_live_join' },
-      );
+      navigateTo('STUDENT_WAITING', { gameSessionId: session.code });
     },
     [displayName, navigateTo, trackAction, user?.uid],
   );
@@ -363,7 +365,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
               setAvatarOpen(false);
               setMoreOpen(true);
             }}
-            onSelectRoute={(route) => handleNavigateRoute(route)}
+            onTrackRouteJump={handleTrackRouteJump}
             currentPath={currentPath}
             unreadCount={unreadCount}
             avatarInitials={avatarInitials}
@@ -400,6 +402,7 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         }}
         isJoiningClass={isJoiningClass}
         onNavigateRoute={handleNavigateRoute}
+        onTrackRouteJump={handleTrackRouteJump}
         onJoinLiveSession={handleJoinLiveSession}
         onOpenNotifications={handleOpenNotificationsFromPhone}
         onSignOut={() => {

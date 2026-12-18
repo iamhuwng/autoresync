@@ -44,6 +44,22 @@ type RuntimeAppLinkProps = Omit<LinkProps, 'to'> &
     unstable_viewTransition?: boolean;
   };
 
+export function isPlainLeftClick(
+  event: Pick<
+    React.MouseEvent,
+    'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'defaultPrevented'
+  >,
+): boolean {
+  return (
+    !event.defaultPrevented
+    && event.button === 0
+    && !event.metaKey
+    && !event.ctrlKey
+    && !event.shiftKey
+    && !event.altKey
+  );
+}
+
 export function AppLink<R extends RouteName>(props: AppLinkProps<R>): React.JSX.Element {
   const {
     to,

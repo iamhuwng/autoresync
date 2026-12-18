@@ -16,6 +16,8 @@ export interface StudentOverlaySurfaceProps {
   surfaceStyle?: React.CSSProperties;
   /** Optional ref to the element that triggered the overlay for focus restoration. */
   returnFocusTo?: React.RefObject<HTMLElement | null>;
+  /** Optional predicate to skip focus restoration on close (e.g. during route navigation). */
+  shouldRestoreFocus?: () => boolean;
   /** Optional CSS selectors treated as inside this popover (for nested/cascading child popovers). */
   ignoreOutsideSelectors?: readonly string[];
   testId?: string;
@@ -62,11 +64,14 @@ export const StudentOverlaySurface: React.FC<StudentOverlaySurfaceProps> = ({
   footer,
   surfaceStyle,
   returnFocusTo,
+  shouldRestoreFocus,
   ignoreOutsideSelectors,
   testId,
 }) => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const shouldRestoreFocusRef = useRef(shouldRestoreFocus);
+  shouldRestoreFocusRef.current = shouldRestoreFocus;
   const titleId = useId();
   const descriptionId = useId();
   const isModal = variant !== 'popover';
@@ -89,6 +94,9 @@ export const StudentOverlaySurface: React.FC<StudentOverlaySurfaceProps> = ({
     }
 
     return () => {
+      if (shouldRestoreFocusRef.current && !shouldRestoreFocusRef.current()) {
+        return;
+      }
       const target = returnFocusTo?.current ?? previousFocusRef.current;
       if (target && typeof target.focus === 'function' && target.isConnected) {
         target.focus();

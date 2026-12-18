@@ -157,7 +157,7 @@ describe('workspace navigation with slow route modules', () => {
       fireEvent.click(screen.getByLabelText('Open teacher navigation'));
       const menu = screen.getByRole('navigation', { name: 'Teacher workspaces' });
       await act(async () => {
-        fireEvent.click(within(menu).getByRole('button', { name }));
+        fireEvent.click(within(menu).getByRole('link', { name }));
       });
     };
     const page = action === 'Home' ? students : homework;

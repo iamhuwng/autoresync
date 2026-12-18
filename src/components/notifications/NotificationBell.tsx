@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useImperativeHandle, type CSSProperties, type Ref } from 'react';
+import { useLocation } from 'react-router-dom';
 import { IconBell, IconBellFilled } from '@tabler/icons-react';
 import {
     subscribeToNotifications,
@@ -14,7 +15,7 @@ import { auth } from '../../services/firebase';
 import { Notification } from '../../types/notification.types';
 import NotificationPanel, { type NotificationInboxFilter } from './NotificationPanel';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { resolveNotificationDestination } from '../../services/notificationDestinationResolver';
 import type { NotificationResolverRole } from '../../services/notificationDestinationResolver';
@@ -50,7 +51,8 @@ export function NotificationBell({
     onUnreadCountChange,
     onOpenChange,
 }: NotificationBellProps) {
-    const { currentPath, navigateTo } = useNavigation(role);
+    const { pathname: currentPath } = useLocation();
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.notifications);
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [opened, setOpened] = useState(false);
@@ -237,10 +239,7 @@ export function NotificationBell({
                 const sessionCode = resolution.params.sessionCode ?? resolution.params.gameSessionId;
                 if (sessionCode) sessionService.setPlayerData(userId, auth.currentUser?.displayName || 'Student', sessionCode);
             }
-            navigateTo(resolution.destination, resolution.params, {
-                reason: 'notification_open',
-                userInitiated: true,
-            });
+            navigateTo(resolution.destination, resolution.params);
         }
 
         return resolution;
