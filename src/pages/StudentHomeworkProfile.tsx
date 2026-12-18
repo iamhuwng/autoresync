@@ -4,7 +4,7 @@ import { IconChevronDown, IconClock, IconFileCheck, IconListCheck, IconTrophy } 
 import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetypes';
 import { TeacherMetricStrip } from '../components/teacher-ui/TeacherMetricStrip';
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useStudentHomework } from '../hooks/useStudentHomework';
 import { buildOriginBackLabel, createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
 import './StudentHomeworkProfile.css';
@@ -23,7 +23,7 @@ function statusLabel(status: string): string {
 export default function StudentHomeworkProfile() {
     const { studentId } = useParams<{ studentId: string }>();
     const location = useLocation();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const { groups, loading, error, loadMore, hasMore, summary } = useStudentHomework(studentId ?? '');
     const [expandedHomework, setExpandedHomework] = useState<Set<string>>(new Set());
@@ -31,18 +31,16 @@ export default function StudentHomeworkProfile() {
     const goBack = useCallback(() => {
         if (originState) {
             navigateTo(originState.originRoute, originState.originParams, {
-                reason: 'teacher_homework_student_profile_back',
                 state: originState.originRoute === 'TEACHER_HOMEWORK_DETAIL'
                     ? {
                         ...(originState.parentOrigin ? createTeacherOriginState(originState.parentOrigin) : {}),
                         inspectorStudentId: studentId,
                     }
                     : createTeacherOriginState(originState),
-                force: true,
             });
             return;
         }
-        navigateTo('TEACHER_HOMEWORK', {}, { reason: 'teacher_homework_student_profile_back' });
+        navigateTo('TEACHER_HOMEWORK');
     }, [navigateTo, originState, studentId]);
 
     const toggleHomework = useCallback((homeworkId: string) => {

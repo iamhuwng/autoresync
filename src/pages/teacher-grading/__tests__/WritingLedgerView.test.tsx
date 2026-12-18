@@ -1,28 +1,30 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '../../../constants/routes';
 import type { WritingSubmission } from '../../../types/ielts-writing.types';
 import { WritingLedgerView } from '../WritingLedgerView';
 import { WritingInspectorPanel } from '../WritingInspectorPanel';
 
-const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
 const mockReloadWriting = vi.fn();
 const mockReloadThcs = vi.fn();
 const mockUseTeacherGradingData = vi.fn();
 
+let latestLocation: { pathname: string; state: unknown } | null = null;
+
+function LocationObserver() {
+    const location = useLocation();
+    latestLocation = { pathname: location.pathname, state: location.state };
+    return null;
+}
+
 vi.mock('../../../hooks/useAuth', () => ({
     useAuth: () => ({
         user: { uid: 'teacher-1', displayName: 'Ms. Lan', email: 'lan@test.com' },
         logout: vi.fn(),
-    }),
-}));
-
-vi.mock('../../../hooks/useNavigation', () => ({
-    useNavigation: () => ({
-        navigateTo: mockNavigateTo,
     }),
 }));
 
@@ -265,7 +267,7 @@ describe('WritingInspectorPanel student link', () => {
 
 describe('TeacherGradingPage student navigation wiring', () => {
     beforeEach(() => {
-        mockNavigateTo.mockReset();
+        latestLocation = null;
         mockTrackAction.mockReset();
         mockReloadWriting.mockReset();
         mockReloadThcs.mockReset();
@@ -288,6 +290,7 @@ describe('TeacherGradingPage student navigation wiring', () => {
         render(
             <MemoryRouter initialEntries={['/teacher/grading/writing']}>
                 <TeacherGradingPage />
+                <LocationObserver />
             </MemoryRouter>
         );
 
@@ -298,20 +301,16 @@ describe('TeacherGradingPage student navigation wiring', () => {
             source: 'teacher_grading_queue',
         });
 
-        expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_STUDENT_HISTORY',
-            { studentId: 'student-42' },
-            expect.objectContaining({
-                reason: 'teacher_grading_student_history',
-                state: {
-                    teacherOrigin: expect.objectContaining({
-                        originRoute: 'TEACHER_GRADING_QUEUE',
-                        originLabel: 'Grading',
-                        tab: 'writing',
-                    }),
-                },
-            })
-        );
+        expect(latestLocation).toEqual({
+            pathname: buildRoute('TEACHER_STUDENT_HISTORY', { studentId: 'student-42' }),
+            state: {
+                teacherOrigin: expect.objectContaining({
+                    originRoute: 'TEACHER_GRADING_QUEUE',
+                    originLabel: 'Grading',
+                    tab: 'writing',
+                }),
+            },
+        });
     });
 
     it('keeps the docked Import submission button mounted when quick-preview inspector opens', async () => {

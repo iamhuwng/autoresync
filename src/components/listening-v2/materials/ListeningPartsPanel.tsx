@@ -193,7 +193,7 @@ function buildPanelListRows(params: {
     },
     onEdit: (target) => {
       trackAction('teacher_materials_listening_part_edit', { materialId: target.materialId });
-      actions.navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: target.materialId }, { reason: 'listening_part_edit' });
+      actions.navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: target.materialId });
     },
     onArchive: (target) => actions.setArchiveTargets([{ materialId: target.materialId, title: target.title }]),
     onAssign: (target) => {
@@ -345,7 +345,7 @@ export default function ListeningPartsPanel({
         testTypeId={testTypeId}
         onCreateNew={() => {
           trackAction('teacher_materials_listening_part_create_new', { source: 'listening_parts_tab' });
-          actions.navigateTo('TEACHER_LISTENING_V2_CREATE', {}, { query: { intent: 'part' }, reason: 'create_listening_part' });
+          actions.navigateTo('TEACHER_LISTENING_V2_CREATE', undefined, { query: { intent: 'part' } });
         }}
       />
       <ListeningPartsStatusView

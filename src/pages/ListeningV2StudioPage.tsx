@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { DraftAudioChooser } from '../components/external-audio/DraftAudioChooser';
@@ -170,7 +170,7 @@ export default function ListeningV2StudioPage() {
   const { testId } = useParams<{ testId?: string }>();
   const location = useLocation();
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.listeningV2Studio);
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'archived'>('loading');
@@ -238,10 +238,9 @@ export default function ListeningV2StudioPage() {
           const collectionDraft = meta?.materialKind === 'listening-v2-full-test' && meta.state === 'draft';
           const publishedMaster = meta?.state === 'published' && meta.materialKind !== 'listening-v2-part';
           if (publishedMaster || collectionDraft) {
-            navigateTo('LOBBY', {}, {
+            navigateTo('LOBBY', undefined, {
               replace: true,
               state: { editListeningV2MasterId: testId, ...(collectionDraft ? { editListeningV2MasterMode: 'draft' } : {}) },
-              reason: collectionDraft ? 'listening_v2_collection_draft_redirects_to_master_editor' : 'listening_v2_published_master_redirects_to_master_editor',
             });
             return;
           }
@@ -374,7 +373,6 @@ export default function ListeningV2StudioPage() {
           { testId: created.testId },
           {
             replace: true,
-            reason: 'listening_v2_draft_created',
             ...(openImport ? { state: { openImport } } : {}),
           },
         );
@@ -394,7 +392,7 @@ export default function ListeningV2StudioPage() {
   }, [testId, user?.uid, navigateTo, location.key, location.search, location.state, loadAttempt]);
 
   const handleBackToMaterials = useCallback(() => {
-    navigateTo('LOBBY', {}, { reason: 'listening_v2_studio_back' });
+    navigateTo('LOBBY');
   }, [navigateTo]);
 
   const handleSaveDraft = useCallback(
@@ -430,7 +428,7 @@ export default function ListeningV2StudioPage() {
       navigateTo(
         'TEACHER_LISTENING_V2_DRAFT',
         { testId: copied.testId },
-        { replace: true, reason: 'listening_v2_conflict_copy' },
+        { replace: true },
       );
       return copied;
     },
@@ -499,7 +497,7 @@ export default function ListeningV2StudioPage() {
     if (pendingLobbyReturnAfterRefUpdateRef.current) {
       return;
     }
-    navigateTo('LOBBY', {}, { replace: true, reason: 'listening_v2_studio_publish_success' });
+    navigateTo('LOBBY', undefined, { replace: true });
   }, [navigateTo]);
 
   const handleListVersions = useCallback(async () => {
@@ -586,7 +584,7 @@ export default function ListeningV2StudioPage() {
                 });
                 toast.success('Created a new Full Test draft with this Listening Part.');
                 navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId: newMasterTestId }, {
-                  reason: 'build_full_test_from_part', state: { listeningV2StudioKind: 'scratch' },
+                  state: { listeningV2StudioKind: 'scratch' },
                 });
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : 'Could not build Full Test from this Part.');
@@ -722,7 +720,7 @@ export default function ListeningV2StudioPage() {
           setRefUpdateDiscovery(null);
           if (pendingLobbyReturnAfterRefUpdateRef.current) {
             pendingLobbyReturnAfterRefUpdateRef.current = false;
-            navigateTo('LOBBY', {}, { replace: true, reason: 'listening_v2_studio_publish_success' });
+            navigateTo('LOBBY', undefined, { replace: true });
           }
         }}
         onTrackAction={trackAction}

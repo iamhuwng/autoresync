@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
+import type { RouteName } from '../constants/routes';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
@@ -176,7 +177,7 @@ interface PendingSuggestionFocusCommand {
 
 type PendingLeaveIntent =
     | { type: 'queue' }
-    | { type: 'route'; route: string; reason: string }
+    | { type: 'route'; route: RouteName; reason?: string }
     | { type: 'logout' };
 
 function renderReadinessIcon(isReady: boolean) {
@@ -237,7 +238,7 @@ export default function WritingGradingPage() {
     const { submissionId } = useParams<{ submissionId: string }>();
     const location = useLocation();
     const { user, logout } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.grading);
     const screenSize = useScreenSize();
 
@@ -634,7 +635,7 @@ export default function WritingGradingPage() {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (logoutError) {
             console.error('Logout error:', logoutError);
         }
@@ -1399,7 +1400,6 @@ export default function WritingGradingPage() {
 
     const navigateToNextInQueue = useCallback((nextId: string) => {
         navigateTo('TEACHER_GRADING_DETAIL', { submissionId: nextId }, {
-            reason: 'teacher_grading_publish_and_next',
             state: {
                 ...(originState ? createTeacherOriginState(originState) : {}),
                 gradingIntent: 'grade',
@@ -2962,19 +2962,18 @@ export default function WritingGradingPage() {
         await executePublish(reason, { advanceToNext });
     }, [executePublish, regradeAdvanceNext, regradeReason]);
 
-    const navigateBackToOrigin = useCallback((reason: string) => {
+    const navigateBackToOrigin = useCallback(() => {
         if (originState) {
             navigateTo(
-                originState.originRoute as never,
-                originState.originParams ?? {},
+                originState.originRoute,
+                originState.originParams,
                 {
-                    reason,
                     state: createTeacherOriginState(originState),
                 },
             );
             return;
         }
-        navigateTo('TEACHER_GRADING_QUEUE', {}, { reason });
+        navigateTo('TEACHER_GRADING_QUEUE');
     }, [navigateTo, originState]);
 
     const executeLeaveIntent = useCallback(async (modeToUse: 'save' | 'discard') => {
@@ -2996,14 +2995,14 @@ export default function WritingGradingPage() {
         const intent = pendingLeaveIntent;
         await releaseLock();
         if (intent.type === 'route') {
-            navigateTo(intent.route as never, {}, { reason: intent.reason });
+            navigateTo(intent.route);
             return;
         }
         if (intent.type === 'logout') {
             await handleLogout();
             return;
         }
-        navigateBackToOrigin('teacher_grading_back_to_queue');
+        navigateBackToOrigin();
     }, [
         handleLogout,
         navigateBackToOrigin,
@@ -3021,7 +3020,7 @@ export default function WritingGradingPage() {
         }
 
         await releaseLock();
-        navigateBackToOrigin('teacher_grading_back_to_queue');
+        navigateBackToOrigin();
     }, [navigateBackToOrigin, openLeaveWarning, releaseLock]);
 
     const studioNavigationGuard = useCallback(() => {
@@ -3128,7 +3127,7 @@ export default function WritingGradingPage() {
                         <button
                             type="button"
                             className="wgp-back-link"
-                            onClick={() => navigateBackToOrigin('teacher_grading_back_loading')}
+                            onClick={() => navigateBackToOrigin()}
                         >
                             <span className="wgp-back-link-icon" aria-hidden="true">
                                 <IconArrowLeft size={16} stroke={1.9} />
@@ -3160,7 +3159,7 @@ export default function WritingGradingPage() {
                         <button
                             type="button"
                             className="wgp-back-link"
-                            onClick={() => navigateBackToOrigin('teacher_grading_load_error')}
+                            onClick={() => navigateBackToOrigin()}
                         >
                             <span className="wgp-back-link-icon" aria-hidden="true">
                                 <IconArrowLeft size={16} stroke={1.9} />
@@ -3180,7 +3179,7 @@ export default function WritingGradingPage() {
                     title="Unable to open grading page"
                     detail={error || 'Submission not found'}
                     actionLabel={backToOriginLabel}
-                    onAction={() => navigateBackToOrigin('teacher_grading_load_error')}
+                    onAction={() => navigateBackToOrigin()}
                 />
             </main>
         );

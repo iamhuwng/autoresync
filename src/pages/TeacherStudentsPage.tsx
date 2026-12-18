@@ -14,7 +14,7 @@ import {
     IconUsers,
 } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
@@ -72,7 +72,7 @@ const TeacherStudentsPage: React.FC = () => {
     const scrollRestoredRef = useRef(false);
 
     const { user, profile, loading: authLoading, logout } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherStudents);
 
     const isTeacher = profile?.role === 'teacher';
@@ -236,7 +236,7 @@ const TeacherStudentsPage: React.FC = () => {
     // ============================================================================
     const handleLogout = useCallback(async () => {
         await logout();
-        navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+        navigateTo('LOGIN', undefined, { replace: true });
     }, [logout, navigateTo]);
 
     const handleSwitchTab = (tab: TeacherStudentsTab) => {
@@ -301,8 +301,6 @@ const TeacherStudentsPage: React.FC = () => {
             'TEACHER_STUDENT_HISTORY',
             { studentId },
             {
-                userInitiated: true,
-                reason: 'view_student_history',
                 state: buildCurrentOriginState(),
             }
         );
@@ -314,7 +312,7 @@ const TeacherStudentsPage: React.FC = () => {
             navigateTo(
                 'TEACHER_CLASS_DETAIL',
                 { classId: target.id },
-                { reason: 'review_class_join_requests', userInitiated: true, state: buildCurrentOriginState() }
+                { state: buildCurrentOriginState() }
             );
             return;
         }
@@ -524,7 +522,7 @@ const TeacherStudentsPage: React.FC = () => {
                     <button
                         type="button"
                         className="teacher-confirm-dialog__btn is-primary"
-                        onClick={() => navigateTo('LOGIN', {}, { replace: true })}
+                        onClick={() => navigateTo('LOGIN', undefined, { replace: true })}
                     >
                         Go to Login
                     </button>
@@ -804,7 +802,7 @@ const TeacherStudentsPage: React.FC = () => {
                     navigateTo(
                         'TEACHER_CLASS_DETAIL',
                         { classId },
-                        { reason: 'review_class_join_requests', userInitiated: true, state: buildCurrentOriginState() }
+                        { state: buildCurrentOriginState() }
                     )
                 }
             />

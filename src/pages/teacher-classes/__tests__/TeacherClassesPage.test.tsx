@@ -1,10 +1,11 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '../../../constants/routes';
 import type { ClassSummary } from '../../../types/class.types';
 import TeacherClassesPage from '../../TeacherClassesPage';
 
-const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
 const mockWriteText = vi.fn().mockResolvedValue(true);
 const mockGetTeacherClassesWithMembers = vi.fn();
@@ -15,21 +16,28 @@ const mockRunClassLifecycle = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 
-vi.mock('react-router-dom', () => ({
-    useLocation: () => ({ state: null }),
-}));
+let latestLocation: { pathname: string; search: string; state: unknown } | null = null;
+
+function LocationObserver() {
+    const location = useLocation();
+    latestLocation = { pathname: location.pathname, search: location.search, state: location.state };
+    return null;
+}
+
+function renderTeacherClassesPage() {
+    return render(
+        <MemoryRouter initialEntries={['/teacher/classes']}>
+            <TeacherClassesPage />
+            <LocationObserver />
+        </MemoryRouter>,
+    );
+}
 
 vi.mock('../../../hooks/useAuth', () => ({
     useAuth: () => ({
         user: { uid: 'teacher-1' },
         profile: { role: 'teacher' },
         loading: false,
-    }),
-}));
-
-vi.mock('../../../hooks/useNavigation', () => ({
-    useNavigation: () => ({
-        navigateTo: mockNavigateTo,
     }),
 }));
 
@@ -183,6 +191,7 @@ function makeClassRow(overrides: Partial<MockClassWithMembers> = {}): MockClassW
 describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        latestLocation = null;
         mockIsWorkerConfigured.mockReturnValue(false);
         mockGetTeacherClassesWithMembers.mockResolvedValue([
             makeClassRow({
@@ -219,7 +228,7 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
     });
 
     it('renders Index Shelf with pre-selected first class dossier, switches focus, copies code, opens class, and guards archived actions', async () => {
-        render(<TeacherClassesPage />);
+        renderTeacherClassesPage();
 
         const shelf = await screen.findByTestId('tc-class-shelf');
         expect(screen.getByTestId('metric-active-classes').textContent).toContain('2 active');
@@ -259,16 +268,12 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
 
         // Open class preserves selectedClassId in origin state
         fireEvent.click(within(soloDossier).getByRole('button', { name: 'Open Class 1-1 Lê Duy Anh (Bột)' }));
-        expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_CLASS_DETAIL',
-            { classId: 'cls-solo' },
-            expect.objectContaining({
-                reason: 'open_class_detail',
-                state: expect.objectContaining({
-                    filters: expect.objectContaining({ selectedClassId: 'cls-solo' }),
-                }),
+        expect(latestLocation).toEqual(expect.objectContaining({
+            pathname: buildRoute('TEACHER_CLASS_DETAIL', { classId: 'cls-solo' }),
+            state: expect.objectContaining({
+                filters: expect.objectContaining({ selectedClassId: 'cls-solo' }),
             }),
-        );
+        }));
 
         // Switch to archived class: shows Restore and omits Link Course
         fireEvent.click(within(shelf).getByTestId('tc-shelf-item-cls-archived'));
@@ -280,7 +285,7 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
     });
 
     it('re-focuses the first matching class when search filters out the currently selected class', async () => {
-        render(<TeacherClassesPage />);
+        renderTeacherClassesPage();
         await screen.findByTestId('tc-class-shelf');
 
         const searchInput = screen.getByRole('searchbox', { name: 'Search classes by name or code' });
@@ -341,7 +346,7 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
             }),
         ]);
 
-        render(<TeacherClassesPage />);
+        renderTeacherClassesPage();
         await screen.findByTestId('tc-class-shelf');
 
         // Completed tab shows count = 1 via getEffectiveClassStatus
@@ -368,13 +373,10 @@ describe('TeacherClassesPage Index Shelf + Open Class Dossier (Option D)', () =>
         const conflictBar = await screen.findByTestId('tc-dossier-conflict-bar');
         expect(conflictBar.textContent).toContain('Physics 10A');
         fireEvent.click(within(conflictBar).getByRole('button', { name: /Adjust timetable/i }));
-        expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_CLASS_DETAIL',
-            { classId: 'cls-paused-term' },
-            expect.objectContaining({
-                query: { tab: 'schedule', view: 'timetable' },
-            }),
-        );
+        expect(latestLocation).toEqual(expect.objectContaining({
+            pathname: buildRoute('TEACHER_CLASS_DETAIL', { classId: 'cls-paused-term' }),
+            search: '?tab=schedule&view=timetable',
+        }));
 
         // Switch to Completed tab -> hides Link Course, keeps Extend term & Reuse
         fireEvent.click(completedTab);

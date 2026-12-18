@@ -3,7 +3,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useReadingV2StudioAutosave } from '../hooks/reading-v2/useReadingV2StudioAutosave';
 import { AssessmentStatusState } from '../features/assessment/shared/components/AssessmentStatusState';
 import { ReadingV2StudioShell, type ReadingV2StudioMode } from '../components/reading-v2/studio/ReadingV2StudioShell';
@@ -87,7 +87,7 @@ export default function ReadingV2StudioPage() {
   const location = useLocation();
   const params = useParams();
   const { user, profile, loading: authLoading } = useAuth();
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.readingV2Studio);
   const actor = useMemo<ReadingV2StudioActor | null>(() => user && ['teacher', 'super_admin'].includes(profile?.role)
     ? { uid: user.uid, role: profile.role } : null, [user?.uid, profile?.role]);
@@ -170,7 +170,7 @@ export default function ReadingV2StudioPage() {
       trackAction('openStudio', { mode: context.mode, draftId: context.draftId, materialId: context.materialId });
       if (context.status === 'ready' && pathMode !== 'resume-draft') {
         navigateTo('TEACHER_READING_V2_DRAFT', { draftId: context.draftId }, {
-          replace: true, reason: 'reading_v2_draft_acknowledged',
+          replace: true,
         });
       }
     };
@@ -210,7 +210,7 @@ export default function ReadingV2StudioPage() {
     setSaveEpoch((epoch) => epoch + 1);
     if (draft.draftId !== params.draftId) {
       navigateTo('TEACHER_READING_V2_DRAFT', { draftId: draft.draftId }, {
-        replace: true, reason: 'reading_v2_destination_draft_acknowledged',
+        replace: true,
       });
     }
     return { ...next, materialId: draft.materialId };
@@ -296,13 +296,13 @@ export default function ReadingV2StudioPage() {
         return { ...result, draftRevision };
       }}
       onPublishSuccess={context.workflowOrigin.mode === 'revise-published' ? undefined : () => {
-        navigateTo('LOBBY', undefined, { replace: true, reason: 'reading_v2_studio_publish_success' });
+        navigateTo('LOBBY', undefined, { replace: true });
       }}
       onExit={async () => {
         const key = openingKey;
         await flush();
         if (openingKeyRef.current !== key) return;
-        navigateTo('LOBBY', undefined, { reason: 'reading_v2_studio_exit' });
+        navigateTo('LOBBY');
       }}
     />}
     {referenceSummary ? <ReadingV2UpdateReferencesModal open passageTitle={context?.metadata.title ?? ''}

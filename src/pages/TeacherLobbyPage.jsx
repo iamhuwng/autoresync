@@ -2,7 +2,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { endBefore, get, limitToLast, orderByChild, query as dbQuery, ref, remove, set, update as updateDb } from 'firebase/database';
 import { useLocation, useParams } from 'react-router-dom';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -114,7 +114,7 @@ const draftMatchesSearchTerm = (draft, searchTerm) => {
 };
 
 const TeacherLobbyPage = () => {
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const { sessionCode } = useParams();
   const location = useLocation();
   const { user, profile, logout } = useAuth();
@@ -554,7 +554,7 @@ const TeacherLobbyPage = () => {
   const handleLogout = async () => {
     try {
       await logout();
-      navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+      navigateTo('LOGIN', undefined, { replace: true });
     } catch (error) {
       console.error('Logout error:', error);
     }
@@ -658,21 +658,13 @@ const TeacherLobbyPage = () => {
   const handleOpenReadingPassage = useCallback((passage) => {
     const materialId = getReadingPassageId(passage);
     trackAction('openReadingPassage', { materialId, source: 'teacher_materials_reading_passage_row' });
-    navigateTo(
-      'TEACHER_READING_V2_REVISE',
-      { materialId },
-      { reason: 'teacher_materials_open_reading_passage' },
-    );
+    navigateTo('TEACHER_READING_V2_REVISE', { materialId });
   }, [getReadingPassageId, navigateTo, trackAction]);
 
   const handleEditReadingPassage = useCallback((passage) => {
     const materialId = getReadingPassageId(passage);
     trackAction('editReadingPassage', { materialId, source: 'teacher_materials_reading_passage_row' });
-    navigateTo(
-      'TEACHER_READING_V2_REVISE',
-      { materialId },
-      { reason: 'teacher_materials_edit_reading_passage' },
-    );
+    navigateTo('TEACHER_READING_V2_REVISE', { materialId });
   }, [getReadingPassageId, navigateTo, trackAction]);
 
   const handleReadingPassageScopeChange = useCallback((scope) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useTeacherDrafts, type LobbyDraft } from '../hooks/thcs/useTeacherDrafts';
 import { useTeacherHomeAttention } from '../hooks/useTeacherHomeAttention';
@@ -72,7 +72,7 @@ export default function TeacherHomePage() {
 
 function TeacherHomeContent() {
     const { user, profile, logout } = useAuth();
-    const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'admin' : 'teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherHome);
 
     const [classes, setClasses] = useState<ClassState>({ status: user?.uid ? 'loading' : 'ready', rows: [] });
@@ -161,8 +161,6 @@ function TeacherHomeContent() {
         ) => {
             trackAction(action, { destination, ...params });
             navigateTo(destination, params, {
-                userInitiated: true,
-                reason: 'teacher_home_open',
                 state: {
                     ...createTeacherOriginState(TEACHER_HOME_ORIGIN),
                     ...(extraState ?? {}),
@@ -175,7 +173,7 @@ function TeacherHomeContent() {
     const signOut = async () => {
         try {
             await logout();
-            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_home_sign_out', replace: true, userInitiated: true });
+            navigateTo('LOGIN_PAGE', undefined, { replace: true });
         } catch {
             toast.error('Could not sign out. Please try again.');
         }
@@ -355,7 +353,6 @@ function TeacherHomeContent() {
                     view: targetView,
                     ...(occurrenceId ? { occurrence: occurrenceId } : {}),
                 },
-                reason: 'open_class_schedule_from_home',
                 state: createTeacherOriginState(TEACHER_HOME_ORIGIN),
             });
         },

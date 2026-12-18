@@ -99,9 +99,10 @@ vi.mock('../hooks/useAuth', () => ({
     }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-    useNavigation: () => ({
+vi.mock('../hooks/useAppNavigate', () => ({
+    useAppNavigate: () => ({
         navigateTo: navigateToMock,
+        goBack: vi.fn(),
     }),
 }));
 
@@ -750,9 +751,8 @@ describe('WritingGradingPage', () => {
         await waitFor(() => {
             expect(navigateToMock).toHaveBeenCalledWith(
                 'TEACHER_GRADING_QUEUE',
-                {},
+                undefined,
                 expect.objectContaining({
-                    reason: 'teacher_grading_back_to_queue',
                     state: {
                         teacherOrigin: expect.objectContaining({
                             originRoute: 'TEACHER_GRADING_QUEUE',
@@ -783,11 +783,7 @@ describe('WritingGradingPage', () => {
 
         await waitFor(() => {
             expect(releaseWritingGradingLockMock).toHaveBeenCalled();
-            expect(navigateToMock).toHaveBeenCalledWith(
-                'TEACHER_GRADING_QUEUE',
-                {},
-                { reason: 'teacher_grading_back_to_queue' },
-            );
+            expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING_QUEUE');
         });
     });
 
@@ -807,11 +803,7 @@ describe('WritingGradingPage', () => {
         const backButtons = screen.getAllByRole('button', { name: 'Back to Grading' });
         fireEvent.click(backButtons[backButtons.length - 1]);
 
-        expect(navigateToMock).toHaveBeenCalledWith(
-            'TEACHER_GRADING_QUEUE',
-            {},
-            { reason: 'teacher_grading_load_error' },
-        );
+        expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING_QUEUE');
     });
 
     it('keeps gutter marker positions invariant when #essay-editor-container scrolls (no double-scroll offset)', async () => {

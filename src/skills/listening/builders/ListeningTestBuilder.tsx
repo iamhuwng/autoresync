@@ -35,7 +35,7 @@ import type {
 import r2StorageService from '../../../services/r2Storage';
 import type { ParsedQuestion } from '../../../types/document.types';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
-import { useNavigation } from '../../../hooks/useNavigation';
+import { useAppNavigate } from '../../../hooks/useAppNavigate';
 import { useAppLifecycle } from '../../../core/platform/hooks/useAppLifecycle';
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import {
@@ -297,7 +297,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
   reloadedDraft,
   allowDraftResume,
 }) => {
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const location = useLocation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
 
@@ -1211,12 +1211,12 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
       if (canDiscard) {
         trackStepNavigation('back', currentStep, 'sessions', 'discard-pending');
         openDiscardConfirmation('navigation-away', () => {
-          navigateTo('SESSIONS', {}, { reason: 'listening_builder_back' });
+          navigateTo('SESSIONS');
         });
         return;
       }
       trackStepNavigation('back', currentStep, 'sessions');
-      navigateTo('SESSIONS', {}, { reason: 'listening_builder_back' });
+      navigateTo('SESSIONS');
     }
     else if (currentStep === 'audio') {
       if (isEmbedded && initialStep === 'audio' && onExit) {
@@ -1676,7 +1676,6 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
           onPublished?.();
         } else {
           navigateTo('LOBBY', undefined, {
-            reason: 'listening_builder_publish_success',
             replace: true,
           });
         }
@@ -2050,7 +2049,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
                 onExit();
                 return;
               }
-              navigateTo('SESSIONS', {}, { reason: 'listening_builder_retired_text_draft' });
+              navigateTo('SESSIONS');
             }}
           >
             Back

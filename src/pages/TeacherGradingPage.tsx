@@ -18,7 +18,7 @@ import {
     IconX,
 } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
@@ -61,7 +61,7 @@ import './TeacherGradingPage.css';
 export function TeacherGradingPage(): React.ReactElement {
     const location = useLocation();
     const { user, logout } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.grading);
 
     const restoredOrigin = useMemo(() => readTeacherOriginState(location.state), [location.state]);
@@ -230,7 +230,7 @@ export function TeacherGradingPage(): React.ReactElement {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (err) {
             console.error('Logout error:', err);
         }
@@ -339,8 +339,6 @@ export function TeacherGradingPage(): React.ReactElement {
                 'TEACHER_GRADING_DETAIL',
                 { submissionId: submission.id },
                 {
-                    userInitiated: true,
-                    reason: 'teacher_open_writing_submission',
                     state: {
                         ...buildCurrentOriginState(),
                         gradingIntent,
@@ -366,8 +364,6 @@ export function TeacherGradingPage(): React.ReactElement {
                 'TEACHER_STUDENT_HISTORY',
                 { studentId: normalizedStudentId },
                 {
-                    reason: 'teacher_grading_student_history',
-                    userInitiated: true,
                     state: buildCurrentOriginState(),
                 }
             );
@@ -382,8 +378,6 @@ export function TeacherGradingPage(): React.ReactElement {
                 'TEACHER_TEST_MONITOR',
                 { sessionCode },
                 {
-                    userInitiated: true,
-                    reason: 'teacher_open_thcs_grading',
                     state: buildCurrentOriginState(),
                 }
             );
@@ -429,7 +423,6 @@ export function TeacherGradingPage(): React.ReactElement {
                     'TEACHER_GRADING_DETAIL',
                     { submissionId: result.submissionId },
                     {
-                        reason: 'teacher_import_writing_submission_grade_now',
                         state: {
                             ...buildCurrentOriginState({
                                 tab: 'writing',

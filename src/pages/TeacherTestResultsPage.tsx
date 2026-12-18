@@ -30,7 +30,7 @@ import type { IntegrityReport } from '../types/integrity.types';
 import type { QuestionResult } from '../types/results.types';
 import { reportingService } from '../services/reportingService';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { classifyTeacherResultVisibility } from '../services/resultVisibility.service';
@@ -228,13 +228,12 @@ export const TeacherTestResultsPage: React.FC = () => {
   const viewerRole: ViewerRole = profile?.role === 'super_admin' ? 'super_admin' : 'teacher';
   const viewerTeacherId = user?.uid || '';
   const viewerTeacherName = profile?.displayName || user?.displayName || profile?.email || user?.email || viewerTeacherId || 'Teacher';
-  const { navigateTo } = useNavigation(viewerRole);
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
 
   const goBack = () => {
     trackAction('returnFromSessionResults');
     navigateTo(origin?.originRoute || 'SESSIONS', origin?.originParams, {
-      reason: 'teacher_results_back', force: true,
       state: origin ? createTeacherOriginState(origin) : undefined,
     });
   };
@@ -708,7 +707,6 @@ export const TeacherTestResultsPage: React.FC = () => {
                               resultId: student.resultId || null,
                             });
                             navigateTo('TEACHER_STUDENT_HISTORY', { studentId: student.studentId }, {
-                              reason: 'teacher_test_results_history', force: true,
                               state: createTeacherOriginState({
                                 originRoute: 'TEACHER_TEST_RESULTS', originLabel: 'Test Results',
                                 originParams: { sessionCode }, parentOrigin: origin ?? undefined,

@@ -30,9 +30,11 @@ export interface AppNavigateOptions<R extends RouteName = RouteName> {
   readonly state?: unknown;
 }
 
+type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
+
 export type AppNavigateArgs<R extends RouteName> =
-  [RouteName] extends [R]
-    ? [params?: RouteParams, options?: AppNavigateOptions<R>]
+  [IsUnion<R>] extends [true]
+    ? [params?: RouteParams, options?: AppNavigateOptions<RouteName>]
     : [ExtractRouteParamNames<RoutePath<R>>] extends [never]
       ? [params?: Record<string, never>, options?: AppNavigateOptions<R>]
       : [

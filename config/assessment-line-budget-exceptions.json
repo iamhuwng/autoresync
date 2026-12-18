@@ -55,7 +55,7 @@
     },
     {
       "path": "src/skills/listening/builders/ListeningTestBuilder.tsx",
-      "lineCount": 4421,
+      "lineCount": 4420,
       "responsibilities": [
         "legacy Image-Mode Listening wizard step composition and question image editing",
         "strict native question serialization preserving context image explanation acceptable answers timer and option labels",
