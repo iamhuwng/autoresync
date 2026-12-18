@@ -12,6 +12,7 @@ import { HomeworkModalShell } from './HomeworkModalShell';
 import { ScheduleQuickPresets } from './ScheduleQuickPresets';
 import { AntiCheatConfigSection } from './AntiCheatConfigSection';
 import { IntegrityModeSelector, type HomeworkIntegrityModeValue } from './integrity/IntegrityModeSelector';
+import { homeworkServerAuthorityEnabled } from '../../services/homeworkAttemptClient';
 import { DateTimeCalendar } from '../common/DateTimeCalendar';
 import { useHomeworkTags } from '../../hooks/useHomeworkTags';
 import { updateHomework, clearSubsumedOverrides } from '../../services/homeworkManager';
@@ -731,7 +732,7 @@ export function HomeworkEditModal({
             </div>
           ) : null}
 
-          {!isBookBundle ? (
+          {!isBookBundle && !homeworkServerAuthorityEnabled() ? (
             <div className="hw-sd-opt__group">
               <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
               <AntiCheatConfigSection

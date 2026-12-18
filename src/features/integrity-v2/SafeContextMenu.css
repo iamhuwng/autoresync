@@ -38,7 +38,7 @@
 }
 
 .lt-safe-ctx-menu__item:focus-visible {
-  outline: 2px solid var(--accent-primary, #2563eb);
+  outline: 2px solid var(--accent-primary, #4C6547);
   outline-offset: -2px;
   background: var(--surface-muted, #f4f1ea);
 }

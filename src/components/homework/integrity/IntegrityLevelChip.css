@@ -1,7 +1,9 @@
 .hw-integrity-v2-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
   border-radius: 999px;
@@ -15,7 +17,7 @@
 }
 
 .hw-integrity-v2-chip:focus-visible {
-  outline: 2px solid var(--teacher-accent, #4f46e5);
+  outline: 2px solid var(--teacher-accent, #3F6A58);
   outline-offset: 2px;
 }
 

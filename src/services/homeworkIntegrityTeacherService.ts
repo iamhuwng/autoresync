@@ -225,6 +225,19 @@ export async function getHomeworkIntegrityReports(
 }
 
 /**
+ * Single-doc read of one V2 integrity report (e.g. from WritingGradingPage).
+ */
+export async function getHomeworkIntegrityReportByAttempt(
+  attemptId: string,
+): Promise<HomeworkIntegrityReportDoc | null> {
+  if (!SAFE_SEGMENT.test(attemptId) || attemptId === 'legacy') return null;
+  const snap = await getDoc(doc(db, REPORTS_COLLECTION, attemptId));
+  if (!snap.exists()) return null;
+  const report = normalizeReportDoc(snap.id, snap.data() as Record<string, unknown>);
+  return report.archivedByReset ? null : report;
+}
+
+/**
  * Lazy-loads the chronological event timeline and coarse Writing timeline for one attempt
  * ONLY when a teacher opens the Integrity Report drawer.
  */

@@ -19,6 +19,7 @@ import { HomeworkTagChips } from './HomeworkTagChips';
 import { StudentGroupSelector } from './StudentGroupSelector';
 import { AntiCheatConfigSection, summarizeAntiCheatConfig } from './AntiCheatConfigSection';
 import { IntegrityModeSelector, type HomeworkIntegrityModeValue } from './integrity/IntegrityModeSelector';
+import { homeworkServerAuthorityEnabled } from '../../services/homeworkAttemptClient';
 import {
   ScheduleRangeCalendar,
   createDefaultStartDate,
@@ -3158,14 +3159,16 @@ export function HomeworkCreateModal({
                       />
                     </div>
 
-                    <div className="hw-sd-opt__group">
-                      <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
-                      <AntiCheatConfigSection
-                        embedded
-                        config={antiCheatConfig}
-                        onChange={setAntiCheatConfig}
-                      />
-                    </div>
+                    {!homeworkServerAuthorityEnabled() ? (
+                      <div className="hw-sd-opt__group">
+                        <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
+                        <AntiCheatConfigSection
+                          embedded
+                          config={antiCheatConfig}
+                          onChange={setAntiCheatConfig}
+                        />
+                      </div>
+                    ) : null}
 
                     <div className="hw-sd-opt__group">
                       <h4 className="hw-sd-opt__group-title">

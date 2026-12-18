@@ -117,7 +117,7 @@ export function HomeworkStudentInspector({
             return;
         }
         let cancelled = false;
-        void getHomeworkIntegrityOverride(homeworkId, student.studentId)
+        void getHomeworkIntegrityOverride(homeworkId, student.studentId, teacherId)
             .then((override) => {
                 if (!cancelled) setAccommodated(Boolean(override?.accommodated || override?.mode === 'open'));
             })
@@ -127,7 +127,7 @@ export function HomeworkStudentInspector({
         return () => {
             cancelled = true;
         };
-    }, [homeworkId, integrityMode, student?.studentId]);
+    }, [homeworkId, integrityMode, student?.studentId, teacherId]);
 
     const handleToggleHomeworkAccommodation = async () => {
         if (!homeworkId || !teacherId || !student?.studentId || savingAccommodation) return;
@@ -254,21 +254,6 @@ export function HomeworkStudentInspector({
                                         </span>
                                     </button>
                                 ) : null}
-
-                                {integrityMode !== 'open' && homeworkId && teacherId ? (
-                                    <button
-                                        type="button"
-                                        className="hw-detail-btn"
-                                        disabled={savingAccommodation}
-                                        aria-pressed={accommodated}
-                                        onClick={() => void handleToggleHomeworkAccommodation()}
-                                    >
-                                        <IconShieldCheck size={15} stroke={1.8} aria-hidden="true" />
-                                        <span>
-                                            {accommodated ? 'Accommodated (this homework)' : 'Allow paste/open mode'}
-                                        </span>
-                                    </button>
-                                ) : null}
                             </div>
                         ) : null}
                     </section>
@@ -312,6 +297,23 @@ export function HomeworkStudentInspector({
                                 <IconUserOff size={15} stroke={1.8} aria-hidden="true" />
                                 <span>{student.isExempted ? 'Remove exemption' : 'Exempt student'}</span>
                             </button>
+
+                            {integrityMode !== 'open' && homeworkId && teacherId ? (
+                                <button
+                                    type="button"
+                                    className="hw-detail-btn hw-inspector__control-btn"
+                                    disabled={savingAccommodation}
+                                    aria-pressed={accommodated}
+                                    onClick={() => void handleToggleHomeworkAccommodation()}
+                                >
+                                    <IconShieldCheck size={15} stroke={1.8} aria-hidden="true" />
+                                    <span>
+                                        {accommodated
+                                            ? 'Integrity Accommodation: Active'
+                                            : 'Integrity Accommodation: Off'}
+                                    </span>
+                                </button>
+                            ) : null}
 
                             <div className="hw-inspector__reminder-group">
                                 <button

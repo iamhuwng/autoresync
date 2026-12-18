@@ -642,6 +642,10 @@ function TeacherHomeworkDetailPage() {
                 opened={Boolean(selectedIntegrityV2)}
                 report={selectedIntegrityV2?.report ?? null}
                 studentName={selectedIntegrityV2?.studentName ?? ''}
+                testDurationSeconds={
+                    rows.find((r) => r.studentId === selectedIntegrityV2?.report.studentId)?.timeSpent
+                    ?? (homework.config.timerMinutes ? homework.config.timerMinutes * 60 : undefined)
+                }
                 onClose={() => setSelectedIntegrityV2(null)}
             />
         </RecordDetailLayout>

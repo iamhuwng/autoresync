@@ -20,12 +20,12 @@
 }
 
 .hw-integrity-mode__option[aria-pressed='true'] {
-  border-color: #4f46e5;
-  background: #f4f3ff;
+  border-color: #3F6A58;
+  background: #eef4f1;
 }
 
 .hw-integrity-mode__option:focus-visible {
-  outline: 2px solid #4f46e5;
+  outline: 2px solid #3F6A58;
   outline-offset: 2px;
 }
 

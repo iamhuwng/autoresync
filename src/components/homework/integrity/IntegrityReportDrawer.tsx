@@ -13,6 +13,7 @@ export interface IntegrityReportDrawerProps {
   readonly opened: boolean;
   readonly report: HomeworkIntegrityReportDoc | null;
   readonly studentName: string;
+  readonly testDurationSeconds?: number;
   readonly onClose: () => void;
 }
 
@@ -53,6 +54,7 @@ export function IntegrityReportDrawer({
   opened,
   report,
   studentName,
+  testDurationSeconds,
   onClose,
 }: IntegrityReportDrawerProps) {
   const [timeline, setTimeline] = useState<HomeworkIntegrityTimelineDoc | null>(null);
@@ -89,12 +91,8 @@ export function IntegrityReportDrawer({
     summary.level === 'Clear'
       ? 'Clear — No recorded signals'
       : summary.level === 'Notice'
-        ? 'Notice — Worth a quick review'
-        : 'High — Multiple integrity signals recorded';
-  const explanation =
-    summary.level === 'Clear'
-      ? 'No unusual paste, copy-out, or extended departure signals were recorded during this attempt. Signals are contextual indicators, not proof of conduct.'
-      : 'Review the recorded counts and timeline below alongside the student’s work before drawing any conclusions.';
+        ? 'Notice'
+        : 'High';
 
   return (
     <NativeDialog
@@ -109,7 +107,6 @@ export function IntegrityReportDrawer({
         <div className={`hw-ir-drawer__banner hw-ir-drawer__banner--${tone}`}>
           <div>
             <p className="hw-ir-drawer__level-title">{headline}</p>
-            <p className="hw-ir-drawer__level-desc">{explanation}</p>
           </div>
           <div className="hw-ir-drawer__badges">
             {policy.accommodated ? (
@@ -149,10 +146,14 @@ export function IntegrityReportDrawer({
             <dt>Total exits</dt>
             <dd>{summary.totalExitCount}</dd>
           </div>
-          {summary.timed ? (
+          <div className="hw-ir-drawer__stat">
+            <dt>{summary.timed ? 'Total away time' : 'Total away time (context)'}</dt>
+            <dd>{formatDurationMs(summary.totalAwayMs)}</dd>
+          </div>
+          {typeof testDurationSeconds === 'number' && testDurationSeconds > 0 ? (
             <div className="hw-ir-drawer__stat">
-              <dt>Total away time</dt>
-              <dd>{formatDurationMs(summary.totalAwayMs)}</dd>
+              <dt>Test duration</dt>
+              <dd>{formatDurationMs(testDurationSeconds * 1000)}</dd>
             </div>
           ) : null}
           <div className="hw-ir-drawer__stat">
@@ -162,8 +163,8 @@ export function IntegrityReportDrawer({
         </dl>
 
         {timeline && timeline.writingTimeline.length > 0 ? (
-          <section aria-label="Writing growth timeline">
-            <h3 className="hw-ir-drawer__section-title">Writing growth timeline</h3>
+          <section aria-label="Writing Timeline">
+            <h3 className="hw-ir-drawer__section-title">Writing Timeline</h3>
             <p className="hw-ir-drawer__note">
               Drafting context only — coarse word count checkpoints, never proof of misconduct.
             </p>
