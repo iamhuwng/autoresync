@@ -1,5 +1,5 @@
 import React from 'react';
-import { IconEdit, IconExternalLink, IconPlayerPlay, IconTag } from '@tabler/icons-react';
+import { IconEdit, IconExternalLink, IconTag } from '@tabler/icons-react';
 import { AppLink } from '../../components/navigation/AppLink';
 import type { TeacherRouteStateCarrier } from '../../components/teacher-ui';
 import type { ResolvedCourseMaterialDetail } from './courseMaterialResolver';
@@ -112,12 +112,6 @@ export const CourseMaterialDetailContent: React.FC<CourseMaterialDetailContentPr
                     </div>
                 </div>
             )}
-
-            {!detail.supportsLiveSession && (
-                <p className="tco-material-note">
-                    Live sessions are not available for individual Listening Parts. Use this part inside course practice or assemble a full test in Listening Studio.
-                </p>
-            )}
         </div>
     );
 };
@@ -125,7 +119,6 @@ export const CourseMaterialDetailContent: React.FC<CourseMaterialDetailContentPr
 export interface CourseMaterialActionsProps {
     readonly detail: ResolvedCourseMaterialDetail;
     readonly canEdit: boolean;
-    readonly onStartSession: () => void;
     readonly onEditMaterial: () => void;
     readonly showFullPageLink?: boolean;
     readonly fullPageState?: TeacherRouteStateCarrier & {
@@ -137,7 +130,6 @@ export interface CourseMaterialActionsProps {
 export const CourseMaterialActions: React.FC<CourseMaterialActionsProps> = ({
     detail,
     canEdit,
-    onStartSession,
     onEditMaterial,
     showFullPageLink = false,
     fullPageState,
@@ -146,20 +138,10 @@ export const CourseMaterialActions: React.FC<CourseMaterialActionsProps> = ({
         <div className="tco-inspector-footer">
             <div className="tco-inspector-footer__actions">
                 <div className="tco-btn-group">
-                    {detail.supportsLiveSession && (
-                        <button
-                            type="button"
-                            className="tco-btn is-primary"
-                            onClick={onStartSession}
-                        >
-                            <IconPlayerPlay size={14} stroke={1.9} aria-hidden="true" />
-                            <span>Start Session</span>
-                        </button>
-                    )}
                     {canEdit && (
                         <button
                             type="button"
-                            className="tco-btn"
+                            className="tco-btn is-primary"
                             onClick={onEditMaterial}
                         >
                             <IconEdit size={14} stroke={1.8} aria-hidden="true" />

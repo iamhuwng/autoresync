@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudentLayout } from './StudentLayout';
@@ -11,8 +11,6 @@ import { STUDENT_HOME_PAGE_LOAD_NONCE, type ResumeBootstrapLocationState } from 
 const mocks = vi.hoisted(() => ({
   isMobile: false,
   trackAction: vi.fn(),
-  verifyLiveSessionActive: vi.fn(),
-  setPlayerData: vi.fn(),
   logout: vi.fn(),
   capturedGlobalSearchOnNavigate: null as
     | ((route: RouteName, params?: RouteParams, options?: AppNavigateOptions) => void)
@@ -48,25 +46,12 @@ vi.mock('../../hooks/useStudentShellData', () => ({
       { id: 'c1', name: 'IELTS Morning', classCode: 'CLS101' },
       { id: 'c2', name: 'IELTS Evening', classCode: 'CLS202' },
     ],
-    classLiveSessions: [
-      { code: 'LIVE77', title: 'Listening Live Quiz', classId: 'c1' },
-    ],
     sortedAssignments: [],
   }),
 }));
 
 vi.mock('../../services/classManager', () => ({
   enrollStudent: vi.fn(),
-}));
-
-vi.mock('../../services/sessionService', () => ({
-  sessionService: {
-    setPlayerData: (...args: unknown[]) => mocks.setPlayerData(...args),
-  },
-}));
-
-vi.mock('../../services/liveSessionVerification', () => ({
-  verifyLiveSessionActive: (...args: unknown[]) => mocks.verifyLiveSessionActive(...args),
 }));
 
 vi.mock('../modern', () => ({
@@ -153,7 +138,6 @@ describe('StudentLayout', () => {
     vi.clearAllMocks();
     mocks.isMobile = false;
     mocks.capturedGlobalSearchOnNavigate = null;
-    mocks.verifyLiveSessionActive.mockResolvedValue({ active: true });
   });
 
   it('renders real AppLink anchors across Desktop Nav, Classes flyout, and Account menu with WAI-ARIA Space/Enter/Arrow support', () => {
@@ -326,9 +310,12 @@ describe('StudentLayout', () => {
     expect(within(avatarSheet).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/student/settings');
   });
 
-  it('supports same-pathname Library GlobalSearch handoff, preserves explicit null state, and preserves Live Now handshake', async () => {
+  it('supports same-pathname Library GlobalSearch handoff, preserves explicit null state, and omits retired Live Now UI', () => {
     renderLayout('/student/library');
     const initialKey = screen.getByTestId('loc-key').textContent;
+
+    // Retired Live Now bar is never rendered
+    expect(screen.queryByTestId('student-shell-live-bar')).not.toBeInTheDocument();
 
     // Open GlobalSearch via Ctrl+K and trigger same-pathname Library handoff without force: true
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
@@ -343,17 +330,5 @@ describe('StudentLayout', () => {
     expect(screen.getByTestId('loc-full')).toHaveTextContent('/student/dashboard');
     expect(screen.getByTestId('loc-intentional-home')).toHaveTextContent('false');
     expect(screen.getByTestId('loc-state-json')).toHaveTextContent('null');
-
-    // Live Now join from desktop nav preserves verifyLiveSessionActive + sessionService.setPlayerData
-    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-    fireEvent.click(within(screen.getByTestId('student-desktop-nav-overlay')).getByRole('menuitem', {
-      name: /Listening Live Quiz/i,
-    }));
-
-    await waitFor(() => {
-      expect(mocks.verifyLiveSessionActive).toHaveBeenCalledWith('LIVE77');
-      expect(mocks.setPlayerData).toHaveBeenCalledWith('stu-1', 'An Nguyen', 'LIVE77');
-      expect(screen.getByTestId('loc-full')).toHaveTextContent('/student-wait/LIVE77');
-    });
   });
 });

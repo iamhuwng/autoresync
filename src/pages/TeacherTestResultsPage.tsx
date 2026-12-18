@@ -233,7 +233,7 @@ export const TeacherTestResultsPage: React.FC = () => {
 
   const goBack = () => {
     trackAction('returnFromSessionResults');
-    navigateTo(origin?.originRoute || 'SESSIONS', origin?.originParams, {
+    navigateTo(origin?.originRoute || 'TEACHER_RESULTS_DASHBOARD', origin?.originParams, {
       state: origin ? createTeacherOriginState(origin) : undefined,
     });
   };

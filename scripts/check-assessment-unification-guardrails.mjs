@@ -67,12 +67,10 @@ const PROTECTED_PATH_PATTERNS = [
   /^src\/services\/listeningTestStorage\.ts$/,
   /^src\/services\/reading-v2\//,
   /^src\/components\/reading-v2\/runtime\//,
-  /^src\/skills\/listening\/components\/(?:AudioPlayer|ListeningTestPage)\.tsx$/,
+  /^src\/skills\/listening\/components\/AudioPlayer\.tsx$/,
   /^src\/components\/practice\/ListeningPracticeView\.tsx$/,
   /^src\/components\/test\/AudioProgressPanel\.tsx$/,
-  /^src\/pages\/TeacherTestMonitorPage\.tsx$/,
   /^src\/hooks\/audio\//,
-  /^src\/hooks\/monitor\/useMonitorControls\.tsx?$/,
   /^r2-backup-worker\//,
 ];
 

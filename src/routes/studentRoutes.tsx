@@ -20,8 +20,6 @@ const AcademicRecordPage = lazyWithRetry(() => import('../pages/AcademicRecordPa
 const AcademicRecordHistoryPage = lazyWithRetry(() => import('../pages/AcademicRecordHistoryPage.tsx'));
 const StudentAgendaPage = lazyWithRetry(() => import('../pages/StudentAgendaPage.tsx'));
 const StudentSettingsPage = lazyWithRetry(() => import('../pages/StudentSettingsPage.tsx'));
-const StudentWaitingRoomPage = lazyWithRetry(() => import('../pages/StudentWaitingRoomPage.jsx'));
-const TestPageRouter = lazyWithRetry(() => import('../pages/TestPageRouter.tsx'));
 const StudentTestResultsPage = lazyWithRetry(() => import('../pages/StudentTestResultsPage.tsx'));
 const StudentPracticePage = lazyWithRetry(() => import('../pages/StudentPracticePage.tsx'));
 const StudentCourseCatalogPage = lazyWithRetry(() => import('../pages/CourseCatalogPage.tsx'));
@@ -184,7 +182,10 @@ export const studentRoutes: RouteObject[] = [
   },
   {
     path: '/student-wait/:gameSessionId',
-    element: asStudentPage(<StudentWaitingRoomPage />, 'liveSessions'),
+    element: asStudentPage(
+      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
+      'liveSessions',
+    ),
   },
   {
     path: '/student-quiz/:gameSessionId',
@@ -192,7 +193,10 @@ export const studentRoutes: RouteObject[] = [
   },
   {
     path: '/student-test/:sessionCode',
-    element: asStudentPage(<TestPageRouter />, 'testTaking'),
+    element: asStudentPage(
+      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
+      'testTaking',
+    ),
   },
   {
     path: '/student-test-results/:sessionCode',

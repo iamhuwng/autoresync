@@ -13,7 +13,6 @@ const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
 const mockGetClass = vi.fn();
 const mockSubscribeToClass = vi.fn();
-const mockSubscribeToActiveSessions = vi.fn();
 const mockIsWorkerConfigured = vi.fn();
 const mockGetStudentMyAttendance = vi.fn();
 const mockUseResolvedStudentHomeworkList = vi.fn();
@@ -45,15 +44,15 @@ vi.mock('../components/layout/StudentLayout', () => ({
 vi.mock('../services/classManager', () => ({
   getClass: (...args: unknown[]) => mockGetClass(...args),
   subscribeToClass: (...args: unknown[]) => mockSubscribeToClass(...args),
-  subscribeToActiveSessions: (...args: unknown[]) => mockSubscribeToActiveSessions(...args),
 }));
 
-vi.mock('../services/sessionManager', () => ({
-  getSession: vi.fn(async () => null),
-}));
-
-vi.mock('../services/sessionService', () => ({
-  sessionService: { setPlayerData: vi.fn() },
+vi.mock('../components/modern', () => ({
+  toast: {
+    info: vi.fn(),
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+  },
 }));
 
 vi.mock('../services/book-delivery/classBookPlacement.browser', () => ({
@@ -386,7 +385,6 @@ describe('StudentClassDetailPage (Slice 5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsWorkerConfigured.mockReturnValue(true);
-    mockSubscribeToActiveSessions.mockReturnValue(() => undefined);
     mockSubscribeToClass.mockImplementation(() => () => undefined);
     mockGetClass.mockResolvedValue(buildClassFixture());
     mockGetStudentMyAttendance.mockResolvedValue(buildAttendancePayload());
@@ -616,7 +614,6 @@ describe('StudentClassDetailPage (Phase 4 Slice P4-C — H4 S2 Horizontal Lesson
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsWorkerConfigured.mockReturnValue(true);
-    mockSubscribeToActiveSessions.mockReturnValue(() => undefined);
     mockSubscribeToClass.mockImplementation(() => () => undefined);
     mockGetClass.mockResolvedValue(buildClassFixture());
     mockGetStudentMyAttendance.mockResolvedValue(buildAttendancePayload());

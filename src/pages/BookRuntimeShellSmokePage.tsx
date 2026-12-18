@@ -630,7 +630,6 @@ function BookRuntimeShellFixturePage() {
   }, [runtime.message, runtime.status]);
   const shellData = useMemo(() => ({
     enrolledClasses: [],
-    classLiveSessions: [],
     sortedAssignments: [],
   }), []);
 

@@ -730,7 +730,7 @@ const AdminSessionsPage: React.FC = () => {
 
     return (
         <AdminLayout
-            pageTitle="Live Sessions"
+            pageTitle="Historical Live Sessions"
             currentPage="sessions"
             onNavigate={handleSidebarNavigate}
             onLogout={() => {
@@ -740,11 +740,12 @@ const AdminSessionsPage: React.FC = () => {
         >
             <div className="admin-workspace-stage">
                 <AdminPageHeader
-                    title="Live Sessions"
+                    title="Historical Live Sessions"
                     meta={
                         <span className="admin-tabular-nums">
-                            {categorized.active.length} active · {categorized.expired.length} expired
-                            · {categorized.completed.length} completed
+                            New live sessions paused · {categorized.active.length} active ·{' '}
+                            {categorized.expired.length} expired · {categorized.completed.length}{' '}
+                            completed
                             {hasMoreSessions ? ` · bounded to latest ${sessionLimit} + open rooms` : ''}
                         </span>
                     }

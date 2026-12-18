@@ -131,23 +131,29 @@ test('ESLint legacy ratchet lists contain only existing production files (downwa
   assert.deepEqual(missing, [], `Stale entries in config/eslint-legacy-ratchet.json must be removed: ${missing.join(', ')}`);
 });
 
-const MAX_LEGACY_NAVIGATION_RATCHET = 67;
+const MAX_LEGACY_NAVIGATION_RATCHET = 0;
 
-test('no-legacy-use-navigation ratchet is sorted, unique, POSIX-normalized, non-stale, and within downward ceiling', () => {
+test('no-legacy-use-navigation ratchet is permanently empty (0 allowlist) and retired legacy navigation modules are deleted', () => {
   const ratchet = JSON.parse(read('config/eslint-legacy-ratchet.json'));
   const files = ratchet['no-legacy-use-navigation'];
   assert.ok(Array.isArray(files), 'config/eslint-legacy-ratchet.json must contain no-legacy-use-navigation array');
-  assert.ok(
-    files.length <= MAX_LEGACY_NAVIGATION_RATCHET,
-    `no-legacy-use-navigation ratchet must not exceed ${MAX_LEGACY_NAVIGATION_RATCHET} (found ${files.length})`,
+  assert.equal(
+    files.length,
+    MAX_LEGACY_NAVIGATION_RATCHET,
+    `no-legacy-use-navigation ratchet must stay at ${MAX_LEGACY_NAVIGATION_RATCHET} (found ${files.length})`,
   );
 
-  for (const rel of files) {
-    assert.ok(!rel.includes('\\'), `Ratchet path must use POSIX slashes: ${rel}`);
-    assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)), `Ratchet entry does not exist on disk: ${rel}`);
+  for (const retiredPath of [
+    'src/hooks/useNavigation.ts',
+    'src/services/navigation.service.ts',
+    'src/types/navigation.types.ts',
+  ]) {
+    assert.equal(
+      fs.existsSync(path.join(REPO_ROOT, retiredPath)),
+      false,
+      `Retired legacy navigation module must remain deleted: ${retiredPath}`,
+    );
   }
-  assert.equal(new Set(files).size, files.length, 'Duplicate entries in no-legacy-use-navigation ratchet');
-  assert.deepEqual(files, [...files].sort(), 'no-legacy-use-navigation ratchet must be UTF-16 sorted');
 
   const linter = new Linter({ configType: 'flat', cwd: REPO_ROOT });
   const config = [
@@ -161,20 +167,20 @@ test('no-legacy-use-navigation ratchet is sorted, unique, POSIX-normalized, non-
         parserOptions: { ecmaFeatures: { jsx: true } },
       },
       plugins: { luyentap: luyentapPlugin },
-      rules: { 'luyentap/no-legacy-use-navigation': ['error', { ignoreRatchet: true }] },
+      rules: { 'luyentap/no-legacy-use-navigation': 'error' },
     },
   ];
 
-  for (const rel of files) {
-    const code = read(rel);
-    const messages = linter.verify(code, config, { filename: rel });
-    assert.deepEqual(messages.filter((m) => m.fatal), [], `Fatal parse error in ${rel}`);
-    const ruleMessages = messages.filter((m) => m.ruleId === 'luyentap/no-legacy-use-navigation');
-    assert.ok(
-      ruleMessages.length >= 1,
-      `Stale ratchet entry (no longer imports legacy navigation): ${rel}`,
-    );
-  }
+  const probeMessages = linter.verify(
+    "import { useNavigation } from '@/hooks/useNavigation';\nimport { navigationService } from '@/services/navigation.service';\n",
+    config,
+    { filename: 'src/pages/AnyPage.tsx' },
+  );
+  assert.equal(
+    probeMessages.filter((m) => m.ruleId === 'luyentap/no-legacy-use-navigation').length,
+    2,
+    'Unconditional no-legacy-use-navigation ban must flag legacy navigation imports',
+  );
 });
 
 test('package.json contains zero @mantine/* dependencies (Rule 15 permanent retirement)', () => {

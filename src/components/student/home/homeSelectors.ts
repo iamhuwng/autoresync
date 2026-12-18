@@ -1,5 +1,4 @@
 import type { StudentHomeworkItem } from '../../../hooks/useHomeworkSubmission';
-import type { StudentShellLiveSession } from '../../../hooks/useStudentShellData';
 import { getEffectiveHomeworkDueDate } from '../../../services/homeworkManager';
 import { isStudentExempted } from '../../../services/homeworkSubmissionService';
 import { storage } from '../../../core/platform/storage';
@@ -16,11 +15,10 @@ export interface PendingWritingReviewItem {
 
 export interface HomeAttentionItem {
   id: string;
-  kind: 'live' | 'overdue' | 'due_today' | 'upcoming' | 'pending_review' | 'feedback';
+  kind: 'overdue' | 'due_today' | 'upcoming' | 'pending_review' | 'feedback';
   title: string;
   statusLabel: string;
   secondaryMeta?: string;
-  liveSession?: StudentShellLiveSession;
   homeworkItem?: StudentHomeworkItem;
   resultId?: string;
   sortRank: number;
@@ -31,7 +29,6 @@ export interface HomeAttentionResult {
   items: HomeAttentionItem[];
   pyramidItems: HomeAttentionItem[];
   overflowItems: HomeAttentionItem[];
-  liveSessions: StudentShellLiveSession[];
   hasUrgentOrLive: boolean;
 }
 
@@ -204,29 +201,16 @@ function formatShortDate(ms: number): string {
 /**
  * Builds ranked Home Attention items (HM-3, HM-4).
  * Rank:
- * 1. Joinable live sessions (NEVER hidden in overflow)
- * 2. Overdue & due-today actionable homework by earliest effective deadline
- * 3. Upcoming homework (next 7 days) & pending Writing reviews / recently graded feedback
+ * 1. Overdue & due-today actionable homework by earliest effective deadline
+ * 2. Upcoming homework (next 7 days) & pending Writing reviews / recently graded feedback
  */
 export function buildAttentionItems(params: {
-  classLiveSessions: readonly StudentShellLiveSession[];
   homeworkItems: readonly StudentHomeworkItem[];
   pendingWritingReviews: readonly PendingWritingReviewItem[];
   studentId: string;
   nowMs?: number;
 }): HomeAttentionResult {
   const nowMs = params.nowMs ?? Date.now();
-  const liveItems: HomeAttentionItem[] = params.classLiveSessions.map((session) => ({
-    id: `live:${session.code}`,
-    kind: 'live',
-    title: session.title || 'Live Session',
-    statusLabel: session.status === 'in-progress' ? 'Live now · In progress' : 'Live now · Join',
-    secondaryMeta: session.className,
-    liveSession: session,
-    sortRank: 0,
-    sortTime: session.createdAt || 0,
-  }));
-
   const homeworkAttention: HomeAttentionItem[] = [];
   const sevenDaysFromNow = nowMs + 7 * 24 * 60 * 60 * 1000;
   const recentGradedCutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
@@ -305,18 +289,17 @@ export function buildAttentionItems(params: {
     sortTime: -(review.submittedAt || 0),
   }));
 
-  const nonLiveSorted = [...homeworkAttention, ...pendingItems].sort((a, b) => {
+  const allItems = [...homeworkAttention, ...pendingItems].sort((a, b) => {
     if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
     if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime;
     return a.id.localeCompare(b.id);
   });
 
-  const allItems = [...liveItems, ...nonLiveSorted];
   const hasUrgentOrLive = allItems.some(
-    (item) => item.kind === 'live' || item.kind === 'overdue' || item.kind === 'due_today',
+    (item) => item.kind === 'overdue' || item.kind === 'due_today',
   );
 
-  // Pyramid shows up to 3 items; live sessions are never hidden in overflow (HM-4).
+  // Pyramid shows up to 3 items.
   const pyramidItems = allItems.slice(0, 3);
   const overflowItems = allItems.slice(3);
 
@@ -324,7 +307,6 @@ export function buildAttentionItems(params: {
     items: allItems,
     pyramidItems,
     overflowItems,
-    liveSessions: [...params.classLiveSessions],
     hasUrgentOrLive,
   };
 }

@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
+import { useParams } from 'react-router-dom';
 import { buildRoute, type RouteName } from '../constants/routes';
 import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import '../styles/studentWorkspace.css';
 
 type NoticeAudience = 'teacher' | 'student' | 'guest';
-type RetiredFeature = 'quiz' | 'material';
+type RetiredFeature = 'quiz' | 'material' | 'live-session';
 
 interface RetiredMaterialNoticePageProps {
   readonly audience: NoticeAudience;
@@ -45,16 +46,37 @@ const NOTICE_CONTENT: Record<RetiredFeature, {
     viewAction: 'materialUnavailableNoticeViewed',
     returnAction: 'materialUnavailableNoticeReturn',
   },
+  'live-session': {
+    eyebrow: 'Live sessions paused',
+    title: 'Live sessions are currently paused',
+    body: 'Live sessions are currently paused. Past test results remain available in Results / Academic Record.',
+    viewAction: 'retiredLiveSessionNoticeViewed',
+    returnAction: 'retiredLiveSessionNoticeReturn',
+  },
 };
 
 export default function RetiredMaterialNoticePage({
   audience,
   retiredFeature,
 }: RetiredMaterialNoticePageProps) {
+  const { sessionCode } = useParams<{ sessionCode?: string }>();
   const { trackAction } = useFeatureTracking();
   const { navigateTo } = useAppNavigate();
-  const returnRoute = RETURN_ROUTE_BY_AUDIENCE[audience];
+  const returnRoute: RouteName =
+    retiredFeature === 'live-session' && audience === 'teacher'
+      ? 'TEACHER_HOME'
+      : RETURN_ROUTE_BY_AUDIENCE[audience];
+  const returnLabel =
+    retiredFeature === 'live-session' && audience === 'teacher'
+      ? 'Return to Teacher Home'
+      : RETURN_LABEL_BY_AUDIENCE[audience];
   const returnPath = buildRoute(returnRoute);
+  const normalizedSessionCode = sessionCode?.trim() || '';
+  const showHistoricalSessionResultsCta =
+    audience === 'teacher' && retiredFeature === 'live-session' && normalizedSessionCode.length > 0;
+  const historicalResultsPath = showHistoricalSessionResultsCta
+    ? buildRoute('TEACHER_TEST_RESULTS', { sessionCode: normalizedSessionCode })
+    : null;
   const content = NOTICE_CONTENT[retiredFeature];
   const isStudent = audience === 'student';
 
@@ -72,6 +94,16 @@ export default function RetiredMaterialNoticePage({
       returnRoute,
     });
     navigateTo(returnRoute);
+  };
+
+  const handleOpenHistoricalResults = () => {
+    if (!normalizedSessionCode) return;
+    trackAction('retiredLiveSessionOpenHistoricalResults', {
+      audience,
+      retiredFeature,
+      sessionCode: normalizedSessionCode,
+    });
+    navigateTo('TEACHER_TEST_RESULTS', { sessionCode: normalizedSessionCode });
   };
 
   if (isStudent) {
@@ -134,7 +166,7 @@ export default function RetiredMaterialNoticePage({
                 className="student-btn student-btn--primary"
                 onClick={handleReturn}
               >
-                {RETURN_LABEL_BY_AUDIENCE[audience]}
+                {returnLabel}
               </button>
             </div>
           </section>
@@ -196,24 +228,46 @@ export default function RetiredMaterialNoticePage({
         >
           {content.body}
         </p>
-        <button
-          type="button"
-          data-return-route={returnPath}
-          onClick={handleReturn}
-          style={{
-            minHeight: '44px',
-            border: 0,
-            borderRadius: '8px',
-            background: '#2b3437',
-            color: '#ffffff',
-            cursor: 'pointer',
-            fontSize: '0.95rem',
-            fontWeight: 600,
-            padding: '0.75rem 1.25rem',
-          }}
-        >
-          {RETURN_LABEL_BY_AUDIENCE[audience]}
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <button
+            type="button"
+            data-return-route={returnPath}
+            onClick={handleReturn}
+            style={{
+              minHeight: '44px',
+              border: 0,
+              borderRadius: '8px',
+              background: '#2b3437',
+              color: '#ffffff',
+              cursor: 'pointer',
+              fontSize: '0.95rem',
+              fontWeight: 600,
+              padding: '0.75rem 1.25rem',
+            }}
+          >
+            {returnLabel}
+          </button>
+          {showHistoricalSessionResultsCta && historicalResultsPath && (
+            <button
+              type="button"
+              data-results-route={historicalResultsPath}
+              onClick={handleOpenHistoricalResults}
+              style={{
+                minHeight: '44px',
+                border: '1px solid #c4ced4',
+                borderRadius: '8px',
+                background: '#ffffff',
+                color: '#2b3437',
+                cursor: 'pointer',
+                fontSize: '0.95rem',
+                fontWeight: 600,
+                padding: '0.75rem 1.25rem',
+              }}
+            >
+              View Historical Session Results
+            </button>
+          )}
+        </div>
       </section>
     </main>
   );

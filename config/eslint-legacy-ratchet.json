@@ -6,14 +6,5 @@
     "src/services/listening-v2/listeningV2Repository.service.ts",
     "src/services/notificationProducerClient.ts"
   ],
-  "no-legacy-use-navigation": [
-    "src/components/session/ModuleSessionModal.tsx",
-    "src/hooks/monitor/useMonitorControls.ts",
-    "src/hooks/useSessionControls.ts",
-    "src/pages/SessionManagementPage.tsx",
-    "src/pages/StudentWaitingRoomPage.jsx",
-    "src/pages/TeacherTestMonitorPage.tsx",
-    "src/pages/TestPageRouter.tsx",
-    "src/skills/listening/components/ListeningTestPage.tsx"
-  ]
+  "no-legacy-use-navigation": []
 }

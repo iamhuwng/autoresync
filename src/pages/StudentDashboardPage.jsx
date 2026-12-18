@@ -7,8 +7,6 @@ import { FEATURE_IDS } from '../config/featureRegistry';
 import { useScreenSize } from '../core/platform';
 import { useResolvedStudentShellData } from '../context/StudentShellDataContext';
 import { firestore as db } from '../services/firebase';
-import { sessionService } from '../services/sessionService';
-import { verifyLiveSessionActive } from '../services/liveSessionVerification';
 import { getStudentResults } from '../services/testResults.service';
 import { deriveAcademicRecordBookResults } from '../services/academicRecordBookResults.service';
 import { cleanupExpiredProgress } from '../hooks/solo/useSoloAutoSave';
@@ -78,7 +76,6 @@ const StudentDashboardPage = () => {
   const shellData = useResolvedStudentShellData();
 
   const {
-    classLiveSessions = [],
     homeworkItems = [],
     sortedAssignments = [],
     isHomeworkLoading = false,
@@ -212,12 +209,11 @@ const StudentDashboardPage = () => {
   const attention = useMemo(
     () =>
       buildAttentionItems({
-        classLiveSessions,
         homeworkItems: effectiveHomeworkItems,
         pendingWritingReviews,
         studentId,
       }),
-    [classLiveSessions, effectiveHomeworkItems, pendingWritingReviews, studentId],
+    [effectiveHomeworkItems, pendingWritingReviews, studentId],
   );
 
   const assignedWorkSummary = useMemo(
@@ -272,23 +268,7 @@ const StudentDashboardPage = () => {
   );
 
   const handleActivateAttentionItem = useCallback(
-    async (item) => {
-      if (item.kind === 'live' && item.liveSession && studentId) {
-        const check = await verifyLiveSessionActive(item.liveSession.code);
-        if (!check.active) {
-          toast.info(
-            check.reason === 'unavailable'
-              ? 'Could not verify the live session right now. Please try again.'
-              : 'This live session has already ended.',
-          );
-          return;
-        }
-        trackAction('joinLiveSession', { code: item.liveSession.code, source: 'home_attention' });
-        sessionService.setPlayerData(studentId, displayName, item.liveSession.code);
-        navigateTo('STUDENT_WAITING', { gameSessionId: item.liveSession.code });
-        return;
-      }
-
+    (item) => {
       if (item.resultId) {
         trackAction('openFeedResult', { resultId: item.resultId, source: 'home_attention' });
         setSelectedResultId(item.resultId);
@@ -314,7 +294,7 @@ const StudentDashboardPage = () => {
         );
       }
     },
-    [displayName, navigateTo, studentId, trackAction],
+    [navigateTo, trackAction],
   );
 
   const handleOpenHomeworkFromAgenda = useCallback(

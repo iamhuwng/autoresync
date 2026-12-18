@@ -22,7 +22,6 @@ export interface RouteManifestEntry<P extends string = string> {
   readonly allowedRoles: readonly UserRole[];
   readonly featureId: FeatureId | null;
   readonly allowPostLoginRedirect?: boolean;
-  readonly requiresHandshake?: boolean;
   readonly requiresOwnership?: boolean;
   readonly ownershipField?: string;
   readonly description: string;
@@ -288,8 +287,7 @@ export const ROUTE_MANIFEST = {
     accessLevel: 'role-restricted',
     allowedRoles: ['student'],
     featureId: FEATURE_IDS.liveSessions,
-    requiresHandshake: true,
-    description: 'Student waiting room',
+    description: 'Retired student live-session waiting room notice',
   },
   STUDENT_TEST: {
     path: '/student-test/:sessionCode',
@@ -297,8 +295,7 @@ export const ROUTE_MANIFEST = {
     accessLevel: 'role-restricted',
     allowedRoles: ['student'],
     featureId: FEATURE_IDS.testTaking,
-    requiresHandshake: true,
-    description: 'Student test page',
+    description: 'Retired student live-session test notice',
   },
   STUDENT_TEST_RESULTS: {
     path: '/student-test-results/:sessionCode',

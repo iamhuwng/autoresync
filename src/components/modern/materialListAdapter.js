@@ -277,28 +277,18 @@ function buildPublicActions(item, handlers) {
       onSelect: () => (listeningV2 && handlers?.onPreview ? handlers.onPreview(item) : handlers?.onEdit?.(item)),
       onError: handlers?.onActionError,
     }),
-    ...((item?.isComplete === false || listeningV2) ? [] : [
-      action({
-        key: 'start',
-        label: 'Start Test',
-        variant: 'primary',
-        iconKind: 'play',
-        onSelect: () => handlers?.onStartTest?.(item.id),
-        onError: handlers?.onActionError,
-      }),
-    ]),
   ];
 
   if (assignability.assignable) {
     actions.push(action({
       key: 'assign-homework',
       label: 'Assign HW',
-      variant: listeningV2 ? 'primary' : 'outline',
+      variant: 'primary',
       iconKind: 'assign-homework',
       onSelect: () => handlers?.onAssignHw?.(item, assignability),
       onError: handlers?.onActionError,
       assignability,
-      priority: listeningV2 ? 'primary' : 'secondary',
+      priority: 'primary',
     }));
   }
 
@@ -332,27 +322,16 @@ function buildOwnedActions(item, { canEdit = true, handlers = {} } = {}) {
     }));
   }
 
-  if (!incomplete && !listeningV2) {
-    actions.push(action({
-      key: 'start',
-      label: 'Start Test',
-      variant: 'primary',
-      iconKind: 'play',
-      onSelect: () => handlers?.onStartTest?.(item.id),
-      onError: handlers?.onActionError,
-    }));
-  }
-
   if (assignability.assignable) {
     actions.push(action({
       key: 'assign-homework',
       label: 'Assign HW',
-      variant: listeningV2 ? 'primary' : 'outline',
+      variant: 'primary',
       iconKind: 'assign-homework',
       onSelect: () => handlers?.onAssignHw?.(item, assignability),
       onError: handlers?.onActionError,
       assignability,
-      priority: listeningV2 ? 'primary' : 'secondary',
+      priority: 'primary',
     }));
   }
 

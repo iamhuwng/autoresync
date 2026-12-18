@@ -9,11 +9,8 @@ import { useStudentShellDataContext } from '../../context/StudentShellDataContex
 import {
   useStudentShellData,
   type StudentShellData,
-  type StudentShellLiveSession,
 } from '../../hooks/useStudentShellData';
 import { enrollStudent } from '../../services/classManager';
-import { sessionService } from '../../services/sessionService';
-import { verifyLiveSessionActive } from '../../services/liveSessionVerification';
 import { toast } from '../modern';
 import {
   NotificationBell,
@@ -29,7 +26,7 @@ import './student-shell/studentShell.css';
 
 export type StudentRightRailShellData = Pick<
   StudentShellData,
-  'classLiveSessions' | 'enrolledClasses' | 'sortedAssignments'
+  'enrolledClasses' | 'sortedAssignments'
 >;
 
 export interface StudentLayoutProps {
@@ -87,7 +84,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
   const activeShellData = shellData ?? contextShellData ?? fallbackShellData;
 
   const enrolledClasses = activeShellData?.enrolledClasses ?? [];
-  const classLiveSessions = activeShellData?.classLiveSessions ?? [];
   const homeworkItems = activeShellData?.sortedAssignments ?? [];
   const refreshClasses =
     activeShellData && 'refreshClasses' in activeShellData && typeof activeShellData.refreshClasses === 'function'
@@ -282,25 +278,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
     notificationBellRef.current?.openInbox(avatarTriggerRef.current ?? undefined);
   }, []);
 
-  const handleJoinLiveSession = useCallback(
-    async (session: StudentShellLiveSession) => {
-      if (!user?.uid) return;
-      const check = await verifyLiveSessionActive(session.code);
-      if (!check.active) {
-        toast.info(
-          check.reason === 'unavailable'
-            ? 'Could not verify the live session right now. Please try again.'
-            : 'This live session has already ended.',
-        );
-        return;
-      }
-      trackAction('joinLiveSession', { code: session.code, source: 'student_shell' });
-      sessionService.setPlayerData(user.uid, displayName, session.code);
-      navigateTo('STUDENT_WAITING', { gameSessionId: session.code });
-    },
-    [displayName, navigateTo, trackAction, user?.uid],
-  );
-
   const sharedNotificationBell = user?.uid ? (
     <NotificationBell
       ref={notificationBellRef}
@@ -393,7 +370,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         searchOpen={searchOpen}
         onCloseSearch={handleCloseSearch}
         enrolledClasses={enrolledClasses}
-        classLiveSessions={classLiveSessions}
         homeworkItems={homeworkItems}
         homeworkReleaseReady={!(activeShellData && 'isHomeworkLoading' in activeShellData && activeShellData.isHomeworkLoading)}
         unreadCount={unreadCount}
@@ -405,7 +381,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         isJoiningClass={isJoiningClass}
         onNavigateRoute={handleNavigateRoute}
         onTrackRouteJump={handleTrackRouteJump}
-        onJoinLiveSession={handleJoinLiveSession}
         onOpenNotifications={handleOpenNotificationsFromPhone}
         onSignOut={() => {
           void handleSignOut();
@@ -416,41 +391,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
       />
 
       <main className="student-shell-main">
-        {classLiveSessions.length > 0 && currentPath !== '/student' && currentPath !== '/student/dashboard' && (
-          <div
-            data-testid="student-shell-live-bar"
-            role="region"
-            aria-label="Active live sessions"
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 8,
-              marginBottom: 16,
-              padding: '10px 14px',
-              borderRadius: 'var(--student-radius-md)',
-              background: 'var(--student-sage)',
-              border: '1px solid var(--student-status-graded-border)',
-            }}
-          >
-            <strong style={{ fontSize: '0.82rem', color: 'var(--student-ink-heading)' }}>
-              Live Now
-            </strong>
-            {classLiveSessions.map((session) => (
-              <button
-                key={session.code}
-                type="button"
-                className="student-btn student-btn--primary"
-                style={{ minHeight: 44, padding: '0 14px', fontSize: '0.84rem' }}
-                onClick={() => {
-                  void handleJoinLiveSession(session);
-                }}
-              >
-                Join {session.title}
-              </button>
-            ))}
-          </div>
-        )}
         {children}
       </main>
     </div>

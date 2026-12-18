@@ -76,8 +76,6 @@ export const MIGRATED_TEACHER_TARGETS = [
     'src/pages/teacher-courses',
     'src/components/course',
     'src/components/PracticeSettingsModal.tsx',
-    'src/components/session/ModuleSessionModal.tsx',
-    'src/components/session/CreateSessionModal.tsx',
     'src/components/listening-v2/materials/ListeningPartCoursePicker.tsx',
     'src/pages/StudentHomeworkProfile.tsx',
     'src/pages/StudentHomeworkProfile.css',

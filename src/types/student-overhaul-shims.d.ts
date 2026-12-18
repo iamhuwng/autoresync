@@ -46,12 +46,6 @@ declare module '../pages/StudentDashboardPage.jsx' {
   export default Component;
 }
 
-declare module '../pages/StudentWaitingRoomPage.jsx' {
-  import type { ComponentType } from 'react';
-  const Component: ComponentType<any>;
-  export default Component;
-}
-
 declare module '../components/PrivateRoute.jsx' {
   import type { ComponentType } from 'react';
   const Component: ComponentType<any>;

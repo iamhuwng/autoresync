@@ -310,21 +310,47 @@ describe('notification destination resolver', () => {
         )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
     });
 
-    it('requires live state for cached session destinations', async () => {
+    it('fails closed as stale-destination for retired live-session destinations without reading RTDB', async () => {
         const readCurrentState = vi.fn().mockResolvedValue({
-            exists: false,
-            authorized: false,
-            active: false,
+            exists: true,
+            authorized: true,
+            active: true,
         });
+        const teacherContext = {
+            userId: 'teacher-1',
+            authUserId: 'teacher-1',
+            currentPath: '/teacher/home',
+            role: 'teacher' as const,
+            readCurrentState,
+        };
 
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/student-wait/LIVE123' }),
             { ...studentContext, readCurrentState },
         )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
-        expect(readCurrentState).toHaveBeenCalledWith(expect.objectContaining({
-            destination: 'STUDENT_WAITING',
-            params: { gameSessionId: 'LIVE123' },
-        }));
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student-test/LIVE123' }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher-wait/LIVE123' }),
+            teacherContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher-test/LIVE123' }),
+            teacherContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher-test/LIVE123' }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+
+        expect(readCurrentState).not.toHaveBeenCalled();
+        expect(mockRef).not.toHaveBeenCalled();
     });
 
     it('resolves a valid Book destination only after current-state authorization', async () => {

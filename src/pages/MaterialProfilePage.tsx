@@ -4,7 +4,6 @@ import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { getCourse } from '../services/courseManager';
-import { CreateSessionModal } from '../components/session/CreateSessionModal';
 import {
     RecordDetailLayout,
     TeacherStateBlock,
@@ -52,10 +51,8 @@ const MaterialProfilePage: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [courseName, setCourseName] = useState<string | null>(null);
-    const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
 
     const courseId = locationState?.courseId;
-    const moduleId = locationState?.moduleId;
     const materialKind = locationState?.materialKind;
     const snapshotVersionId = locationState?.snapshotVersionId;
     const titleSnapshot = locationState?.titleSnapshot;
@@ -147,18 +144,6 @@ const MaterialProfilePage: React.FC = () => {
         });
     }, [detail, navigateTo, trackAction]);
 
-    const handleSessionCreated = useCallback(
-        (sessionCode: string) => {
-            trackAction('startMaterialSession', {
-                materialId: detail?.id || materialId,
-                courseId,
-                moduleId,
-            });
-            navigateTo('TEACHER_LOBBY', { sessionCode });
-        },
-        [courseId, detail?.id, materialId, moduleId, navigateTo, trackAction],
-    );
-
     const breadcrumbs = useMemo<readonly TeacherBreadcrumbItem[]>(() => {
         if (courseId) {
             return [
@@ -227,51 +212,38 @@ const MaterialProfilePage: React.FC = () => {
     }
 
     return (
-        <>
-            <RecordDetailLayout
-                route="MATERIAL_PROFILE"
-                pageTitle={detail.title}
-                documentTitle={`${detail.title} — Materials — LuyenTap`}
-                breadcrumbs={breadcrumbs}
-                backLabel={backLabel}
-                onBack={handleBack}
-                mainClassName="teacher-material-detail-page"
-                masthead={
-                    <div className="tco-detail-masthead">
-                        <div className="tco-detail-masthead__badges">
-                            {typeof detail.createdAt === 'number' && (
-                                <span className="tco-section-meta">
-                                    Created {formatCourseVietnamDate(detail.createdAt)}
-                                </span>
-                            )}
-                            {courseName && (
-                                <span className="tco-pill is-neutral">{courseName}</span>
-                            )}
-                        </div>
+        <RecordDetailLayout
+            route="MATERIAL_PROFILE"
+            pageTitle={detail.title}
+            documentTitle={`${detail.title} — Materials — LuyenTap`}
+            breadcrumbs={breadcrumbs}
+            backLabel={backLabel}
+            onBack={handleBack}
+            mainClassName="teacher-material-detail-page"
+            masthead={
+                <div className="tco-detail-masthead">
+                    <div className="tco-detail-masthead__badges">
+                        {typeof detail.createdAt === 'number' && (
+                            <span className="tco-section-meta">
+                                Created {formatCourseVietnamDate(detail.createdAt)}
+                            </span>
+                        )}
+                        {courseName && (
+                            <span className="tco-pill is-neutral">{courseName}</span>
+                        )}
                     </div>
-                }
-                actions={
-                    <CourseMaterialActions
-                        detail={detail}
-                        canEdit={canEdit}
-                        onStartSession={() => setIsSessionModalOpen(true)}
-                        onEditMaterial={handleEdit}
-                    />
-                }
-            >
-                <CourseMaterialDetailContent detail={detail} />
-            </RecordDetailLayout>
-
-            <CreateSessionModal
-                opened={isSessionModalOpen}
-                onClose={() => setIsSessionModalOpen(false)}
-                onSessionCreated={handleSessionCreated}
-                courseId={courseId}
-                courseName={courseName}
-                moduleId={moduleId}
-                testId={detail.id}
-            />
-        </>
+                </div>
+            }
+            actions={
+                <CourseMaterialActions
+                    detail={detail}
+                    canEdit={canEdit}
+                    onEditMaterial={handleEdit}
+                />
+            }
+        >
+            <CourseMaterialDetailContent detail={detail} />
+        </RecordDetailLayout>
     );
 };
 

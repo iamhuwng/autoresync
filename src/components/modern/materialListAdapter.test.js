@@ -43,8 +43,8 @@ describe('materialListAdapter', () => {
       'IELTS - Reading',
       '60 min',
     ]);
-    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete', 'Start Test']);
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 3]);
+    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete']);
+    expect(row.actions.map((item) => item.slot)).toEqual([1, 2]);
     row.selection.onChange();
     expect(onToggleSelection).toHaveBeenCalledWith(row.source);
   });
@@ -109,8 +109,8 @@ describe('materialListAdapter', () => {
     expect(row.itemLabel).toBe('40 questions');
     expect(row.badges.map((badge) => badge.label)).toContain('Grade 10');
     expect(row.badges.map((badge) => badge.label)).toContain('Giữa Kì');
-    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete', 'Start Test', 'Assign HW']);
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 3, 4]);
+    expect(row.actions.map((item) => item.label)).toEqual(['Edit', 'Delete', 'Assign HW']);
+    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 4]);
   });
 
   it('maps Reading V2 rows without requiring canonical draft payload data', () => {
@@ -154,7 +154,7 @@ describe('materialListAdapter', () => {
     expect(row.badges.map((badge) => badge.label)).toContain('Reading V2');
     expect(row.itemLabel).toBe('40 questions');
     expect(row.durationLabel).toBe('60 min');
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 3, 4]);
+    expect(row.actions.map((item) => item.slot)).toEqual([1, 2, 4]);
   });
 
   it('hides homework action for broken Reading V2 full-test compositions', () => {
@@ -218,8 +218,8 @@ describe('materialListAdapter', () => {
       isPublicLibrary: true,
     });
 
-    expect(row.actions.map((item) => item.label)).toEqual(['View', 'Start Test']);
-    expect(row.actions.map((item) => item.slot)).toEqual([1, 3]);
+    expect(row.actions.map((item) => item.label)).toEqual(['View']);
+    expect(row.actions.map((item) => item.slot)).toEqual([1]);
     expect(row.actions.map((item) => item.label)).not.toContain('Delete');
   });
 

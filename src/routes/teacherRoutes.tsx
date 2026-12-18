@@ -17,10 +17,8 @@ const TeacherLobbyPage = lazyWithRetry(() => import('../pages/TeacherLobbyPage.j
 const TeacherHomePage = lazyWithRetry(() => import('../pages/TeacherHomePage'));
 const TeacherSearchPage = lazyWithRetry(() => import('../pages/TeacherSearchPage'));
 const TeacherSchedulePage = lazyWithRetry(() => import('../pages/TeacherSchedulePage'));
-const SessionManagementPage = lazyWithRetry(() => import('../pages/SessionManagementPage.tsx'));
 const TeacherResultsDashboard = lazyWithRetry(() => import('../pages/TeacherResultsDashboard.jsx'));
 const TestBuilderRouter = lazyWithRetry(() => import('../pages/TestBuilderRouter'));
-const TeacherTestMonitorPage = lazyWithRetry(() => import('../pages/TeacherTestMonitorPage.tsx'));
 const TeacherTestResultsPage = lazyWithRetry(() => import('../pages/TeacherTestResultsPage.tsx'));
 const TeacherClassesPage = lazyWithRetry(() => import('../pages/TeacherClassesPage.tsx'));
 const TeacherCoursesPage = lazyWithRetry(() => import('../pages/TeacherCoursesPage.tsx'));
@@ -56,7 +54,7 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
 
   if (!normalized || normalized === ROUTES.TEACHER_HOME) {
     target = TeacherHomePage;
-  } else if (normalized === '/lobby' || /^\/teacher-lobby\/[^/]+$/.test(normalized)) {
+  } else if (normalized === '/lobby') {
     target = TeacherLobbyPage;
   } else if (normalized === '/teacher/classes') {
     target = TeacherClassesPage;
@@ -80,8 +78,6 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = TeacherLobbyPage;
   } else if (normalized === '/create-test') {
     target = TestBuilderRouter;
-  } else if (/^\/teacher-test\/[^/]+$/.test(normalized)) {
-    target = TeacherTestMonitorPage;
   } else if (/^\/teacher-test-results\/[^/]+$/.test(normalized)) {
     target = TeacherTestResultsPage;
   } else if ((normalized === '/teacher/reading-v2/create'
@@ -111,8 +107,6 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = WritingGradingPage;
   } else if (normalized === ROUTES.TEACHER_RESULTS_DASHBOARD) {
     target = TeacherResultsDashboard;
-  } else if (normalized === '/sessions') {
-    target = SessionManagementPage;
   }
 
   await Promise.resolve(target?.preload?.()).catch(() => {});
@@ -234,11 +228,19 @@ export const createTeacherRoutes = (
   },
   {
     path: '/teacher-lobby/:sessionCode',
-    element: asTeacherProfilePage(<TeacherLobbyPage />),
+    element: asTeacherPage(
+      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
+      'testCreation',
+      ['teacher', 'super_admin'],
+    ),
   },
   {
     path: '/sessions',
-    element: asTeacherPage(<SessionManagementPage />, 'sessions'),
+    element: asTeacherPage(
+      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
+      'sessions',
+      ['teacher', 'super_admin'],
+    ),
   },
   {
     path: ROUTES.TEACHER_RESULTS_DASHBOARD,
@@ -266,7 +268,11 @@ export const createTeacherRoutes = (
   },
   {
     path: '/teacher-test/:sessionCode',
-    element: asTeacherPage(<TeacherTestMonitorPage />),
+    element: asTeacherPage(
+      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
+      'liveSessions',
+      ['teacher', 'super_admin'],
+    ),
   },
   {
     path: '/teacher-test-results/:sessionCode',
