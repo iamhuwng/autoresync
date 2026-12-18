@@ -147,6 +147,23 @@ describe('THCS Student Server Read & Submit Authority', () => {
     expect(JSON.stringify(summaryBody)).not.toContain('correctAnswer');
     expect(JSON.stringify(summaryBody)).not.toContain('explanation');
 
+    // course_summary rejects > 20 testIds to stay under Cloudflare's 50-subrequest Free limit
+    const tooMany = await handlers.read(
+      new Request('https://worker.example/api/thcs/student/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'course_summary',
+          courseId: 'course-1',
+          testIds: Array.from({ length: 21 }, (_, idx) => `thcs-${idx + 1}`),
+        }),
+      }),
+      env,
+      'enrolled-student',
+      1_700_000_000_000,
+    );
+    expect(tooMany.status).toBe(400);
+
     // source_review returns actual source sections & explanations from tests/{testId}
     const review = await handlers.read(
       new Request('https://worker.example/api/thcs/student/read', {

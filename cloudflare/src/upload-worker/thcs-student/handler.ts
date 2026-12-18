@@ -94,10 +94,11 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
       if (mode === 'course_summary') {
         const courseId = typeof body.courseId === 'string' ? body.courseId : '';
         const rawIds = Array.isArray(body.testIds) ? body.testIds : [];
-        const testIds = [...new Set(rawIds.filter((v): v is string => typeof v === 'string' && ID_PATTERN.test(v)))].slice(0, 50);
-        if (!ID_PATTERN.test(courseId) || testIds.length === 0) {
+        const uniqueIds = [...new Set(rawIds.filter((v): v is string => typeof v === 'string' && ID_PATTERN.test(v)))];
+        if (!ID_PATTERN.test(courseId) || uniqueIds.length === 0 || uniqueIds.length > 20) {
           return jsonRes({ error: 'invalid_course_summary_request' }, 400);
         }
+        const testIds = uniqueIds;
         const { course } = await authorizeThcsCourseEnrollment(client, courseId, uid, now);
         const linked = await verifyTestInCourse(client, courseId, testIds);
         if (!linked) return jsonRes({ error: 'course_material_forbidden' }, 403);

@@ -153,6 +153,17 @@ export function createDefaultListeningV2SubmitRepository(
       );
     },
     completeHomework: (input) => completeHomework(input, { readDocument, readOptionalDocument, firestoreFetch, documentName, projectId: env.FIREBASE_PROJECT_ID }),
+    markHomeworkProjectionComplete: async (submissionId: string) => {
+      await firestoreFetch(`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          writes: [{
+            update: { name: documentName(`homework_submissions/${submissionId}`), fields: encodeFirestoreFields({ projectionState: 'complete' }) },
+            updateMask: { fieldPaths: ['projectionState'] },
+          }],
+        }),
+      });
+    },
   };
 }
 
@@ -206,7 +217,7 @@ async function completeHomework(
     // Never leak integrity or attemptsNullified onto student-readable homework_submissions.
     const submissionUpdate = clean({
       status: 'submitted',
-      projectionState: 'complete',
+      projectionState: 'pending',
       submittedAt: result.submittedAt,
       resultId: result.resultId,
       score: result.totalScore,

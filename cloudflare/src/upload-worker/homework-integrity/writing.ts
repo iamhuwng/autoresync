@@ -104,8 +104,9 @@ function hydrateTasksFromTest(
       taskNumber: item.taskNumber,
       taskType: typeof source.taskType === 'string' ? source.taskType : (item.taskNumber === 1 ? 'academic-graph' : 'opinion'),
       promptText: typeof source.promptText === 'string' ? source.promptText : '',
-      ...(typeof source.modelAnswer === 'string' && source.modelAnswer ? { modelAnswer: source.modelAnswer } : {}),
-      ...(typeof source.rubricNotes === 'string' && source.rubricNotes ? { rubricNotes: source.rubricNotes } : {}),
+      ...(source.showModelAnswerToStudent === true && typeof source.modelAnswer === 'string' && source.modelAnswer
+        ? { modelAnswer: source.modelAnswer }
+        : {}),
       ...(typeof source.wordMinimum === 'number' ? { wordMinimum: source.wordMinimum } : {}),
       ...(typeof source.recommendedTimeMinutes === 'number' ? { recommendedTimeMinutes: source.recommendedTimeMinutes } : {}),
       essayText: item.essayText,

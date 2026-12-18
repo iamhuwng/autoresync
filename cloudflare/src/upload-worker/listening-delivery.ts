@@ -744,7 +744,9 @@ export const authorizeListeningHomework = async (input: {
   if (target.type === 'class') {
     const classId = assertHomeworkId(typeof target.classId === 'string' ? target.classId : undefined);
     const classroom = await readWorkerDatabaseValue(env, `classes/${classId}`);
-    const students = isRecord(classroom) && isRecord(classroom.students) ? classroom.students : {};
+    const students = isRecord(classroom) && classroom.status !== 'deleted' && isRecord(classroom.students)
+      ? classroom.students
+      : {};
     member = Object.entries(students).some(([id, student]) => (id === scope.studentId
       || (isRecord(student) && student.uid === scope.studentId))
       && (!isRecord(student) || student.status === undefined || student.status === 'active'));

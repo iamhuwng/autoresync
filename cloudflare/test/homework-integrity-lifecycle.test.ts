@@ -164,4 +164,46 @@ describe('Homework Integrity v2 Worker lifecycle & fetch-budget contracts', () =
     expect(statsTransform).toBeDefined();
     expect(statsTransform?.currentDocument).toBeUndefined();
   });
+
+  it('rejects homework start when the targeted class has status === deleted', async () => {
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('system_flags/restore_in_progress.json')) return Response.json(false);
+      if (url.includes('users/student-1.json')) return Response.json({ role: 'student' });
+      if (url.includes('classes/class-del.json')) {
+        return Response.json({ status: 'deleted', students: { 'student-1': true } });
+      }
+      if (url.endsWith('/documents/homework_assignments/hw-del')) {
+        return Response.json({
+          name: 'projects/demo-luyentap-local/databases/(default)/documents/homework_assignments/hw-del',
+          updateTime: '2026-12-18T00:00:00Z',
+          fields: {
+            id: { stringValue: 'hw-del' },
+            createdBy: { stringValue: 'teacher-1' },
+            materialId: { stringValue: 'reading-1' },
+            materialType: { stringValue: 'reading-test' },
+            integrityMode: { stringValue: 'monitored' },
+            target: { mapValue: { fields: { type: { stringValue: 'class' }, classId: { stringValue: 'class-del' } } } },
+            scheduling: { mapValue: { fields: { availableFrom: { integerValue: '1000' }, dueDate: { integerValue: '9999999999999' } } } },
+            config: { mapValue: { fields: { maxAttempts: { integerValue: '1' } } } },
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const repo = createHomeworkIntegrityRepository({
+      FIREBASE_PROJECT_ID: 'demo-luyentap-local',
+      LOCAL_EMULATOR_AUTH: 'true',
+      FIRESTORE_EMULATOR_URL: 'http://localhost:10305',
+      FIREBASE_DB_URL: 'http://localhost:10304',
+      LISTENING_DELIVERY_SECRET: 'test-secret',
+    }, fetchMock);
+
+    await expect(repo.start({
+      request: { homeworkId: 'hw-del', operationId: '22222222-2222-4222-8222-222222222222' },
+      uid: 'student-1',
+      now: 1_700_000_000_000,
+    })).rejects.toMatchObject({ status: 403, code: 'homework_forbidden' });
+  });
 });

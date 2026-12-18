@@ -127,11 +127,12 @@ export async function authorizeHomeworkAssignmentForStudent(
   } else if (target.type === 'class') {
     const classId = typeof target.classId === 'string' ? target.classId : '';
     const classData = classId ? asRecord(await client.readRtdb(`classes/${classId}`)) : {};
+    if (!classId || classData.status === 'deleted') throw new HomeworkIntegrityError('homework_forbidden', 403);
     const students = asRecord(classData.students);
     const rawMember = students[uid];
     const member = asRecord(rawMember);
     const active = rawMember !== undefined && (member.status === undefined || member.status === 'active');
-    if (!classId || !active) throw new HomeworkIntegrityError('homework_forbidden', 403);
+    if (!active) throw new HomeworkIntegrityError('homework_forbidden', 403);
   } else if (data.studentId !== uid) {
     throw new HomeworkIntegrityError('homework_forbidden', 403);
   }

@@ -62,6 +62,7 @@ export interface ListeningSubmitRepository {
   readHomeworkAttempts(homeworkId: string, studentId: string): Promise<Data[]>;
   createHomeworkAttempt(submission: Data, homework: FirestoreDocument): Promise<boolean>;
   completeHomework(input: { request: ListeningSubmitRequest; result: Data; homework: Data }): Promise<void>;
+  markHomeworkProjectionComplete?(submissionId: string): Promise<void>;
 }
 
 type Input = { request: Request; env: ListeningDeliveryWorkerEnv; uid: string; now: () => number };
@@ -370,6 +371,9 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
     };
   }
   await repository.update(clean(updates));
+  if (homework && request.submissionId && repository.markHomeworkProjectionComplete) {
+    await repository.markHomeworkProjectionComplete(request.submissionId);
+  }
   if (live) {
     const totals = { answers: Object.fromEntries(result.questionResults.map((question: Data) => [String(question.questionNumber),
       { answer: question.studentAnswer, timestamp: result.submittedAt }])),
@@ -621,7 +625,7 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
         // Never leak legacy integrity or attemptsNullified onto student-readable homework_submissions.
         const submissionUpdate = clean({
           status: 'submitted',
-          projectionState: 'complete',
+          projectionState: 'pending',
           submittedAt: result.submittedAt,
           resultId: result.resultId,
           score: result.totalScore,
@@ -665,6 +669,26 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
         }
       }
       fail('listening_homework_changed', 409);
+    },
+    async markHomeworkProjectionComplete(submissionId: string) {
+      const response = await firestore(`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: documentName(`homework_submissions/${submissionId}`),
+                fields: encodeFields({ projectionState: 'complete' }),
+              },
+              updateMask: { fieldPaths: ['projectionState'] },
+              currentDocument: { exists: true },
+            },
+          ],
+        }),
+      });
+      if (!response.ok) {
+        fail('listening_homework_write_failed', 503);
+      }
     },
   };
 }

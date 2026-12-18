@@ -267,17 +267,28 @@ describe('Listening trusted submission', () => {
           return Response.json({ error: { status: 'FAILED_PRECONDITION' } }, { status: 409 });
         }
         const subWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_submissions/sub-1'));
+        if (commits.length === 3) {
+          expect(subWrite.update.fields).toEqual({ projectionState: { stringValue: 'complete' } });
+          expect(subWrite.currentDocument).toEqual({ exists: true });
+          f.documents['homework_submissions/sub-1'].projectionState = 'complete';
+          return Response.json({});
+        }
         const markerWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_assignment_student_stats/'));
         const transformWrite = commit.writes.find((w: any) => Boolean(w.transform));
         const proofWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_notification_proofs/sub-1'));
         expect(subWrite.currentDocument.updateTime).toBe(`revision-${revision}`);
+        expect(subWrite.update.fields.projectionState).toEqual({ stringValue: 'pending' });
         expect(subWrite.update.fields.integrity).toBeUndefined();
         expect(subWrite.update.fields.attemptsNullified).toBeUndefined();
         expect(markerWrite).toBeDefined();
         expect(transformWrite.transform.fieldTransforms).toEqual([{ fieldPath: 'stats.submitted', increment: { integerValue: '1' } }]);
         expect(transformWrite.currentDocument).toBeUndefined();
         expect(proofWrite).toBeDefined();
-        Object.assign(f.documents['homework_submissions/sub-1'], { status: 'submitted', resultId: subWrite.update.fields.resultId.stringValue });
+        Object.assign(f.documents['homework_submissions/sub-1'], {
+          status: 'submitted',
+          projectionState: 'pending',
+          resultId: subWrite.update.fields.resultId.stringValue,
+        });
         f.documents['homework_assignments/hw-1'].stats.submitted = 4;
         return Response.json({});
       }
@@ -296,8 +307,10 @@ describe('Listening trusted submission', () => {
       });
       vi.mocked(f.repository.update).mockRejectedValueOnce(new Error('projection unavailable'));
       expect((await call()).init?.status).toBe(503);
+      expect(f.documents['homework_submissions/sub-1'].projectionState).toBe('pending');
       expect((await call()).body).toMatchObject({ percentage: 100 });
-      expect(commits).toHaveLength(2);
+      expect(commits).toHaveLength(3);
+      expect(f.documents['homework_submissions/sub-1'].projectionState).toBe('complete');
       expect(f.documents['homework_assignments/hw-1'].stats.submitted).toBe(4);
     } finally {
       restores.forEach(spy => spy.mockRestore());

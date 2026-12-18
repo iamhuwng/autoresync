@@ -165,8 +165,11 @@ describe('Writing Homework server authority & privacy guarantees', () => {
     expect(wFields.integritySummary).toBeUndefined();
     expect(wFields.accommodated).toBeUndefined();
     expect(wFields.pasteAttemptCount).toBeUndefined();
-    // Server-hydrated canonical promptText & modelAnswer
-    expect(wFields.tasks.arrayValue.values[0].mapValue.fields.promptText).toEqual({ stringValue: 'Canonical prompt from RTDB' });
+    // Server-hydrated canonical promptText; rubricNotes and hidden modelAnswer MUST NOT leak!
+    const taskFields = wFields.tasks.arrayValue.values[0].mapValue.fields;
+    expect(taskFields.promptText).toEqual({ stringValue: 'Canonical prompt from RTDB' });
+    expect(taskFields.rubricNotes).toBeUndefined();
+    expect(taskFields.modelAnswer).toBeUndefined();
 
     // No hot-doc CAS updateTime on homework_assignments
     const statsTransform = commits[0].writes.find((w) => Boolean(w.transform));
