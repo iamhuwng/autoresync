@@ -18,7 +18,7 @@ import {
 } from '@tabler/icons-react';
 import { RichContent } from '../core/components/RichContent';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
 import {
@@ -138,7 +138,7 @@ const TeacherCourseProfilePage: React.FC = () => {
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const { user, profile, loading: authLoading } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
     const { writeText } = useClipboard();
 
@@ -279,12 +279,11 @@ const TeacherCourseProfilePage: React.FC = () => {
     const handleBack = useCallback(() => {
         if (originState) {
             navigateTo(originState.originRoute, originState.originParams, {
-                reason: 'teacher_course_detail_return',
                 state: createTeacherOriginState(originState),
             });
             return;
         }
-        navigateTo('TEACHER_COURSES', {}, { reason: 'back_to_courses' });
+        navigateTo('TEACHER_COURSES');
     }, [navigateTo, originState]);
 
     const buildCourseOriginState = useCallback(
@@ -421,7 +420,7 @@ const TeacherCourseProfilePage: React.FC = () => {
             trackAction('deleteCourse', { courseId: course.id });
             toast.success(`Permanently deleted course "${course.name}".`);
             setLifecycleConfirm(null);
-            navigateTo('TEACHER_COURSES', {}, { reason: 'course_deleted' });
+            navigateTo('TEACHER_COURSES');
         } catch (err) {
             console.error('Error updating course lifecycle:', err);
             toast.error('An unexpected error occurred.');
@@ -830,7 +829,6 @@ const TeacherCourseProfilePage: React.FC = () => {
                                                             'TEACHER_CLASS_DETAIL',
                                                             { classId: link.classId },
                                                             {
-                                                                reason: 'open_linked_class_from_course',
                                                                 state: buildCourseOriginState(),
                                                             },
                                                         );

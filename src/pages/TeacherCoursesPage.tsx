@@ -15,7 +15,7 @@ import {
 } from '@tabler/icons-react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
 import {
@@ -78,7 +78,7 @@ const TeacherCoursesPage: React.FC = () => {
     const requestIdRef = useRef(0);
 
     const { user, profile, loading: authLoading } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.courses);
     const { writeText } = useClipboard();
 
@@ -236,8 +236,6 @@ const TeacherCoursesPage: React.FC = () => {
         (course: Course) => {
             trackAction('openCourse', { courseId: course.id });
             navigateTo('TEACHER_COURSE_DETAIL', { courseId: course.id }, {
-                userInitiated: true,
-                reason: 'open_course_detail',
                 state: buildCurrentOriginState(),
             });
         },

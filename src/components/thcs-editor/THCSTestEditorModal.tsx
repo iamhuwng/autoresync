@@ -23,7 +23,7 @@ import type { THCSTest, THCSSection, THCSTestMetadata, BlankAnswer } from '../..
 import { updateThcsTestInFirebase } from '../../services/thcsTestStorage';
 import { propagateTestMetadataToHomework } from '../../services/homeworkManager';
 import { useAuth } from '../../hooks/useAuth';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { toast, useDialogToastTarget } from '../modern/ToastNotification';
@@ -66,7 +66,7 @@ const createInitialMetadata = (meta?: THCSTestMetadata): THCSTestMetadata => ({
 // ─── Component ──────────────────────────────────────────────────
 const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, handleClose }) => {
     const { user, isAdmin } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
 
     const dialogRef = useRef<HTMLDialogElement>(null);
@@ -435,11 +435,7 @@ const THCSTestEditorModal: React.FC<THCSTestEditorModalProps> = ({ test, show, h
         if (!sourceDraftId) return;
         trackAction('thcsModalOpenInStudio', { testId: test?.id, draftId: sourceDraftId });
         handleClose();
-        navigateTo(
-            'TEACHER_THCS_EDIT',
-            { draftId: sourceDraftId },
-            { reason: 'thcs_locked_test_studio_handoff' },
-        );
+        navigateTo('TEACHER_THCS_EDIT', { draftId: sourceDraftId });
     }, [sourceDraftId, test?.id, trackAction, handleClose, navigateTo]);
 
     // ── Save ─────────────────────────────────────────────────────

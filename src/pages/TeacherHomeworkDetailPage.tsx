@@ -15,7 +15,7 @@ import { IntegrityDetailPanel } from '../components/test/IntegrityDetailPanel';
 import { useHomeworkDetail } from '../hooks/useHomeworkDetail';
 import { useClassRoster } from '../hooks/useClassRoster';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { recordManualHomeworkReminder } from '../services/homeworkManager';
@@ -63,7 +63,7 @@ function TeacherHomeworkDetailPage() {
     const location = useLocation();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const { user, logout } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
     const { homework: rawHomework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId);
     const homework = useMemo<HomeworkAssignment | null>(() => {
@@ -108,25 +108,24 @@ function TeacherHomeworkDetailPage() {
     const handleBack = useCallback(() => {
         if (originState) {
             navigateTo(originState.originRoute, originState.originParams, {
-                reason: 'teacher_homework_detail_back',
                 state: createTeacherOriginState(originState),
             });
             return;
         }
-        navigateTo('TEACHER_HOMEWORK', {}, { reason: 'teacher_homework_detail_back' });
+        navigateTo('TEACHER_HOMEWORK');
     }, [navigateTo, originState]);
 
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (logoutError) {
             console.error('Logout error:', logoutError);
         }
     }, [logout, navigateTo]);
 
     const handleDuplicated = useCallback((newHomeworkId: string) => {
-        navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId: newHomeworkId }, { reason: 'teacher_homework_duplicated' });
+        navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId: newHomeworkId });
     }, [navigateTo]);
 
     const bookProgress = useBookHomeworkProgress(homeworkId, homework, error);
@@ -318,15 +317,14 @@ function TeacherHomeworkDetailPage() {
                     onBackToList={() => {
                         if (originState) {
                             navigateTo(originState.originRoute, originState.originParams, {
-                                reason: 'teacher_homework_detail_book_progress_back',
                                 state: createTeacherOriginState(originState),
                             });
                             return;
                         }
-                        navigateTo('TEACHER_HOMEWORK', {}, { reason: 'teacher_homework_detail_book_progress_back' });
+                        navigateTo('TEACHER_HOMEWORK');
                     }}
                     onOpenResult={(resultId) =>
-                        navigateTo('RESULT_DETAIL', { resultId }, { reason: 'teacher_book_activity_result_opened' })
+                        navigateTo('RESULT_DETAIL', { resultId })
                     }
                     onTrackAction={trackAction}
                 />
@@ -367,7 +365,7 @@ function TeacherHomeworkDetailPage() {
                     title="Homework not found"
                     detail={error || 'This assignment may have been archived or deleted.'}
                     actionLabel="Back to homework list"
-                    onAction={() => navigateTo('TEACHER_HOMEWORK', {}, { reason: 'teacher_homework_detail_missing_back' })}
+                    onAction={() => navigateTo('TEACHER_HOMEWORK')}
                 />
             </RecordDetailLayout>
         );
@@ -410,8 +408,6 @@ function TeacherHomeworkDetailPage() {
                     onClose={() => setInspectedStudentId(null)}
                     onOpenStudentProfile={(row) =>
                         navigateTo('TEACHER_HOMEWORK_STUDENT', { studentId: row.studentId }, {
-                            reason: 'teacher_homework_student_profile',
-                            force: true,
                             state: createTeacherOriginState({
                                 originRoute: 'TEACHER_HOMEWORK_DETAIL',
                                 originParams: { homeworkId },

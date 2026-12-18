@@ -17,7 +17,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { useBulkSelection } from '../hooks/useBulkSelection';
 import { useHomeworkTags } from '../hooks/useHomeworkTags';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useHomeworkList } from '../hooks/useHomeworkList';
 import { useScreenSize } from '../core/platform';
@@ -104,7 +104,7 @@ export function TeacherHomeworkListPage() {
     const restoredOrigin = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const { user, logout } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
     const { isMobile } = useScreenSize();
     const { selected, toggle, deselectAll } = useBulkSelection<string>();
@@ -300,7 +300,7 @@ export function TeacherHomeworkListPage() {
     const handleLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN', {}, { reason: 'teacher_logout', replace: true, userInitiated: true });
+            navigateTo('LOGIN', undefined, { replace: true });
         } catch (logoutError) {
             console.error('Logout error:', logoutError);
         }
@@ -315,16 +315,12 @@ export function TeacherHomeworkListPage() {
             });
         }
         navigateTo('TEACHER_HOMEWORK_DETAIL', { homeworkId }, {
-            userInitiated: true,
-            reason: 'teacher_open_homework_detail',
             state: createTeacherOriginState(buildOriginState()),
         });
     }, [buildOriginState, navigateTo, trackAction]);
 
     const handleOpenStudentHistory = useCallback((student: InspectedStudentTarget) => {
         navigateTo('TEACHER_STUDENT_HISTORY', { studentId: student.studentId }, {
-            userInitiated: true,
-            reason: 'teacher_homework_student_history',
             state: createTeacherOriginState(buildOriginState()),
         });
     }, [buildOriginState, navigateTo]);

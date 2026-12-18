@@ -16,6 +16,7 @@ declare const cond: boolean;
 declare const dynamicRoute: RouteName;
 declare const dynParams: RouteParams;
 declare const mixedNarrow: 'TEACHER_HOME' | 'TEACHER_CLASS_DETAIL';
+declare const studentReturnUnion: 'STUDENT_DASHBOARD' | 'STUDENT_COURSE_DETAIL';
 declare const anchorRef: React.RefObject<HTMLAnchorElement | null>;
 
 // ---------------------------------------------------------------------------
@@ -123,12 +124,20 @@ export function UseAppNavigateTypecheckCases() {
   navigateTo('TEACHER_SEARCH', undefined, { query: { q: 'grammar', types: ['Materials'] } });
   navigateTo('STUDENT_PRACTICE', { materialId: 'm1' }, { query: { bookSurface: 'homework', homeworkId: 'hw1' } });
   navigateTo(cond ? 'TEACHER_HOMEWORK_DETAIL' : 'STUDENT_HOMEWORK_DETAIL', { homeworkId: 'hw1' });
+  navigateTo(studentReturnUnion);
+  navigateTo(studentReturnUnion, dynParams);
+  navigateTo(mixedNarrow, dynParams);
   goBack('STUDENT_DASHBOARD');
   goBack('TEACHER_CLASS_DETAIL', { classId: 'c1' }, { query: { tab: 'students' } });
+  goBack(mixedNarrow);
+  goBack(studentReturnUnion);
 
   // Negative cases
   // @ts-expect-error navigateTo requires sessionCode for STUDENT_TEST
   navigateTo('STUDENT_TEST');
+
+  // @ts-expect-error navigateTo requires courseId for single-literal STUDENT_COURSE_DETAIL
+  navigateTo('STUDENT_COURSE_DETAIL');
 
   // @ts-expect-error navigateTo rejects wrong param key
   navigateTo('STUDENT_TEST', { classId: 'c1' });
@@ -142,11 +151,11 @@ export function UseAppNavigateTypecheckCases() {
   // @ts-expect-error navigateTo rejects unknown kind literal in TEACHER_SEARCH.types
   navigateTo('TEACHER_SEARCH', undefined, { query: { types: ['NotAKind'] } });
 
-  // @ts-expect-error goBack requires classId for mixed union
-  goBack(mixedNarrow);
-
-  // @ts-expect-error goBack requires materialId for STUDENT_PRACTICE
+  // @ts-expect-error goBack requires materialId for single-literal STUDENT_PRACTICE
   goBack('STUDENT_PRACTICE');
+
+  // @ts-expect-error goBack requires courseId for single-literal STUDENT_COURSE_DETAIL
+  goBack('STUDENT_COURSE_DETAIL');
 }
 
 // ---------------------------------------------------------------------------

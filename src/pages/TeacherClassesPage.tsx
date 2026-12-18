@@ -20,7 +20,7 @@ import {
 } from '@tabler/icons-react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useClipboard } from '../core/platform/hooks/useClipboard';
 import { classManager, getTeacherClassesWithMembers } from '../services/classManager';
@@ -98,7 +98,7 @@ const TeacherClassesPage: React.FC = () => {
     const requestIdRef = useRef(0);
 
     const { user, profile, loading: authLoading } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
     const { writeText } = useClipboard();
 
@@ -301,12 +301,10 @@ const TeacherClassesPage: React.FC = () => {
     );
 
     const handleOpenClass = useCallback(
-        (row: ClassLedgerRow, reason = 'open_class_detail') => {
+        (row: ClassLedgerRow, _reason = 'open_class_detail') => {
             setSelectedClassId(row.id);
             trackAction('openClass', { classId: row.id });
             navigateTo('TEACHER_CLASS_DETAIL', { classId: row.id }, {
-                reason,
-                userInitiated: true,
                 state: buildCurrentOriginState(row.id),
             });
         },
@@ -314,11 +312,10 @@ const TeacherClassesPage: React.FC = () => {
     );
 
     const handleOpenClassById = useCallback(
-        (classId: string, reason = 'open_class_detail') => {
+        (classId: string, _reason = 'open_class_detail') => {
             setSelectedClassId(classId);
             trackAction('openClass', { classId });
             navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
-                reason,
                 state: buildCurrentOriginState(classId),
             });
         },
@@ -326,12 +323,11 @@ const TeacherClassesPage: React.FC = () => {
     );
 
     const handleOpenClassSchedule = useCallback(
-        (classId: string, reason = 'open_class_schedule_timetable') => {
+        (classId: string, _reason = 'open_class_schedule_timetable') => {
             setSelectedClassId(classId);
             trackAction('openClassSchedule', { classId });
             navigateTo('TEACHER_CLASS_DETAIL', { classId }, {
                 query: { tab: 'schedule', view: 'timetable' },
-                reason,
                 state: buildCurrentOriginState(classId),
             });
         },

@@ -7,7 +7,7 @@ import {
     IconRepeat,
 } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import {
@@ -64,7 +64,7 @@ export default function TeacherSchedulePage() {
 
 function TeacherScheduleContent() {
     const { user } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherSchedule);
 
     const nowMs = Date.now();
@@ -243,7 +243,6 @@ function TeacherScheduleContent() {
                     view: targetView,
                     ...(occurrenceId ? { occurrence: occurrenceId } : {}),
                 },
-                reason: 'open_class_schedule_from_calendar',
                 state: createTeacherOriginState({
                     originRoute: 'TEACHER_SCHEDULE',
                     originLabel: 'Schedule',

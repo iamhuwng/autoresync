@@ -124,9 +124,10 @@ vi.mock('../../../hooks/useFeatureTracking', () => ({
   }),
 }));
 
-vi.mock('../../../hooks/useNavigation', () => ({
-  useNavigation: () => ({
+vi.mock('../../../hooks/useAppNavigate', () => ({
+  useAppNavigate: () => ({
     navigateTo: mocks.navigateTo,
+    goBack: vi.fn(),
   }),
 }));
 
@@ -860,7 +861,6 @@ describe('ListeningTestBuilder', () => {
     });
     await waitFor(() => {
       expect(mocks.navigateTo).toHaveBeenCalledWith('LOBBY', undefined, {
-        reason: 'listening_builder_publish_success',
         replace: true,
       });
     });

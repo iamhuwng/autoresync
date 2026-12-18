@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import luyentapPlugin from '../eslint-plugin-luyentap.mjs';
+
+const LEGACY_RATCHET = JSON.parse(
+  fs.readFileSync(path.resolve('config/eslint-legacy-ratchet.json'), 'utf8'),
+);
 
 function lint(code, ruleName, filename = 'src/pages/NewFeaturePage.tsx', ruleConfig = 'error') {
   const linter = new Linter({ configType: 'flat' });
@@ -177,6 +183,9 @@ test('no-legacy-use-navigation flags all legacy import/re-export/require forms i
 });
 
 test('no-legacy-use-navigation safely allows dynamic specifiers, modern navigation modules, self-exempt, test, and ratcheted files', () => {
+  const sampleRatchetedFile = LEGACY_RATCHET['no-legacy-use-navigation'][0];
+  assert.ok(sampleRatchetedFile, 'Expected at least one ratcheted file in config/eslint-legacy-ratchet.json');
+
   const validCases = [
     ['export const load = (pathVar: string) => import(pathVar);', 'src/pages/NewFeaturePage.tsx'],
     ['export const load = (modVar: string) => require(modVar);', 'src/pages/NewFeaturePage.tsx'],
@@ -190,7 +199,7 @@ test('no-legacy-use-navigation safely allows dynamic specifiers, modern navigati
     ["import { useAppNavigate } from '../hooks/useAppNavigate';", 'src/pages/NewFeaturePage.tsx'],
     ["import { useNavigationContext } from '../context/NavigationContext';", 'src/pages/NewFeaturePage.tsx'],
     ["import type { NavigationOptions } from '../types/navigation.types';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/TeacherHomePage.tsx'],
+    ["import { useNavigation } from '@/hooks/useNavigation';", sampleRatchetedFile],
   ];
 
   for (const [snippet, filename] of validCases) {
@@ -200,9 +209,9 @@ test('no-legacy-use-navigation safely allows dynamic specifiers, modern navigati
 
   // ignoreRatchet: true still flags ratcheted files (used by CI freshness guard)
   const forcedViolations = lint(
-    "import { useNavigation } from '../hooks/useNavigation';",
+    "import { useNavigation } from '@/hooks/useNavigation';",
     'no-legacy-use-navigation',
-    'src/pages/TeacherHomePage.tsx',
+    sampleRatchetedFile,
     ['error', { ignoreRatchet: true }],
   );
   assert.equal(forcedViolations.length, 1);

@@ -6,7 +6,7 @@ import {
 } from '../../components/teacher-ui';
 import { CreateSessionModal } from '../../components/session/CreateSessionModal';
 import { useAuth } from '../../hooks/useAuth';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import type { CourseMaterial } from '../../types/course.types';
@@ -43,7 +43,7 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
     onClose,
 }) => {
     const { user, profile } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.courses, { trackPageView: false });
 
     const reqIdRef = useRef(0);
@@ -113,7 +113,7 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
                 courseId: target?.courseId,
                 moduleId: target?.moduleId,
             });
-            navigateTo('TEACHER_LOBBY', { sessionCode }, { reason: 'start_material_session' });
+            navigateTo('TEACHER_LOBBY', { sessionCode });
         },
         [detail?.id, navigateTo, target?.courseId, target?.materialId, target?.moduleId, trackAction],
     );
@@ -127,7 +127,6 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
             courseId: target?.courseId,
         });
         navigateTo(editTarget.route, editTarget.params, {
-            reason: 'edit_course_material',
             state: editTarget.state,
         });
     }, [detail, navigateTo, target?.courseId, trackAction]);

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { getCourse } from '../services/courseManager';
 import { CreateSessionModal } from '../components/session/CreateSessionModal';
@@ -42,7 +42,7 @@ const MaterialProfilePage: React.FC = () => {
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
 
     const { user, profile } = useAuth();
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.materials);
 
     const materialReqIdRef = useRef(0);
@@ -127,16 +127,15 @@ const MaterialProfilePage: React.FC = () => {
     const handleBack = useCallback(() => {
         if (originState) {
             navigateTo(originState.originRoute, originState.originParams, {
-                reason: 'material_profile_return',
                 state: createTeacherOriginState(originState),
             });
             return;
         }
         if (courseId) {
-            navigateTo('TEACHER_COURSE_DETAIL', { courseId }, { reason: 'back_to_course' });
+            navigateTo('TEACHER_COURSE_DETAIL', { courseId });
             return;
         }
-        navigateTo('LOBBY', {}, { reason: 'back_to_materials' });
+        navigateTo('LOBBY');
     }, [courseId, navigateTo, originState]);
 
     const handleEdit = useCallback(() => {
@@ -144,7 +143,6 @@ const MaterialProfilePage: React.FC = () => {
         const editTarget = resolveCourseMaterialEditTarget(detail);
         trackAction('editMaterial', { materialId: detail.id, family: detail.family });
         navigateTo(editTarget.route, editTarget.params, {
-            reason: 'edit_material_from_profile',
             state: editTarget.state,
         });
     }, [detail, navigateTo, trackAction]);
@@ -156,7 +154,7 @@ const MaterialProfilePage: React.FC = () => {
                 courseId,
                 moduleId,
             });
-            navigateTo('TEACHER_LOBBY', { sessionCode }, { reason: 'start_material_session' });
+            navigateTo('TEACHER_LOBBY', { sessionCode });
         },
         [courseId, detail?.id, materialId, moduleId, navigateTo, trackAction],
     );

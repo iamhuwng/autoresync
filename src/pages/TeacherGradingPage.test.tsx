@@ -40,10 +40,6 @@ vi.mock('../hooks/useAuth', () => ({
     }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-    useNavigation: () => ({ navigateTo: mockNavigateTo }),
-}));
-
 vi.mock('../hooks/useAppNavigate', () => ({
     useAppNavigate: () => ({ navigateTo: mockNavigateTo, goBack: vi.fn() }),
 }));
@@ -324,7 +320,6 @@ describe('TeacherGradingPage overhaul', () => {
             'TEACHER_GRADING_DETAIL',
             { submissionId: 'sub-1' },
             expect.objectContaining({
-                reason: 'teacher_open_writing_submission',
                 state: expect.objectContaining({
                     gradingIntent: 'grade',
                     queueSubmissionIds: ['sub-1'],
@@ -447,7 +442,14 @@ describe('TeacherGradingPage overhaul', () => {
         expect(mockNavigateTo).toHaveBeenCalledWith(
             'TEACHER_TEST_MONITOR',
             { sessionCode: 'THCS88' },
-            expect.objectContaining({ reason: 'teacher_open_thcs_grading' })
+            expect.objectContaining({
+                state: expect.objectContaining({
+                    teacherOrigin: expect.objectContaining({
+                        originRoute: 'TEACHER_GRADING_QUEUE',
+                        originLabel: 'Grading',
+                    }),
+                }),
+            })
         );
     });
 
@@ -525,8 +527,8 @@ describe('TeacherGradingPage overhaul', () => {
                 'TEACHER_GRADING_DETAIL',
                 { submissionId: 'shared-submission-id' },
                 expect.objectContaining({
-                    reason: 'teacher_import_writing_submission_grade_now',
                     state: expect.objectContaining({
+                        gradingIntent: 'import',
                         teacherOrigin: expect.objectContaining({
                             tab: 'writing',
                             search: '',

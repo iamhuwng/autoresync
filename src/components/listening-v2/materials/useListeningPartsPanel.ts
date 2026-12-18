@@ -22,7 +22,7 @@ import {
 import type { HomeworkAssignmentIntent } from '../../homework/HomeworkAssignmentFlow';
 import { toast } from '../../modern';
 import type { ListeningV2PublishedPreviewTarget } from '../studio/ListeningV2PreviewOverlay';
-import { useNavigation } from '../../../hooks/useNavigation';
+import { useAppNavigate, type UseAppNavigateReturn } from '../../../hooks/useAppNavigate';
 import { materialCatalogIds } from '../../../types/materialCatalog.types';
 
 export type ListeningPartScope = 'private' | 'public' | 'archived';
@@ -151,7 +151,7 @@ function useListeningPartBulkActions(params: {
   setSelectedIds: React.Dispatch<React.SetStateAction<readonly string[]>>;
   setHwIntent: React.Dispatch<React.SetStateAction<HomeworkAssignmentIntent | null>>;
   setArchiveTargets: React.Dispatch<React.SetStateAction<readonly { materialId: string; title: string }[]>>;
-  navigateTo: ReturnType<typeof useNavigation>['navigateTo'];
+  navigateTo: UseAppNavigateReturn['navigateTo'];
   onOpenMasterDraftModal?: (testId: string) => void;
   trackAction: (action: string, meta?: Record<string, unknown>) => void;
 }) {
@@ -189,7 +189,7 @@ function useListeningPartBulkActions(params: {
       if (onOpenMasterDraftModal) {
         onOpenMasterDraftModal(testId);
       } else {
-        navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId }, { reason: 'create_full_test_from_parts' });
+        navigateTo('TEACHER_LISTENING_V2_DRAFT', { testId });
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not create Full Test from selected Parts.');
@@ -254,7 +254,7 @@ export function useListeningPartsActions(params: {
     ownerId, scope, selectedRows, assignableSelected, ownedActiveSelected,
     setRows, setArchivedRows, setSelectedIds, onOpenMasterDraftModal, trackAction,
   } = params;
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const [busyMaterialId, setBusyMaterialId] = useState<string | null>(null);
   const [archivingBatch, setArchivingBatch] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<ListeningV2PublishedPreviewTarget | null>(null);

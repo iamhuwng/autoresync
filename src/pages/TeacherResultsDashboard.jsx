@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useLocation } from 'react-router-dom';
 import { WorkspaceLedgerLayout } from '../components/teacher-ui/TeacherPageArchetypes';
@@ -18,7 +18,7 @@ import { classifyTeacherResultVisibility } from '../services/resultVisibility.se
 
 const TeacherResultsDashboard = () => {
   const { user, profile } = useAuth();
-  const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'admin' : 'teacher');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const { state } = useLocation();
   const carrier = readTeacherOriginState(state);
@@ -174,7 +174,7 @@ const TeacherResultsDashboard = () => {
     navigateTo(
       'RESULT_DETAIL',
       { resultId: result.id },
-      { state: origin, force: true, reason: 'teacher_results_dashboard_result_detail' },
+      { state: origin },
     );
   };
 
@@ -188,7 +188,7 @@ const TeacherResultsDashboard = () => {
     navigateTo(
       'TEACHER_STUDENT_HISTORY',
       { studentId: result.studentId },
-      { state: origin, force: true, reason: 'teacher_results_dashboard_history' },
+      { state: origin },
     );
   };
 

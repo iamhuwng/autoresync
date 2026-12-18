@@ -1,21 +1,45 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '@/constants/routes';
 import { DraftAudioChooser } from './DraftAudioChooser';
 
 const mocks = vi.hoisted(() => ({
     user: { uid: 'teacher-1', getIdToken: vi.fn(async () => 'fixture-token') },
     profile: { uid: 'teacher-1', role: 'teacher' } as { uid: string; role: string } | null,
-    navigateTo: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
     toastInfo: vi.fn(),
 }));
 
+let latestLocation: { pathname: string; state: unknown } | null = null;
+
+function LocationObserver() {
+    const location = useLocation();
+    latestLocation = { pathname: location.pathname, state: location.state };
+    return null;
+}
+
+function renderWithRouter(ui: React.ReactElement) {
+    const result = render(
+        <MemoryRouter initialEntries={['/lobby']}>
+            {ui}
+            <LocationObserver />
+        </MemoryRouter>,
+    );
+    return {
+        ...result,
+        rerender: (nextUi: React.ReactElement) => result.rerender(
+            <MemoryRouter initialEntries={['/lobby']}>
+                {nextUi}
+                <LocationObserver />
+            </MemoryRouter>,
+        ),
+    };
+}
+
 vi.mock('@/contexts/AuthContext', () => ({
     useAuth: () => ({ user: mocks.user, profile: mocks.profile }),
-}));
-vi.mock('@/hooks/useNavigation', () => ({
-    useNavigation: () => ({ navigateTo: mocks.navigateTo }),
 }));
 vi.mock('@/components/modern', async () => {
     const actual = await vi.importActual<typeof import('@/components/modern')>('@/components/modern');
@@ -41,6 +65,7 @@ vi.mock('@/components/modern/ToastNotification', () => ({
 
 describe('DraftAudioChooser', () => {
     beforeEach(() => {
+        latestLocation = null;
         vi.stubEnv('DEV', true);
         vi.stubEnv('VITE_EXTERNAL_AUDIO_LOCAL_QA', 'enabled');
         vi.stubEnv('VITE_EXTERNAL_AUDIO_AUTHORING_LOCAL_QA', 'enabled');
@@ -73,7 +98,7 @@ describe('DraftAudioChooser', () => {
             connections: [],
         })));
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -100,8 +125,8 @@ describe('DraftAudioChooser', () => {
 
         expect(track).toHaveBeenCalledWith('externalAudioOpenProfileFromAuthoring');
         expect(mocks.toastInfo).toHaveBeenCalledWith('Opening External audio storage in Profile.');
-        expect(mocks.navigateTo).toHaveBeenCalledWith('PROFILE', {}, {
-            reason: 'external_audio_setup',
+        expect(latestLocation).toEqual({
+            pathname: buildRoute('PROFILE'),
             state: { section: 'external-audio' },
         });
     });
@@ -128,7 +153,7 @@ describe('DraftAudioChooser', () => {
         });
         vi.stubGlobal('fetch', fetchMock);
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="thcs-thpt"
                 draftId="draft-thcs"
@@ -179,7 +204,7 @@ describe('DraftAudioChooser', () => {
         }));
 
         const onChange = vi.fn();
-        const { rerender } = render(
+        const { rerender } = renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -220,7 +245,7 @@ describe('DraftAudioChooser', () => {
 
     it('never renders in student UI', () => {
         mocks.profile = { uid: 'student-1', role: 'student' };
-        const { container } = render(
+        const { container } = renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -246,7 +271,7 @@ describe('DraftAudioChooser', () => {
         });
         vi.stubGlobal('fetch', fetchMock);
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="thcs-thpt"
                 draftId="draft-thcs-2"
@@ -290,7 +315,7 @@ describe('DraftAudioChooser', () => {
         }));
 
         const onChange = vi.fn();
-        const { rerender } = render(
+        const { rerender } = renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -368,7 +393,7 @@ describe('DraftAudioChooser', () => {
             return Response.json({ error: 'unexpected' }, { status: 400 });
         }));
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -425,7 +450,7 @@ describe('DraftAudioChooser', () => {
             return Promise.resolve(Response.json({ error: 'unexpected' }, { status: 400 }));
         }));
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -483,7 +508,7 @@ describe('DraftAudioChooser', () => {
         }));
 
         const onChange = vi.fn();
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId="draft-1"
@@ -550,7 +575,7 @@ describe('DraftAudioChooser', () => {
         const onEnsureDraft = vi.fn().mockRejectedValueOnce(new Error('Draft save failed')).mockResolvedValueOnce('draft-1');
         const onChange = vi.fn();
 
-        render(
+        renderWithRouter(
             <DraftAudioChooser
                 testType="ielts-listening"
                 draftId={null}

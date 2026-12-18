@@ -10,7 +10,7 @@ import { Button, toast } from '@/components/modern';
 import { useDialogToastTarget } from '@/components/modern/ToastNotification';
 import { supportsTestAudio, type AudioTestType } from '@/config/testTypeCapabilities';
 import { useAuth } from '@/contexts/AuthContext';
-import { useNavigation } from '@/hooks/useNavigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import {
     createExternalAudioClient, externalAudioAuthoringOptedIn, externalAudioFeedback, externalAudioHealth,
     resolveExternalAudioOrigin, type DraftAudioTarget, type DraftRecording, type ExternalAudioConnection,
@@ -94,7 +94,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
     latest.current = { getIdToken, onChange };
     const getToken = useCallback(() => latest.current.getIdToken(), []);
     const client = useMemo(() => createExternalAudioClient(origin, getToken), [origin, getToken]);
-    const { navigateTo } = useNavigation('teacher');
+    const { navigateTo } = useAppNavigate();
     const [summary, setSummary] = useState<ExternalAudioSummary | null>(null);
     const [selection, setSelection] = useState<ExternalAudioSelection | null>(null);
     const [preview, setPreview] = useState<{ url: string; expiresAt: number } | null>(null);
@@ -292,8 +292,7 @@ function DraftAudioControls({ origin, getIdToken, target, onEnsureDraft, value, 
         triggerRef.current = null;
         dialog.current?.close();
         toast.info('Opening External audio storage in Profile.');
-        navigateTo('PROFILE', {}, {
-            reason: 'external_audio_setup',
+        navigateTo('PROFILE', undefined, {
             state: { section: 'external-audio' },
         });
     }
