@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "types": ["@cloudflare/workers-types", "node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noImplicitAny": false,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "rootDir": "..",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "../shared/integrity/**/*.ts",
+    "../shared/reading-v2/**/*.ts",
+    "../functions/src/readingV2SubmitCore.ts",
+    "src/upload-worker/homework-integrity/**/*.ts",
+    "src/upload-worker/thcs-student/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "../shared/**/*.test.ts"]
+}

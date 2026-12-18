@@ -16,7 +16,7 @@ import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ref, get, onValue } from 'firebase/database';
 // @ts-ignore
-import { database } from '../services/firebase';
+import { auth, database } from '../services/firebase';
 import { Card, CardBody, toast } from '../components/modern';
 import { Button } from '../components/modern';
 import {
@@ -179,10 +179,11 @@ export const StudentTestResultsPage: React.FC = () => {
       duration: permanentResult.testDuration || 0,
     });
 
-    if ((permanentResult.testSkill || '').toLowerCase() === 'writing') {
+    const uid = auth.currentUser?.uid;
+    if (uid && uid === studentId && (permanentResult.testSkill || '').toLowerCase() === 'writing') {
       console.log('[Results] Writing test detected \u2014 fetching writing submission');
       try {
-        const subResult = await getSubmissionsBySession(activeSessionCode);
+        const subResult = await getSubmissionsBySession(activeSessionCode, uid);
         if (subResult.success && subResult.data) {
           const mySubmission = subResult.data.find(
             s => s.studentId === studentId

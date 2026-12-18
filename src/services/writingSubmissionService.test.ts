@@ -4,6 +4,7 @@ import { auth } from './firebase';
 import { deleteDoc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, where, runTransaction as runFirestoreTransaction } from 'firebase/firestore';
 import {
     autoSubmitFromRTDB,
+    getSubmissionsBySession,
     createSubmission,
     discardPrivateDraft,
     readCommittedWritingSubmission,
@@ -94,6 +95,15 @@ vi.mock('./resultVisibilityReporting.service', () => ({
 }));
 
 describe('writingSubmissionService', () => {
+    it.each([undefined, 'student-1'])('limits session reads to live Writing with student scope %s', async (uid) => {
+        vi.mocked(getDocs).mockResolvedValueOnce({ forEach: vi.fn() } as unknown as Awaited<ReturnType<typeof getDocs>>);
+        expect(await getSubmissionsBySession('session-1', uid)).toEqual({ success: true, data: [] });
+        expect(where).toHaveBeenCalledWith('context.type', '==', 'live-session');
+        expect(where).toHaveBeenCalledWith('context.sessionCode', '==', 'session-1');
+        if (uid) expect(where).toHaveBeenCalledWith('studentId', '==', uid);
+        else expect(where).toHaveBeenCalledTimes(2);
+    });
+
     beforeEach(() => {
         vi.clearAllMocks();
         mockResolveResultOwnership.mockReset();

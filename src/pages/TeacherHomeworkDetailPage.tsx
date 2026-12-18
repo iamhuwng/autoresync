@@ -67,7 +67,7 @@ function TeacherHomeworkDetailPage() {
     const { navigateTo } = useAppNavigate();
     const { openResultDetail } = useOpaqueResultNavigation();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
-    const { homework: rawHomework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId);
+    const { homework: rawHomework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId, user?.uid);
     const homework = useMemo<HomeworkAssignment | null>(() => {
         if (!rawHomework) return null;
         const rawConfig = rawHomework.config;

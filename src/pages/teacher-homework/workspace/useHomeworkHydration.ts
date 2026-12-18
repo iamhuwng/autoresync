@@ -3,6 +3,7 @@ import { get, ref } from 'firebase/database';
 import { database } from '../../../services/firebase';
 import {
     getHomeworkSubmissions,
+    requireHomeworkTeacherId,
     getStudentSubmissions,
     getTeacherBookHomeworkProgress,
     type TeacherBookHomeworkProgressRow,
@@ -209,7 +210,7 @@ export function useSelectedDayHydration(
             const [subResults, rosterResults] = await Promise.all([
                 runWithConcurrency(missingHomework, HYDRATION_CONCURRENCY, async (hw) => {
                     try {
-                        const rows = await getHomeworkSubmissions(hw.id);
+                        const rows = await getHomeworkSubmissions(hw.id, requireHomeworkTeacherId());
                         return { id: hw.id, rows };
                     } catch (err) {
                         console.warn(`[DayHydration] Failed to hydrate submissions for ${hw.id}:`, err);
@@ -506,7 +507,7 @@ export function useClassRosterHealth(
                 HYDRATION_CONCURRENCY,
                 async (hw) => {
                     try {
-                        const rows = await getHomeworkSubmissions(hw.id);
+                        const rows = await getHomeworkSubmissions(hw.id, requireHomeworkTeacherId());
                         return { id: hw.id, rows };
                     } catch {
                         return { id: hw.id, rows: [] as HomeworkSubmission[] };
@@ -651,7 +652,7 @@ export interface UseStudentInspectorReturn {
 
 /**
  * Real per-student inspector data loader:
- * - 1 bounded Firestore read: `getStudentSubmissions(studentId)`
+ * - 1 bounded Firestore read: `getStudentSubmissions(studentId, requireHomeworkTeacherId())`
  * - Bounded `getTeacherBookHomeworkProgress(hw.id)` ONLY when the student has Book assignments.
  */
 export function useStudentHomeworkInspector(
@@ -693,7 +694,7 @@ export function useStudentHomeworkInspector(
         setError(null);
         setBookProgressByHw((prev) => (prev.size === 0 ? prev : new Map()));
         try {
-            const studentSubs = await getStudentSubmissions(studentId);
+            const studentSubs = await getStudentSubmissions(studentId, requireHomeworkTeacherId());
             if (requestSeq !== requestSeqRef.current) return;
             setSubmissions(studentSubs);
         } catch (err) {

@@ -415,6 +415,7 @@ export function TeacherHomeworkListPage() {
 
     // ── Quick Remind Unsubmitted (Today & This Week) ───────────────────────
     const resolveEligibleReminderStudents = useCallback(async (hw: HomeworkAssignment): Promise<string[]> => {
+        if (!user?.uid) return [];
         let studentIds: string[] = [];
         if (hw.target.type === 'class') {
             const cached = dayHydration.rosterIdsByClassId.get(hw.target.classId);
@@ -432,7 +433,7 @@ export function TeacherHomeworkListPage() {
         }
 
         const submissions = dayHydration.submissionsByHomeworkId.get(hw.id)
-            ?? await getHomeworkSubmissions(hw.id);
+            ?? await getHomeworkSubmissions(hw.id, user.uid);
         const submittedSet = new Set<string>(
             submissions
                 .filter((sub) => sub.status === 'submitted' || sub.status === 'graded')
@@ -448,7 +449,7 @@ export function TeacherHomeworkListPage() {
             if (override.lastRemindedAt && now - override.lastRemindedAt < DAY_IN_MS) return false;
             return true;
         });
-    }, [dayHydration]);
+    }, [dayHydration, user?.uid]);
 
     const handleQuickRemindHomework = useCallback(async (hw: HomeworkAssignment) => {
         if (!user?.uid || isBookHomeworkCompatibilityProjection(hw)) return;

@@ -19,10 +19,12 @@
     },
     "include": [
         "src/**/*.ts",
+        "../shared/**/*.ts",
         "../functions/src/readingV2SubmitCore.ts"
     ],
     "exclude": [
         "node_modules",
-        "dist"
+        "dist",
+        "../shared/**/*.test.ts"
     ]
 }

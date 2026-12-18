@@ -9,6 +9,7 @@
  * - Result linking
  */
 
+import { evaluateEffectiveDeadline } from '../../shared/integrity/effectiveDeadlineCore';
 import {
     collection,
     doc,
@@ -254,11 +255,17 @@ export async function getTeacherBookHomeworkProgress(
 export class HomeworkSubmissionError extends Error {
     constructor(
         message: string,
-        public code: 'MAX_ATTEMPTS_REACHED' | 'HOMEWORK_NOT_FOUND' | 'HOMEWORK_CLOSED' | 'NOT_AVAILABLE_YET' | 'SUBMISSION_NOT_FOUND' | 'ALREADY_SUBMITTED' | 'IN_PROGRESS_REQUIRES_CONFIRMATION' | 'ATTEMPT_CONFLICT' | 'RESET_FORBIDDEN' | 'RESET_STALE' | 'UNKNOWN'
+        public code: 'MAX_ATTEMPTS_REACHED' | 'HOMEWORK_NOT_FOUND' | 'HOMEWORK_CLOSED' | 'NOT_AVAILABLE_YET' | 'SUBMISSION_NOT_FOUND' | 'ALREADY_SUBMITTED' | 'IN_PROGRESS_REQUIRES_CONFIRMATION' | 'ATTEMPT_CONFLICT' | 'RESET_FORBIDDEN' | 'RESET_STALE' | 'IMPORT_FORBIDDEN' | 'UNKNOWN'
     ) {
         super(message);
         this.name = 'HomeworkSubmissionError';
     }
+}
+
+export function requireHomeworkTeacherId(): string {
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new HomeworkSubmissionError('Sign in to access homework submissions', 'UNKNOWN');
+    return uid;
 }
 
 export interface ImportedHomeworkSubmissionInput {
@@ -288,7 +295,7 @@ export function isLateSubmission(
     studentId: string,
     timestamp: number = Date.now()
 ): boolean {
-    return timestamp > getEffectiveHomeworkDueDate(homework, studentId);
+    return evaluateEffectiveDeadline({ dueAt: getEffectiveHomeworkDueDate(homework, studentId) }, timestamp).isLate;
 }
 
 // ============================================================================
@@ -351,12 +358,7 @@ export async function createSubmission(
         }
     }
 
-    // PRD-0036: Check if attempts were nullified by anti-cheat system
-    const hasNullified = previousAttempts.some(s => s.attemptsNullified === true);
-    if (hasNullified) {
-        throw new HomeworkSubmissionError('No remaining attempts (integrity violation)', 'MAX_ATTEMPTS_REACHED');
-    }
-
+    // Assessment Integrity v2: historical attemptsNullified is audit-only and never locks out retakes.
     const maxAttempts = homework.config.maxAttempts;
 
     if (maxAttempts !== null && completedAttempts.length >= maxAttempts) {
@@ -587,7 +589,11 @@ export async function submitImportedHomeworkSubmission(
         throw new HomeworkSubmissionError('Homework not found', 'HOMEWORK_NOT_FOUND');
     }
 
-    const previousAttempts = await getStudentSubmissionsForHomework(input.homeworkId, input.studentId);
+    const teacherId = requireHomeworkTeacherId();
+    if (teacherId !== input.importedByTeacherId || teacherId !== homework.createdBy) {
+        throw new HomeworkSubmissionError('Homework does not belong to this teacher', 'IMPORT_FORBIDDEN');
+    }
+    const previousAttempts = await getStudentSubmissionsForHomework(input.homeworkId, input.studentId, teacherId);
     const latestAttempt = previousAttempts[previousAttempts.length - 1] ?? null;
 
     if (latestAttempt?.status === 'submitted' || latestAttempt?.status === 'graded') {
@@ -609,7 +615,7 @@ export async function submitImportedHomeworkSubmission(
     const timeSpent = Math.max(0, Math.round(input.timeSpent ?? 0));
     const startedAt = latestAttempt?.startedAt
         ?? Math.max(0, input.submittedAt - (timeSpent * 1000));
-    const isLate = input.isLate ?? input.submittedAt > getEffectiveHomeworkDueDate(homework, input.studentId);
+    const isLate = input.isLate ?? isLateSubmission(homework, input.studentId, input.submittedAt);
     const importedAt = input.importedAt ?? Date.now();
 
     const administrativeImport: HomeworkSubmission['administrativeImport'] = {
@@ -651,7 +657,7 @@ export async function submitImportedHomeworkSubmission(
         await setDoc(submissionRef, submission);
     }
 
-    await updateHomeworkStats(input.homeworkId);
+    await updateHomeworkStats(input.homeworkId, teacherId);
 
     return submission;
 }
@@ -698,17 +704,19 @@ export async function markHomeworkSubmissionGraded(
  * @returns Array of submissions
  */
 export async function getStudentSubmissions(
-    studentId: string
+    studentId: string,
+    teacherId?: string,
 ): Promise<HomeworkSubmission[]> {
     const submissionsRef = collection(db, SUBMISSION_COLLECTION);
-    const q = query(
-        submissionsRef,
-        where('studentId', '==', studentId),
-        orderBy('startedAt', 'desc')
-    );
-
+    const constraints = [where('studentId', '==', studentId)];
+    if (teacherId !== undefined) constraints.push(where('teacherId', '==', teacherId));
+    // Keep the existing student index. Teacher scope must work before composite indexes finish building.
+    const q = teacherId === undefined
+        ? query(submissionsRef, ...constraints, orderBy('startedAt', 'desc'))
+        : query(submissionsRef, ...constraints);
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => doc.data() as HomeworkSubmission);
+    const rows = snapshot.docs.map(doc => doc.data() as HomeworkSubmission);
+    return teacherId === undefined ? rows : rows.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
 }
 
 /**
@@ -718,16 +726,16 @@ export async function getStudentSubmissions(
  * @returns Array of submissions
  */
 export async function getHomeworkSubmissions(
-    homeworkId: string
+    homeworkId: string,
+    teacherId?: string,
 ): Promise<HomeworkSubmission[]> {
     const submissionsRef = collection(db, SUBMISSION_COLLECTION);
     // NOTE: Do NOT use orderBy('submittedAt') — Firestore excludes documents
     // where submittedAt is undefined (i.e. in_progress submissions).
     // Instead, query without orderBy and sort client-side.
-    const q = query(
-        submissionsRef,
-        where('homeworkId', '==', homeworkId)
-    );
+    const constraints = [where('homeworkId', '==', homeworkId)];
+    if (teacherId !== undefined) constraints.push(where('teacherId', '==', teacherId));
+    const q = query(submissionsRef, ...constraints);
 
     const snapshot = await getDocs(q);
     const submissions = snapshot.docs.map(doc => doc.data() as HomeworkSubmission);
@@ -744,14 +752,16 @@ export async function getHomeworkSubmissions(
  */
 export async function getStudentSubmissionsForHomework(
     homeworkId: string,
-    studentId: string
+    studentId: string,
+    teacherId?: string,
 ): Promise<HomeworkSubmission[]> {
     const submissionsRef = collection(db, SUBMISSION_COLLECTION);
-    const q = query(
-        submissionsRef,
+    const constraints = [
         where('homeworkId', '==', homeworkId),
-        where('studentId', '==', studentId)
-    );
+        where('studentId', '==', studentId),
+    ];
+    if (teacherId !== undefined) constraints.push(where('teacherId', '==', teacherId));
+    const q = query(submissionsRef, ...constraints);
 
     const snapshot = await getDocs(q);
     const submissions = snapshot.docs.map(doc => doc.data() as HomeworkSubmission);
@@ -872,9 +882,7 @@ export function buildStudentHomeworkListRecords(
 
         const maxAttempts = homework.config.maxAttempts;
         const attemptsUsed = completedAttempts.length;
-        const attemptsRemaining = attemptsNullified
-            ? 0
-            : maxAttempts !== null
+        const attemptsRemaining = maxAttempts !== null
             ? Math.max(0, maxAttempts - attemptsUsed)
             : null;
 
@@ -888,7 +896,6 @@ export function buildStudentHomeworkListRecords(
             homework.status !== 'closed' &&
             !isExempted &&
             isAvailable &&
-            !attemptsNullified &&
             (attemptsRemaining === null || attemptsRemaining > 0) &&
             (!isOverdue || homework.config.lateSubmissionAllowed);
 
@@ -952,12 +959,12 @@ export async function getStudentHomeworkList(
 // ============================================================================
 
 // Reconcile students from committed attempts, including after a reset.
-async function updateHomeworkStats(homeworkId: string): Promise<void> {
+async function updateHomeworkStats(homeworkId: string, teacherId?: string): Promise<void> {
     try {
         const homework = await getHomeworkById(homeworkId);
         if (!homework) return;
 
-        const submissions = await getHomeworkSubmissions(homeworkId);
+        const submissions = await getHomeworkSubmissions(homeworkId, teacherId);
         const eligible = submissions.filter(submission => !isStudentExempted(homework, submission.studentId));
         const startedStudents = new Set(
             eligible.filter(submission => submission.status !== 'not_started').map(submission => submission.studentId),
@@ -1022,13 +1029,11 @@ export async function getAttemptInfo(
 
     const maxAttempts = homework.config.maxAttempts;
     const usedAttempts = completedAttempts.length;
-    const remainingAttempts = attemptsNullified
-        ? 0
-        : maxAttempts !== null
+    const remainingAttempts = maxAttempts !== null
         ? Math.max(0, maxAttempts - usedAttempts)
         : null;
 
-    const canAttempt = !attemptsNullified && (remainingAttempts === null || remainingAttempts > 0);
+    const canAttempt = remainingAttempts === null || remainingAttempts > 0;
 
     return {
         maxAttempts,
@@ -1063,8 +1068,9 @@ export async function resetStudentHomework(
     homeworkId: string,
     studentId: string
 ): Promise<{ submissionsDeleted: number; resultsDeleted: number; resultCleanupComplete: boolean }> {
+    const teacherId = requireHomeworkTeacherId();
     // 1. Fetch all submissions for this student + homework
-    const submissions = await getStudentSubmissionsForHomework(homeworkId, studentId);
+    const submissions = await getStudentSubmissionsForHomework(homeworkId, studentId, teacherId);
 
     if (submissions.length === 0) {
         return { submissionsDeleted: 0, resultsDeleted: 0, resultCleanupComplete: true };
@@ -1130,7 +1136,7 @@ export async function resetStudentHomework(
         }
     }
 
-    await updateHomeworkStats(homeworkId);
+    await updateHomeworkStats(homeworkId, teacherId);
 
     // 8. Dispatch the saved reset event. Worker content and recipient come
     // from the Firestore event and assignment, never from this client call.

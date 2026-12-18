@@ -34,7 +34,7 @@ describe('useExternalPastePrevention', () => {
         document.body.innerHTML = '';
     });
 
-    it('blocks external paste, drop, and bulk insert when enabled', () => {
+    it('blocks only external paste and drop before insertion when enabled', () => {
         const { result } = renderHook(() => useExternalPastePrevention({ enabled: true }));
         const textarea = document.createElement('textarea');
         const cleanup = result.current.attachToTextarea(textarea);
@@ -52,15 +52,6 @@ describe('useExternalPastePrevention', () => {
         });
         expect(dropEvent.defaultPrevented).toBe(true);
         expect(result.current.pasteAttemptCount).toBe(2);
-
-        act(() => {
-            textarea.value = '';
-            textarea.dispatchEvent(new Event('beforeinput', { bubbles: true }));
-            textarea.value = '01234567890';
-            textarea.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        expect(textarea.value).toBe('');
-        expect(result.current.pasteAttemptCount).toBe(3);
 
         cleanup();
     });
@@ -141,6 +132,66 @@ describe('useExternalPastePrevention', () => {
         });
         expect(result.current.pasteAttemptCount).toBe(1);
 
+        // UniKey/EVKey can commit a multi-word burst without composition events.
+        act(() => {
+            textarea.value = '';
+            textarea.dispatchEvent(new Event('beforeinput', { bubbles: true }));
+            textarea.value = 'Tôi đang gõ tiếng Việt';
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(textarea.value).toBe('Tôi đang gõ tiếng Việt');
+        expect(result.current.pasteAttemptCount).toBe(1);
+        expect(mockToastWarning).toHaveBeenCalledTimes(1);
+
         cleanup();
+    });
+
+    it.each([
+        ['UniKey / EVKey (no composition)', 'insertText', 'Tôi đang gõ tiếng Việt.'],
+        ['Telex composition', 'insertCompositionText', 'Cộng hoà xã hội chủ nghĩa Việt Nam'],
+        ['mobile glide replacement', 'insertReplacementText', 'Tôi yêu trường học của mình.'],
+        ['voice', 'insertText', 'I am writing an essay using voice input.'],
+        ['undo', 'historyUndo', 'A previously deleted sentence.'],
+        ['redo', 'historyRedo', 'A previously deleted sentence.'],
+    ])('preserves %s without a paste warning or a second input event', (_, inputType, text) => {
+        const { result } = renderHook(() => useExternalPastePrevention({ enabled: true }));
+        const textarea = document.createElement('textarea');
+        const cleanup = result.current.attachToTextarea(textarea);
+        const input = vi.fn();
+        textarea.addEventListener('input', input);
+        mockToastWarning.mockClear();
+        act(() => {
+            textarea.dispatchEvent(new InputEvent('beforeinput', { inputType, data: text, bubbles: true }));
+            textarea.value = text;
+            textarea.setSelectionRange(3, 3);
+            textarea.dispatchEvent(new InputEvent('input', { inputType, data: text, bubbles: true }));
+        });
+        expect(textarea.value).toBe(text);
+        expect(textarea.selectionStart).toBe(3);
+        expect(input).toHaveBeenCalledTimes(1);
+        expect(result.current.pasteAttemptCount).toBe(0);
+        expect(mockToastWarning).not.toHaveBeenCalled();
+        cleanup();
+    });
+
+    it('recognizes a Windows multiline cut across tasks, then expires the buffer', () => {
+        const { result } = renderHook(() => useExternalPastePrevention({ enabled: true }));
+        const first = document.createElement('textarea');
+        const second = document.createElement('textarea');
+        const detach = [first, second].map(result.current.attachToTextarea);
+        first.value = 'Một\nHai';
+        first.select();
+        first.dispatchEvent(new Event('cut'));
+        second.dispatchEvent(createPasteEvent('Một\r\nHai'));
+        expect(second.value).toBe(first.value);
+        expect(result.current.pasteAttemptCount).toBe(0);
+        vi.advanceTimersByTime(60_000);
+        const expired = createPasteEvent(first.value);
+        act(() => { second.dispatchEvent(expired); });
+        expect(expired.defaultPrevented).toBe(true);
+        expect(second.value).toBe(first.value);
+        expect(result.current.pasteAttemptCount).toBe(1);
+        detach.forEach(cleanup => cleanup());
+        expect(second.dispatchEvent(createPasteEvent('external'))).toBe(true);
     });
 });

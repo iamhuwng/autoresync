@@ -204,7 +204,7 @@ export default function WritingPracticeView({
     // Hooks
     const activeTime = useActiveTimeTracking(taskCount as 1 | 2);
     const pastePrevention = useExternalPastePrevention({
-        enabled: isHomework ? Boolean(antiCheatConfig?.detectCopyPaste) : true,
+        enabled: isHomework ? Boolean(antiCheatConfig?.detectCopyPaste) : false,
         initialPasteAttemptCount: 0,
     });
     const { pasteAttemptCount, setPasteAttemptCount, attachToTextarea } = pastePrevention;

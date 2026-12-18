@@ -43,6 +43,7 @@ const CONFIG = {
         'src/pages/AccessDeniedPage.test.tsx',
     ],
     emulatorTestPaths: [
+        'src/__tests__/security/homework-integrity-v2.emulator.test.ts',
         'src/__tests__/security/thcsPublishFirebaseRules.emulator.test.ts',
         'src/__tests__/security/prd0040-security.emulator.test.ts',
         'src/__tests__/security/prd0055-live-session-rules.emulator.test.ts',

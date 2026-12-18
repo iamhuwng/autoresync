@@ -1,3 +1,5 @@
+import { READING_V2_ENGINE } from '../types/readingV2.types';
+
 export const READING_V2_ROLLOUT_MODES = {
   off: 'off',
   internalOnly: 'internal-only',
@@ -24,7 +26,7 @@ export const PRD0052_FEATURE_FLAG_MODES = {
 export type Prd0052FeatureFlagMode =
   (typeof PRD0052_FEATURE_FLAG_MODES)[keyof typeof PRD0052_FEATURE_FLAG_MODES];
 
-export const READING_V2_ENGINE = 'reading-v2';
+export { READING_V2_ENGINE };
 
 export const normalizeReadingV2RolloutMode = (value: unknown): ReadingV2RolloutMode => {
   const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';

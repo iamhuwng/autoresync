@@ -1,5 +1,5 @@
 import { get, push, ref } from 'firebase/database';
-import { database } from './firebase';
+import { auth, database } from './firebase';
 import { getClass } from './classManager';
 import { getEnrollmentsByCourse } from './enrollmentManager';
 import { getUserById } from './userService';
@@ -147,7 +147,8 @@ function addUniqueStudent(
 }
 
 async function getHomeworkTargetStudents(
-    homework: HomeworkAssignment
+    homework: HomeworkAssignment,
+    teacherId: string,
 ): Promise<WritingImportStudentOption[]> {
     const studentsById = new Map<string, WritingImportStudentOption>();
 
@@ -215,7 +216,7 @@ async function getHomeworkTargetStudents(
         });
     }
 
-    const existingSubmissions = await getHomeworkSubmissions(homework.id);
+    const existingSubmissions = await getHomeworkSubmissions(homework.id, teacherId);
     existingSubmissions.forEach((submission) => {
         addUniqueStudent(
             studentsById,
@@ -239,7 +240,7 @@ async function validateHomeworkForImport(
         return failure('validation', 'Homework not found');
     }
 
-    if (homework.createdBy !== importerTeacherId) {
+    if (!importerTeacherId || auth.currentUser?.uid !== importerTeacherId || homework.createdBy !== importerTeacherId) {
         return failure('ownership', 'Homework does not belong to this teacher');
     }
 
@@ -362,7 +363,7 @@ export async function getWritingImportContext(
             data: {
                 homework: homeworkResult.data,
                 material: materialResult.data,
-                students: await getHomeworkTargetStudents(homeworkResult.data),
+                students: await getHomeworkTargetStudents(homeworkResult.data, importerTeacherId),
             },
         };
     } catch (error) {
@@ -399,7 +400,7 @@ export const importExternalWritingSubmission = withRestoreGuard<
         }
         const material = materialResult.data;
 
-        const students = await getHomeworkTargetStudents(homework);
+        const students = await getHomeworkTargetStudents(homework, input.importerTeacherId);
         const selectedStudent = students.find((student) => student.studentId === input.studentId);
         if (!selectedStudent) {
             return failure('unassigned-student', 'Student is not assigned to this homework');
@@ -410,7 +411,7 @@ export const importExternalWritingSubmission = withRestoreGuard<
             return failure(taskResult.code || 'unknown', taskResult.error || 'Invalid task responses');
         }
 
-        const previousAttempts = await getStudentSubmissionsForHomework(homework.id, input.studentId);
+        const previousAttempts = await getStudentSubmissionsForHomework(homework.id, input.studentId, input.importerTeacherId);
         const latestAttempt = previousAttempts[previousAttempts.length - 1] ?? null;
         if (latestAttempt?.status === 'submitted' || latestAttempt?.status === 'graded') {
             return failure('duplicate', 'This student already has submitted or graded work for this homework');

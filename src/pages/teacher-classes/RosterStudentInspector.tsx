@@ -441,7 +441,7 @@ export const RosterStudentInspector: React.FC<RosterStudentInspectorProps> = ({
 
         const load = async () => {
             try {
-                const submissionsPromise = getStudentSubmissions(studentUid).catch(
+                const submissionsPromise = getStudentSubmissions(studentUid, teacherId).catch(
                     () => [] as HomeworkSubmission[],
                 );
                 const homeworkPromise: Promise<readonly HomeworkAssignment[] | null> =

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useClassRoster } from './useClassRoster';
-import { getHomeworkSubmissions } from '../services/homeworkSubmissionService';
+import { getHomeworkSubmissions, requireHomeworkTeacherId } from '../services/homeworkSubmissionService';
 import type { HomeworkAssignment, HomeworkSubmission } from '../types/homework.types';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -55,7 +55,7 @@ export function useClassStudentStats(
       const allSubmissions: HomeworkSubmission[] = [];
       const fetchPromises = classHomework.map(async (hw) => {
         try {
-          const subs = await getHomeworkSubmissions(hw.id);
+          const subs = await getHomeworkSubmissions(hw.id, requireHomeworkTeacherId());
           return subs;
         } catch {
           console.warn(`Failed to fetch submissions for homework ${hw.id}`);

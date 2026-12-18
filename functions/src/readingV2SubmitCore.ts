@@ -461,7 +461,7 @@ const prefixedReviewContent = (input: {
           );
 
           const displayRange = input.interactionDisplayNumbers[prefixedInteractionId];
-          const prefixedInteraction = {
+          const prefixedInteraction: typeof interaction & { displayNumberEnd?: number } = {
             ...interaction,
             interactionId: prefixedInteractionId,
             taskGroupId: requiredString(prefixId(input.prefix, interaction.taskGroupId), 'prefixed taskGroupId'),

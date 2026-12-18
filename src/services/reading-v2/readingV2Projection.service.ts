@@ -1,7 +1,7 @@
 // Reading V2 Projection boundary: generates derived delivery payloads from canonical snapshots.
 // Projections are never editable source truth and must not import legacy Reading renderers.
-import { READING_V2_ENGINE } from '../../config/readingV2FeatureFlags';
 import {
+  READING_V2_ENGINE,
   READING_V2_SCHEMA_VERSION,
   type ReadingV2Anchor,
   type ReadingV2CompositionNumbering,

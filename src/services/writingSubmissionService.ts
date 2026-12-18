@@ -15,7 +15,6 @@ import {
     getDocFromServer,
     getDocs,
     updateDoc,
-    deleteDoc,
     collection,
     query,
     where,
@@ -72,17 +71,6 @@ import { normalizeTaskCorrections } from '../utils/writingCorrections';
 
 const SUBMISSIONS_COLLECTION = 'writing_submissions';
 const GRADING_DRAFTS_COLLECTION = 'writing_grading_drafts';
-const AUTHORING_DRAFTS_COLLECTION = 'writing_drafts';
-const WRITING_RESET_RTDB_ROOTS = [
-    'test_results',
-    'test_results_by_student',
-    'test_results_by_session',
-    'test_results_by_teacher',
-    'test_results_by_course',
-    'test_results_by_class',
-    'test_results_solo_practice_by_student',
-    'writing_grading_locks',
-] as const;
 
 const TRUSTED_NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const isTrustedNotificationIdentifier = (value: unknown): value is string =>
@@ -145,15 +133,6 @@ interface DiscardDraftOptions {
     actorTeacherId: string;
     actorTeacherName?: string;
     reason: string;
-}
-
-export interface WritingDataResetPlan {
-    firestoreCollections: Array<{
-        collection: string;
-        count: number;
-        ids: string[];
-    }>;
-    realtimeDatabasePaths: string[];
 }
 
 function isPermissionDeniedError(error: unknown): boolean {
@@ -1899,14 +1878,17 @@ export async function getSubmissionsForStudent(
  * Used by TeacherTestResultsPage when viewing writing test results.
  */
 export async function getSubmissionsBySession(
-    sessionCode: string
+    sessionCode: string,
+    studentId?: string,
 ): Promise<{ success: boolean; data?: WritingSubmission[]; error?: string }> {
     try {
-        const q = query(
-            collection(db, SUBMISSIONS_COLLECTION),
+        const constraints = [
+            where('context.type', '==', 'live-session'),
             where('context.sessionCode', '==', sessionCode),
-            orderBy('submittedAt', 'desc')
-        );
+        ];
+        if (studentId !== undefined) constraints.push(where('studentId', '==', studentId));
+        // All matching rows are needed. Keep Live working during the index rollout.
+        const q = query(collection(db, SUBMISSIONS_COLLECTION), ...constraints);
         const snap = await getDocs(q);
         const submissions: WritingSubmission[] = [];
 
@@ -1914,6 +1896,7 @@ export async function getSubmissionsBySession(
             submissions.push(docSnap.data() as WritingSubmission);
         });
 
+        submissions.sort((a, b) => b.submittedAt - a.submittedAt);
         return { success: true, data: submissions };
     } catch (error) {
         console.error('❌ Failed to get session submissions:', error);
@@ -1938,174 +1921,6 @@ export async function getSubmissionsBySession(
  * - WritingTestPage (normal submit + timer expiry)
  * - TeacherTestMonitorPage (end-session auto-submit for students who haven't submitted)
  */
-function isRecordLike(value: unknown): value is Record<string, any> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function matchesWritingRealtimeTarget(
-    key: string,
-    value: unknown,
-    knownResultIds: Set<string>
-): boolean {
-    if (knownResultIds.has(key)) {
-        return true;
-    }
-
-    if (!isRecordLike(value)) {
-        return false;
-    }
-
-    const candidateIds = [
-        value.resultId,
-        value.submissionId,
-        value.writingData?.submissionId,
-    ].filter((candidate): candidate is string => typeof candidate === 'string');
-
-    if (candidateIds.some((candidate) => knownResultIds.has(candidate))) {
-        return true;
-    }
-
-    return value.testSkill === 'writing' || Boolean(value.writingData) || Boolean(value.writingSubmission);
-}
-
-function collectRealtimePaths(
-    rootPath: string,
-    value: unknown,
-    knownResultIds: Set<string>,
-    paths: Set<string>,
-    segments: string[] = []
-): void {
-    if (!isRecordLike(value)) {
-        return;
-    }
-
-    for (const [key, childValue] of Object.entries(value)) {
-        const nextSegments = [...segments, key];
-        const nextPath = `${rootPath}/${nextSegments.join('/')}`;
-
-        if (matchesWritingRealtimeTarget(key, childValue, knownResultIds)) {
-            paths.add(nextPath);
-            continue;
-        }
-
-        collectRealtimePaths(rootPath, childValue, knownResultIds, paths, nextSegments);
-    }
-}
-
-async function listCollectionDocumentIds(collectionName: string): Promise<string[]> {
-    const snapshot = await getDocs(collection(db, collectionName));
-    return snapshot.docs.map((docSnap) => docSnap.id);
-}
-
-export async function planWritingDataReset(): Promise<{
-    success: boolean;
-    data?: WritingDataResetPlan;
-    error?: string;
-}> {
-    try {
-        const [submissionIds, authoringDraftIds, gradingDraftIds, testResultsSnapshot] = await Promise.all([
-            listCollectionDocumentIds(SUBMISSIONS_COLLECTION),
-            listCollectionDocumentIds(AUTHORING_DRAFTS_COLLECTION),
-            listCollectionDocumentIds(GRADING_DRAFTS_COLLECTION).catch(() => []),
-            get(ref(database, 'test_results')),
-        ]);
-
-        const knownResultIds = new Set<string>(submissionIds);
-        if (testResultsSnapshot.exists()) {
-            const rootResults = testResultsSnapshot.val() as Record<string, any>;
-            for (const [resultId, resultRecord] of Object.entries(rootResults)) {
-                if (matchesWritingRealtimeTarget(resultId, resultRecord, knownResultIds)) {
-                    knownResultIds.add(resultId);
-                }
-            }
-        }
-
-        const realtimePaths = new Set<string>();
-        for (const rootPath of WRITING_RESET_RTDB_ROOTS) {
-            const snapshot = await get(ref(database, rootPath));
-            if (!snapshot.exists()) {
-                continue;
-            }
-
-            collectRealtimePaths(rootPath, snapshot.val(), knownResultIds, realtimePaths);
-        }
-
-        return {
-            success: true,
-            data: {
-                firestoreCollections: [
-                    {
-                        collection: SUBMISSIONS_COLLECTION,
-                        count: submissionIds.length,
-                        ids: submissionIds,
-                    },
-                    {
-                        collection: AUTHORING_DRAFTS_COLLECTION,
-                        count: authoringDraftIds.length,
-                        ids: authoringDraftIds,
-                    },
-                    {
-                        collection: GRADING_DRAFTS_COLLECTION,
-                        count: gradingDraftIds.length,
-                        ids: gradingDraftIds,
-                    },
-                ],
-                realtimeDatabasePaths: [...realtimePaths].sort(),
-            },
-        };
-    } catch (error) {
-        console.error('Failed to plan writing data reset:', error);
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Failed to plan writing data reset',
-        };
-    }
-}
-
-export const executeWritingDataReset = withRestoreGuard<{
-    success: boolean;
-    data?: WritingDataResetPlan;
-    error?: string;
-}>(
-    'WritingDataResetExecute',
-    { success: false, error: 'Blocked by restore guard' }
-)(async (
-    plan?: WritingDataResetPlan
-): Promise<{ success: boolean; data?: WritingDataResetPlan; error?: string }> => {
-    try {
-        const resolvedPlan = plan ?? (await planWritingDataReset()).data;
-        if (!resolvedPlan) {
-            return { success: false, error: 'Writing data reset plan could not be resolved' };
-        }
-
-        for (const firestoreCollection of resolvedPlan.firestoreCollections) {
-            for (const documentId of firestoreCollection.ids) {
-                await deleteDoc(doc(db, firestoreCollection.collection, documentId));
-            }
-        }
-
-        if (resolvedPlan.realtimeDatabasePaths.length > 0) {
-            const updates = resolvedPlan.realtimeDatabasePaths.reduce<Record<string, null>>((accumulator, path) => {
-                accumulator[path] = null;
-                return accumulator;
-            }, {});
-
-            await update(ref(database), updates);
-        }
-
-        return {
-            success: true,
-            data: resolvedPlan,
-        };
-    } catch (error) {
-        console.error('Failed to execute writing data reset:', error);
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Failed to execute writing data reset',
-        };
-    }
-});
-
 export const autoSubmitFromRTDB = withRestoreGuard(
     'WritingAutoSubmit',
     undefined as void
@@ -2321,8 +2136,6 @@ const writingSubmissionService = {
     publishGrading,
     discardPrivateDraft,
     projectPublishedWritingResult,
-    planWritingDataReset,
-    executeWritingDataReset,
     getPendingSubmissions,
     getRecentlyGradedSubmissions,
     getSubmissionsForStudent,
