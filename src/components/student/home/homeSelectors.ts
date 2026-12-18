@@ -157,7 +157,7 @@ function isActionableOutstanding(item: StudentHomeworkItem, studentId: string): 
   }
   if (item.homework?.status === 'closed') return false;
   if (item.isOverdue && !item.canSubmit) return false;
-  if (!item.canSubmit && (item.attemptsRemaining === 0 || item.attemptsNullified === true)) {
+  if (!item.canSubmit && item.attemptsRemaining === 0) {
     return false;
   }
   return true;

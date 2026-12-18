@@ -157,7 +157,6 @@ export function useHomeworkSubmission({
         homework.status !== 'closed' &&
         isAvailable &&
         !hasInProgressAttempt &&
-        !attemptsNullified &&
         (attemptsRemaining === null || attemptsRemaining > 0) &&
         (!isOverdue || homework.config.lateSubmissionAllowed);
 

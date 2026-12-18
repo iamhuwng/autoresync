@@ -389,10 +389,13 @@ export async function executeRestore(
         }
 
         // ── Step 4: Apply GDPR filter ───────────────────────────────
-        if (extracted.rtdb.deleted_users && typeof extracted.rtdb.deleted_users === 'object') {
-            const { filtered, excludedCount } = filterGdprEntities(
-                extracted.rtdb.deleted_users as Record<string, unknown>
-            );
+        // Preserve raw backup deleted_users BEFORE filtering so Step 6 unions completed deletions into Firestore GDPR filtering.
+        const rawBackupDeletedUsers =
+            extracted.rtdb.deleted_users && typeof extracted.rtdb.deleted_users === 'object'
+                ? (extracted.rtdb.deleted_users as Record<string, unknown>)
+                : undefined;
+        if (rawBackupDeletedUsers) {
+            const { filtered, excludedCount } = filterGdprEntities(rawBackupDeletedUsers);
             extracted.rtdb.deleted_users = filtered;
             if (excludedCount > 0) {
                 console.log(`[Restore] GDPR: excluded ${excludedCount} completed deletion entries`);
@@ -510,8 +513,7 @@ export async function executeRestore(
             } catch {
                 // Proceed with backup deleted_users if live read fails.
             }
-            const backupDeletedUsers = extracted.rtdb?.deleted_users as Record<string, unknown> | undefined;
-            const deletedUserIds = collectCompletedDeletedUserIds(liveDeletedUsers, backupDeletedUsers);
+            const deletedUserIds = collectCompletedDeletedUserIds(liveDeletedUsers, rawBackupDeletedUsers);
 
             for (const collName of firestoreToRestore) {
                 currentIndex++;

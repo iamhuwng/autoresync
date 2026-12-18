@@ -1761,10 +1761,11 @@ export async function getTeacherWritingSummary(
         const allById = new Map<string, WritingSubmission>();
         for (const snapshot of snapshots) {
             snapshot.forEach(docSnap => {
-                const submission = docSnap.data() as WritingSubmission;
+                const submission = docSnap.data() as WritingSubmission & { archivedByReset?: boolean };
                 if (
-                    submission.context?.assigningTeacherId === teacherId ||
-                    submission.context?.selectedTeacherId === teacherId
+                    submission.archivedByReset !== true &&
+                    (submission.context?.assigningTeacherId === teacherId ||
+                        submission.context?.selectedTeacherId === teacherId)
                 ) {
                     const id = docSnap.id || submission.id;
                     allById.set(id, { ...submission, id });
