@@ -117,3 +117,31 @@ test('no-hardcoded-route-path allows ROUTES.*, buildRoute(), navigate(-1), exter
     assert.equal(lint("navigate('/teacher/home');", 'no-hardcoded-route-path', file).length, 0, `Expected exempt: ${file}`);
   }
 });
+
+test('no-hardcoded-route-path catches hardcoded paths, ROUTES.*, and buildRoute(...) passed to AppLink and useAppNavigate', () => {
+  const invalidCases = [
+    "import { AppLink } from '../components/navigation/AppLink'; export const V = () => <AppLink to='/login'>Sign in</AppLink>;",
+    "import { AppLink as SafeLink } from '@/components/navigation/AppLink.tsx'; import { ROUTES } from '../constants/routes'; export const V = () => <SafeLink to={ROUTES.LOGIN_PAGE}>Sign in</SafeLink>;",
+    "import AppLink from '../components/navigation/AppLink'; import { buildRoute } from '../constants/routes'; export const V = () => <AppLink to={buildRoute('MATERIAL_PROFILE', { materialId: 'm1' })}>Open</AppLink>;",
+    "import { useAppNavigate } from '../hooks/useAppNavigate'; export function C() { const { navigateTo, goBack } = useAppNavigate(); navigateTo('/teacher/home'); goBack('/student/dashboard'); }",
+    "import { useAppNavigate as useNav } from '@/hooks/useAppNavigate.ts'; import { ROUTES as R } from '../constants/routes'; export function C() { const { navigateTo: go } = useNav(); go(R.LOGIN_PAGE); }",
+    "import useAppNavigate from '../hooks/useAppNavigate'; import { buildRoute as makeRoute } from '../constants/routes'; export function C() { const nav = useAppNavigate(); nav.navigateTo(makeRoute('STUDENT_DASHBOARD')); nav.goBack('/login'); }",
+  ];
+
+  for (const snippet of invalidCases) {
+    const violations = lint(snippet, 'no-hardcoded-route-path');
+    assert.ok(violations.length >= 1, `Expected AppLink/useAppNavigate violation for: ${snippet}`);
+  }
+
+  const validCases = [
+    "import { AppLink } from '../components/navigation/AppLink'; export const V = () => <AppLink to='LOGIN_PAGE'>Sign in</AppLink>;",
+    "import { AppLink } from '../components/navigation/AppLink'; export const V = () => <AppLink to='MATERIAL_PROFILE' params={{ materialId: 'm1' }}>Open</AppLink>;",
+    "import { useAppNavigate } from '../hooks/useAppNavigate'; export function C() { const { navigateTo, goBack } = useAppNavigate(); navigateTo('TEACHER_HOME'); goBack('STUDENT_DASHBOARD'); }",
+    "import useAppNavigate from '../hooks/useAppNavigate'; export function C() { const nav = useAppNavigate(); nav.navigateTo('LOGIN_PAGE'); nav.goBack('TEACHER_HOME'); }",
+  ];
+
+  for (const snippet of validCases) {
+    const violations = lint(snippet, 'no-hardcoded-route-path');
+    assert.deepEqual(violations, [], `Unexpected violation for: ${snippet}`);
+  }
+});

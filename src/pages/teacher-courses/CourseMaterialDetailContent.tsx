@@ -1,7 +1,6 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { IconEdit, IconExternalLink, IconPlayerPlay, IconTag } from '@tabler/icons-react';
-import { buildRoute } from '../../constants/routes';
+import { AppLink } from '../../components/navigation/AppLink';
 import type { TeacherRouteStateCarrier } from '../../components/teacher-ui';
 import type { ResolvedCourseMaterialDetail } from './courseMaterialResolver';
 import { formatCourseVietnamDate } from './coursePresentation';
@@ -170,14 +169,15 @@ export const CourseMaterialActions: React.FC<CourseMaterialActionsProps> = ({
                 </div>
 
                 {showFullPageLink && (
-                    <Link
-                        to={buildRoute('MATERIAL_PROFILE', { materialId: detail.id })}
+                    <AppLink
+                        to="MATERIAL_PROFILE"
+                        params={{ materialId: detail.id }}
                         state={fullPageState}
                         className="tco-link-btn"
                     >
                         <span>Open full page</span>
                         <IconExternalLink size={13} stroke={1.8} aria-hidden="true" />
-                    </Link>
+                    </AppLink>
                 )}
             </div>
         </div>

@@ -26,6 +26,12 @@ import type {
   NavigationRecord
 } from '../types/navigation.types';
 
+/**
+ * @deprecated For ordinary UI links and component navigation, prefer `<AppLink>`
+ * (`src/components/navigation/AppLink.tsx`) or `useAppNavigate()` (`src/hooks/useAppNavigate.ts`).
+ * `NavigationService` remains reserved for legacy callers and active test-taking / live-session
+ * state-machine guards (`ListeningTestPage` `handleSessionChange`, `StudentLayout` handshake).
+ */
 class NavigationService {
   private static instance: NavigationService;
   private navigateFunction: NavigateFunction | null = null;

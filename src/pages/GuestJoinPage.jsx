@@ -1,6 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '../constants/routes';
+import { AppLink } from '../components/navigation/AppLink';
 
 const GuestJoinPage = () => (
   <main
@@ -47,8 +46,8 @@ const GuestJoinPage = () => (
       >
         Live guest sessions are currently paused. Sign in with your student account to access classes, homework, and practice materials.
       </p>
-      <Link
-        to={ROUTES.LOGIN_PAGE}
+      <AppLink
+        to="LOGIN_PAGE"
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -65,7 +64,7 @@ const GuestJoinPage = () => (
         }}
       >
         Sign in
-      </Link>
+      </AppLink>
     </section>
   </main>
 );

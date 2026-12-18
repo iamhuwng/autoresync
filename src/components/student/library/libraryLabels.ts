@@ -1,4 +1,5 @@
 import type { MaterialCatalogMaterialKind } from '../../../types/materialCatalog.types';
+import type { StudentPracticePublicBookQueryInput } from '../../../constants/routeQuerySchemas';
 import type {
   StudentMaterialSearchFacets,
   StudentMaterialSearchItem,
@@ -200,10 +201,7 @@ export function countActiveFacetSelections(facets: StudentMaterialSearchFacets):
 
 export interface PublicBookLaunchTarget {
   readonly materialId: string;
-  readonly query: {
-    readonly bookSurface: 'public';
-    readonly bookId: string;
-  };
+  readonly query: StudentPracticePublicBookQueryInput;
 }
 
 export function buildPublicBookLaunchTarget(bookId: string): PublicBookLaunchTarget {
