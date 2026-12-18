@@ -3,7 +3,8 @@ import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentSectionState } from '../components/student/ui';
 import { useResolvedStudentShellData } from '../context/StudentShellDataContext';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
+import { AppLink, isPlainLeftClick } from '../components/navigation/AppLink';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useScreenSize } from '../core/platform';
 import {
@@ -12,7 +13,6 @@ import {
   type StudentAssignedScheduleOccurrence,
 } from '../hooks/useStudentAgenda';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { buildRoute } from '../constants/routes';
 import {
   getEffectiveHomeworkDueDate,
   isStudentExemptedFromHomework,
@@ -38,6 +38,7 @@ import {
   AgendaEventDetailSheet,
   PersonalEventFormSheet,
   getEventTypeMeta,
+  type AgendaLinkedMaterialLaunchTarget,
 } from '../components/student/agenda';
 import '../components/student/home/studentHome.css';
 import '../components/student/agenda/studentAgenda.css';
@@ -285,7 +286,7 @@ export default function StudentAgendaPage() {
   const { user } = useAuth();
   const { sortedAssignments, isHomeworkLoading, homeworkError, refreshHomeworkData } =
     useResolvedStudentShellData();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.studentAgenda);
   const { isMobile } = useScreenSize();
   const studentUid = user?.uid || '';
@@ -311,9 +312,6 @@ export default function StudentAgendaPage() {
     (item) => item.occurrenceId === assignedId && !item.canceled && item.exceptionKind !== 'off',
   );
   const selectedAssignedMeta = selectedAssigned ? getAssignedOccurrenceMeta(selectedAssigned) : null;
-  const selectedAssignedClassHref = selectedAssignedMeta?.classId
-    ? buildRoute('STUDENT_CLASS_DETAIL', { classId: selectedAssignedMeta.classId })
-    : null;
   const selectedAssignedMeetingUrl = getSafeHttpUrl(selectedAssigned?.classSchedule?.meetingUrl);
   const [savingReminder, setSavingReminder] = useState(false);
   const openAssigned = (item: StudentAssignedScheduleOccurrence) => {
@@ -517,7 +515,6 @@ export default function StudentAgendaPage() {
       'STUDENT_HOMEWORK_DETAIL',
       { homeworkId: id },
       {
-        reason: bucket === 'past' ? 'agenda_past_deadline_open' : 'agenda_deadline_open',
         state: {
           returnContext: {
             route: 'STUDENT_AGENDA',
@@ -586,7 +583,7 @@ export default function StudentAgendaPage() {
 
   const handleOpenLinkedMaterial = (
     item: StudentMaterialSearchItem,
-    launchTarget: { readonly materialId: string; readonly query?: Record<string, string> },
+    launchTarget: AgendaLinkedMaterialLaunchTarget,
   ) => {
     setDetailOccurrenceId(null);
     navigateTo(
@@ -594,7 +591,6 @@ export default function StudentAgendaPage() {
       { materialId: launchTarget.materialId },
       {
         query: launchTarget.query,
-        reason: 'agenda_linked_material_open',
         state: {
           context: { type: 'self_study', source: { type: 'library', id: item.materialId, name: item.title } },
           returnContext: {
@@ -1605,34 +1601,29 @@ export default function StudentAgendaPage() {
         description={selectedAssignedMeta?.isClassSession ? 'Class session' : 'Assigned by your teacher'}
         testId="assigned-event-detail-sheet"
         footer={
-          selectedAssignedMeta?.classId && selectedAssignedClassHref ? (
-            <a
-              href={selectedAssignedClassHref}
+          selectedAssignedMeta?.classId ? (
+            <AppLink
+              to="STUDENT_CLASS_DETAIL"
+              params={{ classId: selectedAssignedMeta.classId }}
+              state={{
+                returnContext: {
+                  route: 'STUDENT_AGENDA',
+                  originLabel: 'Agenda',
+                },
+              }}
               className="student-btn student-btn--primary student-agenda-assigned-detail__open-class"
               data-testid="agenda-assigned-open-class-link"
               onClick={(event) => {
-                event.preventDefault();
                 const targetClassId = selectedAssignedMeta.classId;
                 if (!targetClassId) return;
                 trackAction('openClassFromAgenda', { classId: targetClassId });
-                setAssignedId(null);
-                navigateTo(
-                  'STUDENT_CLASS_DETAIL',
-                  { classId: targetClassId },
-                  {
-                    reason: 'agenda_class_session_open',
-                    state: {
-                      returnContext: {
-                        route: 'STUDENT_AGENDA',
-                        originLabel: 'Agenda',
-                      },
-                    },
-                  },
-                );
+                if (isPlainLeftClick(event)) {
+                  setAssignedId(null);
+                }
               }}
             >
               Open class →
-            </a>
+            </AppLink>
           ) : undefined
         }
       >

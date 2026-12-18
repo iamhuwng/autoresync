@@ -35,7 +35,7 @@ import { buildBookPlacementPracticeTarget } from '../services/book-delivery/book
 import { CourseBookPrepareAction } from '../components/course/CourseBookPrepareAction';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 
 interface TestMeta {
   title: string;
@@ -176,7 +176,7 @@ const startActionStyle: React.CSSProperties = {
 
 const StudentCourseDetailPage: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { user } = useAuth();
   const { enrolledClasses } = useResolvedStudentShellData();
   const initialCacheEntry = getStudentCourseDetailCache(user?.uid, courseId);
@@ -445,10 +445,6 @@ const StudentCourseDetailPage: React.FC = () => {
           'STUDENT_PRACTICE',
           { materialId: material.materialId },
           {
-            reason:
-              material.materialKind === 'listening-v2-part'
-                ? 'start_course_listening_part'
-                : 'start_course_material',
             query: { courseId: courseId ?? undefined, moduleId, placementId: material.id },
             state: {
               courseId,
@@ -493,7 +489,6 @@ const StudentCourseDetailPage: React.FC = () => {
         'STUDENT_PRACTICE',
         { materialId: material.materialId },
         {
-          reason: 'start_course_material',
           query: { courseId: courseId ?? undefined, moduleId, placementId: material.id },
           state: {
             courseId,
@@ -536,7 +531,7 @@ const StudentCourseDetailPage: React.FC = () => {
               <button
                 type="button"
                 className="student-btn"
-                onClick={() => navigateTo('STUDENT_COURSES', undefined, { reason: 'course_error_back' })}
+                onClick={() => navigateTo('STUDENT_COURSES')}
               >
                 Back to My Courses
               </button>
@@ -558,7 +553,7 @@ const StudentCourseDetailPage: React.FC = () => {
             type="button"
             className="student-btn student-btn--ghost"
             style={{ padding: '0 10px', minWidth: 44 }}
-            onClick={() => navigateTo('STUDENT_COURSES', undefined, { reason: 'course_detail_back' })}
+            onClick={() => navigateTo('STUDENT_COURSES')}
             aria-label="Back to courses"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -896,9 +891,7 @@ const StudentCourseDetailPage: React.FC = () => {
                                       'STUDENT_PRACTICE',
                                       target.params,
                                       {
-                                        force: true,
                                         query: target.query,
-                                        reason: 'course_book_runtime_launch',
                                         state: { returnContext: buildCourseReturnContext() },
                                       },
                                     );
@@ -963,7 +956,6 @@ const StudentCourseDetailPage: React.FC = () => {
                 'STUDENT_PRACTICE',
                 { materialId: pendingMaterial.materialId },
                 {
-                  reason: 'resume_course_material',
                   state: {
                     courseId,
                     moduleId: pendingMaterial.moduleId,
@@ -990,7 +982,6 @@ const StudentCourseDetailPage: React.FC = () => {
                 'STUDENT_PRACTICE',
                 { materialId: pendingMaterial.materialId },
                 {
-                  reason: 'restart_course_material',
                   state: {
                     courseId,
                     moduleId: pendingMaterial.moduleId,

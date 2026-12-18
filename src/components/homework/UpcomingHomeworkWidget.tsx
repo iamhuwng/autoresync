@@ -7,7 +7,6 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
     IconClipboard,
     IconClock,
@@ -15,8 +14,7 @@ import {
     IconChevronRight,
     IconCheck
 } from '@tabler/icons-react';
-import { buildRoute } from '../../constants/routes';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { getStudentHomeworkList } from '../../services/homeworkSubmissionService';
 import { Button, VanillaLoader } from '../modern';
 import type { HomeworkAssignment, HomeworkSubmission } from '../../types/homework.types';
@@ -127,8 +125,7 @@ export const UpcomingHomeworkWidget: React.FC<UpcomingHomeworkWidgetProps> = ({
     studentId,
     maxItems = 3
 }) => {
-    const navigate = useNavigate();
-    const { navigateTo } = useNavigation('student');
+    const { navigateTo } = useAppNavigate();
     const [homeworkItems, setHomeworkItems] = useState<HomeworkItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -195,21 +192,25 @@ export const UpcomingHomeworkWidget: React.FC<UpcomingHomeworkWidgetProps> = ({
      */
     const handleHomeworkClick = (item: HomeworkItem) => {
         if (item.status === 'in_progress' && item.homework.materialId) {
-            navigate(buildRoute('STUDENT_PRACTICE', { materialId: item.homework.materialId }), {
-                state: {
-                    isHomework: true,
-                    homeworkId: item.homework.id,
-                    submissionId: item.submission?.id,
-                    teacherId: item.homework.createdBy,
-                    dueDate: item.homework.scheduling?.dueDate,
-                    lateSubmissionAllowed: item.homework.config?.lateSubmissionAllowed ?? false,
-                    timerMinutes: item.homework.config?.timerMinutes,
-                    maxAttempts: item.homework.config?.maxAttempts,
-                    startedAt: item.submission?.startedAt,
+            navigateTo(
+                'STUDENT_PRACTICE',
+                { materialId: item.homework.materialId },
+                {
+                    state: {
+                        isHomework: true,
+                        homeworkId: item.homework.id,
+                        submissionId: item.submission?.id,
+                        teacherId: item.homework.createdBy,
+                        dueDate: item.homework.scheduling?.dueDate,
+                        lateSubmissionAllowed: item.homework.config?.lateSubmissionAllowed ?? false,
+                        timerMinutes: item.homework.config?.timerMinutes,
+                        maxAttempts: item.homework.config?.maxAttempts,
+                        startedAt: item.submission?.startedAt,
+                    },
                 },
-            });
+            );
         } else {
-            navigateTo('STUDENT_HOMEWORK', {}, { reason: 'student_open_homework_from_widget' });
+            navigateTo('STUDENT_HOMEWORK');
         }
     };
 
@@ -217,7 +218,7 @@ export const UpcomingHomeworkWidget: React.FC<UpcomingHomeworkWidgetProps> = ({
      * Handle view all click
      */
     const handleViewAll = () => {
-        navigateTo('STUDENT_HOMEWORK', {}, { reason: 'student_view_all_homework_from_widget' });
+        navigateTo('STUDENT_HOMEWORK');
     };
 
     // Loading state

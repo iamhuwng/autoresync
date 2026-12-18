@@ -11,7 +11,7 @@ import { useParams } from 'react-router-dom';
 import { get, ref } from 'firebase/database';
 import { useHomeworkSubmission } from '../hooks/useHomeworkSubmission';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useScreenSize } from '../core/platform';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useStudentAgenda } from '../hooks/useStudentAgenda';
@@ -38,7 +38,6 @@ import type { ReadingV2MaterialMetadata } from '../services/reading-v2/readingV2
 import { Card, CardBody, Button } from '../components/modern';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
 import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
 
 
@@ -906,7 +905,7 @@ export function BookHomeworkProgressPanel({
 export const StudentHomeworkDetailPage: React.FC = () => {
     const { homeworkId } = useParams<{ homeworkId: string }>();
     const { user, profile, logout } = useAuth();
-    const { navigateTo } = useNavigation('student');
+    const { navigateTo } = useAppNavigate();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
     const { isMobile } = useScreenSize();
     const {
@@ -915,7 +914,6 @@ export const StudentHomeworkDetailPage: React.FC = () => {
         refresh: refreshPersonalAgenda,
     } = useStudentAgenda(user?.uid || '');
     const resolvedStudentName = user?.displayName || user?.email || 'Student';
-    const sidebar = <StudentSidebar activePage="homework" />;
 
     // State
     const [material, setMaterial] = useState<TestData | null>(null);
@@ -1142,7 +1140,6 @@ export const StudentHomeworkDetailPage: React.FC = () => {
     const navigateToTest = (submission?: any) => {
         if (!homework?.materialId || !homeworkId) return;
         navigateTo('STUDENT_PRACTICE', { materialId: homework.materialId }, {
-            reason: submission?.id || currentSubmission?.id ? 'student_homework_continue' : 'student_homework_start',
             state: {
                 isHomework: true,
                 homeworkId,
@@ -1211,9 +1208,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             'STUDENT_PRACTICE',
             target.params,
             {
-                force: true,
                 query: target.query,
-                reason: 'student_book_homework_runtime_launch',
             },
         );
     };
@@ -1225,7 +1220,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
 
     const handleLogout = () => {
         logout();
-        navigateTo('LOGIN', {}, { reason: 'student_logout', replace: true });
+        navigateTo('LOGIN', undefined, { replace: true });
     };
 
     const tokenizedBackButtonStyle: React.CSSProperties = {
@@ -1294,7 +1289,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                     isMobile={isMobile}
                     onBack={() => {
                         trackAction('bookHomeworkProgressBack', { role: 'student' });
-                        navigateTo('STUDENT_HOMEWORK', {}, { reason: 'student_homework_detail_book_progress_back' });
+                        navigateTo('STUDENT_HOMEWORK');
                     }}
                     onRetry={() => {
                         trackAction('bookHomeworkProgressRetry', { role: 'student' });
@@ -1305,7 +1300,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             );
 
         return (
-            <StudentLayout sidebar={sidebar} mobileTitle="Homework Details">
+            <StudentLayout mobileTitle="Homework Details">
                 {progressPanel}
             </StudentLayout>
         );
@@ -1314,7 +1309,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
     // Loading state
     if (isLoading || (homework && materialLoading && !material)) {
         return (
-            <StudentLayout sidebar={sidebar} mobileTitle="Homework Details">
+            <StudentLayout mobileTitle="Homework Details">
                 <Center style={{ minHeight: '60vh' }}>
                     <Stack align="center" gap="md">
                         <Loader size="xl" color="#4C6547" type="bars" />
@@ -1328,7 +1323,7 @@ export const StudentHomeworkDetailPage: React.FC = () => {
     // Error state
     if (error || !homework) {
         return (
-            <StudentLayout sidebar={sidebar} mobileTitle="Homework Details">
+            <StudentLayout mobileTitle="Homework Details">
                 <Center style={{ minHeight: '60vh' }}>
                     <Card
                         variant="default"
@@ -1368,7 +1363,6 @@ export const StudentHomeworkDetailPage: React.FC = () => {
 
     return (
         <StudentLayout
-            sidebar={sidebar}
             mobileTitle="Homework Details"
         >
             <div

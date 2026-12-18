@@ -6,7 +6,7 @@ import { getSession } from '../services/sessionManager';
 import { sessionService } from '../services/sessionService';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentSectionState, useScrollFade } from '../components/student/ui';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { createClassBookPlacementBrowserClient } from '../services/book-delivery/classBookPlacement.browser';
@@ -152,7 +152,7 @@ const getLessonHomeworkAction = (meta) => {
 const StudentClassDetailPage = () => {
   const { classId } = useParams();
   const [searchParams] = useSearchParams();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
   const { user } = useAuth();
   const scheduleWorkerConfigured = isTeacherScheduleWorkerConfigured();
@@ -599,7 +599,6 @@ const StudentClassDetailPage = () => {
     if (!entry?.homework?.id) return;
     trackAction('openClassLessonHomework', { classId, homeworkId: entry.homework.id });
     navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: entry.homework.id }, {
-      reason: 'student_class_lesson_homework_opened',
       state: {
         fullDetail: true,
         returnContext: buildClassReturnContext(),
@@ -614,7 +613,6 @@ const StudentClassDetailPage = () => {
     if (assignment.testType === 'quiz') {
       navigateTo('STUDENT_QUIZ', { gameSessionId: assignment.testId }, {
         state: { classId, assignmentId: assignment.id, returnContext },
-        reason: 'class_assignment_started',
       });
       return;
     }
@@ -629,7 +627,6 @@ const StudentClassDetailPage = () => {
 
     navigateTo('STUDENT_TEST', { sessionCode: assignment.testId }, {
       state: { classId, assignmentId: assignment.id, returnContext },
-      reason: 'class_assignment_started',
     });
   };
 
@@ -670,9 +667,7 @@ const StudentClassDetailPage = () => {
         'STUDENT_PRACTICE',
         target.params,
         {
-          force: true,
           query: target.query,
-          reason: 'class_book_runtime_launch',
           state: { returnContext: buildClassReturnContext() },
         },
       );
@@ -689,7 +684,6 @@ const StudentClassDetailPage = () => {
     if (!resultId) return;
     trackAction('viewClassAssignmentResult', { classId, assignmentId: assignment.id });
     navigateTo('RESULT_DETAIL', { resultId }, {
-      reason: 'class_result_viewed',
       state: { returnContext: buildClassReturnContext() },
     });
   };
@@ -757,7 +751,7 @@ const StudentClassDetailPage = () => {
                 type="button"
                 className="student-btn student-btn--primary"
                 style={touchActionStyle}
-                onClick={() => navigateTo('STUDENT_DASHBOARD', {}, { reason: 'class_not_found_return' })}
+                onClick={() => navigateTo('STUDENT_DASHBOARD')}
               >
                 Back to Dashboard
               </button>
@@ -1011,7 +1005,7 @@ const StudentClassDetailPage = () => {
             type="button"
             className="student-btn student-btn--ghost"
             style={{ padding: '0 10px', minWidth: 44 }}
-            onClick={() => navigateTo('STUDENT_COURSES', {}, { reason: 'class_detail_back' })}
+            onClick={() => navigateTo('STUDENT_COURSES')}
             aria-label="Back to courses"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

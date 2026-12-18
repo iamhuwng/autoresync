@@ -5,7 +5,6 @@ import { BookRuntimeShell, PersonalTimer, type BookRuntimeViewerAdapter } from '
 import { createBookRuntimeViewerAdapter } from '../components/book-runtime/BookRuntimeViewerAdapter';
 import { toast } from '../components/modern';
 import { StudentLayout } from '../components/layout/StudentLayout';
-import { StudentSidebar } from '../components/layout/StudentSidebar';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useAuth } from '../hooks/useAuth';
 import { bookActivityRendererRegistry } from '../services/book-activity/runtime/activityRendererRegistry';
@@ -675,7 +674,7 @@ function BookRuntimeShellFixturePage() {
 
   if (!scheduleWindow) {
     return (
-      <StudentLayout mobileTitle="Book Activity" sidebar={<StudentSidebar activePage="library" />}>
+      <StudentLayout mobileTitle="Book Activity">
         <main>
           <section aria-live="polite" data-testid="book-window-state" data-window-state="loading">
             <h1>{scheduleWindowFailed ? 'Activity window unavailable' : 'Checking Activity availability'}</h1>
@@ -692,9 +691,7 @@ function BookRuntimeShellFixturePage() {
     return (
       <StudentLayout
         mobileTitle="Book Runtime"
-        rightPanel={null}
         shellData={shellData}
-        sidebar={<StudentSidebar activePage="library" />}
       >
         <section aria-live="polite" data-testid="book-window-state" data-window-state={windowState}>
           <h1>This Activity is not released yet</h1>
@@ -707,9 +704,7 @@ function BookRuntimeShellFixturePage() {
   return (
     <StudentLayout
       mobileTitle="Book Runtime"
-      rightPanel={null}
       shellData={shellData}
-      sidebar={<StudentSidebar activePage="library" />}
     >
       <p
         aria-live="polite"

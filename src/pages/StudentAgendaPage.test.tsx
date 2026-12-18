@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor, renderHook } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import StudentAgendaPage from './StudentAgendaPage';
 import { HomeAgendaModule } from '../components/student/home/HomeAgendaModule';
 import {
@@ -12,7 +12,6 @@ import {
 import { buildRoute } from '../constants/routes';
 import { getVietnamTodayDateKey, vietnamDateTimeToUtcMs } from '../services/studentAgenda.service';
 
-const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
 const mockFetchAssignedSchedule = vi.fn();
 const mockSaveAssignedReminder = vi.fn();
@@ -22,10 +21,6 @@ let mockIsMobile = false;
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: { uid: 'student-1', displayName: 'Student One' } }),
-}));
-
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({ navigateTo: mockNavigateTo }),
 }));
 
 vi.mock('../hooks/useFeatureTracking', () => ({
@@ -283,9 +278,21 @@ describe('Student Agenda & HomeAgendaModule (Slice 5)', () => {
       occurrences: [makeup, canceledOff],
     });
 
+    const LocationProbe = () => {
+      const loc = useLocation();
+      return (
+        <div
+          data-testid="agenda-location-probe"
+          data-pathname={loc.pathname}
+          data-state={JSON.stringify(loc.state)}
+        />
+      );
+    };
+
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/student/agenda']}>
         <StudentAgendaPage />
+        <LocationProbe />
       </MemoryRouter>,
     );
 
@@ -318,13 +325,17 @@ describe('Student Agenda & HomeAgendaModule (Slice 5)', () => {
     );
 
     fireEvent.click(openClassLink);
-    expect(mockNavigateTo).toHaveBeenCalledWith(
-      'STUDENT_CLASS_DETAIL',
-      { classId: 'cls-ielts-65' },
-      expect.objectContaining({
-        reason: 'agenda_class_session_open',
-      }),
+    const probe = screen.getByTestId('agenda-location-probe');
+    expect(probe).toHaveAttribute(
+      'data-pathname',
+      buildRoute('STUDENT_CLASS_DETAIL', { classId: 'cls-ielts-65' }),
     );
+    expect(JSON.parse(probe.getAttribute('data-state') || 'null')).toEqual({
+      returnContext: {
+        route: 'STUDENT_AGENDA',
+        originLabel: 'Agenda',
+      },
+    });
   });
 
   it('StudentAgendaPage mobile view removes raw ▣, uses accurate caption copy, and opens bottom-sheet', async () => {

@@ -7,7 +7,7 @@ import {
   buildPublicBookLaunchTarget,
 } from '../components/student/library';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useScreenSize } from '../core/platform';
@@ -30,7 +30,7 @@ import '../components/student/library/studentLibrary.css';
  */
 export default function StudentAllBooksPage() {
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.materials);
   const { isMobile } = useScreenSize();
   const studentId = user?.uid || '';
@@ -119,7 +119,6 @@ export default function StudentAllBooksPage() {
       { materialId: target.materialId },
       {
         query: target.query,
-        reason: 'student_all_books_open',
         state: {
           returnContext: {
             route: 'STUDENT_LIBRARY_BOOKS',
@@ -140,7 +139,7 @@ export default function StudentAllBooksPage() {
             className="student-lib__back-link"
             onClick={() => {
               trackAction('openLibraryFromBooks');
-              navigateTo('STUDENT_LIBRARY', undefined, { reason: 'all_books_back_to_library' });
+              navigateTo('STUDENT_LIBRARY');
             }}
           >
             <span aria-hidden="true">‹</span> Library
@@ -201,7 +200,7 @@ export default function StudentAllBooksPage() {
                 className="student-btn student-btn--primary"
                 onClick={() => {
                   trackAction('openLibraryFromBooks');
-                  navigateTo('STUDENT_LIBRARY', undefined, { reason: 'all_books_open_library' });
+                  navigateTo('STUDENT_LIBRARY');
                 }}
               >
                 Explore Library

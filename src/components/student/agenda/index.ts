@@ -1,5 +1,9 @@
 export { PersonalEventFormSheet, type PersonalEventFormSheetProps } from './PersonalEventFormSheet';
-export { AgendaEventDetailSheet, type AgendaEventDetailSheetProps } from './AgendaEventDetailSheet';
+export {
+  AgendaEventDetailSheet,
+  type AgendaEventDetailSheetProps,
+  type AgendaLinkedMaterialLaunchTarget,
+} from './AgendaEventDetailSheet';
 export {
   ObligationReminderControl,
   type ObligationReminderControlProps,

@@ -28,8 +28,8 @@ vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({ navigateTo: mockNavigateTo }),
+vi.mock('../hooks/useAppNavigate', () => ({
+  useAppNavigate: () => ({ navigateTo: mockNavigateTo, goBack: vi.fn() }),
 }));
 
 vi.mock('../hooks/useFeatureTracking', () => ({
@@ -725,7 +725,6 @@ describe('StudentClassDetailPage (Phase 4 Slice P4-C — H4 S2 Horizontal Lesson
       'STUDENT_HOMEWORK_DETAIL',
       { homeworkId: 'hw-l1' },
       expect.objectContaining({
-        reason: 'student_class_lesson_homework_opened',
         state: {
           fullDetail: true,
           returnContext: {
@@ -753,7 +752,6 @@ describe('StudentClassDetailPage (Phase 4 Slice P4-C — H4 S2 Horizontal Lesson
       'STUDENT_HOMEWORK_DETAIL',
       { homeworkId: 'hw-extra' },
       expect.objectContaining({
-        reason: 'student_class_lesson_homework_opened',
         state: {
           fullDetail: true,
           returnContext: {

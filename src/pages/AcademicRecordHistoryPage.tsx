@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -53,7 +53,7 @@ const TRACK_OPTIONS: ReadonlyArray<{ readonly value: AcademicRecordTrackFilter; 
  */
 export default function AcademicRecordHistoryPage() {
   const { user } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.academicRecords);
   const {
     homeworkItems,
@@ -288,7 +288,6 @@ export default function AcademicRecordHistoryPage() {
         });
         if (entry.bookRow.resultHandle) {
           navigateTo('RESULT_DETAIL', { resultId: entry.bookRow.resultHandle }, {
-            reason: 'student_history_book_activity_result',
             state: {
               returnContext: {
                 route: 'STUDENT_ACADEMIC_RECORD_HISTORY',
@@ -298,9 +297,7 @@ export default function AcademicRecordHistoryPage() {
           });
           return;
         }
-        navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: entry.bookRow.homeworkId }, {
-          reason: 'student_history_book_activity_homework',
-        });
+        navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: entry.bookRow.homeworkId });
         return;
       }
 
@@ -410,10 +407,11 @@ export default function AcademicRecordHistoryPage() {
             <button type="button" className="student-rec__quiet-link student-rec__history-back" onClick={() => {
               persistCurrentScroll();
               trackAction('openAcademicRecordFromHistory');
-              navigateTo('STUDENT_ACADEMIC_RECORD', undefined, {
-                reason: 'history_back_to_academic_record',
-                ...(returnState?.recordReturn ? { state: returnState } : {}),
-              });
+              navigateTo(
+                'STUDENT_ACADEMIC_RECORD',
+                undefined,
+                returnState?.recordReturn ? { state: returnState } : undefined,
+              );
             }}>‹ Academic Record</button>
             <label className="student-rec__history-search">
               <span className="sr-only">Search records</span>

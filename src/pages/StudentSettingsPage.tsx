@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentOverlaySurface } from '../components/student/ui';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { ROUTES } from '../constants/routes';
@@ -49,7 +49,7 @@ import '../components/student/agenda/studentAgenda.css';
  */
 export default function StudentSettingsPage() {
   const { user, profile, studentId: authStudentId, setupStudentCredentials, logout } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.studentSettings);
   const { writeText } = useClipboard();
   const { isMobile } = useScreenSize();
@@ -283,7 +283,7 @@ export default function StudentSettingsPage() {
     trackAction('signOutFromSettings');
     try {
       await logout();
-      navigateTo('LOGIN', undefined, { replace: true, reason: 'student_settings_sign_out' });
+      navigateTo('LOGIN', undefined, { replace: true });
     } catch {
       toast.error('Could not sign out right now. Please try again.');
     }
@@ -784,7 +784,7 @@ export default function StudentSettingsPage() {
             type="button"
             onClick={() => {
               trackAction('openProfileFromSettings');
-              navigateTo('PROFILE', undefined, { reason: 'student_settings_back_to_profile' });
+              navigateTo('PROFILE');
             }}
             className="student-profile__link"
             style={{ paddingLeft: 2 }}
