@@ -549,16 +549,11 @@ describe('writingSuggestionService', () => {
         expect(result.data.status).toBe('failed');
     });
 
-    it('continues finalizing suggestions even when artifact persistence rejects', async () => {
+    it('does not persist unused raw prompt/response generation_runs debug artifacts to Firestore', async () => {
         vi.mocked(getDoc).mockResolvedValue({
             exists: () => false,
             data: () => undefined,
         } as any);
-        vi.mocked(setDoc).mockImplementation(async (targetRef: unknown) => {
-            if (String(targetRef).includes('generation_runs')) {
-                throw new Error('Firestore artifact write failed');
-            }
-        });
         vi.mocked(runWritingSuggestions).mockResolvedValue({
             ok: true,
             data: {
@@ -585,7 +580,7 @@ describe('writingSuggestionService', () => {
             taskNumber: 1,
             force: true,
             source: 'force',
-            sessionId: 'session-artifact-err',
+            sessionId: 'session-no-debug-artifacts',
         });
 
         expect(result.success).toBe(true);
@@ -593,6 +588,8 @@ describe('writingSuggestionService', () => {
         expect(result.data.runStateByTask?.[1]?.status).toBe('complete');
         expect(result.data.runStateByTask?.[1]?.lease).toBeNull();
         expect(result.data.perTask[1]?.grammar.corrections).toHaveLength(1);
+        const writtenRefs = vi.mocked(setDoc).mock.calls.map(([targetRef]) => String(targetRef));
+        expect(writtenRefs.some((ref) => ref.includes('generation_runs'))).toBe(false);
     });
 
     it('short-circuits empty essays without invoking AI gateway', async () => {
