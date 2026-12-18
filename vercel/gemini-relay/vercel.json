@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["iad1"],
+  "functions": {
+    "api/generateContent.ts": {
+      "maxDuration": 120
+    },
+    "api/health.ts": {
+      "maxDuration": 10
+    }
+  },
+  "rewrites": [
+    { "source": "/generateContent", "destination": "/api/generateContent" },
+    { "source": "/health", "destination": "/api/health" }
+  ]
+}
