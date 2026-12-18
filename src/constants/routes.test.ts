@@ -120,9 +120,12 @@ describe('Route Constants', () => {
         expect(path).toBe('/student-test/:sessionCode');
       });
 
-      it('should handle empty string parameters', () => {
-        const path = buildRoute('STUDENT_TEST', { sessionCode: '' });
-        expect(path).toBe('/student-test/');
+      it('should leave empty or whitespace-only parameters unresolved and reject them in strict mode', () => {
+        expect(buildRoute('STUDENT_TEST', { sessionCode: '' })).toBe('/student-test/:sessionCode');
+        expect(buildRoute('STUDENT_TEST', { sessionCode: '   ' })).toBe('/student-test/:sessionCode');
+        expect(() => buildRoute('STUDENT_TEST', { sessionCode: '' }, { strict: true })).toThrow(
+          /Missing required route params/i,
+        );
       });
 
       it('should handle numeric parameters as strings', () => {

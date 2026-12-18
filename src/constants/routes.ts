@@ -193,7 +193,7 @@ export const buildRoute = (
   const basePath = template.replace(/:([A-Za-z0-9_]+)/g, (match, key: string) => {
     if (!params) return match;
     const value = params[key as keyof RouteParams];
-    if (value === undefined || value === null) return match;
+    if (value === undefined || value === null || String(value).trim() === '') return match;
     return encodeURIComponent(String(value));
   });
 

@@ -293,4 +293,22 @@ describe('NavigationService', () => {
     expect(result).toEqual({ success: true, destination: '/teacher/home' });
     expect(mockNavigate).toHaveBeenCalledWith('/teacher/home', { replace: undefined, state: {} });
   });
+
+  it('preserves explicit state: null instead of coalescing to params', () => {
+    setPath('/lobby');
+    const result = service.navigateTo('LOBBY', {}, { force: true, replace: true, state: null, reason: 'clear_state' });
+
+    expect(result).toEqual({ success: true, destination: '/lobby' });
+    expect(mockNavigate).toHaveBeenCalledWith('/lobby', { replace: true, state: null });
+  });
+
+  it('fails closed on empty-string route params with missing_route_params', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const result = service.navigateTo('STUDENT_TEST', { sessionCode: '   ' }, { reason: 'empty_param' });
+
+    expect(result).toEqual({ success: false, reason: 'missing_route_params' });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(service.getContext().isNavigating).toBe(false);
+    errorSpy.mockRestore();
+  });
 });

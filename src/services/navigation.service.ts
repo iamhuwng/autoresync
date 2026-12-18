@@ -296,8 +296,9 @@ class NavigationService {
 
       this.log('➡️ Navigating', { from, to, reason: options?.reason });
 
-      // Immediate navigation - pass params as state for routes that don't use URL params
-      this.navigateFunction(to, { replace: options?.replace, state: options?.state ?? params });
+      // Immediate navigation - pass params as state unless caller explicitly sets options.state (including null)
+      const nextState = options && 'state' in options ? options.state : params;
+      this.navigateFunction(to, { replace: options?.replace, state: nextState });
 
       return { success: true, destination: to };
     } finally {
