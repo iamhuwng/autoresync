@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { getSubmission } from '../../services/writingSubmissionService';
@@ -99,7 +99,7 @@ export default function WritingTestResultsSection({
   const { user, profile } = useAuth();
   const viewerRole: ViewerRole = profile?.role === 'super_admin' ? 'super_admin' : 'teacher';
   const viewerTeacherId = user?.uid || '';
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
 
   const [rows, setRows] = useState<WritingResultRow[]>([]);
@@ -243,7 +243,6 @@ export default function WritingTestResultsSection({
       'TEACHER_GRADING_DETAIL',
       { submissionId: row.submissionId },
       {
-        reason: 'teacher_writing_results_grade',
         state: {
           ...createTeacherOriginState({
             originRoute: 'TEACHER_TEST_RESULTS',

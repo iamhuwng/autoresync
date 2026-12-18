@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminBackupPage from './AdminBackupPage';
 
-const mockNavigateTo = vi.fn();
 const mockLogout = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
@@ -44,12 +44,6 @@ vi.mock('../hooks/useAuth', () => ({
     user: { uid: 'owner_admin_uid_123456' },
     profile: { role: 'super_admin' },
     logout: mockLogout,
-  }),
-}));
-
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({
-    navigateTo: mockNavigateTo,
   }),
 }));
 
@@ -119,6 +113,14 @@ const SAMPLE_PREVIEW = {
   warnings: ['Verify active live sessions before restoring.'],
 };
 
+function renderAdminBackupPage() {
+  return render(
+    <MemoryRouter initialEntries={['/admin/backup']}>
+      <AdminBackupPage />
+    </MemoryRouter>,
+  );
+}
+
 describe('AdminBackupPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -145,7 +147,7 @@ describe('AdminBackupPage', () => {
   });
 
   it('renders the snapshot ledger and honest 3-column Coverage Matrix', async () => {
-    render(<AdminBackupPage />);
+    renderAdminBackupPage();
 
     await waitFor(() => {
       expect(screen.getByText('bkp_2026_12_16')).toBeInTheDocument();
@@ -166,7 +168,7 @@ describe('AdminBackupPage', () => {
     mockGetBackupHistory.mockRejectedValue(new Error('HTTP 403 Forbidden: ADMIN_UID mismatch'));
     mockGetHealthStatus.mockRejectedValue(new Error('HTTP 403 Forbidden'));
 
-    render(<AdminBackupPage />);
+    renderAdminBackupPage();
 
     const alert = await screen.findByTestId('backup-single-owner-alert');
     expect(alert).toHaveAttribute('role', 'alert');
@@ -176,7 +178,7 @@ describe('AdminBackupPage', () => {
 
   it('opens NativeDialog restore preview and enforces Tier-2 typed phrase before executeRestore and audit logging', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
-    render(<AdminBackupPage />);
+    renderAdminBackupPage();
 
     await waitFor(() => {
       expect(screen.getByText('bkp_2026_12_16')).toBeInTheDocument();
@@ -236,7 +238,7 @@ describe('AdminBackupPage', () => {
       chainInfo: 'Full #1 -> Delta #3',
     });
 
-    render(<AdminBackupPage />);
+    renderAdminBackupPage();
 
     await waitFor(() => {
       expect(screen.getByText('bkp_2026_12_16')).toBeInTheDocument();

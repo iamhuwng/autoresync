@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { buildRoute, type RouteName } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
-import { useNavigation } from '../hooks/useNavigation';
-import type { UserRole } from '../types/navigation.types';
 import '../styles/studentWorkspace.css';
 
 type NoticeAudience = 'teacher' | 'student' | 'guest';
@@ -24,9 +23,6 @@ const RETURN_LABEL_BY_AUDIENCE: Record<NoticeAudience, string> = {
   student: 'Back to Student Dashboard',
   guest: 'Back to login',
 };
-
-const roleForAudience = (audience: NoticeAudience): UserRole =>
-  audience === 'teacher' ? 'teacher' : 'student';
 
 const NOTICE_CONTENT: Record<RetiredFeature, {
   readonly eyebrow: string;
@@ -56,7 +52,7 @@ export default function RetiredMaterialNoticePage({
   retiredFeature,
 }: RetiredMaterialNoticePageProps) {
   const { trackAction } = useFeatureTracking();
-  const { navigateTo } = useNavigation(roleForAudience(audience));
+  const { navigateTo } = useAppNavigate();
   const returnRoute = RETURN_ROUTE_BY_AUDIENCE[audience];
   const returnPath = buildRoute(returnRoute);
   const content = NOTICE_CONTENT[retiredFeature];
@@ -75,9 +71,7 @@ export default function RetiredMaterialNoticePage({
       retiredFeature,
       returnRoute,
     });
-    navigateTo(returnRoute, undefined, {
-      reason: 'retired_quiz_notice_return',
-    });
+    navigateTo(returnRoute);
   };
 
   if (isStudent) {

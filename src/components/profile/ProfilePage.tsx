@@ -4,7 +4,7 @@ import { ROUTES } from '@/constants/routes';
 import { STUDENT_EXTERNAL_NOTIFICATIONS_SECTION_ID } from '@/components/notifications/external/externalNotificationUiHelpers';
 import { getProfile, updateProfile } from '@/services/profileService';
 import { useAuth } from '@/contexts/AuthContext';
-import { useNavigation } from '@/hooks/useNavigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import type { UserProfile } from '@/types/user.types';
 import {
   cancelDeletion,
@@ -37,9 +37,7 @@ export function ProfilePage() {
   const { user, profile: authProfile, logout } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.profile);
   const location = useLocation();
-  const { navigateTo } = useNavigation(
-    authProfile?.role === 'super_admin' ? 'admin' : authProfile?.role === 'teacher' ? 'teacher' : 'student',
-  );
+  const { navigateTo } = useAppNavigate();
 
   const audioOrigin =
     user && authProfile?.uid === user.uid
@@ -308,16 +306,12 @@ export function ProfilePage() {
     if (!originState) return;
     navigateTo(originState.originRoute, originState.originParams, {
       state: createTeacherOriginState(originState),
-      userInitiated: true,
-      reason: 'teacher_profile_back_to_origin',
     });
   }, [navigateTo, originState]);
 
   const handleTeacherLogout = useCallback(async () => {
     await logout();
     navigateTo('LOGIN_PAGE', undefined, {
-      userInitiated: true,
-      reason: 'teacher_logout',
       replace: true,
     });
   }, [logout, navigateTo]);

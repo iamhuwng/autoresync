@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminReportsPage, {
   CHECK2_FRESHNESS_MS,
@@ -9,7 +10,6 @@ import AdminReportsPage, {
   formatVietnamTimestamp,
 } from './AdminReportsPage';
 
-const mockNavigateTo = vi.fn();
 const mockLogout = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
@@ -106,12 +106,6 @@ vi.mock('../hooks/useAuth', () => ({
     user: { uid: 'admin_uid_123456', getIdToken: vi.fn().mockResolvedValue('token') },
     profile: { role: 'super_admin' },
     logout: mockLogout,
-  }),
-}));
-
-vi.mock('../hooks/useNavigation', () => ({
-  useNavigation: () => ({
-    navigateTo: mockNavigateTo,
   }),
 }));
 
@@ -274,6 +268,14 @@ describe('formatVietnamTimestamp', () => {
   });
 });
 
+function renderAdminReportsPage(initialEntry = '/admin/health') {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <AdminReportsPage />
+    </MemoryRouter>,
+  );
+}
+
 describe('AdminReportsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -308,7 +310,7 @@ describe('AdminReportsPage', () => {
   });
 
   it('defaults unset /reports/config/mode to errors-only and shows neutral No telemetry when synthetic checks are missing', () => {
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     expect(screen.getByTestId('active-reporting-mode')).toHaveTextContent('errors-only');
 
@@ -320,7 +322,7 @@ describe('AdminReportsPage', () => {
 
   it('renders Reporting unavailable when mode is off and when RTDB read fails', () => {
     rtdbValues.set('/reports/config/mode', 'off');
-    const { unmount } = render(<AdminReportsPage />);
+    const { unmount } = renderAdminReportsPage();
 
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent(
       'Reporting unavailable',
@@ -335,7 +337,7 @@ describe('AdminReportsPage', () => {
     rtdbValues.set('/reports/config/mode', 'errors-only');
     rtdbErrors.set('/reports/synthetic_status', new Error('permission_denied'));
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent(
       'Reporting unavailable',
     );
@@ -352,7 +354,7 @@ describe('AdminReportsPage', () => {
       check3: { checkedAt: now - 60_000, status: 'failing' },
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     const badge = screen.getByTestId('pipeline-status-badge');
     expect(badge).toHaveTextContent('Degraded');
@@ -386,7 +388,7 @@ describe('AdminReportsPage', () => {
       },
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     expect(screen.getByTestId('pipeline-status-badge')).toHaveTextContent('Degraded');
     expect(screen.getByTestId('interim-error-count')).toHaveTextContent('1');
@@ -405,7 +407,7 @@ describe('AdminReportsPage', () => {
       check3: { checkedAt: now - 5 * 60_000, status: 'passing' },
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     const badge = screen.getByTestId('pipeline-status-badge');
     expect(badge).toHaveTextContent('Healthy');
@@ -472,7 +474,7 @@ describe('AdminReportsPage', () => {
       },
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     // External console links live on Observability tab
     for (const label of ['Sentry Issues', 'Cloudflare Workers Logs', 'GCP Cloud Monitoring']) {
@@ -532,7 +534,7 @@ describe('AdminReportsPage', () => {
       return { exists: () => false, val: () => null };
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
     fireEvent.click(screen.getByRole('tab', { name: /Data Integrity/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Preview & Reindex Ownership/i }));
@@ -585,7 +587,7 @@ describe('AdminReportsPage', () => {
       },
     ]);
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
     fireEvent.click(screen.getByRole('tab', { name: /Audit Trail/i }));
 
     await waitFor(() => {
@@ -616,7 +618,7 @@ describe('AdminReportsPage', () => {
         check3: { checkedAt: t0 - 5 * 60_000, status: 'passing', checkId: 'chk-3' },
       });
 
-      render(<AdminReportsPage />);
+      renderAdminReportsPage();
       expect(screen.getByTestId('pipeline-status-badge')).toHaveAttribute('data-state', 'healthy');
 
       // Advance 14 minutes (check2 is now 16m old > 15m freshness limit)
@@ -641,7 +643,7 @@ describe('AdminReportsPage', () => {
       check3: { checkedAt: now - 60_000, status: 'passing', durationMs: 4629, cleanupVerified: true },
     });
 
-    render(<AdminReportsPage />);
+    renderAdminReportsPage();
 
     expect(screen.getByTestId('synthetic-check2-status')).toHaveTextContent('0 ms');
     expect(screen.getByTestId('synthetic-check3-status')).toHaveTextContent('4,629 ms');

@@ -1,17 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '../../constants/routes';
 import WritingTestResultsSection from './WritingTestResultsSection';
 
 const {
   getSessionResultsMock,
   getSubmissionMock,
-  navigateToMock,
   trackActionMock,
   classifyTeacherResultVisibilityMock,
 } = vi.hoisted(() => ({
   getSessionResultsMock: vi.fn(),
   getSubmissionMock: vi.fn(),
-  navigateToMock: vi.fn(),
   trackActionMock: vi.fn(),
   classifyTeacherResultVisibilityMock: vi.fn(),
 }));
@@ -26,10 +26,6 @@ vi.mock('../../hooks/useAuth', () => ({
     user: authState.user,
     profile: authState.profile,
   }),
-}));
-
-vi.mock('../../hooks/useNavigation', () => ({
-  useNavigation: () => ({ navigateTo: navigateToMock }),
 }));
 
 vi.mock('../../hooks/useFeatureTracking', () => ({
@@ -217,9 +213,27 @@ const submissionFixtures: Record<string, any> = {
   },
 };
 
+let latestLocation: { pathname: string; state: unknown } | null = null;
+
+function LocationObserver() {
+  const location = useLocation();
+  latestLocation = { pathname: location.pathname, state: location.state };
+  return null;
+}
+
+function renderSection() {
+  return render(
+    <MemoryRouter initialEntries={['/teacher-test-results/SESSION-1']}>
+      <WritingTestResultsSection sessionCode="SESSION-1" testTitle="Writing Test" />
+      <LocationObserver />
+    </MemoryRouter>,
+  );
+}
+
 describe('WritingTestResultsSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    latestLocation = null;
 
     authState.user = { uid: 'teacher-1' };
     authState.profile = { role: 'teacher' };
@@ -241,7 +255,7 @@ describe('WritingTestResultsSection', () => {
   });
 
   it('uses canonical visibility filtering before loading submission detail rows', async () => {
-    render(<WritingTestResultsSection sessionCode="SESSION-1" testTitle="Writing Test" />);
+    renderSection();
 
     await screen.findByText('Writer One');
     await screen.findByText('Writer Two');
@@ -255,7 +269,7 @@ describe('WritingTestResultsSection', () => {
   });
 
   it('tracks result detail and grading navigation through shared hooks', async () => {
-    render(<WritingTestResultsSection sessionCode="SESSION-1" testTitle="Writing Test" />);
+    renderSection();
 
     await screen.findByText('Writer One');
 
@@ -274,22 +288,18 @@ describe('WritingTestResultsSection', () => {
       submissionId: 'submission-visible',
       status: 'pending-review',
     });
-    expect(navigateToMock).toHaveBeenCalledWith(
-      'TEACHER_GRADING_DETAIL',
-      { submissionId: 'submission-visible' },
-      expect.objectContaining({
-        reason: 'teacher_writing_results_grade',
-        state: expect.objectContaining({
-          gradingIntent: 'grade',
-          queueSubmissionIds: ['submission-visible'],
-          teacherOrigin: expect.objectContaining({
-            originRoute: 'TEACHER_TEST_RESULTS',
-            originLabel: 'Writing Test',
-            originParams: { sessionCode: 'SESSION-1' },
-          }),
+    expect(latestLocation).toEqual({
+      pathname: buildRoute('TEACHER_GRADING_DETAIL', { submissionId: 'submission-visible' }),
+      state: expect.objectContaining({
+        gradingIntent: 'grade',
+        queueSubmissionIds: ['submission-visible'],
+        teacherOrigin: expect.objectContaining({
+          originRoute: 'TEACHER_TEST_RESULTS',
+          originLabel: 'Writing Test',
+          originParams: { sessionCode: 'SESSION-1' },
         }),
       }),
-    );
+    });
   });
 
   it('surfaces draft ownership and Locked for editing states from grading draft metadata', async () => {
@@ -351,7 +361,7 @@ describe('WritingTestResultsSection', () => {
       return { success: false, data: null };
     });
 
-    render(<WritingTestResultsSection sessionCode="SESSION-1" testTitle="Writing Test" />);
+    renderSection();
 
     await screen.findByText('Draft Owner');
     await screen.findByText('Locked Writer');
@@ -366,7 +376,7 @@ describe('WritingTestResultsSection', () => {
     authState.user = { uid: 'admin-1' };
     authState.profile = { role: 'super_admin' };
 
-    render(<WritingTestResultsSection sessionCode="SESSION-1" testTitle="Writing Test" />);
+    renderSection();
 
     await screen.findByText('Writer One');
 

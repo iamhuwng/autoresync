@@ -1,36 +1,24 @@
 import React from 'react';
 import { AdminLayout } from '../components/navigation';
+import { resolveAdminSectionRoute } from '../components/navigation/adminSectionRoutes';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
-import type { RouteName } from '../constants/routes';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { AdminAcademicsWorkspace } from './admin-academics/AdminAcademicsWorkspace';
-
-const PAGE_ROUTES: Readonly<Record<string, RouteName>> = {
-    dashboard: 'ADMIN_DASHBOARD',
-    materials: 'ADMIN_MATERIALS',
-    users: 'ADMIN_USERS',
-    courses: 'ADMIN_COURSES',
-    classes: 'ADMIN_CLASSES',
-    sessions: 'ADMIN_SESSIONS',
-    settings: 'ADMIN_SETTINGS',
-    backup: 'ADMIN_BACKUP',
-    reports: 'ADMIN_REPORTS',
-};
 
 const AdminClassesPage: React.FC = () => {
     const { profile, logout } = useAuth();
-    const { navigateTo } = useNavigation('admin');
+    const { navigateTo } = useAppNavigate();
 
     const handleNavigate = (page: string) => {
-        const route = PAGE_ROUTES[page];
+        const route = resolveAdminSectionRoute(page);
         if (route) {
-            navigateTo(route, {}, { reason: `admin_nav_${page}` });
+            navigateTo(route);
         }
     };
 
     const handleLogout = async () => {
         await logout();
-        navigateTo('LOGIN', {}, { reason: 'admin_logout', replace: true });
+        navigateTo('LOGIN', undefined, { replace: true });
     };
 
     return (
