@@ -41,7 +41,8 @@
   ],
   "vars": {
     "FIREBASE_PROJECT_ID": "temp-a1437",
-    "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com"
+    "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
+    "GEMINI_RELAY_URL": "https://luyentap-gemini-relay.vercel.app/generateContent"
   },
   "secrets": {
     "required": [

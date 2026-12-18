@@ -37,7 +37,7 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 - **Cloudflare Workers Free caps (50 subrequests / 10ms CPU):**
   - Heavy multi-source workloads (e.g., full RTDB+Firestore backup ZIPs, 3+ unit Component-PDF publishing, or multi-student Book Homework fanout) hit the 50-subrequest ceiling or CPU limit. Never build self-calling Worker chains; split into idempotent client-driven steps (or upgrade to Workers Paid).
   - Do not add session-expiration crons or cleanup jobs to `r2-backup-worker`—session expiry is derived from `game_sessions/{code}.expiresAt` plus RTDB server-time rules.
-- **Deno Deploy sunset (~April 2027):** `deno/gemini-relay` must be replaced or retired after the AI Gateway One-Port bake completes.
+- **Gemini US Relay (Vercel Hobby `iad1`):** Production `thcs-gemma` routes Google AI Studio Gemini calls through `vercel/gemini-relay` (`https://luyentap-gemini-relay.vercel.app/generateContent`, pinned to `iad1` US East to avoid Cloudflare `HKG` geo-blocks). Legacy `deno/gemini-relay` is no longer in production traffic and can be deleted after bake verification (ahead of Deno Deploy's ~April 2027 sunset).
 
 ## 4. Storage & Static Asset Hosting Boundaries
 
