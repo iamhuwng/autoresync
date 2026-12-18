@@ -11,7 +11,7 @@ import {
 import type { ReadingV2LaunchSurface } from './readingV2LaunchIntegration.service';
 import type { IntegrityReport } from '../../types/integrity.types';
 import { resolveUploadSignerWorkerOrigin } from '../homeworkAssignmentClient';
-import { homeworkServerAuthorityEnabled } from '../homeworkAttemptClient';
+import { homeworkServerAuthorityEnabled, isV2AttemptId } from '../homeworkAttemptClient';
 
 export type ReadingV2ClientAnswerValue = string | readonly string[];
 
@@ -35,6 +35,8 @@ export interface ReadingV2RuntimeSubmissionContext {
   readonly sessionCode?: string;
   readonly homeworkId?: string;
   readonly attemptId?: string;
+  readonly timeElapsed?: number;
+  readonly inlineBatch?: Record<string, unknown>;
   readonly courseId?: string;
   readonly classId?: string;
   readonly moduleId?: string;
@@ -186,8 +188,7 @@ export const submitReadingV2RuntimeAttempt = async (input: {
     !input.endpoint
     && input.context.surface === 'homework'
     && homeworkServerAuthorityEnabled()
-    && typeof input.context.attemptId === 'string'
-    && input.context.attemptId.trim().length > 0;
+    && isV2AttemptId(input.context.attemptId);
   const endpoint = useServerHomeworkAuthority
     ? `${resolveUploadSignerWorkerOrigin().replace(/\/+$/u, '')}/api/homework/reading-v2/submit`
     : (input.endpoint ?? READING_V2_SUBMISSION_ENDPOINT);
@@ -240,6 +241,10 @@ export const submitReadingV2RuntimeAttempt = async (input: {
         }),
         attemptId: input.context.attemptId,
         homeworkId: input.context.homeworkId,
+        ...(typeof input.context.timeElapsed === 'number' && Number.isFinite(input.context.timeElapsed)
+          ? { timeElapsed: Math.max(0, Math.round(input.context.timeElapsed)) }
+          : {}),
+        ...(input.context.inlineBatch ? { inlineBatch: input.context.inlineBatch } : {}),
       }
       : buildReadingV2TrustedSubmissionRequest(input);
     response = await fetchImpl(endpoint, {

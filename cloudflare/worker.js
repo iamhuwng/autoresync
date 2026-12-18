@@ -275,39 +275,40 @@ export function createUploadWorker({
           && !request.headers.get('Authorization')
           && request.headers.get('Content-Type')?.toLowerCase().startsWith('text/plain')
         ) {
+          const raw = await request.text();
+          if (new TextEncoder().encode(raw).byteLength > 64 * 1024) {
+            return json({ error: 'body_too_large' }, { status: 413 });
+          }
+          let body;
           try {
-            const raw = await request.text();
-            if (new TextEncoder().encode(raw).byteLength > 64 * 1024) {
-              return json({ error: 'body_too_large' }, { status: 413 });
-            }
-            const body = JSON.parse(raw);
-            const token = typeof body?.attemptToken === 'string'
-              ? body.attemptToken
-              : request.headers.get('X-Attempt-Token');
-            const claims = env.LISTENING_DELIVERY_SECRET && token
-              ? await verifyIntegrityAttemptToken(env.LISTENING_DELIVERY_SECRET, token, now())
-              : null;
-            if (!claims || !body || typeof body.attemptId !== 'string' || body.attemptId !== claims.attemptId) {
-              return json({ error: 'Unauthorized' }, { status: 401 });
-            }
-            await enforceRateLimit({ env, uid: claims.uid, request, group: 'homework-integrity:batch' });
-            const payload = { ...body };
-            delete payload.attemptToken;
-            const result = await handleHomeworkIntegrityBatch({
-              request: new Request(request.url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-              }),
-              env,
-              uid: claims.uid,
-              now: now(),
-              handlers: homeworkIntegrityHandlers,
-            });
-            return json(result.body, result.init);
+            body = JSON.parse(raw);
           } catch {
             return json({ error: 'invalid_batch' }, { status: 400 });
           }
+          const token = typeof body?.attemptToken === 'string'
+            ? body.attemptToken
+            : request.headers.get('X-Attempt-Token');
+          const claims = env.LISTENING_DELIVERY_SECRET && token
+            ? await verifyIntegrityAttemptToken(env.LISTENING_DELIVERY_SECRET, token, now())
+            : null;
+          if (!claims || !body || typeof body.attemptId !== 'string' || body.attemptId !== claims.attemptId) {
+            return json({ error: 'Unauthorized' }, { status: 401 });
+          }
+          await enforceRateLimit({ env, uid: claims.uid, request, group: 'homework-integrity:batch' });
+          const payload = { ...body };
+          delete payload.attemptToken;
+          const result = await handleHomeworkIntegrityBatch({
+            request: new Request(request.url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            }),
+            env,
+            uid: claims.uid,
+            now: now(),
+            handlers: homeworkIntegrityHandlers,
+          });
+          return json(result.body, result.init);
         }
 
         const auth = await authenticate(request, env, firebaseVerifier, corsHeaders);

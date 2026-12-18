@@ -1,5 +1,8 @@
 import { getAuth } from 'firebase/auth';
+import { isV2AttemptId } from '../../shared/integrity/homeworkWireContracts';
 import { resolveUploadSignerWorkerOrigin } from './homeworkAssignmentClient';
+
+export { isV2AttemptId };
 
 export type HomeworkAttemptMode = 'open' | 'monitored';
 
@@ -19,6 +22,8 @@ export interface HomeworkAttemptStartResult {
   }>;
   readonly shuffleSeed?: string;
   readonly attemptToken?: string;
+  readonly legacyAttempt?: boolean;
+  readonly resumed?: boolean;
 }
 
 export type HomeworkSkillSubmit = 'reading-v2' | 'writing' | 'thcs';
@@ -68,7 +73,7 @@ const endpointForSkill = (skill: HomeworkSkillSubmit): string => {
 };
 
 function assertAttemptId(value: string): void {
-  if (!/^hw_att_[A-Za-z0-9_-]{1,128}$/u.test(value)) {
+  if (!isV2AttemptId(value)) {
     throw new HomeworkAttemptWorkerError(400, 'INVALID_ATTEMPT_REQUEST', 'Invalid homework attempt.');
   }
 }
@@ -122,7 +127,12 @@ export async function startHomeworkAttempt(
     operationId: input.operationId,
   }, options);
   const attemptId = typeof payload.attemptId === 'string' ? payload.attemptId : '';
-  assertAttemptId(attemptId);
+  const legacyAttempt = payload.legacyAttempt === true;
+  if (!legacyAttempt) {
+    assertAttemptId(attemptId);
+  } else if (!ID_PATTERN.test(attemptId)) {
+    throw new HomeworkAttemptWorkerError(400, 'INVALID_ATTEMPT_REQUEST', 'Invalid legacy homework attempt.');
+  }
   const mode: HomeworkAttemptMode = payload.mode === 'monitored' ? 'monitored' : 'open';
   const rawFlags = payload.guardFlags && typeof payload.guardFlags === 'object'
     ? payload.guardFlags as Record<string, unknown>
@@ -138,6 +148,8 @@ export async function startHomeworkAttempt(
     },
     ...(typeof payload.shuffleSeed === 'string' ? { shuffleSeed: payload.shuffleSeed } : {}),
     ...(typeof payload.attemptToken === 'string' ? { attemptToken: payload.attemptToken } : {}),
+    ...(legacyAttempt ? { legacyAttempt: true } : {}),
+    ...(payload.resumed === true ? { resumed: true } : {}),
   };
 }
 

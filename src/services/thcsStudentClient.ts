@@ -1,6 +1,13 @@
 import { getAuth } from 'firebase/auth';
 import { resolveUploadSignerWorkerOrigin } from './homeworkAssignmentClient';
 import type { THCSTest } from '../types/thcs-test.types';
+import type {
+  ThcsStudentReadWireResponse,
+  ThcsStudentSubmitWireResponse,
+} from '../../shared/integrity/homeworkWireContracts';
+
+export type ThcsStudentReadResponse = ThcsStudentReadWireResponse;
+export type ThcsStudentSubmitResponse = ThcsStudentSubmitWireResponse;
 
 export type ThcsStudentReadMode =
   | 'homework'
@@ -17,12 +24,6 @@ export interface ThcsStudentRequestOptions {
   readonly signal?: AbortSignal;
 }
 
-export interface ThcsStudentReadResponse {
-  readonly document: THCSTest;
-  readonly serverShuffled?: boolean;
-  readonly shuffleSeed?: string;
-}
-
 export interface ThcsCourseSummaryEntry {
   readonly id: string;
   readonly title: string;
@@ -31,18 +32,6 @@ export interface ThcsCourseSummaryEntry {
   readonly questionCount: number;
   readonly hasExternalAudio: boolean;
   readonly externalAudioVersionId: string | null;
-}
-
-export interface ThcsStudentSubmitResponse {
-  readonly resultId: string;
-  readonly replayed?: boolean;
-  readonly totalScore: number;
-  readonly maxScore: number;
-  readonly percentage: number;
-  readonly scaledScore: number;
-  readonly pendingWritingCount: number;
-  readonly gradingStatus: 'auto-graded' | 'fully-graded';
-  readonly questionCorrectMap?: Record<string, boolean>;
 }
 
 export class ThcsStudentClientError extends Error {
@@ -125,7 +114,8 @@ export async function readThcsStudentTest(
   return {
     document: doc,
     serverShuffled: payload.serverShuffled === true,
-    ...(typeof payload.shuffleSeed === 'string' ? { shuffleSeed: payload.shuffleSeed } : {}),
+    shuffleSeed: typeof payload.shuffleSeed === 'string' ? payload.shuffleSeed : '',
+    ...(typeof payload.versionId === 'string' ? { versionId: payload.versionId } : {}),
   };
 }
 
@@ -203,6 +193,7 @@ export async function submitThcsStudentAttempt(
 
   return {
     resultId,
+    ...(typeof payload.attemptId === 'string' ? { attemptId: payload.attemptId } : {}),
     replayed: payload.replayed === true,
     totalScore: typeof payload.totalScore === 'number' ? payload.totalScore : 0,
     maxScore: typeof payload.maxScore === 'number' ? payload.maxScore : 0,
@@ -210,8 +201,8 @@ export async function submitThcsStudentAttempt(
     scaledScore: typeof payload.scaledScore === 'number' ? payload.scaledScore : 0,
     pendingWritingCount: typeof payload.pendingWritingCount === 'number' ? payload.pendingWritingCount : 0,
     gradingStatus: payload.gradingStatus === 'auto-graded' ? 'auto-graded' : 'fully-graded',
-    ...(payload.questionCorrectMap && typeof payload.questionCorrectMap === 'object'
-      ? { questionCorrectMap: payload.questionCorrectMap as Record<string, boolean> }
-      : {}),
+    questionCorrectMap: payload.questionCorrectMap && typeof payload.questionCorrectMap === 'object'
+      ? (payload.questionCorrectMap as Record<string, boolean>)
+      : {},
   };
 }

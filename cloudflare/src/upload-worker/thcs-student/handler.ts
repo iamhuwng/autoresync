@@ -180,7 +180,8 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
           : uid;
         const shuffled = shuffleTest(test, shuffleSeed);
         return jsonRes({
-          test: stripThcsAnswerKeys(shuffled),
+          document: stripThcsAnswerKeys(shuffled),
+          serverShuffled: true,
           shuffleSeed,
           ...(versionId ? { versionId } : {}),
         });
@@ -199,7 +200,12 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         }
         const shuffleSeed = typeof body.shuffleSeed === 'string' && ID_PATTERN.test(body.shuffleSeed) ? body.shuffleSeed : uid;
         const shuffled = shuffleTest(test, shuffleSeed);
-        return jsonRes({ test: stripThcsAnswerKeys(shuffled), shuffleSeed, ...(versionId ? { versionId } : {}) });
+        return jsonRes({
+          document: stripThcsAnswerKeys(shuffled),
+          serverShuffled: true,
+          shuffleSeed,
+          ...(versionId ? { versionId } : {}),
+        });
       }
 
       if (mode === 'self_study') {
@@ -207,7 +213,12 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         if (test.isPublic !== true) return jsonRes({ error: 'thcs_test_forbidden' }, 403);
         const shuffleSeed = typeof body.shuffleSeed === 'string' && ID_PATTERN.test(body.shuffleSeed) ? body.shuffleSeed : uid;
         const shuffled = shuffleTest(test, shuffleSeed);
-        return jsonRes({ test: stripThcsAnswerKeys(shuffled), shuffleSeed, ...(versionId ? { versionId } : {}) });
+        return jsonRes({
+          document: stripThcsAnswerKeys(shuffled),
+          serverShuffled: true,
+          shuffleSeed,
+          ...(versionId ? { versionId } : {}),
+        });
       }
 
       if (mode === 'live_session') {
@@ -217,7 +228,12 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         const { test, versionId } = await loadThcsTestVersion(client, testId);
         const shuffleSeed = `${sessionCode}_${uid}`;
         const shuffled = shuffleTest(test, shuffleSeed);
-        return jsonRes({ test: stripThcsAnswerKeys(shuffled), shuffleSeed, ...(versionId ? { versionId } : {}) });
+        return jsonRes({
+          document: stripThcsAnswerKeys(shuffled),
+          serverShuffled: true,
+          shuffleSeed,
+          ...(versionId ? { versionId } : {}),
+        });
       }
 
       return jsonRes({ error: 'invalid_thcs_mode' }, 400);
@@ -446,14 +462,20 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
           },
         ]);
 
+        const questionCorrectMap: Record<string, boolean> = {};
+        for (const [qNum, qr] of Object.entries(grading.questionResults)) {
+          questionCorrectMap[qNum] = Boolean(qr.isCorrect);
+        }
         return jsonRes({
           resultId,
           attemptId,
-          score: markingResult.totalScore,
+          totalScore: markingResult.totalScore,
           maxScore: markingResult.maxScore,
           percentage: markingResult.percentage,
-          scoreOn10: grading.scaledScore,
+          scaledScore: grading.scaledScore,
+          pendingWritingCount: Number(thcsData.pendingWritingCount ?? 0),
           gradingStatus: grading.gradingStatus,
+          questionCorrectMap,
           replayed: alreadySubmitted,
         });
       }
@@ -599,13 +621,19 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
       };
       await client.patchRtdb(updates);
 
+      const questionCorrectMap: Record<string, boolean> = {};
+      for (const [qNum, qr] of Object.entries(grading.questionResults)) {
+        questionCorrectMap[qNum] = Boolean(qr.isCorrect);
+      }
       return jsonRes({
         resultId,
-        score: markingResult.totalScore,
+        totalScore: markingResult.totalScore,
         maxScore: markingResult.maxScore,
         percentage: markingResult.percentage,
-        scoreOn10: grading.scaledScore,
+        scaledScore: grading.scaledScore,
+        pendingWritingCount: Number(thcsData.pendingWritingCount ?? 0),
         gradingStatus: grading.gradingStatus,
+        questionCorrectMap,
       });
     } catch (error) {
       if (error instanceof HomeworkIntegrityError) return jsonRes({ error: error.code }, error.status);

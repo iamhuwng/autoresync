@@ -460,7 +460,7 @@ function TeacherHomeworkDetailPage() {
                     onViewResult={setSelectedResultId}
                     homeworkId={homeworkId}
                     teacherId={user?.uid}
-                    integrityMode={homework.integrityMode ?? 'monitored'}
+                    integrityMode={homework.integrityMode ?? 'open'}
                     onIntegrityClick={handleIntegrityClick}
                     onIntegrityReportV2Click={handleIntegrityReportV2Click}
                     onExtendDeadline={lifecycle.setExtendTarget}
@@ -528,7 +528,7 @@ function TeacherHomeworkDetailPage() {
                 <HomeworkDetailSubmissions
                     rows={rows}
                     inspectedStudentId={inspectedStudentId}
-                    integrityMode={homework.integrityMode ?? 'monitored'}
+                    integrityMode={homework.integrityMode ?? 'open'}
                     onInspectStudent={(row) => setInspectedStudentId(row.studentId)}
                     onViewResult={(row) => {
                         setInspectedStudentId(row.studentId);

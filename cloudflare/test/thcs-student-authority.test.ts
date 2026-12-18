@@ -321,22 +321,23 @@ describe('THCS Student Server Read & Submit Authority', () => {
       1_700_000_000_000,
     );
     expect(readRes.status).toBe(200);
-    const readBody = await readRes.json() as { test: typeof sampleThcsTest; shuffleSeed: string };
+    const readBody = await readRes.json() as { document: typeof sampleThcsTest; serverShuffled: boolean; shuffleSeed: string };
+    expect(readBody.serverShuffled).toBe(true);
     expect(readBody.shuffleSeed).toBe('hw_att_thcs_1');
-    expect(JSON.stringify(readBody.test)).not.toContain('correctAnswer');
-    expect(JSON.stringify(readBody.test)).not.toContain('modelAnswers');
-    expect(JSON.stringify(readBody.test)).not.toContain('explanation');
+    expect(JSON.stringify(readBody.document)).not.toContain('correctAnswer');
+    expect(JSON.stringify(readBody.document)).not.toContain('modelAnswers');
+    expect(JSON.stringify(readBody.document)).not.toContain('explanation');
 
     // Pick the exact displayed option letter for 'goes' and 'played' from the shuffled test!
     const letters = ['A', 'B', 'C', 'D'];
     const answers: Record<string, string> = {};
-    for (const q of readBody.test.sections[0].questions) {
+    for (const q of readBody.document.sections[0].questions) {
       const targetText = q.questionText.includes('every day') ? 'goes' : 'played';
       const idx = (q.options ?? []).findIndex((o: string) => o === targetText);
       expect(idx).toBeGreaterThanOrEqual(0);
       answers[String(q.questionNumber)] = letters[idx];
     }
-    for (const q of readBody.test.sections[1].questions) {
+    for (const q of readBody.document.sections[1].questions) {
       answers[String(q.questionNumber)] = 'Student rewrite attempt';
     }
 
@@ -359,10 +360,21 @@ describe('THCS Student Server Read & Submit Authority', () => {
       1_700_000_000_000,
     );
     expect(submitRes.status).toBe(200);
-    const submitBody = await submitRes.json() as { resultId: string; score: number; maxScore: number; gradingStatus: string };
+    const submitBody = await submitRes.json() as {
+      resultId: string;
+      totalScore: number;
+      maxScore: number;
+      scaledScore: number;
+      pendingWritingCount: number;
+      gradingStatus: string;
+      questionCorrectMap: Record<string, boolean>;
+    };
     // 2 MCQ correct (2 pts) + 1 AI-graded 100% (2 pts) = 4 pts (2nd AI failed -> teacher-review, manual -> teacher-review, 1st AI NOT wiped!)
-    expect(submitBody.score).toBe(4);
+    expect(submitBody.totalScore).toBe(4);
     expect(submitBody.maxScore).toBe(8);
+    expect(submitBody.scaledScore).toBe(5);
+    expect(submitBody.pendingWritingCount).toBe(2);
+    expect(Object.keys(submitBody.questionCorrectMap).length).toBeGreaterThanOrEqual(4);
     expect(submitBody.gradingStatus).toBe('auto-graded');
     expect(aiCallIndex).toBe(2); // Manual question (autoGradeWriting: false) was NOT sent to AI!
     expect(callOrder).toEqual(['firestore_seal', 'rtdb_projection', 'firestore_complete']);

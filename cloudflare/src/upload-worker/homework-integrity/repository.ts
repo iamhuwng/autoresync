@@ -1,4 +1,5 @@
 import type { WritingTimelinePoint } from '../../../../shared/integrity/assessmentIntegrity.types.ts';
+import { isV2AttemptId } from '../../../../shared/integrity/homeworkWireContracts.ts';
 import { evaluateEffectiveDeadline } from '../../../../shared/integrity/effectiveDeadlineCore.ts';
 import {
   acceptIntegrityBatch,
@@ -55,6 +56,8 @@ export interface HomeworkAttemptStartOutput {
   readonly guardFlags: HomeworkGuardFlags;
   readonly shuffleSeed?: string;
   readonly attemptToken?: string;
+  readonly legacyAttempt?: boolean;
+  readonly resumed?: boolean;
 }
 
 export interface HomeworkAttemptBatchOutput {
@@ -347,10 +350,21 @@ export function createHomeworkIntegrityRepository(
       const inProgress = attempts.find((doc) => doc.data.status === 'in_progress' && typeof doc.data.id === 'string');
       if (inProgress) {
         const attemptId = String(inProgress.data.id);
+        const startedAt = readTimestampMs(inProgress.data.startedAt);
+        if (!isV2AttemptId(attemptId)) {
+          // Pre-cutover legacy attempt: let client finish safely on legacy submit without 400 batch errors.
+          return {
+            attemptId,
+            mode: 'open',
+            expireAt: Number.isFinite(startedAt) ? startedAt + TIMELINE_RETENTION_MS : nowTime + TIMELINE_RETENTION_MS,
+            guardFlags: computeGuardFlags('open', false),
+            legacyAttempt: true,
+            resumed: true,
+          };
+        }
         const report = await client.readDoc(`homework_integrity_reports/${attemptId}`);
         const resumeMode: HomeworkIntegrityMode = inProgress.data.integrityMode === 'monitored' ? 'monitored' : 'open';
         const guardFlags = resolveGuardFlagsFromPolicy(resumeMode, report?.data);
-        const startedAt = readTimestampMs(inProgress.data.startedAt);
         const expireAt = readTimestampMs(report?.data.timelineExpiresAt)
           || (Number.isFinite(startedAt) ? startedAt + TIMELINE_RETENTION_MS : nowTime + TIMELINE_RETENTION_MS);
         return {
@@ -358,6 +372,7 @@ export function createHomeworkIntegrityRepository(
           mode: resumeMode,
           expireAt,
           guardFlags,
+          resumed: true,
           ...(typeof inProgress.data.shuffleSeed === 'string' ? { shuffleSeed: inProgress.data.shuffleSeed } : {}),
           ...(await maybeMintToken(env, uid, attemptId, nowTime)),
         };
@@ -374,7 +389,26 @@ export function createHomeworkIntegrityRepository(
       const idempotencyExpiresAt = nowTime + DAY_MS;
       const timed = isAssignmentTimed(assignment.data);
       const guardFlags = computeGuardFlags(mode, accommodation.accommodated);
-      const listeningVersionId = resolveListeningVersionId(assignment.data);
+      let listeningVersionId = resolveListeningVersionId(assignment.data);
+      if (
+        !listeningVersionId
+        && (assignment.data.materialSkill === 'listening' || asRecord(assignment.data.contentRef).contentKind === 'ielts_listening')
+        && typeof assignment.data.materialId === 'string'
+        && ID_PATTERN.test(assignment.data.materialId)
+      ) {
+        const materialId = assignment.data.materialId;
+        const [lisv2Meta, rawTest] = await Promise.all([
+          client.readRtdb<JsonRecord>(`listening_v2/material_metadata/${materialId}`).catch(() => null),
+          client.readRtdb<JsonRecord>(`tests/${materialId}`).catch(() => null),
+        ]);
+        const v2Latest = typeof asRecord(lisv2Meta).latestVersionId === 'string' ? String(asRecord(lisv2Meta).latestVersionId) : '';
+        const testVer = typeof asRecord(rawTest).listeningV2VersionId === 'string'
+          ? String(asRecord(rawTest).listeningV2VersionId)
+          : typeof asRecord(rawTest).publishedVersionId === 'string'
+            ? String(asRecord(rawTest).publishedVersionId)
+            : '';
+        if (v2Latest || testVer) listeningVersionId = v2Latest || testVer;
+      }
       const skill = typeof assignment.data.materialSkill === 'string'
         ? assignment.data.materialSkill
         : typeof assignment.data.skill === 'string'
@@ -606,10 +640,14 @@ export function createHomeworkIntegrityRepository(
         telemetryIncomplete: report.data.telemetryIncomplete === true,
         updatedAt: nowTime,
       };
+      const existingExpireAtMs = readTimestampMs(timeline.data.expireAt);
       const timelineData: JsonRecord = {
         ...timeline.data,
         events: timelineEvents,
         ...(existingWriting.length > 0 ? { writingTimeline: existingWriting } : {}),
+        expireAt: firestoreTimestamp(
+          Number.isFinite(existingExpireAtMs) ? existingExpireAtMs : nowTime + TIMELINE_RETENTION_MS,
+        ),
         updatedAt: nowTime,
       };
 
@@ -866,7 +904,7 @@ export function createHomeworkIntegrityRepository(
     const deletes = rows.map((row) => ({ delete: row.name }));
     if (deletes.length > 0) await client.commitWrites(deletes);
 
-    if (forceEarlyDelete === true) {
+    if (forceEarlyDelete === true && !cursor) {
       await client.patchRtdb({
         [`audit_logs/${safeDocSegment(`integrity_purge_${targetUid}_${nowTime}`)}`]: {
           actorUid: uid,

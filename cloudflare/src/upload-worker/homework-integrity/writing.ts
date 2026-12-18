@@ -60,9 +60,13 @@ function parseSubmittedTasks(raw: unknown): readonly SubmittedWritingTaskInput[]
     if (essayText === null || essayText.length > MAX_ESSAY_CHARS) {
       throw new HomeworkIntegrityError('invalid_writing_tasks', 400);
     }
-    const timeSpentSeconds = typeof t.timeSpentSeconds === 'number' && Number.isFinite(t.timeSpentSeconds) && t.timeSpentSeconds >= 0
-      ? Math.round(t.timeSpentSeconds)
-      : 0;
+    const rawSeconds =
+      typeof t.activeTimeSeconds === 'number' && Number.isFinite(t.activeTimeSeconds) && t.activeTimeSeconds >= 0
+        ? t.activeTimeSeconds
+        : typeof t.timeSpentSeconds === 'number' && Number.isFinite(t.timeSpentSeconds) && t.timeSpentSeconds >= 0
+          ? t.timeSpentSeconds
+          : 0;
+    const timeSpentSeconds = Math.round(rawSeconds);
     return { taskNumber, essayText, timeSpentSeconds };
   });
 }
@@ -111,6 +115,7 @@ function hydrateTasksFromTest(
       ...(typeof source.recommendedTimeMinutes === 'number' ? { recommendedTimeMinutes: source.recommendedTimeMinutes } : {}),
       essayText: item.essayText,
       wordCount,
+      activeTimeSeconds: item.timeSpentSeconds,
       timeSpentSeconds: item.timeSpentSeconds,
     };
   });
@@ -294,9 +299,22 @@ export function createWritingHomeworkHandlers(fetchImpl: typeof fetch = globalTh
         ? {
           tasks: Array.isArray(existingWritingDoc.data.tasks) ? existingWritingDoc.data.tasks.map(asRecord) : [],
           totalWordCount: Number(existingWritingDoc.data.totalWordCount ?? 0),
-          totalTimeSeconds: Number(existingWritingDoc.data.timeSpentSeconds ?? 0),
+          totalTimeSeconds: Number(existingWritingDoc.data.totalElapsedTimeSeconds ?? existingWritingDoc.data.timeSpentSeconds ?? 0),
         }
         : hydrateTasksFromTest(submittedTasks, testRecord);
+
+      const requestedElapsed =
+        typeof body.totalElapsedTimeSeconds === 'number'
+        && Number.isFinite(body.totalElapsedTimeSeconds)
+        && body.totalElapsedTimeSeconds >= 0
+          ? Math.round(body.totalElapsedTimeSeconds)
+          : null;
+      const effectiveElapsedSeconds = requestedElapsed !== null && requestedElapsed > 0
+        ? requestedElapsed
+        : hydrated.totalTimeSeconds;
+      const studentNote = typeof body.studentNote === 'string' && body.studentNote.trim().length > 0
+        ? body.studentNote.trim().slice(0, 4000)
+        : undefined;
 
       // Step 2: Authoritative Firestore Terminal Commit BEFORE RTDB projection!
       // NEVER write integritySummary, accommodated, or pasteAttemptCount onto student-readable docs.
@@ -309,7 +327,8 @@ export function createWritingHomeworkHandlers(fetchImpl: typeof fetch = globalTh
           markingStatus: 'pending-review',
           archivedByReset: false,
           totalWordCount: hydrated.totalWordCount,
-          timeSpentSeconds: hydrated.totalTimeSeconds,
+          timeSpentSeconds: effectiveElapsedSeconds,
+          totalElapsedTimeSeconds: effectiveElapsedSeconds,
           testMeta: {
             testId,
             title: testTitle,
@@ -321,6 +340,7 @@ export function createWritingHomeworkHandlers(fetchImpl: typeof fetch = globalTh
             homeworkId,
             homeworkSubmissionId: attemptId,
             assigningTeacherId: teacherId,
+            ...(studentNote ? { studentNote } : {}),
           },
           tasks: hydrated.tasks,
         };
@@ -330,7 +350,7 @@ export function createWritingHomeworkHandlers(fetchImpl: typeof fetch = globalTh
           projectionState: 'pending',
           resultId,
           submittedAt,
-          timeSpent: hydrated.totalTimeSeconds,
+          timeSpent: effectiveElapsedSeconds,
           isLate: deadline.isLate,
         };
         const seal = buildHomeworkSealWrites({

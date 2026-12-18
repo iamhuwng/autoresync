@@ -38,7 +38,7 @@ import { gradePendingWritingResultsInMemory } from '../../services/thcsWritingGr
 import { getTestResult, saveTestResult } from '../../services/testResults.service';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
 import { getThcsTestFromFirebase } from '../../services/thcsTestStorage';
-import { homeworkServerAuthorityEnabled } from '../../services/homeworkAttemptClient';
+import { homeworkServerAuthorityEnabled, isV2AttemptId } from '../../services/homeworkAttemptClient';
 import { readThcsStudentTest, submitThcsStudentAttempt } from '../../services/thcsStudentClient';
 import { useIntegrityAttempt } from '../../features/integrity-v2';
 import { shuffleTest } from '../../utils/thcsShuffle';
@@ -174,7 +174,7 @@ export const THCSPracticeView: React.FC<THCSPracticeViewProps> = ({
             setServerShuffled(false);
             setAttemptHandle(undefined);
             try {
-                if (homeworkServerAuthorityEnabled()) {
+                if (homeworkServerAuthorityEnabled() && (practiceContext.type !== 'homework' || isV2AttemptId(submissionId))) {
                     const serverRead = await readThcsStudentTest(
                         {
                             mode: practiceContext.type,
@@ -662,7 +662,7 @@ const THCSPracticeInner: React.FC<{
                 await integrityV2.flushNow();
             }
 
-            if (homeworkServerAuthorityEnabled()) {
+            if (homeworkServerAuthorityEnabled() && (!isHomework || isV2AttemptId(practiceContext.submissionId))) {
                 const submitRes = await submitThcsStudentAttempt({
                     mode: practiceContext.type,
                     testId: testData.id,
@@ -906,7 +906,8 @@ const THCSPracticeInner: React.FC<{
                     // PRD-0036: Flush integrity events and build report before submission
                     await flushEvents(flushReason);
                     const integrityReport = getIntegrityReport();
-                    const shouldNullify = antiCheatConfig?.nullifyRemainingAttempts && integrityReport.riskLevel === 'high';
+                    // Assessment Integrity v2: never write attemptsNullified: true on homework.
+                    const shouldNullify = false;
                     const homeworkIntegrity = antiCheatConfig ? toHomeworkIntegrity(integrityReport) : undefined;
                     const currentSubmission = await getSubmissionById(practiceContext.submissionId);
                     if (!currentSubmission

@@ -191,6 +191,9 @@ export function createReadingV2HomeworkHandlers(fetchImpl: typeof fetch = global
       const timeSpent = typeof rawBody.timeElapsed === 'number' && Number.isFinite(rawBody.timeElapsed) && rawBody.timeElapsed >= 0
         ? Math.round(rawBody.timeElapsed)
         : 0;
+      if (timeSpent > 0 && plan.savedResult && typeof plan.savedResult === 'object') {
+        (plan.savedResult as JsonRecord).timeElapsed = timeSpent;
+      }
       const teacherId = typeof assignment.data.createdBy === 'string' ? assignment.data.createdBy : '';
 
       // Step 2: Authoritative Firestore Terminal Commit BEFORE RTDB projection!

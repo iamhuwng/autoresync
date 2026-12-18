@@ -201,6 +201,9 @@ describe('HomeworkIntegrityRepository against real Firebase Emulators', () => {
       });
       const timeline = (await ctx.firestore().doc(`homework_integrity_timelines/${started.attemptId}`).get()).data()!;
       expect(timeline.writingTimeline).toEqual([{ at: 115_000, wordCount: 80, activeTypingSeconds: 45 }]);
+      // Critical TTL / Spark purge invariant: expireAt MUST remain a native Firestore Timestamp (not a stringValue) after batching!
+      expect(typeof timeline.expireAt?.toMillis).toBe('function');
+      expect(timeline.expireAt.toMillis()).toBeGreaterThan(116_000);
     });
   });
 

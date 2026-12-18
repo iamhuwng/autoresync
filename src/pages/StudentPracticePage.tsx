@@ -58,6 +58,7 @@ import {
 } from '../services/homeworkSubmissionService';
 import {
     homeworkServerAuthorityEnabled,
+    isV2AttemptId,
     startHomeworkAttempt,
     type HomeworkAttemptMode,
     type HomeworkAttemptStartResult,
@@ -639,7 +640,7 @@ const StudentPracticePageContent: React.FC = () => {
                     : null;
                 setHomeworkIntegrityModeState(
                     locationState.isHomework
-                        ? (homeworkForLaunch?.integrityMode ?? locationState.integrityMode ?? 'monitored')
+                        ? (homeworkForLaunch?.integrityMode ?? locationState.integrityMode ?? 'open')
                         : null,
                 );
                 if (locationState.isHomework && locationState.homeworkId && !locationState.integrityBootstrap && homeworkServerAuthorityEnabled()) {
@@ -1114,8 +1115,16 @@ const StudentPracticePageContent: React.FC = () => {
         submissionId: locationState.submissionId,
     };
 
-    // Homework Assessment Integrity v2 replaces legacy homework auto-submit and copy-paste hooks.
-    const legacyReadingV2AntiCheat = locationState.isHomework ? null : readingV2AntiCheatConfig;
+    const effectiveAttemptId = integrityBootstrapState?.attemptId ?? locationState.submissionId;
+    const isV2HomeworkAuthorityActive = Boolean(
+        locationState.isHomework
+        && homeworkServerAuthorityEnabled()
+        && isV2AttemptId(effectiveAttemptId)
+        && integrityBootstrapState?.legacyAttempt !== true,
+    );
+
+    // Homework Assessment Integrity v2 replaces legacy homework auto-submit and copy-paste hooks ONLY when active.
+    const legacyReadingV2AntiCheat = isV2HomeworkAuthorityActive ? null : readingV2AntiCheatConfig;
     const {
         addEvent: addReadingV2IntegrityEvent,
         shouldAutoSubmit: shouldAutoSubmitReadingV2,
@@ -1196,16 +1205,17 @@ const StudentPracticePageContent: React.FC = () => {
         });
 
         try {
-            if (locationState.isHomework) {
+            if (isV2HomeworkAuthorityActive) {
                 await integrityFlushRef.current?.();
             } else {
                 await flushReadingV2IntegrityEvents('reading_v2_practice_submit');
             }
-            const homeworkSubmissionId = locationState.isHomework ? locationState.submissionId : undefined;
+            const homeworkSubmissionId = locationState.isHomework ? effectiveAttemptId : undefined;
+            const elapsedSeconds = Math.max(0, Math.round((Date.now() - readingV2StartedAt) / 1000));
             const result = await submitReadingV2RuntimeAttempt({
                 payload: {
                     ...payload,
-                    integrityReport: !locationState.isHomework && readingV2AntiCheatConfig
+                    integrityReport: !isV2HomeworkAuthorityActive && readingV2AntiCheatConfig
                         ? getReadingV2IntegrityReport()
                         : null,
                 },
@@ -1213,6 +1223,7 @@ const StudentPracticePageContent: React.FC = () => {
                     surface: launchSurface,
                     homeworkId: locationState.homeworkId,
                     attemptId: homeworkSubmissionId,
+                    timeElapsed: elapsedSeconds,
                     courseId: locationState.courseId,
                     moduleId: locationState.moduleId,
                     sourceName: locationState.context?.source?.name ?? readingV2Projection?.content.title,
@@ -1220,7 +1231,7 @@ const StudentPracticePageContent: React.FC = () => {
             });
 
             if (homeworkSubmissionId) {
-                if (homeworkServerAuthorityEnabled()) {
+                if (isV2HomeworkAuthorityActive) {
                     void notifyCommittedEvent({
                         eventKind: 'homework-submitted',
                         submissionId: homeworkSubmissionId,
@@ -1234,7 +1245,7 @@ const StudentPracticePageContent: React.FC = () => {
                             result.maxScore,
                             result.percentage,
                             undefined,
-                            Math.max(0, Math.round((Date.now() - readingV2StartedAt) / 1000)),
+                            elapsedSeconds,
                         );
                     } catch (homeworkSubmitError) {
                         if (!(homeworkSubmitError instanceof HomeworkSubmissionError
@@ -1417,14 +1428,14 @@ const StudentPracticePageContent: React.FC = () => {
     }, [testType, testSkill]);
 
     const integrityRuntimeConfig = useMemo<IntegrityRuntimeConfig | null>(() => {
-        if (!locationState.isHomework || !locationState.homeworkId || !locationState.submissionId || !integritySkill) {
+        if (!isV2HomeworkAuthorityActive || !locationState.homeworkId || !effectiveAttemptId || !integritySkill) {
             return null;
         }
         const mode: HomeworkAttemptMode =
             integrityBootstrapState?.mode
             ?? homeworkIntegrityModeState
             ?? locationState.integrityMode
-            ?? 'monitored';
+            ?? 'open';
         const timed = Boolean(
             resolvedSettings?.timerMinutes
             ?? locationState.timerMinutes,
@@ -1436,7 +1447,7 @@ const StudentPracticePageContent: React.FC = () => {
             bulkInputDetection: defaultActive,
         };
         return {
-            attemptId: locationState.submissionId,
+            attemptId: effectiveAttemptId,
             homeworkId: locationState.homeworkId,
             mode,
             timed,
@@ -1445,13 +1456,13 @@ const StudentPracticePageContent: React.FC = () => {
             attemptToken: integrityBootstrapState?.attemptToken,
         };
     }, [
+        effectiveAttemptId,
         homeworkIntegrityModeState,
         integrityBootstrapState,
         integritySkill,
+        isV2HomeworkAuthorityActive,
         locationState.homeworkId,
         locationState.integrityMode,
-        locationState.isHomework,
-        locationState.submissionId,
         locationState.timerMinutes,
         resolvedSettings?.timerMinutes,
     ]);

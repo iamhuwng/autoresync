@@ -35,6 +35,7 @@ import { getSubmissionById as getHomeworkSubmissionById, submitHomework } from '
 import { verifyHomeworkResultAuthority } from '../../services/homeworkResultAuthorityClient';
 import {
     homeworkServerAuthorityEnabled,
+    isV2AttemptId,
     submitHomeworkSkillAttempt,
 } from '../../services/homeworkAttemptClient';
 import { useIntegrityAttempt } from '../../features/integrity-v2';
@@ -695,7 +696,7 @@ export default function WritingPracticeView({
                 await integrityV2.flushNow();
             }
 
-            if (isHomework && homeworkSubmissionId && homeworkServerAuthorityEnabled()) {
+            if (isHomework && homeworkSubmissionId && homeworkServerAuthorityEnabled() && isV2AttemptId(homeworkSubmissionId)) {
                 const latestEssaysForServer = essaysRef.current;
                 activeTime.pause?.();
                 const workerTasks = testData.tasks
@@ -704,11 +705,15 @@ export default function WritingPracticeView({
                         if (testData.metadata.format === 'task2-only') return t.taskNumber === 2;
                         return true;
                     })
-                    .map(t => ({
-                        taskNumber: t.taskNumber,
-                        essayText: latestEssaysForServer[t.taskNumber as 1 | 2] || '',
-                        activeTimeSeconds: activeTime.getActiveTime(t.taskNumber),
-                    }));
+                    .map(t => {
+                        const sec = activeTime.getActiveTime(t.taskNumber);
+                        return {
+                            taskNumber: t.taskNumber,
+                            essayText: latestEssaysForServer[t.taskNumber as 1 | 2] || '',
+                            activeTimeSeconds: sec,
+                            timeSpentSeconds: sec,
+                        };
+                    });
                 const serverSubmit = await submitHomeworkSkillAttempt({
                     skill: 'writing',
                     attemptId: homeworkSubmissionId,

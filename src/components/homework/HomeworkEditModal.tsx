@@ -183,7 +183,7 @@ export function HomeworkEditModal({
       },
     );
     setAntiCheatTouched(false);
-    setIntegrityMode(hw.integrityMode ?? 'monitored');
+    setIntegrityMode(hw.integrityMode ?? 'open');
     setSelectedTags(hw.tags ?? []);
     setMoreSettingsOpen(false);
     setError(null);
