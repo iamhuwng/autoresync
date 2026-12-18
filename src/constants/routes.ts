@@ -11,6 +11,7 @@ export const ROUTES = {
   // Authentication
   LOGIN: '/',
   LOGIN_PAGE: '/login',
+  TEACHER_INVITE: '/teacher-invite',
   PROFILE: '/profile',
 
   // Teacher Routes
@@ -67,9 +68,7 @@ export const ROUTES = {
 
   // Teacher Routes - Homework (PRD-0016)
   TEACHER_HOMEWORK: '/teacher/homework',
-  TEACHER_HOMEWORK_CREATE: '/teacher/homework/create',
   TEACHER_HOMEWORK_DETAIL: '/teacher/homework/:homeworkId',
-  TEACHER_HOMEWORK_EDIT: '/teacher/homework/:homeworkId/edit',
   TEACHER_HOMEWORK_STUDENT: '/teacher/homework/student/:studentId',
 
   // Teacher Routes - Test Creation (PRD-0020)

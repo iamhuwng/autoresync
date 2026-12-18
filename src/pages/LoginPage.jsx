@@ -34,6 +34,19 @@ const DEV_LOGIN_CREDENTIALS = import.meta.env.MODE === 'production' ? {} : {
 
 export const POST_LOGIN_PRELOAD_TIMEOUT_MS = 2000;
 const AUTH_SESSION_OBSERVE_TIMEOUT_MS = 5000;
+const INVITE_CODE_PATTERN = /^[A-Z0-9]{1,32}$/i;
+
+function resolveInviteFromLocation(search) {
+  const rawCode = new URLSearchParams(search || '').get('invite')?.trim() || '';
+  if (!rawCode || !INVITE_CODE_PATTERN.test(rawCode)) {
+    return null;
+  }
+  return {
+    pathname: ROUTES.TEACHER_INVITE,
+    search: `?code=${encodeURIComponent(rawCode.toUpperCase())}`,
+    hash: '',
+  };
+}
 
 export function getPostLoginDestination(role, fromLocation = null) {
   const safeRedirect = resolvePostLoginRedirectTarget(fromLocation, role);
@@ -41,12 +54,12 @@ export function getPostLoginDestination(role, fromLocation = null) {
     return safeRedirect;
   }
   if (role === 'super_admin') {
-    return '/admin/dashboard';
+    return ROUTES.ADMIN_OVERVIEW;
   }
   if (role === 'teacher') {
     return ROUTES.TEACHER_HOME;
   }
-  return '/student';
+  return ROUTES.STUDENT_DASHBOARD;
 }
 
 export async function preloadLoginDestination(
@@ -216,6 +229,7 @@ const LoginPage = () => {
   );
   const hasProfile = Boolean(profile);
   const profileRole = profile?.role ?? null;
+  const effectiveFrom = location.state?.from ?? resolveInviteFromLocation(location.search);
 
   const isTransitioningActiveSubmit = Boolean(
     (user || awaitingAuthSession) && !googleRegistration && submittedAuthMethod,
@@ -277,7 +291,7 @@ const LoginPage = () => {
       return undefined;
     }
     if (!loading && userUid && hasProfile) {
-      const destination = getPostLoginDestination(profileRole, location.state?.from);
+      const destination = getPostLoginDestination(profileRole, effectiveFrom);
       if (import.meta.env.MODE === 'test') {
         navigate(destination, { replace: true });
         return undefined;
@@ -294,7 +308,7 @@ const LoginPage = () => {
       };
     }
     return undefined;
-  }, [loading, userUid, userEmail, isGoogleProviderUser, hasProfile, profileRole, navigate, location.state]);
+  }, [loading, userUid, userEmail, isGoogleProviderUser, hasProfile, profileRole, navigate, location.state, location.search, effectiveFrom]);
 
   useEffect(() => {
     if (!googleRegistration || !user?.uid) return;
@@ -407,7 +421,7 @@ const LoginPage = () => {
     setSubmittedAuthMethod('google');
     setGoogleLoginPending(true);
     setLoginError(null);
-    preloadLoginTarget(null, location.state?.from);
+    preloadLoginTarget(null, effectiveFrom);
     trackAction('login', { method: 'google' });
     try {
       const result = await login();
@@ -453,7 +467,7 @@ const LoginPage = () => {
       : devCredential?.id === 'student'
         ? 'student'
         : (!devCredential && !isEmail ? 'student' : null);
-    preloadLoginTarget(roleHint, location.state?.from);
+    preloadLoginTarget(roleHint, effectiveFrom);
     try {
       const result = devCredential
         ? await loginWithEmail(devCredential.email, password)
@@ -504,7 +518,7 @@ const LoginPage = () => {
 
     setSubmittedAuthMethod('register');
     setFormPending(true);
-    preloadLoginTarget('student', location.state?.from);
+    preloadLoginTarget('student', effectiveFrom);
     trackAction('register', { method: googleRegistration ? 'google_password' : 'email_password', role: 'student' });
     try {
       if (googleRegistration) {
@@ -553,7 +567,7 @@ const LoginPage = () => {
     setLoginError(null);
     setSubmittedAuthMethod(`dev_${role}`);
     setDevLoading(role);
-    preloadLoginTarget(role === 'student' ? 'student' : 'teacher', location.state?.from);
+    preloadLoginTarget(role === 'student' ? 'student' : 'teacher', effectiveFrom);
     trackAction('login', { method: 'dev', role });
     try {
       const credentials = DEV_LOGIN_CREDENTIALS[role] ?? DEV_LOGIN_CREDENTIALS.student;

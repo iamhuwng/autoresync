@@ -81,6 +81,12 @@ vi.mock('../pages/TeacherHomeworkListPage', async () => {
   return { default: () => <div>Homework ready</div> };
 });
 vi.mock('../pages/TeacherClassesPage', () => ({ default: () => <div>Classes ready</div> }));
+vi.mock('../pages/TeacherLobbyPage.jsx', () => ({
+  default: function MockTeacherLobbyPage() {
+    const state = window.history.state?.usr;
+    return <div data-testid="teacher-lobby" data-open-create={String(Boolean(state?.openCreateModal))}>Lobby ready</div>;
+  },
+}));
 vi.mock('../pages/AdminUserManagementPage', async () => {
   users.requested();
   await users.ready;
@@ -211,5 +217,29 @@ describe('workspace navigation with slow route modules', () => {
     flags.book = true;
     await preloadTeacherRoute('/teacher/materials/books/b1');
     expect(book).toHaveBeenCalledOnce();
+  });
+
+  it('redirects unmatched teacher paths and disabled Reading V2 routes to /teacher/home', async () => {
+    session.profile.role = 'teacher';
+    window.history.replaceState(null, '', '/teacher/unknown-path');
+    const first = render(<App />);
+    expect(await screen.findByRole('link', { name: 'Open courses' })).toBeVisible();
+    expect(location.pathname).toBe('/teacher/home');
+    first.unmount();
+
+    window.history.replaceState(null, '', '/teacher/reading-v2/create');
+    render(<App />);
+    expect(await screen.findByRole('link', { name: 'Open courses' })).toBeVisible();
+    expect(location.pathname).toBe('/teacher/home');
+  });
+
+  it('redirects /teacher/test/create to /lobby with openCreateModal state', async () => {
+    session.profile.role = 'teacher';
+    window.history.replaceState(null, '', '/teacher/test/create');
+    render(<App />);
+    const lobby = await screen.findByTestId('teacher-lobby');
+    expect(lobby).toBeVisible();
+    expect(location.pathname).toBe('/lobby');
+    expect(lobby).toHaveAttribute('data-open-create', 'true');
   });
 });

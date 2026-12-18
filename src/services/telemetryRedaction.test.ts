@@ -64,8 +64,9 @@ describe('telemetryRedaction', () => {
     expect(parameterizeRoutePath('/courses/course-42?ref=home')).toBe('/courses/:id');
     expect(parameterizeRoutePath('/teacher/courses/course_88')).toBe('/teacher/courses/:id');
     expect(parameterizeRoutePath('/student/courses/catalog?filter=ielts')).toBe('/student/courses/catalog');
-    expect(parameterizeRoutePath('/teacher/homework/hw-77/edit')).toBe('/teacher/homework/:id/edit');
-    expect(parameterizeRoutePath('/teacher/homework/create')).toBe('/teacher/homework/create');
+    expect(parameterizeRoutePath('/teacher/reading-v2/materials/m-77/revise')).toBe('/teacher/reading-v2/materials/:id/revise');
+    expect(parameterizeRoutePath('/teacher/reading-v2/create')).toBe('/teacher/reading-v2/create');
+    expect(parameterizeRoutePath('/teacher/homework/hw-77')).toBe('/teacher/homework/:id');
     expect(parameterizeRoutePath('/lobby?tab=books')).toBe('/lobby');
     expect(parameterizeRoutePath('https://kahut1.web.app/result/res_12345?foo=bar#score')).toBe('/result/:id');
     expect(parameterizeRoutePath('/custom/550e8400-e29b-41d4-a716-446655440000')).toBe('/custom/:id');

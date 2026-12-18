@@ -1,28 +1,100 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { redeemTeacherInvite } from '../services/invitationService';
-import { Card, CardBody, Button } from '../components/modern';
-import { Input } from '../components/modern';
+import {
+  redeemTeacherInvite,
+  TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+} from '../services/invitationService';
+import { ROUTES } from '../constants/routes';
+import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
+import { Card, CardBody, Button, Input } from '../components/modern';
 import { IconArrowLeft } from '@tabler/icons-react';
+
+const INVITE_CODE_PATTERN = /^[A-Z0-9]{1,32}$/i;
+
+function parseInviteCodeFromSearch(search) {
+  const params = new URLSearchParams(search || '');
+  const raw = (params.get('code') || params.get('invite') || '').trim();
+  if (!raw || !INVITE_CODE_PATTERN.test(raw)) {
+    return '';
+  }
+  return raw.toUpperCase();
+}
+
+function getRoleFallbackRoute(role) {
+  switch (role) {
+    case 'student':
+      return ROUTES.STUDENT_DASHBOARD;
+    case 'teacher':
+      return ROUTES.TEACHER_HOME;
+    case 'super_admin':
+      return ROUTES.ADMIN_OVERVIEW;
+    default:
+      return ROUTES.LOGIN_PAGE;
+  }
+}
 
 const TeacherInvitePage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, profile, loading } = useAuth();
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCode, setInviteCode] = useState(() => parseInviteCodeFromSearch(location.search));
   const [inviteError, setInviteError] = useState(null);
   const [inviteSuccess, setInviteSuccess] = useState(false);
   const [processingInvite, setProcessingInvite] = useState(false);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    const queryCode = parseInviteCodeFromSearch(location.search);
+    if (queryCode) {
+      setInviteCode((current) => current || queryCode);
+    }
+  }, [location.search]);
+
+  useEffect(() => () => {
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+  }, []);
+
+  const handleSignInClick = () => {
+    const trimmedCode = inviteCode.trim().toUpperCase();
+    const validCode = INVITE_CODE_PATTERN.test(trimmedCode) ? trimmedCode : '';
+    const normalizedFromSearch = validCode
+      ? `?code=${encodeURIComponent(validCode)}`
+      : location.search;
+    navigate(
+      {
+        pathname: ROUTES.LOGIN_PAGE,
+        search: validCode ? `?invite=${encodeURIComponent(validCode)}` : '',
+      },
+      {
+        state: {
+          from: {
+            pathname: location.pathname,
+            search: normalizedFromSearch,
+            hash: location.hash,
+          },
+        },
+      },
+    );
+  };
+
+  const handleBack = () => {
+    navigate(getRoleFallbackRoute(profile?.role));
+  };
 
   const handleRedeemInvite = async (e) => {
     e.preventDefault();
-    
-    if (!user) {
+
+    if (!user || !profile) {
       setInviteError('Please sign in first');
       return;
     }
 
-    if (!inviteCode.trim()) {
+    const normalizedCode = inviteCode.trim().toUpperCase();
+    if (!normalizedCode) {
       setInviteError('Please enter an invitation code');
       return;
     }
@@ -31,21 +103,30 @@ const TeacherInvitePage = () => {
     setProcessingInvite(true);
 
     try {
-      const result = await redeemTeacherInvite(inviteCode.trim().toUpperCase(), user.uid);
-      
+      const result = await redeemTeacherInvite(normalizedCode, user.uid);
+
       if (result.success) {
         setInviteSuccess(true);
         setInviteCode('');
-        // Wait a moment then redirect
-        setTimeout(() => {
-          navigate('/lobby', { replace: true });
+        if (redirectTimerRef.current !== null) {
+          window.clearTimeout(redirectTimerRef.current);
+        }
+        redirectTimerRef.current = window.setTimeout(() => {
+          redirectTimerRef.current = null;
+          window.location.assign(ROUTES.TEACHER_HOME);
         }, 2000);
+      } else if (result.code === 'PERMISSION_DENIED' || isPermissionDeniedError(result.error)) {
+        setInviteError(result.error || TEACHER_INVITE_PERMISSION_DENIED_MESSAGE);
       } else {
         setInviteError(result.error || 'Failed to redeem invitation code');
       }
     } catch (error) {
       console.error('Invite redemption error:', error);
-      setInviteError('An error occurred while redeeming the code');
+      if (isPermissionDeniedError(error)) {
+        setInviteError(TEACHER_INVITE_PERMISSION_DENIED_MESSAGE);
+      } else {
+        setInviteError('An error occurred while redeeming the code');
+      }
     } finally {
       setProcessingInvite(false);
     }
@@ -66,6 +147,22 @@ const TeacherInvitePage = () => {
     );
   }
 
+  // Check success before role checks so AuthContext live role flip doesn't flash Access Denied
+  if (inviteSuccess) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%)' }}>
+        <Card variant="glass">
+          <CardBody>
+            <div style={{ padding: '1rem', borderRadius: '0.9rem', background: 'rgba(240, 253, 244, 0.95)', border: '1px solid rgba(34, 197, 94, 0.2)', color: '#166534' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Success!</div>
+              <div>You've been upgraded to a teacher account! Redirecting to your dashboard...</div>
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+    );
+  }
+
   // Redirect if not a student
   if (profile && profile.role !== 'student') {
     return (
@@ -76,10 +173,10 @@ const TeacherInvitePage = () => {
               <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Access Denied</div>
               <div>This page is only available for student accounts. You are currently logged in as a {profile.role}.</div>
             </div>
-            <Button 
-              variant="primary" 
+            <Button
+              variant="primary"
               style={{ marginTop: '1rem' }}
-              onClick={() => navigate(-1)}
+              onClick={handleBack}
             >
               <IconArrowLeft size={16} style={{ marginRight: '0.5rem' }} />
               Go Back
@@ -90,8 +187,8 @@ const TeacherInvitePage = () => {
     );
   }
 
-  // Redirect if not logged in
-  if (!user) {
+  // Require both Firebase Auth user and completed profile before allowing redemption
+  if (!user || !profile) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%)' }}>
         <Card variant="glass">
@@ -100,10 +197,10 @@ const TeacherInvitePage = () => {
               <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Not Signed In</div>
               <div>Please sign in to redeem a teacher invitation code.</div>
             </div>
-            <Button 
-              variant="primary" 
+            <Button
+              variant="primary"
               style={{ marginTop: '1rem' }}
-              onClick={() => navigate('/')}
+              onClick={handleSignInClick}
             >
               Sign In
             </Button>
@@ -126,61 +223,54 @@ const TeacherInvitePage = () => {
             </p>
           </div>
 
-          {inviteSuccess ? (
-            <div style={{ padding: '1rem', borderRadius: '0.9rem', background: 'rgba(240, 253, 244, 0.95)', border: '1px solid rgba(34, 197, 94, 0.2)', color: '#166534' }}>
-              <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Success!</div>
-              <div>You've been upgraded to a teacher account! Redirecting to your dashboard...</div>
+          <form onSubmit={handleRedeemInvite}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {inviteError && (
+                <div style={{ padding: '1rem', borderRadius: '0.9rem', background: 'rgba(254, 242, 242, 0.95)', border: '1px solid rgba(239, 68, 68, 0.18)', color: '#991b1b', position: 'relative' }}>
+                  <button
+                    type="button"
+                    aria-label="Dismiss invite error"
+                    onClick={() => setInviteError(null)}
+                    style={{ position: 'absolute', top: '0.75rem', right: '0.8rem', border: 'none', background: 'transparent', color: '#991b1b', cursor: 'pointer', fontSize: '1rem' }}
+                  >
+                    x
+                  </button>
+                  <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Error</div>
+                  <div>{inviteError}</div>
+                </div>
+              )}
+
+              <Input
+                label="Invitation Code"
+                placeholder="ABC123"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                disabled={processingInvite}
+                style={{ textTransform: 'uppercase', letterSpacing: '0.1em' }}
+                required
+              />
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={processingInvite}
+                disabled={!inviteCode.trim() || processingInvite}
+              >
+                {processingInvite ? 'Redeeming...' : 'Redeem Code'}
+              </Button>
+
+              <Button
+                variant="glass"
+                size="sm"
+                onClick={handleBack}
+              >
+                <IconArrowLeft size={16} style={{ marginRight: '0.5rem' }} />
+                Back to Dashboard
+              </Button>
             </div>
-          ) : (
-            <form onSubmit={handleRedeemInvite}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {inviteError && (
-                  <div style={{ padding: '1rem', borderRadius: '0.9rem', background: 'rgba(254, 242, 242, 0.95)', border: '1px solid rgba(239, 68, 68, 0.18)', color: '#991b1b', position: 'relative' }}>
-                    <button
-                      type="button"
-                      aria-label="Dismiss invite error"
-                      onClick={() => setInviteError(null)}
-                      style={{ position: 'absolute', top: '0.75rem', right: '0.8rem', border: 'none', background: 'transparent', color: '#991b1b', cursor: 'pointer', fontSize: '1rem' }}
-                    >
-                      x
-                    </button>
-                    <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Error</div>
-                    <div>{inviteError}</div>
-                  </div>
-                )}
-
-                <Input
-                  label="Invitation Code"
-                  placeholder="ABC123"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  disabled={processingInvite}
-                  style={{ textTransform: 'uppercase', letterSpacing: '0.1em' }}
-                  required
-                />
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  loading={processingInvite}
-                  disabled={!inviteCode.trim() || processingInvite}
-                >
-                  {processingInvite ? 'Redeeming...' : 'Redeem Code'}
-                </Button>
-
-                <Button
-                  variant="glass"
-                  size="sm"
-                  onClick={() => navigate(-1)}
-                >
-                  <IconArrowLeft size={16} style={{ marginRight: '0.5rem' }} />
-                  Back to Dashboard
-                </Button>
-              </div>
-            </form>
-          )}
+          </form>
         </CardBody>
       </Card>
     </div>

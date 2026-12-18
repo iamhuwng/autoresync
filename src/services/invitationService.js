@@ -1,5 +1,9 @@
 import { ref, get, set, update, serverTimestamp } from 'firebase/database';
 import { database } from './firebase';
+import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
+
+export const TEACHER_INVITE_PERMISSION_DENIED_MESSAGE =
+  'Self-service teacher invite activation is currently restricted. Please contact an administrator to activate your teacher account.';
 
 /**
  * Generate a unique 6-character invitation code
@@ -91,7 +95,10 @@ export async function redeemTeacherInvite(code, userUid) {
     
     const invite = snapshot.val();
     
-    // Check if already redeemed
+    // Check if revoked or already redeemed
+    if (invite.status === 'revoked') {
+      return { success: false, error: 'This invitation code has been revoked' };
+    }
     if (invite.status === 'redeemed') {
       return { success: false, error: 'This code has already been used' };
     }
@@ -121,7 +128,14 @@ export async function redeemTeacherInvite(code, userUid) {
     return { success: true };
   } catch (error) {
     console.error('Error redeeming invite:', error);
-    return { success: false, error: error.message };
+    if (isPermissionDeniedError(error)) {
+      return {
+        success: false,
+        code: 'PERMISSION_DENIED',
+        error: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+      };
+    }
+    return { success: false, error: error?.message || 'Failed to redeem invitation code' };
   }
 }
 

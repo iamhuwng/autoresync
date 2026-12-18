@@ -5,10 +5,15 @@ import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
+import { ROUTES } from '../constants/routes';
+import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
 import { useClipboard, useScreenSize } from '../core/platform';
 import { toast } from '../components/modern';
 import { StudentExternalNotificationCard } from '../components/notifications/external';
-import { redeemTeacherInvite } from '../services/invitationService';
+import {
+  redeemTeacherInvite,
+  TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+} from '../services/invitationService';
 import {
   cancelDeletion,
   getDaysUntilDeletion,
@@ -220,6 +225,15 @@ export default function StudentSettingsPage() {
     }
   };
 
+  const inviteRedirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (inviteRedirectTimerRef.current !== null) {
+      window.clearTimeout(inviteRedirectTimerRef.current);
+      inviteRedirectTimerRef.current = null;
+    }
+  }, []);
+
   const handleRedeemInvite = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!user?.uid) return;
@@ -237,19 +251,27 @@ export default function StudentSettingsPage() {
         setInviteSuccess(true);
         setInviteCode('');
         trackAction('redeemTeacherInvite', { outcome: 'success' });
-        toast.success('Teacher invitation redeemed. Reloading account...');
-        setTimeout(() => {
-          window.location.reload();
+        toast.success('Teacher invitation redeemed. Redirecting to teacher workspace...');
+        if (inviteRedirectTimerRef.current !== null) {
+          window.clearTimeout(inviteRedirectTimerRef.current);
+        }
+        inviteRedirectTimerRef.current = window.setTimeout(() => {
+          inviteRedirectTimerRef.current = null;
+          window.location.assign(ROUTES.TEACHER_HOME);
         }, 1500);
       } else {
         trackAction('redeemTeacherInvite', { outcome: 'failure' });
-        const msg = result.error || 'Could not redeem invitation code.';
+        const msg = result.code === 'PERMISSION_DENIED' || isPermissionDeniedError(result.error)
+          ? (result.error || TEACHER_INVITE_PERMISSION_DENIED_MESSAGE)
+          : (result.error || 'Could not redeem invitation code.');
         setInviteError(msg);
         toast.error(msg);
       }
-    } catch {
+    } catch (error) {
       trackAction('redeemTeacherInvite', { outcome: 'error' });
-      const msg = 'Could not redeem invitation code right now. Please try again.';
+      const msg = isPermissionDeniedError(error)
+        ? TEACHER_INVITE_PERMISSION_DENIED_MESSAGE
+        : 'Could not redeem invitation code right now. Please try again.';
       setInviteError(msg);
       toast.error(msg);
     } finally {

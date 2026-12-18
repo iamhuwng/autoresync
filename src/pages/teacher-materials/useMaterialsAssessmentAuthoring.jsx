@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { toast } from '../../components/modern';
 import { isReadingV2Payload } from '../../config/readingV2FeatureFlags';
@@ -114,12 +114,34 @@ export function useMaterialsAssessmentAuthoring({
   teacherId, role, isPublicLibrary, navigateTo, trackAction, refreshDrafts, refreshTests, showMyContent,
   openPublishedReadingMaster, resumeReadingDraft, startFromPassageLibrary,
 }) {
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const pipeline = searchParams.get('readingV2AutoPipeline');
   const readingV2AutoPipelineLane = (import.meta.env.DEV || import.meta.env.MODE === 'test') && pipeline === 'v4-full-doc'
     ? pipeline
     : undefined;
   const [creationOpen, setCreationOpen] = useState(false);
+  const lastConsumedCreateModalKeyRef = useRef(null);
+
+  useEffect(() => {
+    if (
+      location.state?.openCreateModal !== true
+      || lastConsumedCreateModalKeyRef.current === location.key
+    ) {
+      return;
+    }
+    lastConsumedCreateModalKeyRef.current = location.key;
+    setCreationOpen(true);
+    const { openCreateModal: _consumed, ...restState } =
+      location.state && typeof location.state === 'object' ? location.state : {};
+    navigateTo('LOBBY', {}, {
+      force: true,
+      replace: true,
+      search: location.search,
+      state: Object.keys(restState).length > 0 ? restState : null,
+      reason: 'teacher_create_test_modal_handoff_consumed',
+    });
+  }, [location.key, location.search, location.state, navigateTo]);
   const [editor, setEditor] = useState(null);
   const { openWritingDraftEditor, overlay: writingOverlay } = useMaterialsWritingDraftEditor({
     refreshDrafts, refreshTests, trackAction,

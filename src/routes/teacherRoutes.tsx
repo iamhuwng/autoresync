@@ -31,7 +31,6 @@ const TeacherStudentHistoryPage = lazyWithRetry(() => import('../pages/TeacherSt
 const StudentHomeworkProfile = lazyWithRetry(() => import('../pages/StudentHomeworkProfile.tsx'));
 const TeacherHomeworkDetailPage = lazyWithRetry(() => import('../pages/TeacherHomeworkDetailPage.tsx'));
 const TeacherHomeworkListPage = lazyWithRetry(() => import('../pages/TeacherHomeworkListPage.tsx'));
-const TestCreationRedirectPage = lazyWithRetry(() => import('../pages/TestCreationRedirectPage.tsx'));
 const ReadingV2StudioPage = lazyWithRetry(() => import('../pages/ReadingV2StudioPage.tsx'));
 const ListeningV2StudioPage = lazyWithRetry(() => import('../pages/ListeningV2StudioPage.tsx'));
 const THCSTestEditorPage = lazyWithRetry(() => import('../pages/THCSTestEditorPage.tsx'));
@@ -78,7 +77,7 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
   } else if (normalized === '/teacher/students') {
     target = TeacherStudentsPage;
   } else if (normalized === '/teacher/test/create') {
-    target = TestCreationRedirectPage;
+    target = TeacherLobbyPage;
   } else if (normalized === '/create-test') {
     target = TestBuilderRouter;
   } else if (/^\/teacher-test\/[^/]+$/.test(normalized)) {
@@ -323,7 +322,11 @@ export const createTeacherRoutes = (
   },
   {
     path: '/teacher/test/create',
-    element: asTeacherPage(<TestCreationRedirectPage />, 'testCreation', ['teacher', 'super_admin']),
+    element: asTeacherPage(
+      <Navigate to={ROUTES.LOBBY} state={{ openCreateModal: true }} replace />,
+      'testCreation',
+      ['teacher', 'super_admin'],
+    ),
   },
   // Reading V2 route URLs remain registered for feature ownership, but the
   // route table mounts them only after the rollout mode allows teacher entry.
@@ -379,6 +382,10 @@ export const createTeacherRoutes = (
   {
     path: '/teacher/grading/writing/:submissionId',
     element: asTeacherErrorBoundaryPage(<WritingGradingPage />, 'grading', ['teacher', 'super_admin']),
+  },
+  {
+    path: '*',
+    element: asTeacherPage(<Navigate to={ROUTES.TEACHER_HOME} replace />),
   },
   ];
 };

@@ -108,11 +108,31 @@ describe('AccessDeniedPage', () => {
             expect(mockNavigate).toHaveBeenCalledWith('/student/dashboard');
         });
 
-        it('should call logout and navigate to home when clicking "Log Out"', async () => {
+        it('should navigate to canonical dashboards for teacher and super_admin roles', () => {
+            mockProfile.role = 'teacher';
+            const teacherView = renderWithProviders();
+            fireEvent.click(screen.getByText('Go to Dashboard'));
+            expect(mockNavigate).toHaveBeenCalledWith('/teacher/home');
+            teacherView.unmount();
+
+            mockNavigate.mockClear();
+            mockProfile.role = 'super_admin';
+            const adminView = renderWithProviders();
+            fireEvent.click(screen.getByText('Go to Dashboard'));
+            expect(mockNavigate).toHaveBeenCalledWith('/admin/overview');
+            adminView.unmount();
+
+            mockProfile.role = 'student';
+        });
+
+        it('should call logout and navigate to /login when clicking "Log Out"', async () => {
             mockLogout.mockResolvedValue(undefined);
             renderWithProviders();
             fireEvent.click(screen.getByText('Log Out'));
             expect(mockLogout).toHaveBeenCalled();
+            await vi.waitFor(() => {
+                expect(mockNavigate).toHaveBeenCalledWith('/login');
+            });
         });
 
         it('should navigate back when clicking "Go Back" and history exists', () => {

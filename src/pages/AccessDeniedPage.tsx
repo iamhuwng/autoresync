@@ -12,6 +12,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button, Card, CardBody } from '../components/modern';
 import { IconLock, IconHome, IconLogout, IconArrowLeft } from '@tabler/icons-react';
 import { useAuth } from '../hooks/useAuth';
+import { ROUTES } from '../constants/routes';
 
 interface LocationState {
     from?: string;
@@ -24,13 +25,13 @@ interface LocationState {
 const getDashboardPath = (role?: string): string => {
     switch (role) {
         case 'student':
-            return '/student/dashboard';
+            return ROUTES.STUDENT_DASHBOARD;
         case 'teacher':
-            return '/lobby';
+            return ROUTES.TEACHER_HOME;
         case 'super_admin':
-            return '/admin/users';
+            return ROUTES.ADMIN_OVERVIEW;
         default:
-            return '/';
+            return ROUTES.LOGIN_PAGE;
     }
 };
 
@@ -80,10 +81,10 @@ const AccessDeniedPage: React.FC = () => {
     const handleLogout = async () => {
         try {
             await logout();
-            navigate('/');
+            navigate(ROUTES.LOGIN_PAGE);
         } catch (error) {
             console.error('Logout failed:', error);
-            navigate('/');
+            navigate(ROUTES.LOGIN_PAGE);
         }
     };
 

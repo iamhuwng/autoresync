@@ -1,5 +1,5 @@
 import React from 'react';
-import { useLocation, type RouteObject } from 'react-router-dom';
+import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
@@ -176,6 +176,10 @@ export const studentRoutes: RouteObject[] = [
         path: 'results/:sessionCode',
         element: asStudentPage(<StudentTestResultsPage />, 'results'),
       },
+      {
+        path: '*',
+        element: asStudentPage(<Navigate to={ROUTES.STUDENT_DASHBOARD} replace />),
+      },
     ],
   },
   {
@@ -220,5 +224,9 @@ export const studentRoutes: RouteObject[] = [
   {
     path: '/submission-complete',
     element: asStudentPage(<SubmissionCompletePage />, 'results'),
+  },
+  {
+    path: '*',
+    element: asStudentPage(<Navigate to={ROUTES.STUDENT_DASHBOARD} replace />),
   },
 ];

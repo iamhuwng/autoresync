@@ -22,6 +22,7 @@ export interface RouteSecurityConfig {
     path: string;
     accessLevel: RouteAccessLevel;
     allowedRoles: UserRole[];
+    allowPostLoginRedirect?: boolean;
     requiresOwnership?: boolean; // For routes with :userId or similar params
     ownershipField?: string; // Field to check for ownership (e.g., 'studentId', 'teacherId')
     description?: string;
@@ -82,7 +83,8 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
     '/teacher-invite': {
         path: '/teacher-invite',
         accessLevel: 'public',
-        allowedRoles: ['guest'],
+        allowedRoles: ['guest', 'student'],
+        allowPostLoginRedirect: true,
         description: 'Teacher invitation landing'
     },
 
@@ -484,12 +486,6 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['teacher'],
         description: 'Teacher homework management dashboard'
     },
-    '/teacher/homework/create': {
-        path: '/teacher/homework/create',
-        accessLevel: 'role-restricted',
-        allowedRoles: ['teacher'],
-        description: 'Create new homework assignment'
-    },
     '/teacher/homework/student/:studentId': {
         path: '/teacher/homework/student/:studentId',
         accessLevel: 'role-restricted',
@@ -505,14 +501,6 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         requiresOwnership: true,
         ownershipField: 'homeworkId',
         description: 'Homework detail (should verify teacher owns this homework)'
-    },
-    '/teacher/homework/:homeworkId/edit': {
-        path: '/teacher/homework/:homeworkId/edit',
-        accessLevel: 'role-restricted',
-        allowedRoles: ['teacher'],
-        requiresOwnership: true,
-        ownershipField: 'homeworkId',
-        description: 'Edit homework assignment (should verify teacher owns this homework)'
     },
 
     // =========================================================================
@@ -757,7 +745,7 @@ export const resolvePostLoginRedirectTarget = (
     }
 
     const matchedConfig = findMatchingRouteSecurityConfig(normalizedPathname);
-    if (!matchedConfig || matchedConfig.accessLevel === 'public') {
+    if (!matchedConfig || (matchedConfig.accessLevel === 'public' && !matchedConfig.allowPostLoginRedirect)) {
         return null;
     }
 

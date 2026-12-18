@@ -814,9 +814,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     name: 'Homework',
     routes: [
       '/teacher/homework',
-      '/teacher/homework/create',
       '/teacher/homework/:homeworkId',
-      '/teacher/homework/:homeworkId/edit',
       '/teacher/homework/student/:studentId',
       '/student/homework',
       '/student/homework/:homeworkId',
@@ -1152,7 +1150,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.authentication,
     name: 'Authentication',
-    routes: ['/', '/login'],
+    routes: ['/', '/login', ROUTES.TEACHER_INVITE],
     actions: [
       'login',
       'logout',
