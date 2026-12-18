@@ -100,7 +100,10 @@ test('no-hardcoded-route-path allows ROUTES.*, buildRoute(), navigate(-1), exter
 
   // Exempt files
   const exemptFiles = [
+    'src/constants/routeManifest.ts',
     'src/constants/routes.ts',
+    'src/constants/routes.typecheck.ts',
+    'src/components/navigation/navigation.typecheck.tsx',
     'src/config/routeSecurity.ts',
     'src/config/featureRegistry.ts',
     'src/services/telemetryRedaction.ts',

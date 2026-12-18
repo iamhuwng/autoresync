@@ -68,6 +68,7 @@ describe('Route Constants', () => {
       });
 
       it('should handle missing optional parameters gracefully', () => {
+        // @ts-expect-error Testing runtime behavior when required params are omitted
         const path = buildRoute('STUDENT_TEST');
         expect(path).toBe('/student-test/:sessionCode'); // Unchanged template
       });
@@ -116,6 +117,7 @@ describe('Route Constants', () => {
       });
 
       it('should ignore undefined parameter values', () => {
+        // @ts-expect-error Testing runtime behavior with undefined param value
         const path = buildRoute('STUDENT_TEST', { sessionCode: undefined });
         expect(path).toBe('/student-test/:sessionCode');
       });
@@ -163,8 +165,19 @@ describe('Route Constants', () => {
         ).toBe('/profile#alert-preferences');
 
         expect(() => buildRoute('PROFILE', undefined, { hash: 'bad\nhash' })).toThrow(/line breaks/i);
+        // @ts-expect-error Testing runtime strict error when required params are omitted
         expect(() => buildRoute('STUDENT_TEST', undefined, { strict: true })).toThrow(/Missing required route params/i);
         expect(buildRoute('STUDENT_TEST', { sessionCode: 'OK' }, { strict: true })).toBe('/student-test/OK');
+      });
+
+      it('should fail closed on unknown route names when strict mode is enabled', () => {
+        expect(buildRoute('UNKNOWN_ROUTE' as RouteName)).toBe('');
+        expect(() => buildRoute('UNKNOWN_ROUTE' as RouteName, undefined, { strict: true })).toThrow(
+          /Unknown route name/i,
+        );
+        expect(() => buildRoute('/login' as RouteName, undefined, { strict: true })).toThrow(
+          /Unknown route name/i,
+        );
       });
 
       it('should perform single-pass substitution without double-replacing values resembling params', () => {

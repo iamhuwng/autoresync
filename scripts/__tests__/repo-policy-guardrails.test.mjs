@@ -3,45 +3,55 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { COMPAT_ROUTE_PATHS, ROUTES } from '../../src/constants/routes.ts';
+import { ROUTE_MANIFEST } from '../../src/constants/routeManifest.ts';
+import { ROUTE_SECURITY_CONFIG } from '../../src/config/routeSecurity.ts';
+import {
+  CRITICAL_JOURNEY_ACTION_CATALOG,
+  FEATURE_IDS,
+  FEATURE_REGISTRY,
+  resolveFeatureFromRoute,
+} from '../../src/config/featureRegistry.ts';
+import {
+  ADMIN_DOMAIN_CAPABILITY_REGISTRY,
+  ADMIN_NAV_GROUPS,
+} from '../../src/config/adminCapabilityRegistry.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-test('every production route in ROUTES has a matching policy in ROUTE_SECURITY_CONFIG', () => {
-  const routesSource = read('src/constants/routes.ts');
-  const routesBlock = routesSource.match(/export const ROUTES = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const routeEntries = [...routesBlock.matchAll(/^\s*([A-Z0-9_]+):\s*'([^']+)'/gm)]
-    .map((m) => ({ name: m[1], path: m[2] }));
+test('every production route in ROUTES and COMPAT_ROUTE_PATHS has a matching policy in ROUTE_SECURITY_CONFIG', () => {
+  const routeEntries = Object.entries(ROUTES).map(([name, routePath]) => ({
+    name,
+    path: routePath,
+    roleScope: ROUTE_MANIFEST[name]?.roleScope,
+  }));
 
   assert.ok(routeEntries.length > 40, 'expected ROUTES entries');
 
-  const securitySource = read('src/config/routeSecurity.ts');
-  const securityKeys = new Set(
-    [...securitySource.matchAll(/^\s*'(\/[^']*)'\s*:/gm)].map((m) => m[1]),
-  );
-
-  // Dev/test-only smoke routes intentionally do not declare production role policies.
-  const smokeOnly = new Set([
-    '/__smoke/book-runtime',
-    '/__smoke/book-homework-completion',
-    '/__smoke/book-activity-evaluation',
-  ]);
-
   const missing = routeEntries
-    .filter((entry) => !smokeOnly.has(entry.path) && !securityKeys.has(entry.path))
+    .filter((entry) => entry.roleScope !== 'smoke' && !entry.path.startsWith('/__smoke/'))
+    .filter((entry) => {
+      const policy = ROUTE_SECURITY_CONFIG[entry.path];
+      return !policy || policy.path !== entry.path || !Array.isArray(policy.allowedRoles) || policy.allowedRoles.length === 0;
+    })
     .map((entry) => `${entry.name} (${entry.path})`);
 
   assert.deepEqual(missing, [], `ROUTES missing from ROUTE_SECURITY_CONFIG: ${missing.join(', ')}`);
+
+  const missingCompat = COMPAT_ROUTE_PATHS.filter((compatPath) => {
+    const policy = ROUTE_SECURITY_CONFIG[compatPath];
+    return !policy || policy.path !== compatPath || policy.allowedRoles.length === 0;
+  });
+  assert.deepEqual(missingCompat, [], `COMPAT_ROUTE_PATHS missing from ROUTE_SECURITY_CONFIG: ${missingCompat.join(', ')}`);
 });
 
 test('FEATURE_IDS and FEATURE_REGISTRY stay synchronized with unique IDs', () => {
-  const src = read('src/config/featureRegistry.ts');
-  const idsBlock = src.match(/export const FEATURE_IDS = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const declaredIds = [...idsBlock.matchAll(/^\s*([a-zA-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => m[2]);
-  assert.ok(declaredIds.length >= 20);
+  const declaredIds = Object.values(FEATURE_IDS);
+  assert.ok(declaredIds.length >= 20, 'expected >= 20 declared FEATURE_IDS');
   assert.equal(new Set(declaredIds).size, declaredIds.length, 'duplicate FEATURE_IDS values');
 
-  const registeredIds = [...src.matchAll(/id:\s*FEATURE_IDS\.([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
+  const registeredIds = FEATURE_REGISTRY.map((entry) => entry.id);
   assert.equal(new Set(registeredIds).size, registeredIds.length, 'duplicate FEATURE_REGISTRY entries');
 
   const missing = declaredIds.filter((id) => !registeredIds.includes(id));
@@ -49,26 +59,36 @@ test('FEATURE_IDS and FEATURE_REGISTRY stay synchronized with unique IDs', () =>
 });
 
 test('admin feature routes are explicit and governance covers every FeatureId', () => {
-  const featureSource = read('src/config/featureRegistry.ts');
-  assert.doesNotMatch(featureSource, /['"]\/admin\/\*['"]/);
-  const idsSource = featureSource.match(/export const FEATURE_IDS = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const ids = [...idsSource.matchAll(/^\s*([a-zA-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => m[1]);
-  const governance = read('src/config/adminCapabilityRegistry.ts');
-  for (const key of ids) assert.match(governance, new RegExp(`^\\s*${key}:`, 'm'), `Missing admin governance for ${key}`);
+  const wildcardAdminRoutes = FEATURE_REGISTRY.flatMap((entry) =>
+    entry.routes.filter((routePath) => routePath === '/admin/*'),
+  );
+  assert.deepEqual(wildcardAdminRoutes, [], 'FEATURE_REGISTRY must not use wildcard /admin/*');
+
+  for (const featureId of Object.values(FEATURE_IDS)) {
+    const entry = ADMIN_DOMAIN_CAPABILITY_REGISTRY[featureId];
+    assert.ok(entry, `Missing admin governance for ${featureId}`);
+    assert.ok(typeof entry.posture === 'string' && entry.posture.length > 0, `Missing posture for ${featureId}`);
+    assert.ok(typeof entry.summary === 'string' && entry.summary.length > 0, `Missing summary for ${featureId}`);
+  }
 });
 
 test('admin navigation canonical paths and aliases are super_admin-only', () => {
-  const navSource = read('src/config/adminCapabilityRegistry.ts');
-  const securitySource = read('src/config/routeSecurity.ts');
-  const routesSource = read('src/constants/routes.ts');
-  const routeValues = new Map([...routesSource.matchAll(/^\s*([A-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => [m[1], m[2]]));
-  const routeNames = [...navSource.matchAll(/routeName:\s*'([A-Z0-9_]+)'/g)].map((m) => m[1]);
-  const aliases = [...navSource.matchAll(/aliases:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
-  for (const path of [...routeNames.map((name) => routeValues.get(name)), ...aliases]) {
-    assert.ok(path, 'admin nav route must resolve to a ROUTES entry');
-    const entry = securitySource.match(new RegExp(`['"]${String(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]\\s*:\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
-    assert.ok(entry, `missing route security policy for ${path}`);
-    assert.match(entry[1], /allowedRoles:\s*\['super_admin'\]/);
+  assert.ok(ADMIN_NAV_GROUPS.length > 0, 'expected ADMIN_NAV_GROUPS');
+  for (const group of ADMIN_NAV_GROUPS) {
+    for (const item of group.items) {
+      const canonicalPath = ROUTES[item.routeName];
+      assert.ok(canonicalPath, `admin nav routeName ${item.routeName} must resolve to a ROUTES entry`);
+      assert.equal(item.path, canonicalPath, `admin nav item ${item.id} path must equal ROUTES.${item.routeName}`);
+      for (const routePath of [canonicalPath, ...item.aliases]) {
+        const policy = ROUTE_SECURITY_CONFIG[routePath];
+        assert.ok(policy, `missing route security policy for ${routePath}`);
+        assert.deepEqual(
+          policy.allowedRoles,
+          ['super_admin'],
+          `admin nav path ${routePath} must be restricted strictly to ['super_admin']`,
+        );
+      }
+    }
   }
 });
 
@@ -150,91 +170,43 @@ test('CSS input-mode policy bans spoofable hover/pointer media queries across sr
 });
 
 test('every production route in ROUTES maps to a registered FeatureId (including /lobby, zero unregistered)', () => {
-  const routesSource = read('src/constants/routes.ts');
-  const routesBlock = routesSource.match(/export const ROUTES = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const routeEntries = [...routesBlock.matchAll(/^\s*([A-Z0-9_]+):\s*'([^']+)'/gm)]
-    .map((m) => ({ name: m[1], path: m[2] }));
-  const routeValueByName = new Map(routeEntries.map((entry) => [entry.name, entry.path]));
+  const declaredFeatureIds = new Set(Object.values(FEATURE_IDS));
+  assert.ok(FEATURE_REGISTRY.length >= 20, 'expected FEATURE_REGISTRY route rules');
 
-  const registrySource = read('src/config/featureRegistry.ts');
-  const idsBlock = registrySource.match(/export const FEATURE_IDS = \{([\s\S]*?)\} as const;/)?.[1] ?? '';
-  const declaredFeatureIds = new Set(
-    [...idsBlock.matchAll(/^\s*([a-zA-Z0-9_]+):\s*'([^']+)'/gm)].map((m) => m[2]),
-  );
-
-  // Extract each feature's id and routes array from FEATURE_REGISTRY
-  const featureRouteRules = [];
-  const featureEntryPattern = /id:\s*FEATURE_IDS\.([a-zA-Z0-9_]+),[\s\S]*?routes:\s*\[([\s\S]*?)\],/g;
-  for (const match of registrySource.matchAll(featureEntryPattern)) {
-    const featureId = match[1];
-    const routesListBody = match[2];
-    const patterns = [];
-
-    for (const token of routesListBody.matchAll(/'([^']+)'|ROUTES\.([A-Z0-9_]+)/g)) {
-      if (token[1]) {
-        patterns.push(token[1]);
-      } else if (token[2] && routeValueByName.has(token[2])) {
-        patterns.push(routeValueByName.get(token[2]));
-      }
-    }
-    featureRouteRules.push({ featureId, patterns });
-  }
-
-  assert.ok(featureRouteRules.length >= 20, 'expected FEATURE_REGISTRY route rules');
-
-  const resolveFeature = (rawPath) => {
-    // Substitute sample values for :param placeholders in ROUTES definitions
-    const concretePath = rawPath.replace(/:[^/]+/g, 'sample-id');
-    for (const { featureId, patterns } of featureRouteRules) {
-      for (const pattern of patterns) {
-        if (pattern === '/admin/*') {
-          if (concretePath.startsWith('/admin/')) return featureId;
-          continue;
-        }
-        const regex = new RegExp('^' + pattern.replace(/:[^/]+/g, '[^/]+') + '$');
-        if (regex.test(concretePath)) {
-          return featureId;
-        }
-      }
-    }
-    return null;
-  };
-
-  // Same dev/test-only smoke routes excluded from production route policy checks
-  const smokeOnly = new Set([
-    '/__smoke/book-runtime',
-    '/__smoke/book-homework-completion',
-    '/__smoke/book-activity-evaluation',
-  ]);
-
-  const lobbyFeature = resolveFeature('/lobby');
+  const lobbyFeature = resolveFeatureFromRoute('/lobby');
   assert.ok(
-    lobbyFeature && lobbyFeature !== 'unregistered' && declaredFeatureIds.has(lobbyFeature),
+    lobbyFeature && declaredFeatureIds.has(lobbyFeature),
     `expected /lobby to resolve to a valid registered FeatureId, got: ${String(lobbyFeature)}`,
   );
 
-  const unmapped = routeEntries
-    .filter((entry) => !smokeOnly.has(entry.path))
-    .filter((entry) => {
-      const resolved = resolveFeature(entry.path);
-      return !resolved || resolved === 'unregistered' || !declaredFeatureIds.has(resolved);
+  const unmapped = Object.entries(ROUTES)
+    .filter(([name, routePath]) => ROUTE_MANIFEST[name]?.roleScope !== 'smoke' && !routePath.startsWith('/__smoke/'))
+    .filter(([, routePath]) => {
+      const concretePath = routePath.replace(/:[^/]+/g, 'sample-id');
+      const resolved = resolveFeatureFromRoute(concretePath);
+      return !resolved || !declaredFeatureIds.has(resolved);
     })
-    .map((entry) => `${entry.name} (${entry.path})`);
+    .map(([name, routePath]) => `${name} (${routePath})`);
 
   assert.deepEqual(
     unmapped,
     [],
     `Production ROUTES missing from FEATURE_REGISTRY: ${unmapped.join(', ')}`,
   );
+
+  const unmappedCompat = COMPAT_ROUTE_PATHS.filter((compatPath) => {
+    const concretePath = compatPath.replace(/:[^/]+/g, 'sample-id');
+    const resolved = resolveFeatureFromRoute(concretePath);
+    return !resolved || !declaredFeatureIds.has(resolved);
+  });
+  assert.deepEqual(
+    unmappedCompat,
+    [],
+    `Compat routes missing from FEATURE_REGISTRY: ${unmappedCompat.join(', ')}`,
+  );
 });
 
 test('CRITICAL_JOURNEY_ACTION_CATALOG covers all 7 journeys with <= 30 unique canonical actions', () => {
-  const registrySource = read('src/config/featureRegistry.ts');
-  const catalogMatch = registrySource.match(
-    /export const CRITICAL_JOURNEY_ACTION_CATALOG[\s\S]*?=\s*\{([\s\S]*?)\}\s*as const;/,
-  );
-  assert.ok(catalogMatch, 'CRITICAL_JOURNEY_ACTION_CATALOG export missing in src/config/featureRegistry.ts');
-
   const expectedJourneys = [
     'shell_bootstrap',
     'auth_login',
@@ -245,24 +217,18 @@ test('CRITICAL_JOURNEY_ACTION_CATALOG covers all 7 journeys with <= 30 unique ca
     'notification_dispatch',
   ];
 
-  const catalogBody = catalogMatch[1];
-  const journeyEntries = [...catalogBody.matchAll(/^\s*([a-z_]+):\s*\[([\s\S]*?)\],/gm)];
-  const journeyMap = new Map();
-
-  for (const [, journeyId, listBody] of journeyEntries) {
-    const actions = [...listBody.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-    journeyMap.set(journeyId, actions);
-  }
-
   for (const journey of expectedJourneys) {
-    assert.ok(journeyMap.has(journey), `Missing critical journey in catalog: ${journey}`);
     assert.ok(
-      journeyMap.get(journey).length >= 1,
+      Object.prototype.hasOwnProperty.call(CRITICAL_JOURNEY_ACTION_CATALOG, journey),
+      `Missing critical journey in catalog: ${journey}`,
+    );
+    assert.ok(
+      CRITICAL_JOURNEY_ACTION_CATALOG[journey].length >= 1,
       `Critical journey ${journey} must declare at least 1 canonical action`,
     );
   }
 
-  const allActions = [...journeyMap.values()].flat();
+  const allActions = Object.values(CRITICAL_JOURNEY_ACTION_CATALOG).flat();
   const uniqueActions = new Set(allActions);
 
   assert.equal(uniqueActions.size, allActions.length, 'Duplicate actions found in CRITICAL_JOURNEY_ACTION_CATALOG');
