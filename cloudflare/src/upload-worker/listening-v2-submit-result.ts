@@ -131,8 +131,7 @@ export function buildCanonicalResult(input: {
       homeworkId: request.homeworkId ?? null,
       courseId,
     },
-    listeningIntegrity: request.integrity,
-    listeningAttemptsNullified: request.attemptsNullified,
+    listeningIntegrity: request.mode === 'homework' ? undefined : request.integrity,
     submittedBy: 'student',
   });
 }

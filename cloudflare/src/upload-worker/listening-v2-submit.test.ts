@@ -316,6 +316,40 @@ describe('listening-v2-submit Cloudflare Worker handler', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('homework_integrity_reports/sub-1')) {
+        return new Response(
+          JSON.stringify({
+            name: 'projects/demo-project/databases/(default)/documents/homework_integrity_reports/sub-1',
+            updateTime: '2026-01-01T00:00:00Z',
+            fields: {
+              attemptId: { stringValue: 'sub-1' },
+              homeworkId: { stringValue: 'hw-1' },
+              studentId: { stringValue: 'student-1' },
+              teacherId: { stringValue: 'teacher-1' },
+              policy: { mapValue: { fields: { mode: { stringValue: 'monitored' }, timed: { booleanValue: true } } } },
+              counters: { mapValue: { fields: { blockedPasteCount: { integerValue: '1' } } } },
+              sealed: { booleanValue: false },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('homework_integrity_timelines/sub-1')) {
+        return new Response(
+          JSON.stringify({
+            name: 'projects/demo-project/databases/(default)/documents/homework_integrity_timelines/sub-1',
+            updateTime: '2026-01-01T00:00:00Z',
+            fields: {
+              attemptId: { stringValue: 'sub-1' },
+              events: { arrayValue: { values: [] } },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('homework_assignment_student_stats/')) {
+        return new Response(JSON.stringify({ error: { status: 'NOT_FOUND' } }), { status: 404 });
+      }
       if (url.includes(':commit')) {
         return new Response(JSON.stringify({ writeResults: [{}, {}] }), {
           status: 200,
@@ -381,13 +415,22 @@ describe('listening-v2-submit Cloudflare Worker handler', () => {
     expect(commitCall).toBeDefined();
     expect(commitCall!.method).toBe('POST');
     const commitBody = JSON.parse(commitCall!.body!);
-    expect(commitBody.writes).toHaveLength(2);
+    expect(commitBody.writes).toHaveLength(6);
     expect(commitBody.writes[0].update.fields.status.stringValue).toBe('submitted');
     expect(commitBody.writes[0].update.fields.totalScore.integerValue).toBe('36');
-    expect(commitBody.writes[1].update.fields.stats.mapValue.fields.submitted.integerValue).toBe('4');
-    expect(
-      commitBody.writes[1].update.fields.stats.mapValue.fields.completionRate.integerValue,
-    ).toBe('40');
+    expect(commitBody.writes[0].update.fields.integrity).toBeUndefined();
+    expect(commitBody.writes[0].update.fields.attemptsNullified).toBeUndefined();
+    const reportSeal = commitBody.writes.find((w: any) => w.update?.name?.includes('homework_integrity_reports/sub-1'));
+    expect(reportSeal.update.fields.sealed.booleanValue).toBe(true);
+    expect(reportSeal.update.fields.summary.mapValue.fields.level.stringValue).toBe('Notice');
+    const timelineSeal = commitBody.writes.find((w: any) => w.update?.name?.includes('homework_integrity_timelines/sub-1'));
+    expect(timelineSeal.update.fields.expireAt.timestampValue).toBeDefined();
+    const statsTransform = commitBody.writes.find((w: any) => Boolean(w.transform));
+    expect(statsTransform.transform.fieldTransforms).toEqual([{ fieldPath: 'stats.submitted', increment: { integerValue: '1' } }]);
+    const proofWrite = commitBody.writes.find((w: any) => w.update?.name?.includes('homework_notification_proofs/sub-1'));
+    expect(Object.keys(proofWrite.update.fields).sort()).toEqual([
+      'actorUid', 'eventId', 'homeworkId', 'kind', 'occurredAt', 'resultId', 'studentId',
+    ]);
   });
 
   it('submits pinned class homework for an enrolled student', async () => {

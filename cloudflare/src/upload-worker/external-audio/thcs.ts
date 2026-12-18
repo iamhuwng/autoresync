@@ -172,6 +172,10 @@ async function authorizeThcs(input: Input, role: unknown, scope: ThcsScope, allo
       const members = record(classroom.students);
       if (classroom.status === 'deleted' || !Object.entries(members).some(([id, row]) =>
         (id === uid || record(row).uid === uid) && [undefined, 'active'].includes(record(row).status as string | undefined))) fail('playback_denied');
+    } else if (target.type === 'group') {
+      const group = record(await readAppValue(`student_groups/${key(target.groupId)}`));
+      const groupStudents = Array.isArray(group.studentIds) ? group.studentIds : Object.keys(record(group.students));
+      if ((group.teacherId !== undefined && group.teacherId !== hw.createdBy) || !groupStudents.includes(uid)) fail('playback_denied');
     } else if (target.type !== 'students' || !Array.isArray(target.studentIds) || !target.studentIds.includes(uid)) fail('playback_denied');
     return snapshot;
   }
@@ -305,7 +309,18 @@ export async function handleThcsAudio(action: ThcsAudioAction, input: Input, bod
             return [{ sectionId: key(row.id), sectionNumber: index + 1, assetId: attachment(row.externalAudio).assetId }];
           }) : [] };
       }
-      const { stats: _stats, authorizedCourse: _course, courseSettings: _courseSettings, ...document } = test;
+      const { stats: _stats, authorizedCourse: _course, courseSettings: _courseSettings, ...rawDocument } = test;
+      const stripThcsAnswerKeys = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(stripThcsAnswerKeys);
+        if (!value || typeof value !== 'object') return value;
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          if (['correctAnswer', 'acceptedAnswers', 'blankAnswers', 'modelAnswers', 'explanation'].includes(k)) continue;
+          out[k] = stripThcsAnswerKeys(v);
+        }
+        return out;
+      };
+      const document = role === 'student' ? stripThcsAnswerKeys(rawDocument) : rawDocument;
       return { document, ...(role === 'student'
         ? { attemptHandle: await createExternalPlaybackRefresh(env, ['thcs-attempt', uid, ...scopeParts(scope)], now(), ASSESSMENT_ATTEMPT_TTL_MS) } : {}) };
     }

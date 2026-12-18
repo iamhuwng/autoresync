@@ -1,3 +1,6 @@
+import { evaluateEffectiveDeadline } from '../../../shared/integrity/effectiveDeadlineCore.ts';
+import { buildHomeworkSealWrites } from './homework-integrity/sealHelper.ts';
+import { safeDocSegment } from './homework-integrity/firestoreRest.ts';
 import { readListeningDatabaseValue, type ListeningDeliveryWorkerEnv } from './listening-delivery.ts';
 import {
   FirebaseRtdbRestClient,
@@ -97,6 +100,18 @@ export function createDefaultListeningV2SubmitRepository(
     }
     return { data: decodeFirestoreFields(value.fields), updateTime: value.updateTime };
   };
+  const readOptionalDocument = async (path: string) => {
+    const response = await firestoreFetch(documentName(path));
+    if (response.status === 404) return null;
+    if (!response.ok) fail('listening_v2_homework_read_failed', 503);
+    const value = (await response.json()) as Data;
+    if (!value.updateTime) return null;
+    return {
+      name: typeof value.name === 'string' ? value.name : documentName(path),
+      data: decodeFirestoreFields(value.fields ?? {}),
+      updateTime: value.updateTime,
+    };
+  };
 
   return {
     read: (path, query) => query ? client.readValue(path, query) : readListeningDatabaseValue(env, path),
@@ -137,23 +152,28 @@ export function createDefaultListeningV2SubmitRepository(
         Object.entries(updates).map(([path, value]) => ({ path, value })),
       );
     },
-    completeHomework: (input) => completeHomework(input, { readDocument, firestoreFetch, documentName, projectId: env.FIREBASE_PROJECT_ID }),
+    completeHomework: (input) => completeHomework(input, { readDocument, readOptionalDocument, firestoreFetch, documentName, projectId: env.FIREBASE_PROJECT_ID }),
   };
 }
 
 async function completeHomework(
   { request, result }: Parameters<ListeningV2SubmitRepository['completeHomework']>[0],
-  { readDocument, firestoreFetch, documentName, projectId }: {
+  { readDocument, readOptionalDocument, firestoreFetch, documentName, projectId }: {
     readDocument: (path: string) => Promise<FirestoreDocument>;
+    readOptionalDocument: (path: string) => Promise<{ name: string; data: Data; updateTime: string } | null>;
     firestoreFetch: (path: string, init?: RequestInit) => Promise<Response>;
     documentName: (path: string) => string;
     projectId?: string;
   },
 ) {
+  const markerPath = `homework_assignment_student_stats/${safeDocSegment(request.homeworkId)}_${safeDocSegment(result.studentId)}`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const [submission, assignment] = await Promise.all([
+    const [submission, assignment, report, timeline, marker] = await Promise.all([
       readDocument(`homework_submissions/${request.submissionId}`),
       readDocument(`homework_assignments/${request.homeworkId}`),
+      readOptionalDocument(`homework_integrity_reports/${request.submissionId}`),
+      readOptionalDocument(`homework_integrity_timelines/${request.submissionId}`),
+      readOptionalDocument(markerPath),
     ]);
     const current = submission.data;
     const resolvedVersion =
@@ -179,12 +199,14 @@ async function completeHomework(
     }
 
     const homework = assignment.data;
-    const dueDate =
-      homework.studentOverrides?.[result.studentId]?.dueDate ??
-      homework.scheduling?.dueDate;
-    const isLate = Number.isFinite(Number(dueDate)) && result.submittedAt > Number(dueDate);
+    const isLate = evaluateEffectiveDeadline({
+      dueAt: homework.scheduling?.dueDate,
+      overrideDueAt: homework.studentOverrides?.[result.studentId]?.dueDate,
+    }, result.submittedAt).isLate;
+    // Never leak integrity or attemptsNullified onto student-readable homework_submissions.
     const submissionUpdate = clean({
       status: 'submitted',
+      projectionState: 'complete',
       submittedAt: result.submittedAt,
       resultId: result.resultId,
       score: result.totalScore,
@@ -194,19 +216,21 @@ async function completeHomework(
       bandScore: result.bandScore,
       timeSpent: result.timeElapsed,
       isLate,
-      integrity: result.listeningIntegrity,
-      ...(result.listeningAttemptsNullified ? { attemptsNullified: true } : {}),
     });
-    const stats: Data = {
-      ...(homework.stats ?? {}),
-      submitted: Number(homework.stats?.submitted ?? 0) + 1,
-      lateSubmissions: Number(homework.stats?.lateSubmissions ?? 0) + (isLate ? 1 : 0),
-    };
-    if (Number(stats.totalAssigned) > 0) {
-      stats.completionRate = Math.round(
-        (stats.submitted / Number(stats.totalAssigned)) * 100,
-      );
-    }
+    const seal = buildHomeworkSealWrites({
+      docName: documentName,
+      attemptId: request.submissionId,
+      homeworkId: request.homeworkId,
+      studentId: result.studentId,
+      teacherId: result.teacherId,
+      resultId: result.resultId,
+      submittedAt: result.submittedAt,
+      isLate,
+      report,
+      timeline,
+      marker,
+      writeNotificationProof: true,
+    });
 
     const response = await firestoreFetch(
       `projects/${projectId}/databases/(default)/documents:commit`,
@@ -222,14 +246,7 @@ async function completeHomework(
               updateMask: { fieldPaths: Object.keys(submissionUpdate) },
               currentDocument: { updateTime: submission.updateTime },
             },
-            {
-              update: {
-                name: documentName(`homework_assignments/${request.homeworkId}`),
-                fields: encodeFirestoreFields({ stats }),
-              },
-              updateMask: { fieldPaths: ['stats'] },
-              currentDocument: { updateTime: assignment.updateTime },
-            },
+            ...seal.writes,
           ],
         }),
       },

@@ -149,14 +149,14 @@ describe('Listening trusted submission', () => {
     expect(f.repository.createHomeworkAttempt).not.toHaveBeenCalled();
   });
 
-  it.each(['limit', 'nullified', 'exempt', 'target', 'teacher', 'browser-version'])(
+  it.each(['limit', 'exempt', 'target', 'teacher', 'browser-version'])(
     'rejects an unauthorized new homework attempt: %s', async failure => {
       const f = fixture();
       delete f.documents['homework_submissions/sub-1'];
       const homework = f.documents['homework_assignments/hw-1'];
       const request: any = { homeworkId: 'hw-1', operationId: 'begin-1' };
-      if (failure === 'limit' || failure === 'nullified') f.documents['homework_submissions/prior'] = {
-        homeworkId: 'hw-1', studentId: 'student-1', status: 'submitted', attemptsNullified: failure === 'nullified',
+      if (failure === 'limit') f.documents['homework_submissions/prior'] = {
+        homeworkId: 'hw-1', studentId: 'student-1', status: 'submitted',
       };
       if (failure === 'limit') homework.config.maxAttempts = 1;
       if (failure === 'exempt') homework.studentOverrides = { 'student-1': { exempted: true } };
@@ -167,6 +167,18 @@ describe('Listening trusted submission', () => {
       expect(f.repository.createHomeworkAttempt).not.toHaveBeenCalled();
     },
   );
+
+  it('ignores historical attemptsNullified flags so integrity never locks out retakes', async () => {
+    const f = fixture();
+    delete f.documents['homework_submissions/sub-1'];
+    f.documents['homework_assignments/hw-1'].config.maxAttempts = 2;
+    f.documents['homework_submissions/prior'] = {
+      homeworkId: 'hw-1', studentId: 'student-1', status: 'submitted', attemptsNullified: true,
+    };
+    const response = await f.call({ homeworkId: 'hw-1', operationId: 'begin-after-nullified' }, 'student-1', 'homeworkStart');
+    expect(response.init?.status ?? 200).toBe(200);
+    expect(f.repository.createHomeworkAttempt).toHaveBeenCalledTimes(1);
+  });
 
   it('grades typed answers using the pinned key and keeps keys out of the response', async () => {
     const f = fixture();
@@ -254,16 +266,23 @@ describe('Listening trusted submission', () => {
           revision++;
           return Response.json({ error: { status: 'FAILED_PRECONDITION' } }, { status: 409 });
         }
-        expect(commit.writes).toHaveLength(2);
-        for (const write of commit.writes) expect(write.currentDocument.updateTime).toBe(`revision-${revision}`);
-        expect(commit.writes[1].updateMask.fieldPaths).toEqual(['stats']);
-        expect(commit.writes[1].update.fields.stats.mapValue.fields.submitted.integerValue).toBe('4');
-        Object.assign(f.documents['homework_submissions/sub-1'], { status: 'submitted', resultId: commit.writes[0].update.fields.resultId.stringValue });
+        const subWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_submissions/sub-1'));
+        const markerWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_assignment_student_stats/'));
+        const transformWrite = commit.writes.find((w: any) => Boolean(w.transform));
+        const proofWrite = commit.writes.find((w: any) => w.update?.name?.includes('/homework_notification_proofs/sub-1'));
+        expect(subWrite.currentDocument.updateTime).toBe(`revision-${revision}`);
+        expect(subWrite.update.fields.integrity).toBeUndefined();
+        expect(subWrite.update.fields.attemptsNullified).toBeUndefined();
+        expect(markerWrite).toBeDefined();
+        expect(transformWrite.transform.fieldTransforms).toEqual([{ fieldPath: 'stats.submitted', increment: { integerValue: '1' } }]);
+        expect(transformWrite.currentDocument).toBeUndefined();
+        expect(proofWrite).toBeDefined();
+        Object.assign(f.documents['homework_submissions/sub-1'], { status: 'submitted', resultId: subWrite.update.fields.resultId.stringValue });
         f.documents['homework_assignments/hw-1'].stats.submitted = 4;
         return Response.json({});
       }
       const path = url.split('/documents/')[1];
-      expect(f.documents[path]).toBeDefined();
+      if (!f.documents[path]) return Response.json({ error: { status: 'NOT_FOUND' } }, { status: 404 });
       return Response.json({ fields: fields(f.documents[path]), updateTime: `revision-${revision}` });
     }));
     try {
