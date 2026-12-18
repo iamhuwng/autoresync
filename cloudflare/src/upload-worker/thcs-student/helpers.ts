@@ -72,15 +72,15 @@ export async function authorizeThcsCourseEnrollment(
   uid: string,
   now: number,
 ): Promise<{ readonly course: JsonRecord; readonly enrollments: readonly JsonRecord[] }> {
-  const [courseRaw, allEnrollmentsRaw] = await Promise.all([
+  const [courseRaw, studentEnrollmentsRaw] = await Promise.all([
     client.readRtdb<JsonRecord>(`courses/${courseId}`),
-    client.readRtdb<JsonRecord>('course_enrollments'),
+    client.readRtdb<JsonRecord>('course_enrollments', { orderBy: 'studentId', equalTo: uid }),
   ]);
   const course = asRecord(courseRaw);
   if (!courseRaw || course.archivedAt || typeof course.ownerId !== 'string') {
     throw new HomeworkIntegrityError('course_not_found', 404);
   }
-  const enrollments = Object.values(asRecord(allEnrollmentsRaw))
+  const enrollments = Object.values(asRecord(studentEnrollmentsRaw))
     .map(asRecord)
     .filter((entry) =>
       entry.studentId === uid
@@ -101,8 +101,8 @@ export async function verifyTestInCourse(
   moduleId?: string,
 ): Promise<boolean> {
   const [materialsRaw, courseModulesRaw] = await Promise.all([
-    client.readRtdb<JsonRecord>('course_materials'),
-    client.readRtdb<JsonRecord>('course_modules'),
+    client.readRtdb<JsonRecord>('course_materials', { orderBy: 'courseId', equalTo: courseId }),
+    client.readRtdb<JsonRecord>('course_modules', { orderBy: 'courseId', equalTo: courseId }),
   ]);
   const validModuleIds = new Set(
     Object.entries(asRecord(courseModulesRaw))

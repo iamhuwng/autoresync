@@ -839,8 +839,27 @@ const StudentPracticePageContent: React.FC = () => {
                 } else {
                     setLisv2MaterialKind(undefined);
                 }
-                const launchTestSnap = (pinnedListening || lisv2BridgeData) ? null : await get(ref(database, launchTestPath));
-                const launchTestData = lisv2BridgeData ?? pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
+                const isThcsServerAuthorizedLaunch = homeworkServerAuthorityEnabled() && (
+                    normalizedHomeworkKind === 'thcs_test'
+                    || homeworkForLaunch?.materialType === 'thcs-test'
+                    || (locationState as { materialType?: string }).materialType === 'thcs-test'
+                );
+                const thcsBridgeData = isThcsServerAuthorizedLaunch
+                    ? {
+                        id: materialId,
+                        testType: 'THCS-THPT',
+                        type: 'THCS-THPT',
+                        title: homeworkForLaunch?.materialTitle || homeworkForLaunch?.title || 'THCS-THPT Test',
+                        metadata: {
+                            title: homeworkForLaunch?.materialTitle || homeworkForLaunch?.title || 'THCS-THPT Test',
+                            duration: locationState.timerMinutes ?? homeworkForLaunch?.config?.timerMinutes ?? 45,
+                        },
+                    }
+                    : null;
+                const launchTestSnap = (pinnedListening || lisv2BridgeData || thcsBridgeData)
+                    ? null
+                    : await get(ref(database, launchTestPath));
+                const launchTestData = thcsBridgeData ?? lisv2BridgeData ?? pinnedListening ?? (launchTestSnap?.exists() ? launchTestSnap.val() : null);
                 if (launchTestData?.skill === 'Listening') setListeningTestData(launchTestData);
 
                 if (usesStudentSafeHomeworkProjection && !launchTestData) {

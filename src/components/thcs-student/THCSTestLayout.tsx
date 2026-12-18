@@ -51,7 +51,7 @@ const Text: React.FC<any> = ({ size, fw, c, mt, lineClamp, style, children, ...p
     };
     return <div style={mergedStyle} {...props}>{children}</div>;
 };
-import { ref, set, update, onValue, runTransaction } from 'firebase/database';
+import { ref, set, update, onValue } from 'firebase/database';
 import { database } from '../../services/firebase';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -74,6 +74,7 @@ import { resolveSessionMutationFailure } from '../../services/sessionActionError
 import { Button, toast } from '../modern';
 import { buildThcsSessionResultContext } from './thcsSessionResultContext';
 import { buildRoute } from '../../constants/routes';
+import { submitThcsStudentAttempt } from '../../services/thcsStudentClient';
 
 import type { THCSTest } from '../../types/thcs-test.types';
 import { shuffleTest } from '../../utils/thcsShuffle';
@@ -81,19 +82,20 @@ import { shuffleTest } from '../../utils/thcsShuffle';
 interface THCSTestLayoutProps {
     testData: THCSTest;
     sessionCode: string;
+    serverShuffled?: boolean;
 }
 
 const READING_INTENTS = ['reading-cloze-mcq', 'reading-comprehension', 'reading-announcement', 'reading-cloze-wordbank'];
 
-const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }) => {
+const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode, serverShuffled = false }) => {
     const { user, profile } = useAuth();
     const navigate = useNavigate();
 
-    // Task 6.3: Apply deterministic shuffle per student (display only)
+    // Task 6.3: Apply deterministic shuffle per student (display only) unless already server-shuffled
     const shuffledTestData = useMemo(() => {
-        if (!user?.uid) return testData;
+        if (serverShuffled || !user?.uid) return testData;
         return shuffleTest(testData, user.uid);
-    }, [testData, user?.uid]);
+    }, [serverShuffled, testData, user?.uid]);
 
     // Navigation state
     const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
@@ -528,27 +530,77 @@ const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }
                 duration: testData.metadata.duration,
             });
 
-            // Save result
-            const resultId = await saveTestResult(
-                sessionCode,
-                testData.id,
-                user.uid,
-                user.displayName || 'Student',
-                markingResult,
-                {
-                    title: testData.metadata.title,
-                    type: 'THCS-THPT',
-                    skill: 'Mixed',
-                    duration: testData.metadata.duration,
-                },
-                timeElapsed,
-                undefined,
-                false,
-                undefined,
-                undefined,
-                resultContext,
-                thcsData
-            );
+            // Save result (prefer server authority when loaded via stripped live-session route, or on PERMISSION_DENIED)
+            let resultId: string;
+            let resolvedScaledScore = gradingResult.scaledScore;
+            let resolvedRawScore = gradingResult.totalPoints;
+            let resolvedMaxRaw = gradingResult.maxPoints;
+            let resolvedGradingStatus = gradingResult.gradingStatus;
+
+            if (serverShuffled) {
+                const serverResult = await submitThcsStudentAttempt({
+                    mode: 'live_session',
+                    testId: testData.id,
+                    sessionCode,
+                    answers,
+                    timeElapsed,
+                    operationId: `live_${sessionCode}_${user.uid}`,
+                });
+                resultId = serverResult.resultId;
+                resolvedScaledScore = serverResult.scaledScore;
+                resolvedRawScore = serverResult.totalScore;
+                resolvedMaxRaw = serverResult.maxScore;
+                resolvedGradingStatus = serverResult.gradingStatus;
+                setQuestionResults(serverResult.questionCorrectMap);
+                setScoreDisplay({
+                    scaledScore: serverResult.scaledScore,
+                    rawScore: serverResult.totalScore,
+                    maxRaw: serverResult.maxScore,
+                    percentage: serverResult.percentage,
+                    pendingWritingCount: serverResult.pendingWritingCount,
+                });
+            } else {
+                try {
+                    resultId = await saveTestResult(
+                        sessionCode,
+                        testData.id,
+                        user.uid,
+                        user.displayName || 'Student',
+                        markingResult,
+                        {
+                            title: testData.metadata.title,
+                            type: 'THCS-THPT',
+                            skill: 'Mixed',
+                            duration: testData.metadata.duration,
+                        },
+                        timeElapsed,
+                        undefined,
+                        false,
+                        undefined,
+                        undefined,
+                        resultContext,
+                        thcsData
+                    );
+                } catch (saveErr: any) {
+                    const code = String(saveErr?.code ?? saveErr?.message ?? '').toLowerCase();
+                    if (!code.includes('permission_denied') && !code.includes('permission-denied')) {
+                        throw saveErr;
+                    }
+                    const serverResult = await submitThcsStudentAttempt({
+                        mode: 'live_session',
+                        testId: testData.id,
+                        sessionCode,
+                        answers,
+                        timeElapsed,
+                        operationId: `live_${sessionCode}_${user.uid}`,
+                    });
+                    resultId = serverResult.resultId;
+                    resolvedScaledScore = serverResult.scaledScore;
+                    resolvedRawScore = serverResult.totalScore;
+                    resolvedMaxRaw = serverResult.maxScore;
+                    resolvedGradingStatus = serverResult.gradingStatus;
+                }
+            }
 
             // Mark player as submitted in the session so monitor shows correct status
             // This MUST happen BEFORE navigation so the waiting room can detect completion
@@ -561,9 +613,9 @@ const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }
                     submittedAt: Date.now(),
                     completedAt: Date.now(),
                     submittedBy: teacherEndTriggered ? 'teacher-end' : 'student',
-                    bandScore: gradingResult.scaledScore,
-                    score: gradingResult.totalPoints,
-                    maxScore: gradingResult.maxPoints,
+                    bandScore: resolvedScaledScore,
+                    score: resolvedRawScore,
+                    maxScore: resolvedMaxRaw,
                     timeElapsed,
                 }).catch(err => console.warn('[THCS] Player submission update failed:', err));
             }
@@ -581,36 +633,16 @@ const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }
             });
 
             // === Fire-and-forget operations (run after navigation is triggered) ===
-
-            // BUG-FIX: test stats update is fire-and-forget
-            // Students may not have write permission to tests/ node (teacher-only),
-            // so this MUST NOT block submission or cause error alert
-            runTransaction(ref(database, `tests/${testData.id}/stats`), (current) => {
-                if (!current) {
-                    return {
-                        attempts: 1,
-                        averageScore: gradingResult.scaledScore,
-                        averageTime: timeElapsed,
-                        completionRate: 100,
-                    };
-                }
-                const newCount = current.attempts + 1;
-                return {
-                    attempts: newCount,
-                    averageScore: ((current.averageScore * current.attempts) + gradingResult.scaledScore) / newCount,
-                    averageTime: ((current.averageTime * current.attempts) + timeElapsed) / newCount,
-                    completionRate: 100,
-                };
-            }).catch(err => console.warn('[THCS] Stats update failed (expected for students):', err.message));
+            // Note: Legacy client tests/{id}/stats transaction removed — students cannot write to tests/.
 
             // Task 12.4: Update academic record for fully-graded tests
-            if (gradingResult.gradingStatus === 'fully-graded') {
+            if (resolvedGradingStatus === 'fully-graded') {
                 import('../../services/academicRecordService').then(({ updateThcsProgress }) => {
                     updateThcsProgress(user.uid, {
                         resultId,
                         testId: testData.id,
                         testTitle: testData.metadata.title,
-                        scaledScore: gradingResult.scaledScore,
+                        scaledScore: resolvedScaledScore,
                         gradeLevel: testData.metadata.gradeLevel || 9,
                         examType: testData.metadata.examType || 'general',
                         sectionResults: gradingResult.sectionResults,

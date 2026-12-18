@@ -39,6 +39,7 @@ import { Card, CardBody, Button } from '../components/modern';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
+import { homeworkServerAuthorityEnabled } from '../services/homeworkAttemptClient';
 
 
 // ============================================================================
@@ -1089,6 +1090,28 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                             tags: [],
                         },
                     } as unknown as TestData);
+                    return;
+                }
+
+                if (
+                    homeworkServerAuthorityEnabled()
+                    && (homework.materialType === 'thcs-test' || homework.contentRef?.contentKind === 'thcs_test')
+                ) {
+                    if (!cancelled) {
+                        const title = homework.materialTitle || homework.title || 'THCS-THPT Test';
+                        const duration = homework.config?.timerMinutes ?? 45;
+                        setMaterial({
+                            id: homework.materialId,
+                            title,
+                            duration,
+                            testType: 'THCS-THPT',
+                            type: 'THCS-THPT',
+                            metadata: {
+                                title,
+                                duration,
+                            },
+                        } as unknown as TestData);
+                    }
                     return;
                 }
 

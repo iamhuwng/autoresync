@@ -104,6 +104,11 @@ export function resolveRtdbBaseUrl(env: HomeworkIntegrityRepositoryEnv): { baseU
   return { baseUrl: null, local: false };
 }
 
+export interface RtdbReadQuery {
+  readonly orderBy: string;
+  readonly equalTo: string | number | boolean;
+}
+
 export interface FirebaseAdminRestClient {
   readonly projectId: string;
   readonly local: boolean;
@@ -112,7 +117,7 @@ export interface FirebaseAdminRestClient {
   readonly readManyDocs: (relativePaths: readonly string[]) => Promise<readonly (FirestoreDocument | null)[]>;
   readonly queryDocs: (structuredQuery: JsonRecord) => Promise<readonly FirestoreDocument[]>;
   readonly commitWrites: (writes: readonly JsonRecord[]) => Promise<void>;
-  readonly readRtdb: <T = unknown>(path: string) => Promise<T | null>;
+  readonly readRtdb: <T = unknown>(path: string, query?: RtdbReadQuery) => Promise<T | null>;
   readonly patchRtdb: (updates: Readonly<Record<string, unknown>>) => Promise<void>;
   readonly putRtdb: (path: string, value: unknown) => Promise<void>;
   readonly assertNotRestoring: () => Promise<void>;
@@ -218,7 +223,7 @@ export function createFirebaseAdminRestClient(
     }
   };
 
-  const buildRtdbUrl = (path: string): string => {
+  const buildRtdbUrl = (path: string, query?: RtdbReadQuery): string => {
     if (!rtdbInfo.baseUrl) throw new HomeworkIntegrityError('homework_rtdb_unavailable', 503);
     const url = new URL(rtdbInfo.baseUrl);
     const clean = path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
@@ -226,10 +231,14 @@ export function createFirebaseAdminRestClient(
     if (rtdbInfo.local && !url.searchParams.has('ns')) {
       url.searchParams.set('ns', projectId);
     }
+    if (query) {
+      url.searchParams.set('orderBy', JSON.stringify(query.orderBy));
+      url.searchParams.set('equalTo', JSON.stringify(query.equalTo));
+    }
     return url.toString();
   };
 
-  const readRtdb = async <T = unknown>(path: string): Promise<T | null> => {
+  const readRtdb = async <T = unknown>(path: string, query?: RtdbReadQuery): Promise<T | null> => {
     if (typeof env.readDatabaseValue === 'function') {
       return (await env.readDatabaseValue(path)) as T | null;
     }
@@ -237,7 +246,7 @@ export function createFirebaseAdminRestClient(
       return (await readListeningDatabaseValue(env as any, path)) as T | null;
     }
     const accessToken = rtdbInfo.local ? 'owner' : await getFirebaseServiceAccountAccessToken(env, fetchImpl);
-    const response = await fetchImpl(buildRtdbUrl(path), {
+    const response = await fetchImpl(buildRtdbUrl(path, query), {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
     });

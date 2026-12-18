@@ -83,9 +83,11 @@ const sampleThcsTest = {
 };
 
 describe('THCS Student Server Read & Submit Authority', () => {
-  it('enforces enrollment on course_summary and serves real source passages/explanations on source_review', async () => {
+  it('enforces enrollment on course_summary with indexed RTDB queries and enforces source_review feedback gates', async () => {
+    const rtdbUrls: string[] = [];
     const fetchMock: typeof fetch = async (input) => {
       const url = String(input);
+      if (url.includes('.json')) rtdbUrls.push(url);
       if (url.includes('courses/course-1.json')) return Response.json({ ownerId: 'author-teacher' });
       if (url.includes('course_enrollments.json')) {
         return Response.json({
@@ -103,7 +105,55 @@ describe('THCS Student Server Read & Submit Authority', () => {
           studentId: 'enrolled-student',
           testId: 'thcs-1',
           testType: 'THCS-THPT',
+          submittedAt: 1_699_999_000_000,
           context: { type: 'self_study' },
+        });
+      }
+      if (url.includes('test_results/res-unsubmitted.json')) {
+        return Response.json({
+          resultId: 'res-unsubmitted',
+          studentId: 'enrolled-student',
+          testId: 'thcs-1',
+          testType: 'THCS-THPT',
+          context: { type: 'self_study' },
+        });
+      }
+      if (url.includes('test_results/res-hw-never.json')) {
+        return Response.json({
+          resultId: 'res-hw-never',
+          studentId: 'enrolled-student',
+          testId: 'thcs-1',
+          testType: 'THCS-THPT',
+          submittedAt: 1_699_999_000_000,
+          context: { type: 'homework', assignment: { homeworkId: 'hw-never' } },
+        });
+      }
+      if (url.includes('test_results/res-hw-after-deadline.json')) {
+        return Response.json({
+          resultId: 'res-hw-after-deadline',
+          studentId: 'enrolled-student',
+          testId: 'thcs-1',
+          testType: 'THCS-THPT',
+          submittedAt: 1_699_999_000_000,
+          context: { type: 'homework', assignment: { homeworkId: 'hw-deadline' } },
+        });
+      }
+      if (url.endsWith('/documents/homework_assignments/hw-never')) {
+        return Response.json({
+          name: 'projects/demo-luyentap-local/databases/(default)/documents/homework_assignments/hw-never',
+          updateTime: '2026-12-18T00:00:00Z',
+          fields: fsFields({ id: 'hw-never', config: { feedbackTiming: 'never' } }),
+        });
+      }
+      if (url.endsWith('/documents/homework_assignments/hw-deadline')) {
+        return Response.json({
+          name: 'projects/demo-luyentap-local/databases/(default)/documents/homework_assignments/hw-deadline',
+          updateTime: '2026-12-18T00:00:00Z',
+          fields: fsFields({
+            id: 'hw-deadline',
+            config: { feedbackTiming: 'after_deadline' },
+            scheduling: { dueDate: 1_700_000_500_000 },
+          }),
         });
       }
       return Response.json(null);
@@ -178,6 +228,63 @@ describe('THCS Student Server Read & Submit Authority', () => {
     expect(review.status).toBe(200);
     const reviewBody = await review.json() as { source: { sections: Array<{ questions: Array<{ explanation?: string }> }> } };
     expect(reviewBody.source.sections[0].questions[0].explanation).toBe('Third person singular present simple.');
+
+    // Indexed RTDB queries used for enrollments, modules, and materials (zero full-table downloads)
+    const enrollmentUrls = rtdbUrls.filter((u) => u.includes('course_enrollments.json'));
+    expect(enrollmentUrls.length).toBeGreaterThan(0);
+    expect(enrollmentUrls.every((u) => u.includes('orderBy=%22studentId%22') && u.includes('equalTo='))).toBe(true);
+    const materialUrls = rtdbUrls.filter((u) => u.includes('course_materials.json') || u.includes('course_modules.json'));
+    expect(materialUrls.length).toBeGreaterThanOrEqual(2);
+    expect(materialUrls.every((u) => u.includes('orderBy=%22courseId%22') && u.includes('equalTo=%22course-1%22'))).toBe(true);
+
+    // Pre-submit / unsubmitted results and gated homework feedback timings are strictly rejected
+    const unsubmitted = await handlers.read(
+      new Request('https://worker.example/api/thcs/student/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'source_review', resultId: 'res-unsubmitted' }),
+      }),
+      env,
+      'enrolled-student',
+      1_700_000_000_000,
+    );
+    expect(unsubmitted.status).toBe(403);
+
+    const neverRes = await handlers.read(
+      new Request('https://worker.example/api/thcs/student/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'source_review', resultId: 'res-hw-never' }),
+      }),
+      env,
+      'enrolled-student',
+      1_700_000_000_000,
+    );
+    expect(neverRes.status).toBe(403);
+
+    const beforeDeadline = await handlers.read(
+      new Request('https://worker.example/api/thcs/student/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'source_review', resultId: 'res-hw-after-deadline' }),
+      }),
+      env,
+      'enrolled-student',
+      1_700_000_000_000,
+    );
+    expect(beforeDeadline.status).toBe(403);
+
+    const afterDeadline = await handlers.read(
+      new Request('https://worker.example/api/thcs/student/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'source_review', resultId: 'res-hw-after-deadline' }),
+      }),
+      env,
+      'enrolled-student',
+      1_700_000_600_000,
+    );
+    expect(afterDeadline.status).toBe(200);
   });
 
   it('guarantees attempt-scoped shuffleSeed parity between read & submit, preserves AI grades when one AI call fails, seals Firestore BEFORE RTDB, and indexes under assignment.createdBy', async () => {

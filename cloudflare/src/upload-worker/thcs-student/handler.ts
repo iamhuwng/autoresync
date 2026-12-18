@@ -118,26 +118,46 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         if (!ID_PATTERN.test(resultId)) return jsonRes({ error: 'invalid_result_id' }, 400);
         const resultRaw = await client.readRtdb<JsonRecord>(`test_results/${resultId}`);
         const result = asRecord(resultRaw);
-        if (!resultRaw || result.studentId !== uid || result.testType !== 'THCS-THPT') {
+        const submittedAt = Number(result.submittedAt ?? 0);
+        if (
+          !resultRaw
+          || result.studentId !== uid
+          || result.testType !== 'THCS-THPT'
+          || !Number.isFinite(submittedAt)
+          || submittedAt <= 0
+        ) {
           return jsonRes({ error: 'source_review_forbidden' }, 403);
         }
         const ctx = asRecord(result.context);
         if (ctx.type === 'homework') {
           const hwId = String(asRecord(ctx.assignment).homeworkId ?? asRecord(ctx.source).id ?? '');
-          if (hwId) {
-            const hwDoc = await client.readDoc(`homework_assignments/${hwId}`);
-            const thcsCfg = asRecord(hwDoc?.data.thcsConfig);
-            const timing = String(thcsCfg.feedbackTiming ?? 'after-submission');
-            if (timing === 'manual' && result.feedbackReleased !== true) {
+          if (!hwId || !ID_PATTERN.test(hwId)) {
+            return jsonRes({ error: 'feedback_not_released' }, 403);
+          }
+          const hwDoc = await client.readDoc(`homework_assignments/${hwId}`);
+          if (!hwDoc && result.feedbackReleased !== true) {
+            return jsonRes({ error: 'feedback_not_released' }, 403);
+          }
+          const hwCfg = asRecord(hwDoc?.data.config);
+          const thcsCfg = asRecord(hwDoc?.data.thcsConfig);
+          const timing = String(thcsCfg.feedbackTiming ?? hwCfg.feedbackTiming ?? 'after-submission')
+            .trim()
+            .toLowerCase();
+          if (hwCfg.allowAnswerReview === false || thcsCfg.showCorrectAnswers === false) {
+            return jsonRes({ error: 'feedback_not_released' }, 403);
+          }
+          if (timing === 'never') {
+            return jsonRes({ error: 'feedback_not_released' }, 403);
+          }
+          if (timing === 'manual' && result.feedbackReleased !== true) {
+            return jsonRes({ error: 'feedback_not_released' }, 403);
+          }
+          if (timing === 'after-deadline' || timing === 'after_deadline') {
+            const schedule = asRecord(hwDoc?.data.scheduling);
+            const override = asRecord(asRecord(hwDoc?.data.studentOverrides)[uid]);
+            const dueAt = Number(override.dueDate ?? schedule.dueDate ?? 0);
+            if (!Number.isFinite(dueAt) || dueAt <= 0 || now < dueAt) {
               return jsonRes({ error: 'feedback_not_released' }, 403);
-            }
-            if (timing === 'after-deadline') {
-              const schedule = asRecord(hwDoc?.data.scheduling);
-              const override = asRecord(asRecord(hwDoc?.data.studentOverrides)[uid]);
-              const dueAt = Number(override.dueDate ?? schedule.dueDate ?? 0);
-              if (Number.isFinite(dueAt) && now < dueAt) {
-                return jsonRes({ error: 'feedback_not_released' }, 403);
-              }
             }
           }
         }
