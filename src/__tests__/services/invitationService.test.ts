@@ -3,7 +3,8 @@ import {
   generateTeacherInvite,
   redeemTeacherInvite,
   getInvitationsByAdmin,
-  revokeInvitation
+  revokeInvitation,
+  TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
 } from '../../services/invitationService';
 import * as firebaseDatabase from 'firebase/database';
 
@@ -214,6 +215,50 @@ describe('invitationService', () => {
           status: 'expired'
         })
       );
+    });
+
+    it('should fail if code has been revoked', async () => {
+      mockGet.mockResolvedValue({
+        exists: () => true,
+        val: () => ({
+          code: 'REV123',
+          createdBy: 'admin-uid',
+          expiresAt: Date.now() + 60_000,
+          status: 'revoked',
+        }),
+      });
+
+      const result = await redeemTeacherInvite('REV123', 'user-uid-456');
+
+      expect(result).toEqual({
+        success: false,
+        error: 'This invitation code has been revoked',
+      });
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('should return structured PERMISSION_DENIED when RTDB rejects with Permission denied message', async () => {
+      mockGet.mockResolvedValue({
+        exists: () => true,
+        val: () => ({
+          code: 'ABC123',
+          createdBy: 'admin-uid',
+          expiresAt: Date.now() + 60_000,
+          status: 'active',
+        }),
+      });
+      const permissionError = Object.assign(new Error('Permission denied'), {
+        code: 'PERMISSION_DENIED',
+      });
+      mockUpdate.mockRejectedValueOnce(permissionError);
+
+      const result = await redeemTeacherInvite('ABC123', 'user-uid-456');
+
+      expect(result).toEqual({
+        success: false,
+        code: 'PERMISSION_DENIED',
+        error: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+      });
     });
   });
 

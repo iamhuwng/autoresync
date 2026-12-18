@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import RouteLoadingFallback from './RouteLoadingFallback';
 import { hasPermission } from '../config/roleHierarchy';
+import { ROUTES } from '../constants/routes';
 import { logSecurityEvent } from '../services/auditService';
 
 /**
@@ -37,7 +38,7 @@ const PrivateRoute = ({ children, allowedRoles = [] }) => {
   if (!user) {
     return (
       <Navigate
-        to="/"
+        to={ROUTES.LOGIN}
         state={{
           from: {
             pathname: location.pathname,
@@ -57,7 +58,7 @@ const PrivateRoute = ({ children, allowedRoles = [] }) => {
       // Redirect to access denied with session reason
       return (
         <Navigate
-          to="/access-denied"
+          to={ROUTES.ACCESS_DENIED}
           state={{ from: location.pathname, reason: 'session' }}
           replace
         />
@@ -73,7 +74,7 @@ const PrivateRoute = ({ children, allowedRoles = [] }) => {
       }
       return (
         <Navigate
-          to="/blocked"
+          to={ROUTES.BLOCKED}
           state={{ from: location.pathname, reason: 'blocked' }}
           replace
         />
@@ -92,7 +93,7 @@ const PrivateRoute = ({ children, allowedRoles = [] }) => {
       // Redirect to access denied page with context
       return (
         <Navigate
-          to="/access-denied"
+          to={ROUTES.ACCESS_DENIED}
           state={{ from: location.pathname, reason: 'role' }}
           replace
         />

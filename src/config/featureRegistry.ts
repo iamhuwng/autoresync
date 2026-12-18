@@ -814,9 +814,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     name: 'Homework',
     routes: [
       '/teacher/homework',
-      '/teacher/homework/create',
       '/teacher/homework/:homeworkId',
-      '/teacher/homework/:homeworkId/edit',
       '/teacher/homework/student/:studentId',
       '/student/homework',
       '/student/homework/:homeworkId',
@@ -1152,7 +1150,14 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.authentication,
     name: 'Authentication',
-    routes: ['/', '/login'],
+    routes: [
+      ROUTES.LOGIN,
+      ROUTES.LOGIN_PAGE,
+      ROUTES.ACCESS_DENIED,
+      ROUTES.BLOCKED,
+      ROUTES.GUEST_JOIN,
+      ROUTES.TEACHER_INVITE,
+    ],
     actions: [
       'login',
       'logout',
@@ -1171,6 +1176,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     id: FEATURE_IDS.adminPanel,
     name: 'Admin Panel',
     routes: [
+      '/admin',
       ROUTES.ADMIN_OVERVIEW, ROUTES.ADMIN_DASHBOARD, ROUTES.ADMIN_PEOPLE,
       ROUTES.ADMIN_USERS, ROUTES.ADMIN_ACADEMICS, ROUTES.ADMIN_CLASSES,
       ROUTES.ADMIN_COURSES, ROUTES.ADMIN_MATERIALS, ROUTES.ADMIN_SESSIONS,

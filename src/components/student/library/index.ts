@@ -9,7 +9,7 @@ export {
   MATERIAL_FAMILY_QUICK_FILTERS,
   SORT_OPTIONS,
   buildActiveFilterChips,
-  buildPublicBookLaunchMaterialId,
+  buildPublicBookLaunchTarget,
   countActiveFacetSelections,
   formatDurationOrQuestions,
   formatExamTypeLabel,
@@ -19,4 +19,5 @@ export {
   getFamilyToneClass,
   type ActiveFilterChip,
   type MaterialFamilyQuickFilter,
+  type PublicBookLaunchTarget,
 } from './libraryLabels';

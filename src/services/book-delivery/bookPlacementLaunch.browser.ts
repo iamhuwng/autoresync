@@ -1,5 +1,4 @@
 import { getAuth } from 'firebase/auth';
-import type { RouteParams } from '../../constants/routes';
 import {
   createClassBookPlacementBrowserClient,
   type ClassBookPlacementBrowserClient,
@@ -591,16 +590,21 @@ export const resolveBookPlacementLaunchProjection = async (
   return result.projection;
 };
 
+export interface BookPlacementPracticeTarget {
+  readonly params: { readonly materialId: string };
+  readonly query: Record<string, string>;
+}
+
 /**
- * `useNavigation` has no separate query argument, so this value includes the
- * encoded route parameter and the explicit launch query.
+ * Build structured `STUDENT_PRACTICE` route params and explicit launch query
+ * for Book placement surfaces without stuffing query strings into `:materialId`.
  */
-export const buildBookPlacementPracticeRouteParam = (
+export const buildBookPlacementPracticeTarget = (
   materialId: string,
   launch: ValidBookPlacementLaunch,
-): string => {
+): BookPlacementPracticeTarget => {
   if (!SAFE_ID.test(materialId)) throw new Error('book_launch_material_id_invalid');
-  const query = new URLSearchParams({
+  const query: Record<string, string> = {
     bookSurface: launch.surface,
     ...(launch.kind === 'course'
       ? {
@@ -608,22 +612,19 @@ export const buildBookPlacementPracticeRouteParam = (
         bindingId: launch.bindingId,
       } : launch.kind === 'class'
         ? {
-        classId: launch.classId,
-        copyId: launch.copyId,
-        classPlacementId: launch.classPlacementId,
-        classCourseMaterialId: launch.classCourseMaterialId,
-        bindingId: launch.bindingId,
-        } : launch.kind === 'public' ? { bookId: launch.bookId
-        } : launch.kind === 'homework' ? {
-          homeworkId: launch.homeworkId,
-        } : {
-          contextId: launch.contextId,
-        }),
-  });
-  return `${encodeURIComponent(materialId)}?${query.toString()}`;
+          classId: launch.classId,
+          copyId: launch.copyId,
+          classPlacementId: launch.classPlacementId,
+          classCourseMaterialId: launch.classCourseMaterialId,
+          bindingId: launch.bindingId,
+        } : launch.kind === 'public'
+          ? { bookId: launch.bookId }
+          : launch.kind === 'homework'
+            ? { homeworkId: launch.homeworkId }
+            : { contextId: launch.contextId }),
+  };
+  return {
+    params: { materialId },
+    query,
+  };
 };
-
-export const buildBookPlacementPracticeRouteParams = (
-  materialId: string,
-  launch: ValidBookPlacementLaunch,
-): RouteParams => ({ materialId: buildBookPlacementPracticeRouteParam(materialId, launch) });

@@ -120,6 +120,7 @@ export default defineConfig([
       'luyentap/no-direct-notifications-rtdb-write': 'error',
       'luyentap/prefer-with-restore-guard': 'error',
       'luyentap/no-aliased-import-meta': 'error',
+      'luyentap/no-hardcoded-route-path': 'error',
     },
   },
 ])

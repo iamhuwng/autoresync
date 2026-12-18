@@ -1,15 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { navigationService } from '../services/navigation.service';
-import {
-  useNavigation,
-  useNavigationDebug,
-  useNavigationHistory,
-} from './useNavigation';
+import { useNavigation } from './useNavigation';
 
 const { mockNavigate, mockLocation } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
-  mockLocation: { pathname: '/' },
+  mockLocation: { pathname: '/', search: undefined as string | undefined, hash: undefined as string | undefined },
 }));
 
 vi.mock('react-router-dom', () => ({
@@ -18,10 +14,12 @@ vi.mock('react-router-dom', () => ({
 }));
 
 describe('useNavigation', () => {
-  const setPath = (pathname: string) => {
+  const setPath = (pathname: string, search?: string, hash?: string) => {
     mockLocation.pathname = pathname;
+    mockLocation.search = search;
+    mockLocation.hash = hash;
     Object.defineProperty(window, 'location', {
-      value: { pathname },
+      value: { pathname, search: search ?? '', hash: hash ?? '' },
       writable: true,
       configurable: true,
     });
@@ -100,28 +98,15 @@ describe('useNavigation', () => {
     expect(sessionSpy).toHaveBeenCalledWith('waiting', 'SESSION_1');
   });
 
-  it('delegates test changes to the navigation service', () => {
-    const testSpy = vi.spyOn(navigationService, 'handleTestChange');
-    const { result } = renderHook(() => useNavigation());
-
-    act(() => {
-      result.current.handleTestChange(null, 'SESSION_1');
-    });
-
-    expect(testSpy).toHaveBeenCalledWith(null, 'SESSION_1');
-  });
-
   it('keeps its callbacks stable across rerenders', () => {
     const { result, rerender } = renderHook(() => useNavigation());
     const firstNavigate = result.current.navigateTo;
     const firstSessionHandler = result.current.handleSessionChange;
-    const firstTestHandler = result.current.handleTestChange;
 
     rerender();
 
     expect(result.current.navigateTo).toBe(firstNavigate);
     expect(result.current.handleSessionChange).toBe(firstSessionHandler);
-    expect(result.current.handleTestChange).toBe(firstTestHandler);
   });
 
   it('reads context and history snapshots on rerender', () => {
@@ -165,114 +150,47 @@ describe('useNavigation', () => {
       })
     );
   });
-});
 
-describe('useNavigationHistory', () => {
-  const setPath = (pathname: string) => {
-    mockLocation.pathname = pathname;
-    Object.defineProperty(window, 'location', {
-      value: { pathname },
-      writable: true,
-      configurable: true,
+  it('syncs React Router location (including hash) and tracks multiple consumers safely across unmounts and mid-mount reset()', () => {
+    // window.location stays at '/' while React Router location updates to '/profile#alert-preferences'
+    mockLocation.pathname = '/profile';
+    mockLocation.search = '';
+    mockLocation.hash = '#alert-preferences';
+
+    const first = renderHook(() => useNavigation('student'));
+    const second = renderHook(() => useNavigation('student'));
+
+    // Unmounting first consumer must keep syncedLocation alive while second is mounted
+    first.unmount();
+    const deduped = second.result.current.navigateTo('PROFILE', {}, { hash: '#alert-preferences' });
+    expect(deduped).toEqual({
+      success: true,
+      destination: '/profile#alert-preferences',
+      reason: 'already_at_destination',
     });
-  };
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    mockNavigate.mockReset();
+    // Mid-mount reset() followed by a third mount must not be poisoned when second unmounts
     navigationService.reset();
-    navigationService.setDebugMode(false);
-    setPath('/');
     navigationService.initialize(mockNavigate, 'student');
-  });
+    mockLocation.pathname = '/student/library';
+    mockLocation.search = '?tab=books';
+    mockLocation.hash = '';
+    const third = renderHook(() => useNavigation('student'));
+    second.unmount();
 
-  afterEach(() => {
-    navigationService.reset();
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
+    const fromSynced = third.result.current.navigateTo('SESSIONS', {}, { reason: 'after_sync' });
+    expect(fromSynced).toEqual({ success: true, destination: '/sessions' });
+    expect(navigationService.getHistory().at(-1)?.from).toBe('/student/library?tab=books');
 
-  it('polls the navigation service for history updates', () => {
-    const getHistorySpy = vi
-      .spyOn(navigationService, 'getHistory')
-      .mockReturnValueOnce([])
-      .mockReturnValueOnce([
-        {
-          from: '/',
-          to: '/sessions',
-          reason: 'history_poll',
-          timestamp: Date.now(),
-        },
-      ]);
-    const { result } = renderHook(() => useNavigationHistory());
-
-    expect(result.current).toEqual([]);
-
-    act(() => {
-      vi.advanceTimersByTime(500);
+    // Final unmount clears syncedLocation so window.location fallback works again
+    third.unmount();
+    vi.advanceTimersByTime(300);
+    setPath('/sessions');
+    const fallbackDedupe = navigationService.navigateTo('SESSIONS', {});
+    expect(fallbackDedupe).toEqual({
+      success: true,
+      destination: '/sessions',
+      reason: 'already_at_destination',
     });
-
-    expect(getHistorySpy).toHaveBeenCalledTimes(2);
-    expect(result.current).toEqual([
-      expect.objectContaining({
-        to: '/sessions',
-        reason: 'history_poll',
-      }),
-    ]);
-  });
-});
-
-describe('useNavigationDebug', () => {
-  const setPath = (pathname: string) => {
-    mockLocation.pathname = pathname;
-    Object.defineProperty(window, 'location', {
-      value: { pathname },
-      writable: true,
-      configurable: true,
-    });
-  };
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    mockNavigate.mockReset();
-    navigationService.reset();
-    navigationService.setDebugMode(false);
-    setPath('/');
-    navigationService.initialize(mockNavigate, 'student');
-  });
-
-  afterEach(() => {
-    navigationService.reset();
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
-  it('logs the latest navigation record after the polling interval', () => {
-    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    vi.spyOn(navigationService, 'getHistory')
-      .mockReturnValueOnce([])
-      .mockReturnValueOnce([
-        {
-          from: '/',
-          to: '/sessions',
-          reason: 'debug_reason',
-          timestamp: Date.now(),
-        },
-      ]);
-
-    renderHook(() => useNavigationDebug('DebugPanel'));
-
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(consoleSpy).toHaveBeenCalledWith(
-      '[DebugPanel] Navigation:',
-      expect.objectContaining({
-        from: '/',
-        to: '/sessions',
-        reason: 'debug_reason',
-      })
-    );
   });
 });

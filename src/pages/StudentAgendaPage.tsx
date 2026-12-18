@@ -584,12 +584,16 @@ export default function StudentAgendaPage() {
     }
   };
 
-  const handleOpenLinkedMaterial = (item: StudentMaterialSearchItem, launchMaterialId: string) => {
+  const handleOpenLinkedMaterial = (
+    item: StudentMaterialSearchItem,
+    launchTarget: { readonly materialId: string; readonly query?: Record<string, string> },
+  ) => {
     setDetailOccurrenceId(null);
     navigateTo(
       'STUDENT_PRACTICE',
-      { materialId: launchMaterialId },
+      { materialId: launchTarget.materialId },
       {
+        query: launchTarget.query,
         reason: 'agenda_linked_material_open',
         state: {
           context: { type: 'self_study', source: { type: 'library', id: item.materialId, name: item.title } },

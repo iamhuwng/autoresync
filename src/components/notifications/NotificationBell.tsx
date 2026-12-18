@@ -237,10 +237,7 @@ export function NotificationBell({
                 const sessionCode = resolution.params.sessionCode ?? resolution.params.gameSessionId;
                 if (sessionCode) sessionService.setPlayerData(userId, auth.currentUser?.displayName || 'Student', sessionCode);
             }
-            const navParams = resolution.destination === 'RESULT_DETAIL' && typeof resolution.params.resultId === 'string'
-                ? { ...resolution.params, resultId: encodeURIComponent(resolution.params.resultId) }
-                : resolution.params;
-            navigateTo(resolution.destination, navParams, {
+            navigateTo(resolution.destination, resolution.params, {
                 reason: 'notification_open',
                 userInitiated: true,
             });

@@ -15,7 +15,7 @@ import {
   loadAuthorizedStudentCatalogue,
   type StudentMaterialSearchItem,
 } from '../../../services/studentMaterialSearch.service';
-import { buildPublicBookLaunchMaterialId } from '../library';
+import { buildPublicBookLaunchTarget } from '../library';
 import {
   EDIT_SCOPE_OPTIONS,
   OCCURRENCE_STATUS_OPTIONS,
@@ -25,6 +25,11 @@ import {
   mapSearchItemToMaterialRefKind,
 } from './agendaUiModel';
 import './studentAgenda.css';
+
+export interface AgendaLinkedMaterialLaunchTarget {
+  readonly materialId: string;
+  readonly query?: Record<string, string>;
+}
 
 export interface AgendaEventDetailSheetProps {
   open: boolean;
@@ -37,7 +42,10 @@ export interface AgendaEventDetailSheetProps {
   onClose: () => void;
   onEdit: (event: PersonalAgendaEvent, occurrence: PersonalAgendaOccurrence) => void;
   onUpdated: () => void;
-  onOpenLinkedMaterial: (item: StudentMaterialSearchItem, launchMaterialId: string) => void;
+  onOpenLinkedMaterial: (
+    item: StudentMaterialSearchItem,
+    launchTarget: AgendaLinkedMaterialLaunchTarget,
+  ) => void;
   onTrackAction?: (action: string, metadata?: Record<string, unknown>) => void;
 }
 
@@ -177,15 +185,15 @@ export const AgendaEventDetailSheet: React.FC<AgendaEventDetailSheetProps> = ({
 
   const handleOpenMaterial = () => {
     if (!authorizedLinkedItem) return;
-    const launchId =
+    const launchTarget: AgendaLinkedMaterialLaunchTarget =
       authorizedLinkedItem.materialKind === 'book'
-        ? buildPublicBookLaunchMaterialId(authorizedLinkedItem.materialId)
-        : authorizedLinkedItem.materialId;
+        ? buildPublicBookLaunchTarget(authorizedLinkedItem.materialId)
+        : { materialId: authorizedLinkedItem.materialId };
     onTrackAction?.('openLinkedMaterialFromAgenda', {
       materialId: authorizedLinkedItem.materialId,
       materialKind: authorizedLinkedItem.materialKind,
     });
-    onOpenLinkedMaterial(authorizedLinkedItem, launchId);
+    onOpenLinkedMaterial(authorizedLinkedItem, launchTarget);
   };
 
   return (

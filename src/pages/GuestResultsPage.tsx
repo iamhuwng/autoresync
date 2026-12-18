@@ -13,6 +13,7 @@ import { ResultCard } from '../components/academicRecord/ResultCard';
 import { Button, Card, CardBody, Input, VanillaLoader } from '../components/modern';
 import type { EnhancedTestResultRecord } from '../types/results.types';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../constants/routes';
 
 export function GuestResultsPage() {
     const navigate = useNavigate();
@@ -169,7 +170,7 @@ export function GuestResultsPage() {
                                     <Button
                                         variant="secondary"
                                         leftSection={<IconUserPlus size={18} />}
-                                        onClick={() => navigate('/')}
+                                        onClick={() => navigate(ROUTES.LOGIN_PAGE)}
                                     >
                                         Create Account to Claim
                                     </Button>
@@ -209,14 +210,14 @@ export function GuestResultsPage() {
                                 <Button
                                     variant="secondary"
                                     leftSection={<IconUserPlus size={18} />}
-                                    onClick={() => navigate('/')}
+                                    onClick={() => navigate(ROUTES.LOGIN_PAGE)}
                                 >
                                     Create Account
                                 </Button>
                                 <Button
                                     variant="outline"
                                     leftSection={<IconLogin size={18} />}
-                                    onClick={() => navigate('/')}
+                                    onClick={() => navigate(ROUTES.LOGIN_PAGE)}
                                 >
                                     Already have an account? Login
                                 </Button>

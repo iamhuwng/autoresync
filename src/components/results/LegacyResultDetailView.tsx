@@ -25,6 +25,7 @@ import {
     IconSchool,
 } from '@tabler/icons-react';
 import { database } from '../../services/firebase';
+import { ROUTES } from '../../constants/routes';
 import { TestResultRecord } from '../../services/testResults.service';
 import { useAuth } from '../../hooks/useAuth';
 import { generateCertificatePDF, isPDFGenerationAvailable } from '../../utils/pdfCertificate';
@@ -321,7 +322,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
         );
         return (
             <Navigate
-                to="/access-denied"
+                to={ROUTES.ACCESS_DENIED}
                 state={{
                     from: `/result/${resultId}`,
                     reason: 'ownership'

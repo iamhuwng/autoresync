@@ -22,6 +22,7 @@ export interface RouteSecurityConfig {
     path: string;
     accessLevel: RouteAccessLevel;
     allowedRoles: UserRole[];
+    allowPostLoginRedirect?: boolean;
     requiresOwnership?: boolean; // For routes with :userId or similar params
     ownershipField?: string; // Field to check for ownership (e.g., 'studentId', 'teacherId')
     description?: string;
@@ -67,6 +68,18 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
         description: 'Login page'
     },
+    '/access-denied': {
+        path: '/access-denied',
+        accessLevel: 'public',
+        allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+        description: 'Access denied notice'
+    },
+    '/blocked': {
+        path: '/blocked',
+        accessLevel: 'public',
+        allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+        description: 'Blocked account notice'
+    },
     '/guest-join': {
         path: '/guest-join',
         accessLevel: 'public',
@@ -82,13 +95,17 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
     '/teacher-invite': {
         path: '/teacher-invite',
         accessLevel: 'public',
-        allowedRoles: ['guest'],
+        allowedRoles: ['guest', 'student'],
+        allowPostLoginRedirect: true,
         description: 'Teacher invitation landing'
     },
 
     // =========================================================================
     // ADMIN ROUTES - super_admin ONLY
     // =========================================================================
+    '/admin': {
+        path: '/admin', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Admin root redirect to overview'
+    },
     '/admin/overview': {
         path: '/admin/overview', accessLevel: 'role-restricted', allowedRoles: ['super_admin'], description: 'Admin operations overview'
     },
@@ -484,12 +501,6 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         allowedRoles: ['teacher'],
         description: 'Teacher homework management dashboard'
     },
-    '/teacher/homework/create': {
-        path: '/teacher/homework/create',
-        accessLevel: 'role-restricted',
-        allowedRoles: ['teacher'],
-        description: 'Create new homework assignment'
-    },
     '/teacher/homework/student/:studentId': {
         path: '/teacher/homework/student/:studentId',
         accessLevel: 'role-restricted',
@@ -505,14 +516,6 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         requiresOwnership: true,
         ownershipField: 'homeworkId',
         description: 'Homework detail (should verify teacher owns this homework)'
-    },
-    '/teacher/homework/:homeworkId/edit': {
-        path: '/teacher/homework/:homeworkId/edit',
-        accessLevel: 'role-restricted',
-        allowedRoles: ['teacher'],
-        requiresOwnership: true,
-        ownershipField: 'homeworkId',
-        description: 'Edit homework assignment (should verify teacher owns this homework)'
     },
 
     // =========================================================================
@@ -532,6 +535,14 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         ownershipField: 'homeworkId',
         description: 'Homework detail (should verify student is assigned this homework)'
     },
+    '/student/homework/:homeworkId/test': {
+        path: '/student/homework/:homeworkId/test',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        requiresOwnership: true,
+        ownershipField: 'homeworkId',
+        description: 'Student homework test runtime'
+    },
     '/student/library': {
         path: '/student/library',
         accessLevel: 'role-restricted',
@@ -543,6 +554,12 @@ export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> = {
         accessLevel: 'role-restricted',
         allowedRoles: ['student'],
         description: 'Solo practice page for self-study or course material (PRD-0025)'
+    },
+    '/student/solo-test/:materialId': {
+        path: '/student/solo-test/:materialId',
+        accessLevel: 'role-restricted',
+        allowedRoles: ['student'],
+        description: 'Legacy solo test alias for StudentPracticePage'
     },
 
     // =========================================================================
@@ -757,7 +774,7 @@ export const resolvePostLoginRedirectTarget = (
     }
 
     const matchedConfig = findMatchingRouteSecurityConfig(normalizedPathname);
-    if (!matchedConfig || matchedConfig.accessLevel === 'public') {
+    if (!matchedConfig || (matchedConfig.accessLevel === 'public' && !matchedConfig.allowPostLoginRedirect)) {
         return null;
     }
 
@@ -773,6 +790,7 @@ export const resolvePostLoginRedirectTarget = (
     // for super_admin, so never redirect super_admin to teacher routes such as /lobby.
     if (
         role === 'super_admin'
+        && matchedConfig.path !== '/admin'
         && !matchedConfig.path.startsWith('/admin/')
         && matchedConfig.path !== '/profile'
         && matchedConfig.path !== '/result/:resultId'

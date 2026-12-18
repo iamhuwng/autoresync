@@ -571,7 +571,7 @@ const THCSTestLayout: React.FC<THCSTestLayoutProps> = ({ testData, sessionCode }
             // This matches the IELTS flow exactly — student leaves the test page
             // and sees the rich TestResultsModal in the waiting room
             console.log('✅ [THCS] Redirecting to waiting lobby with results modal');
-            navigate(`/student-wait/${sessionCode}`, {
+            navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
                 replace: true,
                 state: { showResults: true, sessionCode, testId: testData.id },
             });

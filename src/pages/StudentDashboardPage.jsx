@@ -412,12 +412,13 @@ const StudentDashboardPage = () => {
   );
 
   const handleOpenLinkedMaterialFromHome = useCallback(
-    (item, launchMaterialId) => {
+    (item, launchTarget) => {
       setDetailOccurrenceId(null);
       navigateTo(
         'STUDENT_PRACTICE',
-        { materialId: launchMaterialId },
+        { materialId: launchTarget.materialId },
         {
+          query: launchTarget.query,
           reason: 'home_agenda_linked_material_open',
           state: {
             context: { type: 'self_study', source: { type: 'library', id: item.materialId, name: item.title } },

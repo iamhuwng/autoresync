@@ -4,7 +4,7 @@ import { StudentSectionState } from '../components/student/ui';
 import {
   LibraryBookCard,
   LibraryMaterialPreviewOverlay,
-  buildPublicBookLaunchMaterialId,
+  buildPublicBookLaunchTarget,
 } from '../components/student/library';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigation } from '../hooks/useNavigation';
@@ -113,10 +113,12 @@ export default function StudentAllBooksPage() {
   const handleOpenBook = (book: StudentMaterialSearchItem) => {
     trackAction('openPublicBook', { bookId: book.materialId, source: 'all_books' });
     setPreviewBook(null);
+    const target = buildPublicBookLaunchTarget(book.materialId);
     navigateTo(
       'STUDENT_PRACTICE',
-      { materialId: buildPublicBookLaunchMaterialId(book.materialId) },
+      { materialId: target.materialId },
       {
+        query: target.query,
         reason: 'student_all_books_open',
         state: {
           returnContext: {

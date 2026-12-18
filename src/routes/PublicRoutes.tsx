@@ -1,4 +1,4 @@
-import { useRoutes } from 'react-router-dom';
+import { useRoutes, type RouteObject } from 'react-router-dom';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { withTrackedRoute } from './routeHelpers';
 import { ROUTES } from '../constants/routes';
@@ -25,10 +25,12 @@ const BookHomeworkPreviewSmokePage = lazyWithRetry(() => import('../pages/BookHo
 const BookHomeworkCompletionSmokePage = lazyWithRetry(() => import('../pages/BookHomeworkCompletionSmokePage'));
 const BookActivityEvaluationSmokePage = lazyWithRetry(() => import('../pages/BookActivityEvaluationSmokePage'));
 
-export default function PublicRoutes() {
-  const routes = [
+export function createPublicRoutes(
+  includeSmokeRoutes: boolean = Boolean(import.meta.env.DEV || import.meta.env.MODE === 'test'),
+): RouteObject[] {
+  const routes: RouteObject[] = [
     {
-      path: '/',
+      path: ROUTES.LOGIN,
       element: <LoginPage />,
     },
     {
@@ -36,23 +38,23 @@ export default function PublicRoutes() {
       element: <LoginPage />,
     },
     {
-      path: '/access-denied',
+      path: ROUTES.ACCESS_DENIED,
       element: <AccessDeniedPage />,
     },
     {
-      path: '/blocked',
+      path: ROUTES.BLOCKED,
       element: <BlockedUserPage />,
     },
     {
-      path: '/guest-join',
+      path: ROUTES.GUEST_JOIN,
       element: <GuestJoinPage />,
     },
     {
-      path: '/guest-results',
+      path: ROUTES.GUEST_RESULTS,
       element: withTrackedRoute(<GuestResultsPage />, 'results'),
     },
     {
-      path: '/teacher-invite',
+      path: ROUTES.TEACHER_INVITE,
       element: <TeacherInvitePage />,
     },
     {
@@ -61,7 +63,7 @@ export default function PublicRoutes() {
     },
   ];
 
-  if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+  if (includeSmokeRoutes) {
     routes.splice(routes.length - 1, 0, {
       path: '/__smoke/book-editor',
       element: withTrackedRoute(<BookEditorSmokePage />, 'testCreation'),
@@ -101,5 +103,9 @@ export default function PublicRoutes() {
     });
   }
 
-  return useRoutes(routes);
+  return routes;
+}
+
+export default function PublicRoutes() {
+  return useRoutes(createPublicRoutes());
 }

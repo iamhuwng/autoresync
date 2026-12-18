@@ -120,9 +120,12 @@ describe('Route Constants', () => {
         expect(path).toBe('/student-test/:sessionCode');
       });
 
-      it('should handle empty string parameters', () => {
-        const path = buildRoute('STUDENT_TEST', { sessionCode: '' });
-        expect(path).toBe('/student-test/');
+      it('should leave empty or whitespace-only parameters unresolved and reject them in strict mode', () => {
+        expect(buildRoute('STUDENT_TEST', { sessionCode: '' })).toBe('/student-test/:sessionCode');
+        expect(buildRoute('STUDENT_TEST', { sessionCode: '   ' })).toBe('/student-test/:sessionCode');
+        expect(() => buildRoute('STUDENT_TEST', { sessionCode: '' }, { strict: true })).toThrow(
+          /Missing required route params/i,
+        );
       });
 
       it('should handle numeric parameters as strings', () => {
@@ -137,9 +140,37 @@ describe('Route Constants', () => {
         expect(path).toBe('/student-test/ABC-123_XYZ');
       });
 
-      it('should handle URL-encoded characters', () => {
-        const path = buildRoute('STUDENT_TEST', { sessionCode: 'TEST%20CODE' });
-        expect(path).toBe('/student-test/TEST%20CODE');
+      it('should URI-encode spaces, delimiters, and literal percent signs in parameters', () => {
+        expect(buildRoute('STUDENT_TEST', { sessionCode: 'TEST CODE' })).toBe('/student-test/TEST%20CODE');
+        expect(buildRoute('STUDENT_TEST', { sessionCode: 'a/b?c#d' })).toBe('/student-test/a%2Fb%3Fc%23d');
+        expect(buildRoute('STUDENT_TEST', { sessionCode: 'TEST%20CODE' })).toBe('/student-test/TEST%2520CODE');
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'br_YWJjMTIz_-09' })).toBe('/result/br_YWJjMTIz_-09');
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'attempt-2026-12-05T10%2E20%2E30Z' })).toBe(
+          '/result/attempt-2026-12-05T10%252E20%252E30Z',
+        );
+      });
+
+      it('should support structured query, normalized hash, and strict unresolved-param mode', () => {
+        expect(
+          buildRoute('STUDENT_PRACTICE', { materialId: 'book-1' }, {
+            query: { bookSurface: 'public', bookId: 'book-1', page: 2, active: true, skipped: undefined, empty: '' },
+            hash: '#section-2',
+          }),
+        ).toBe('/student/practice/book-1?bookSurface=public&bookId=book-1&page=2&active=true#section-2');
+
+        expect(
+          buildRoute('PROFILE', undefined, { hash: 'alert-preferences' }),
+        ).toBe('/profile#alert-preferences');
+
+        expect(() => buildRoute('PROFILE', undefined, { hash: 'bad\nhash' })).toThrow(/line breaks/i);
+        expect(() => buildRoute('STUDENT_TEST', undefined, { strict: true })).toThrow(/Missing required route params/i);
+        expect(buildRoute('STUDENT_TEST', { sessionCode: 'OK' }, { strict: true })).toBe('/student-test/OK');
+      });
+
+      it('should perform single-pass substitution without double-replacing values resembling params', () => {
+        expect(buildRoute('TEACHER_STUDENT_HISTORY', { studentId: ':studentId' })).toBe(
+          '/teacher/student/%3AstudentId/history',
+        );
       });
 
       it('should handle very long parameter values', () => {

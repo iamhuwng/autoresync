@@ -11,6 +11,11 @@ export const ROUTES = {
   // Authentication
   LOGIN: '/',
   LOGIN_PAGE: '/login',
+  ACCESS_DENIED: '/access-denied',
+  BLOCKED: '/blocked',
+  GUEST_JOIN: '/guest-join',
+  GUEST_RESULTS: '/guest-results',
+  TEACHER_INVITE: '/teacher-invite',
   PROFILE: '/profile',
 
   // Teacher Routes
@@ -67,9 +72,7 @@ export const ROUTES = {
 
   // Teacher Routes - Homework (PRD-0016)
   TEACHER_HOMEWORK: '/teacher/homework',
-  TEACHER_HOMEWORK_CREATE: '/teacher/homework/create',
   TEACHER_HOMEWORK_DETAIL: '/teacher/homework/:homeworkId',
-  TEACHER_HOMEWORK_EDIT: '/teacher/homework/:homeworkId/edit',
   TEACHER_HOMEWORK_STUDENT: '/teacher/homework/student/:studentId',
 
   // Teacher Routes - Test Creation (PRD-0020)
@@ -123,6 +126,18 @@ export const ROUTES = {
 // Type-safe route names
 export type RouteName = keyof typeof ROUTES;
 
+/**
+ * Mounted compatibility / alias route templates that intentionally stay mounted
+ * without adding duplicate canonical `ROUTES` constants.
+ */
+export const COMPAT_ROUTE_PATHS = [
+  '/admin',
+  '/student',
+  '/student/homework/:homeworkId/test',
+  '/student/solo-test/:materialId',
+  '/student/results/:sessionCode',
+] as const;
+
 // Route parameters interface
 export interface RouteParams {
   sessionCode?: string;
@@ -144,10 +159,21 @@ export interface RouteParams {
   bookId?: string;
 }
 
+export type RouteQueryValue = string | number | boolean | null | undefined;
+
+export interface BuildRouteOptions {
+  query?: Record<string, RouteQueryValue>;
+  hash?: string;
+  strict?: boolean;
+}
+
+const UNRESOLVED_PARAM_PATTERN = /\/:[A-Za-z0-9_]+(?=\/|\?|#|$)/;
+
 /**
- * Build a route path with parameters
+ * Build a route path with single-pass URI-encoded parameters and optional query/hash.
  * @param route - Route name from ROUTES constant
  * @param params - Route parameters to inject
+ * @param options - Optional query params, hash fragment, and strict unresolved-param check
  * @returns Complete route path with parameters injected
  *
  * @example
@@ -156,17 +182,50 @@ export interface RouteParams {
  */
 export const buildRoute = (
   route: RouteName,
-  params?: RouteParams
+  params?: RouteParams,
+  options?: BuildRouteOptions,
 ): string => {
-  let path: string = ROUTES[route];
+  const template: string | undefined = ROUTES[route];
+  if (typeof template !== 'string' || template.length === 0) {
+    return '';
+  }
 
-  if (params) {
-    Object.entries(params).forEach(([key, value]) => {
-      // Only replace if value is defined and not null
-      if (value !== undefined && value !== null) {
-        path = path.replace(`:${key}`, String(value));
+  const basePath = template.replace(/:([A-Za-z0-9_]+)/g, (match, key: string) => {
+    if (!params) return match;
+    const value = params[key as keyof RouteParams];
+    if (value === undefined || value === null || String(value).trim() === '') return match;
+    return encodeURIComponent(String(value));
+  });
+
+  if (options?.strict === true && UNRESOLVED_PARAM_PATTERN.test(basePath)) {
+    throw new Error(`Missing required route params for ${route}: ${basePath}`);
+  }
+
+  let path = basePath;
+
+  if (options?.query) {
+    const searchParams = new URLSearchParams();
+    for (const [key, val] of Object.entries(options.query)) {
+      if (val === undefined || val === null) continue;
+      const strVal = String(val);
+      if (strVal.length > 0) {
+        searchParams.set(key, strVal);
       }
-    });
+    }
+    const queryString = searchParams.toString();
+    if (queryString) {
+      path = `${path}${path.includes('?') ? '&' : '?'}${queryString}`;
+    }
+  }
+
+  if (typeof options?.hash === 'string' && options.hash.length > 0) {
+    if (/[\r\n]/.test(options.hash)) {
+      throw new Error('Route hash must not contain line breaks');
+    }
+    const normalizedHash = options.hash.replace(/^#/, '');
+    if (normalizedHash.length > 0) {
+      path = `${path}#${normalizedHash}`;
+    }
   }
 
   return path;

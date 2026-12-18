@@ -556,7 +556,7 @@ function TeacherHomeContent() {
                         classesStatus={classes.status}
                         aiConnection={aiConnection}
                         onOpenGrading={() => go('TEACHER_GRADING', undefined, 'openWorkspace')}
-                        onOpenSpeaking={() => go('TEACHER_RESULTS', undefined, 'openWorkspace')}
+                        onOpenSpeaking={() => go('TEACHER_RESULTS_DASHBOARD', undefined, 'openWorkspace')}
                         onOpenHomework={() => go('TEACHER_HOMEWORK', undefined, 'openWorkspace')}
                         onOpenClasses={() => go('TEACHER_CLASSES', undefined, 'openWorkspace')}
                     />

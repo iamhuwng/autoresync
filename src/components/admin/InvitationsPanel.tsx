@@ -8,6 +8,7 @@ import {
     type AdminStatusTone,
 } from './shell';
 import { toast } from '../modern/ToastNotification';
+import { ROUTES } from '../../constants/routes';
 import { useClipboard } from '../../core/platform';
 import '../../styles/admin-workspace.css';
 import './admin-warm-matte.css';
@@ -71,8 +72,8 @@ function buildInviteUrl(code: string): string {
     const origin =
         typeof window !== 'undefined' && window.location?.origin
             ? window.location.origin
-            : 'https://kahut1.web.app';
-    return `${origin}/login?invite=${encodeURIComponent(code)}`;
+            : 'https://hocthem.net';
+    return `${origin}${ROUTES.TEACHER_INVITE}?code=${encodeURIComponent(code)}`;
 }
 
 export const InvitationsPanel: React.FC<InvitationsPanelProps> = ({

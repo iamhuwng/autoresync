@@ -7,6 +7,7 @@ import { reportingService } from '../services/reportingService';
 import { useDeferredIdleTask } from '../core/platform/hooks/useDeferredIdleTask.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import type { FeatureId } from '../config/featureRegistry.ts';
+import { ROUTES } from '../constants/routes.ts';
 import AuthenticatedChrome from './AuthenticatedChrome.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
@@ -136,11 +137,32 @@ function RoleScopedRoutes() {
     return <StudentRoleRoutes />;
   }
 
-  return <Navigate to="/" replace />;
+  return <Navigate to={ROUTES.LOGIN} replace />;
+}
+
+export function createAuthenticatedRoutes(): RouteObject[] {
+  return [
+    {
+      path: ROUTES.PROFILE,
+      element: asProtectedPage(<RoleAwareProfileRoute />, 'profile'),
+    },
+    {
+      path: ROUTES.RESULT_DETAIL,
+      element: asProtectedPage(<ResultDetailPage />, 'results', ['student', 'teacher', 'super_admin']),
+    },
+    {
+      path: '*',
+      element: (
+        <PrivateRoute>
+          <RoleScopedRoutes />
+        </PrivateRoute>
+      ),
+    },
+  ];
 }
 
 export default function AuthenticatedRoutes() {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
 
   useDeferredIdleTask(
     () => {
@@ -156,26 +178,7 @@ export default function AuthenticatedRoutes() {
     }
   );
 
-  const routes: RouteObject[] = [
-    {
-      path: '/profile',
-      element: asProtectedPage(<RoleAwareProfileRoute />, 'profile'),
-    },
-    {
-      path: '/result/:resultId',
-      element: asProtectedPage(<ResultDetailPage />, 'results', ['student', 'teacher', 'super_admin']),
-    },
-    {
-      path: '*',
-      element: (
-        <PrivateRoute>
-          <RoleScopedRoutes />
-        </PrivateRoute>
-      ),
-    },
-  ];
-
-  const routedContent = useRoutes(routes);
+  const routedContent = useRoutes(createAuthenticatedRoutes());
 
   return (
     <AuthenticatedChrome>

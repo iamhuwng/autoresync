@@ -122,30 +122,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         },
     },
 
-    // Quiz routes (parent: SESSIONS)
-    TEACHER_QUIZ: {
-        parent: 'SESSIONS',
-        label: 'Quiz',
-        labelResolver: async (params) => {
-            return `Quiz: ${params.gameSessionId || 'Game'}`;
-        },
-    },
-
-    TEACHER_FEEDBACK: {
-        parent: 'TEACHER_QUIZ',
-        label: 'Feedback',
-    },
-
-    TEACHER_RESULTS: {
-        parent: 'TEACHER_QUIZ',
-        label: 'Results',
-    },
-
-    TEACHER_WAITING: {
-        parent: 'TEACHER_QUIZ',
-        label: 'Waiting',
-    },
-
     CREATE_TEST: {
         parent: 'LOBBY',
         label: 'Create Test',

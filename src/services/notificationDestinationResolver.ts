@@ -72,7 +72,9 @@ const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
     'STUDENT_ACADEMIC_RECORD',
     'STUDENT_PRACTICE',
     'RESULT_DETAIL',
+    'ADMIN_OVERVIEW',
     'ADMIN_DASHBOARD',
+    'TEACHER_HOME',
     'TEACHER_CLASSES',
     'TEACHER_CLASS_DETAIL',
     'TEACHER_HOMEWORK',
@@ -110,6 +112,7 @@ const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
 
 const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
     'PROFILE',
+    'TEACHER_HOME',
     'TEACHER_CLASSES',
     'TEACHER_CLASS_DETAIL',
     'TEACHER_HOMEWORK',
@@ -125,7 +128,7 @@ const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
     'TEACHER_TEST_MONITOR',
 ]);
 
-const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_DASHBOARD']);
+const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_OVERVIEW', 'ADMIN_DASHBOARD']);
 
 const SESSION_ROUTES = new Set<RouteName>([
     'STUDENT_WAITING',
@@ -194,7 +197,28 @@ const parseLegacyDestination = (
 
     for (const destination of INTERNAL_NOTIFICATION_ROUTES) {
         const params = extractParams(destination, url.pathname);
-        if (params && safeParams(destination, params)) {
+        if (!params) continue;
+        if (destination === 'RESULT_DETAIL' && typeof params.resultId === 'string') {
+            const rawId = params.resultId;
+            // Step 1 (unconditional, BEFORE %25 check): reject oversized inputs, malformed % escapes, & raw encoded separators/nulls
+            if (rawId.length > 512 || /%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00)/iu.test(rawId)) continue;
+            let normalizedId = rawId;
+            // Step 2 (only when single-encoded %25 is present): decode once & reject decoded separators/nulls, malformed % escapes (%25ZZ -> %ZZ), or residual %25
+            if (rawId.includes('%25')) {
+                try {
+                    normalizedId = decodeURIComponent(rawId);
+                } catch {
+                    continue;
+                }
+                if (/[/\\\0]|%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00|25)/iu.test(normalizedId)) continue;
+            }
+            const candidateParams = { ...params, resultId: normalizedId };
+            if (safeParams(destination, candidateParams)) {
+                return { destination, params: candidateParams };
+            }
+            continue;
+        }
+        if (safeParams(destination, params)) {
             return { destination, params };
         }
     }

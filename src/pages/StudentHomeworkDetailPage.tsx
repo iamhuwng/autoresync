@@ -22,7 +22,7 @@ import { database } from '../services/firebase';
 import { getBookHomeworkProgress } from '../services/homeworkSubmissionService';
 import { isBookHomeworkCompatibilityProjection } from '../services/book-homework/bookHomeworkCompatibilityProjection.service';
 import { isBookHomeworkAssignment } from '../services/book-homework/bookHomeworkManifest.service';
-import { buildBookPlacementPracticeRouteParams } from '../services/book-delivery/bookPlacementLaunch.browser';
+import { buildBookPlacementPracticeTarget } from '../services/book-delivery/bookPlacementLaunch.browser';
 import type {
     BookHomeworkProgressActivity,
     BookHomeworkProgressProjection,
@@ -1202,14 +1202,19 @@ export const StudentHomeworkDetailPage: React.FC = () => {
             homeworkId,
             source: 'student_homework_detail',
         });
+        const target = buildBookPlacementPracticeTarget(homeworkId, {
+            kind: 'homework',
+            surface: 'homework',
+            homeworkId,
+        });
         navigateTo(
             'STUDENT_PRACTICE',
-            buildBookPlacementPracticeRouteParams(homeworkId, {
-                kind: 'homework',
-                surface: 'homework',
-                homeworkId,
-            }),
-            { force: true, reason: 'student_book_homework_runtime_launch' },
+            target.params,
+            {
+                force: true,
+                query: target.query,
+                reason: 'student_book_homework_runtime_launch',
+            },
         );
     };
 

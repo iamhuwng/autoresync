@@ -54,6 +54,101 @@ function refCallMentionsPath(arg, pattern) {
   return false;
 }
 
+const HARDCODED_ROUTE_EXEMPT_FILES = new Set([
+  'src/constants/routes.ts',
+  'src/config/routeSecurity.ts',
+  'src/config/featureRegistry.ts',
+  'src/services/telemetryRedaction.ts',
+  'src/config/adminCapabilityRegistry.ts',
+]);
+
+const NON_APP_PREFIX_PATTERN = /^\/(?:api|v1|assets|fonts|__smoke)(?:\/|\?|#|$)/;
+const INTERNAL_APP_ROUTE_PATTERN =
+  /^\/(?:login|access-denied|blocked|guest-join|guest-results|teacher-invite|profile|result|admin|teacher|teacher-[a-z0-9-]+|lobby|sessions|create-test|material(?:-[a-z0-9-]+)?|student|student-[a-z0-9-]+|submission-complete|courses)(?:\/|\?|#|$)/;
+
+function isHardcodedRouteExemptFile(rel) {
+  if (!rel) return false;
+  if (HARDCODED_ROUTE_EXEMPT_FILES.has(rel)) return true;
+  if (rel.startsWith('src/routes/') || rel.startsWith('src/test/')) return true;
+  if (/(?:^|\/)__tests__\//.test(rel)) return true;
+  if (/\.(?:test|spec)\.[^/]+$/.test(rel)) return true;
+  return false;
+}
+
+function isHardcodedAppRoute(raw, allowExactRoot) {
+  if (typeof raw !== 'string') return false;
+  if (!raw.startsWith('/') || raw.startsWith('//')) return false;
+  if (NON_APP_PREFIX_PATTERN.test(raw)) return false;
+  if (raw === '/') return Boolean(allowExactRoot);
+  return INTERNAL_APP_ROUTE_PATTERN.test(raw);
+}
+
+function isGlobalRoot(node) {
+  return Boolean(node && node.type === 'Identifier' && (node.name === 'window' || node.name === 'globalThis'));
+}
+
+function isLocationObject(node) {
+  if (!node) return false;
+  if (node.type === 'Identifier' && node.name === 'location') return true;
+  if (
+    node.type === 'MemberExpression'
+    && !node.computed
+    && isGlobalRoot(node.object)
+    && node.property?.type === 'Identifier'
+    && node.property.name === 'location'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isLocationHrefTarget(node) {
+  return Boolean(
+    node
+    && node.type === 'MemberExpression'
+    && !node.computed
+    && node.property?.type === 'Identifier'
+    && node.property.name === 'href'
+    && isLocationObject(node.object),
+  );
+}
+
+function isLocationMethodCall(callee) {
+  return Boolean(
+    callee
+    && callee.type === 'MemberExpression'
+    && !callee.computed
+    && callee.property?.type === 'Identifier'
+    && (callee.property.name === 'assign' || callee.property.name === 'replace')
+    && isLocationObject(callee.object),
+  );
+}
+
+function isWindowOpenCall(callee) {
+  return Boolean(
+    callee
+    && callee.type === 'MemberExpression'
+    && !callee.computed
+    && callee.property?.type === 'Identifier'
+    && callee.property.name === 'open'
+    && isGlobalRoot(callee.object),
+  );
+}
+
+function isPathnameProperty(prop) {
+  if (!prop || prop.type !== 'Property' || prop.computed) return false;
+  if (prop.key?.type === 'Identifier' && prop.key.name === 'pathname') return true;
+  if (prop.key?.type === 'Literal' && prop.key.value === 'pathname') return true;
+  return false;
+}
+
+const TS_EXPRESSION_WRAPPERS = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+]);
+
 export const luyentapPlugin = {
   meta: {
     name: 'eslint-plugin-luyentap',
@@ -158,6 +253,141 @@ export const luyentapPlugin = {
               node,
               message: 'Do not alias, destructure, or pass bare import.meta. Access import.meta.env.<KEY> (or import.meta.url / import.meta.hot) directly so Vite statically replaces env values in production builds.',
             });
+          },
+        };
+      },
+    },
+
+    'no-hardcoded-route-path': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Require ROUTES.* or buildRoute(...) from src/constants/routes instead of hardcoded internal route strings in navigation sinks.',
+        },
+        schema: [],
+      },
+      create(context) {
+        const rel = relPathFor(context);
+        if (isHardcodedRouteExemptFile(rel)) return {};
+
+        const linkComponentNames = new Set(['Link', 'NavLink', 'Navigate']);
+        const useNavigateAliases = new Set(['useNavigate']);
+        const navigateVarNames = new Set(['navigate']);
+        const reportedNodes = new Set();
+
+        const reportHardcoded = (node, routeText) => {
+          if (reportedNodes.has(node)) return;
+          reportedNodes.add(node);
+          context.report({
+            node,
+            message: `Avoid hardcoded internal route "${routeText}". Use ROUTES.* or buildRoute(...) from src/constants/routes instead.`,
+          });
+        };
+
+        const checkExpr = (expr, allowExactRoot) => {
+          if (!expr) return;
+          if (expr.type === 'JSXExpressionContainer') {
+            checkExpr(expr.expression, allowExactRoot);
+            return;
+          }
+          if (TS_EXPRESSION_WRAPPERS.has(expr.type)) {
+            checkExpr(expr.expression, allowExactRoot);
+            return;
+          }
+          if (expr.type === 'Literal' && typeof expr.value === 'string') {
+            if (isHardcodedAppRoute(expr.value, allowExactRoot)) {
+              reportHardcoded(expr, expr.value);
+            }
+            return;
+          }
+          if (expr.type === 'TemplateLiteral') {
+            for (let i = 0; i < expr.quasis.length; i += 1) {
+              const quasi = expr.quasis[i];
+              const text = quasi.value?.cooked ?? quasi.value?.raw ?? '';
+              if (isHardcodedAppRoute(text, i === 0 ? allowExactRoot : false)) {
+                reportHardcoded(expr, text);
+                return;
+              }
+            }
+            return;
+          }
+          if (expr.type === 'ConditionalExpression') {
+            checkExpr(expr.consequent, allowExactRoot);
+            checkExpr(expr.alternate, allowExactRoot);
+            return;
+          }
+          if (expr.type === 'LogicalExpression') {
+            checkExpr(expr.left, allowExactRoot);
+            checkExpr(expr.right, allowExactRoot);
+            return;
+          }
+          if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+            checkExpr(expr.left, allowExactRoot);
+            checkExpr(expr.right, false);
+            return;
+          }
+          if (expr.type === 'ObjectExpression') {
+            for (const prop of expr.properties) {
+              if (isPathnameProperty(prop)) {
+                checkExpr(prop.value, true);
+              }
+            }
+          }
+        };
+
+        return {
+          ImportDeclaration(node) {
+            if (node.source?.value !== 'react-router-dom') return;
+            for (const specifier of node.specifiers) {
+              if (specifier.type !== 'ImportSpecifier') continue;
+              const importedName = specifier.imported?.name;
+              const localName = specifier.local?.name;
+              if (!importedName || !localName) continue;
+              if (importedName === 'Link' || importedName === 'NavLink' || importedName === 'Navigate') {
+                linkComponentNames.add(localName);
+              } else if (importedName === 'useNavigate') {
+                useNavigateAliases.add(localName);
+              }
+            }
+          },
+
+          VariableDeclarator(node) {
+            if (
+              node.id?.type === 'Identifier'
+              && node.init?.type === 'CallExpression'
+              && node.init.callee?.type === 'Identifier'
+              && useNavigateAliases.has(node.init.callee.name)
+            ) {
+              navigateVarNames.add(node.id.name);
+            }
+          },
+
+          CallExpression(node) {
+            if (node.callee?.type === 'Identifier' && navigateVarNames.has(node.callee.name)) {
+              checkExpr(node.arguments[0], true);
+              return;
+            }
+            if (isLocationMethodCall(node.callee) || isWindowOpenCall(node.callee)) {
+              checkExpr(node.arguments[0], true);
+            }
+          },
+
+          JSXAttribute(node) {
+            if (node.name?.type !== 'JSXIdentifier' || node.name.name !== 'to') return;
+            const opening = node.parent;
+            if (
+              opening?.type === 'JSXOpeningElement'
+              && opening.name?.type === 'JSXIdentifier'
+              && linkComponentNames.has(opening.name.name)
+            ) {
+              checkExpr(node.value, true);
+            }
+          },
+
+          AssignmentExpression(node) {
+            if (isLocationHrefTarget(node.left)) {
+              checkExpr(node.right, true);
+            }
           },
         };
       },

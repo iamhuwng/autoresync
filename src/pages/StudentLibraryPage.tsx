@@ -23,7 +23,7 @@ import {
   MATERIAL_FAMILY_QUICK_FILTERS,
   SORT_OPTIONS,
   buildActiveFilterChips,
-  buildPublicBookLaunchMaterialId,
+  buildPublicBookLaunchTarget,
   countActiveFacetSelections,
 } from '../components/student/library';
 import { useLibraryWorkspaceMotion } from '../components/student/library/useLibraryWorkspaceMotion';
@@ -267,10 +267,12 @@ export const StudentLibraryPage: React.FC = () => {
     trackAction('openPublicBook', { bookId: item.materialId });
     setPreviewItem(null);
     const returnContext = buildReturnContext();
+    const target = buildPublicBookLaunchTarget(item.materialId);
     navigateTo(
       'STUDENT_PRACTICE',
-      { materialId: buildPublicBookLaunchMaterialId(item.materialId) },
+      { materialId: target.materialId },
       {
+        query: target.query,
         reason: 'student_library_public_book_open',
         state: { returnContext },
       },

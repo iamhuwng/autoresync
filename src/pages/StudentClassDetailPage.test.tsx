@@ -61,7 +61,7 @@ vi.mock('../services/book-delivery/classBookPlacement.browser', () => ({
 }));
 
 vi.mock('../services/book-delivery/bookPlacementLaunch.browser', () => ({
-  buildBookPlacementPracticeRouteParams: vi.fn(),
+  buildBookPlacementPracticeTarget: vi.fn(),
 }));
 
 vi.mock('../services/teacherSchedule.service', () => ({

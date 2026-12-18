@@ -22,7 +22,7 @@ import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetyp
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
 import type { TeacherBreadcrumbItem } from '../context/TeacherShellContext';
 import { parseBookResultRouteHandle } from '../services/bookResult.browser';
-import { buildRoute, type RouteName, type RouteParams } from '../constants/routes';
+import { buildRoute, ROUTES, type RouteName, type RouteParams } from '../constants/routes';
 import { useNavigation } from '../hooks/useNavigation';
 import {
     buildOriginBackLabel,
@@ -98,7 +98,7 @@ export const ResultDetailPage: React.FC = () => {
     const handleLogout = React.useCallback(async () => {
         try {
             await logout();
-            navigate('/', { replace: true });
+            navigate(ROUTES.LOGIN, { replace: true });
         } catch (error) {
             console.error('[ResultDetailPage] Logout failed:', error);
         }
@@ -196,7 +196,7 @@ export const ResultDetailPage: React.FC = () => {
                     variant="error"
                     title="No result ID provided"
                     actionLabel="Return to Dashboard"
-                    onAction={() => navigate(profile?.role === 'student' ? '/student' : buildRoute('TEACHER_HOME'))}
+                    onAction={() => navigate(profile?.role === 'student' ? ROUTES.STUDENT_DASHBOARD : buildRoute('TEACHER_HOME'))}
                 />
             </div>
         );
@@ -210,7 +210,7 @@ export const ResultDetailPage: React.FC = () => {
     if (profile?.role === 'student' && !bookResultAddress) {
         return (
             <Navigate
-                to={`/student/academic-record?${new URLSearchParams({ result: resultId }).toString()}`}
+                to={buildRoute('STUDENT_ACADEMIC_RECORD', undefined, { query: { result: resultId } })}
                 state={returnContext ? { returnContext } : undefined}
                 replace
             />

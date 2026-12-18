@@ -132,6 +132,6 @@ export const adminRoutes: RouteObject[] = [
   },
   {
     path: '*',
-    element: <Navigate to={ROUTES.ADMIN_OVERVIEW} replace />,
+    element: asAdminPage(<Navigate to={ROUTES.ADMIN_OVERVIEW} replace />),
   },
 ];

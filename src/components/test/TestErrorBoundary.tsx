@@ -4,6 +4,7 @@
  */
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { ROUTES } from '../../constants/routes';
 import { sessionService } from '../../services/sessionService';
 
 interface Props {
@@ -65,7 +66,7 @@ export class TestErrorBoundary extends Component<Props, State> {
   handleReturnHome = () => {
     // Clear session and return to login
     sessionService.clearSession();
-    window.location.href = '/';
+    window.location.href = ROUTES.LOGIN;
   };
 
   handleRetry = () => {
