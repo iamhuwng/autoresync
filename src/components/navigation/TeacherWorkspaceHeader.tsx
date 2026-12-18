@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { IconMenu2, IconLock, IconChevronDown, IconDots } from '@tabler/icons-react';
 import { NotificationBell, type NotificationBellHandle } from '../notifications/NotificationBell';
 import type { RouteName, RouteParams } from '../../constants/routes';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
+import { AppLink, isPlainLeftClick } from './AppLink';
 import { toast } from '../modern/ToastNotification';
 import type { TeacherBreadcrumbItem } from '../../context/TeacherShellContext';
 import type { TeacherHeaderProps } from './TeacherHeader';
@@ -21,7 +22,7 @@ function Disclosure({ label, children, trigger, onToggle, className = 'teacher-w
             if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); }
         }}>
         <summary className={className} aria-label={label}>{trigger}</summary><div className="teacher-workspace-panel" onClick={event => {
-            if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open');
+            if (event.target instanceof Element && event.target.closest('button, a')) event.currentTarget.closest('details')?.removeAttribute('open');
         }}>{children}</div>
     </details>;
     return <>
@@ -36,7 +37,7 @@ function Disclosure({ label, children, trigger, onToggle, className = 'teacher-w
             onToggle(open);
             if (open) triggerRef.current?.focus();
         }}
-            onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.hidePopover(); }}>
+            onClick={event => { if (event.target instanceof Element && event.target.closest('button, a')) event.currentTarget.hidePopover(); }}>
             {children}
         </div>
     </>;
@@ -106,7 +107,7 @@ export function TeacherWorkspaceHeader({
     beforeNavigate,
     onWorkspaceAction = () => {},
 }: TeacherHeaderProps) {
-    const { navigateTo } = useNavigation(userRole === 'super_admin' ? 'admin' : 'teacher');
+    const { navigateTo } = useAppNavigate();
     const bell = useRef<NotificationBellHandle>(null);
     const header = useRef<HTMLElement>(null);
 
@@ -134,17 +135,40 @@ export function TeacherWorkspaceHeader({
 
     const displayName = userDisplayName?.trim() || 'Teacher';
 
-    const go = async (route: RouteName, action = 'openWorkspace', params?: RouteParams) => {
-        if (beforeNavigate) {
-            const allowed = await beforeNavigate();
-            if (!allowed) return;
-        }
-        onWorkspaceAction(action, { destination: route, ...(params ?? {}) });
-        navigateTo(route, params, {
-            reason: workspaceRoute === 'TEACHER_HOME' ? 'teacher_home_navigation' : 'teacher_workspace_navigation',
-            userInitiated: true,
-        });
-    };
+    const createGuardedLinkClick =
+        (route: RouteName, action = 'openWorkspace', params?: RouteParams) =>
+        (event: ReactMouseEvent<HTMLAnchorElement>) => {
+            if (!isPlainLeftClick(event)) {
+                return;
+            }
+            if (!beforeNavigate) {
+                onWorkspaceAction(action, { destination: route, ...(params ?? {}) });
+                return;
+            }
+            let guardResult: boolean | Promise<boolean>;
+            try {
+                guardResult = beforeNavigate();
+            } catch {
+                event.preventDefault();
+                return;
+            }
+            if (guardResult === true) {
+                onWorkspaceAction(action, { destination: route, ...(params ?? {}) });
+                return;
+            }
+            event.preventDefault();
+            if (guardResult === false) {
+                return;
+            }
+            void Promise.resolve(guardResult).then(
+                (allowed) => {
+                    if (!allowed) return;
+                    onWorkspaceAction(action, { destination: route, ...(params ?? {}) });
+                    navigateTo(route, params);
+                },
+                () => {},
+            );
+        };
 
     const handleOpenNotificationSettings = async () => {
         if (beforeNavigate) {
@@ -154,9 +178,6 @@ export function TeacherWorkspaceHeader({
         onWorkspaceAction('openNotificationSettings', { destination: 'PROFILE', section: 'alert-preferences' });
         navigateTo('PROFILE', undefined, {
             state: { section: 'alert-preferences', focusRequestId: Date.now() },
-            force: true,
-            userInitiated: true,
-            reason: 'teacher_notification_settings',
         });
     };
 
@@ -174,7 +195,17 @@ export function TeacherWorkspaceHeader({
         toast.info('Live Sessions are currently paused.');
     };
 
-    const items: [string, RouteName][] = [
+    type TeacherMenuRoute =
+        | 'TEACHER_HOME'
+        | 'LOBBY'
+        | 'TEACHER_HOMEWORK'
+        | 'TEACHER_GRADING'
+        | 'TEACHER_CLASSES'
+        | 'TEACHER_COURSES'
+        | 'TEACHER_STUDENTS'
+        | 'ADMIN_USERS';
+
+    const items: readonly [string, TeacherMenuRoute][] = [
         ['Home', 'TEACHER_HOME'], ['Materials', 'LOBBY'], ['Homework', 'TEACHER_HOMEWORK'],
         ['Grading', 'TEACHER_GRADING'], ['Classes', 'TEACHER_CLASSES'], ['Courses', 'TEACHER_COURSES'],
         ['Students', userRole === 'super_admin' ? 'ADMIN_USERS' : 'TEACHER_STUDENTS'],
@@ -200,13 +231,14 @@ export function TeacherWorkspaceHeader({
             );
         }
         return (
-            <button
-                type="button"
+            <AppLink
+                to={crumb.route}
+                params={crumb.params}
                 className="teacher-workspace-breadcrumb-link"
-                onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
+                onClick={createGuardedLinkClick(crumb.route, 'openWorkspace', crumb.params)}
             >
                 {crumb.label}
-            </button>
+            </AppLink>
         );
     };
 
@@ -237,13 +269,14 @@ export function TeacherWorkspaceHeader({
                                     >
                                         {middleCrumbs.map((crumb, idx) => (
                                             crumb.route ? (
-                                                <button
+                                                <AppLink
                                                     key={`mid-${idx}`}
-                                                    type="button"
-                                                    onClick={() => void go(crumb.route!, 'openWorkspace', crumb.params)}
+                                                    to={crumb.route}
+                                                    params={crumb.params}
+                                                    onClick={createGuardedLinkClick(crumb.route, 'openWorkspace', crumb.params)}
                                                 >
                                                     {crumb.label}
-                                                </button>
+                                                </AppLink>
                                             ) : (
                                                 <span key={`mid-${idx}`} className="teacher-workspace-panel-label">{crumb.label}</span>
                                             )
@@ -277,8 +310,16 @@ export function TeacherWorkspaceHeader({
                     }}>
                     <p className="teacher-workspace-panel-label">Your workspace</p>
                     <nav aria-label="Teacher workspaces">
-                        {items.map(([label, route]) => <button type="button" key={route} aria-current={route === workspaceRoute ? 'page' : undefined}
-                            onClick={() => void go(route)}>{label}</button>)}
+                        {items.map(([label, route]) => (
+                            <AppLink
+                                key={route}
+                                to={route}
+                                aria-current={route === workspaceRoute ? 'page' : undefined}
+                                onClick={createGuardedLinkClick(route, 'openWorkspace')}
+                            >
+                                {label}
+                            </AppLink>
+                        ))}
                     </nav>
                     <button
                         type="button"
@@ -312,7 +353,7 @@ export function TeacherWorkspaceHeader({
                         onToggle={open => onWorkspaceAction('toggleAccount', { open })}>
                         <p className="teacher-workspace-account-name">{displayName}</p>
                         {userEmail && <p className="teacher-workspace-account-email">{userEmail}</p>}
-                        <button type="button" onClick={() => void go('PROFILE', 'openProfile')}>Profile</button>
+                        <AppLink to="PROFILE" onClick={createGuardedLinkClick('PROFILE', 'openProfile')}>Profile</AppLink>
                         <button type="button" onClick={() => void handleLogoutClick()}>Sign out</button>
                     </Disclosure>
                 </div>

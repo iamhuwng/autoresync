@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudentOverlaySurface } from './ui';
 import type { RouteName, RouteParams } from '../../constants/routes';
-import type { NavigationOptions } from '../../types/navigation.types';
+import type { AppNavigateOptions } from '../../hooks/useAppNavigate';
 import type { ClassSummary } from '../../types/class.types';
 import type { StudentHomeworkItem } from '../../hooks/useHomeworkSubmission';
 import {
@@ -82,7 +82,7 @@ export interface GlobalSearchOverlayProps {
   onNavigateRoute: (
     route: RouteName,
     params?: RouteParams,
-    options?: NavigationOptions,
+    options?: AppNavigateOptions,
   ) => void;
 }
 
@@ -455,7 +455,7 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
   const navigateAndClose = (
     route: RouteName,
     params?: RouteParams,
-    options?: NavigationOptions,
+    options?: AppNavigateOptions,
   ) => {
     setSearchQuery('');
     onClose();
@@ -488,7 +488,6 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
             data-testid="global-search-see-all-library"
             onClick={() =>
               navigateAndClose('STUDENT_LIBRARY', undefined, {
-                force: true,
                 query: { q: trimmedQuery },
                 state: { intent: 'global_search_handoff', query: trimmedQuery },
               })
@@ -667,7 +666,6 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
                         className="student-menu-row"
                         onClick={() =>
                           navigateAndClose('STUDENT_LIBRARY', undefined, {
-                            force: true,
                             query: {
                               q: item.title,
                               preview: item.materialId,

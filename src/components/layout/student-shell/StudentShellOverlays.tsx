@@ -1,8 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StudentOverlaySurface } from '../../student/ui';
 import { GlobalSearchOverlay } from '../../student/GlobalSearchOverlay';
+import { AppLink, isPlainLeftClick } from '../../navigation/AppLink';
 import type { RouteName, RouteParams } from '../../../constants/routes';
-import type { NavigationOptions } from '../../../types/navigation.types';
+import type { AppNavigateOptions } from '../../../hooks/useAppNavigate';
+import { buildIntentionalHomeVisitState } from '../../../routes/studentHomeVisitState';
 import type { ClassSummary } from '../../../types/class.types';
 import type { StudentHomeworkItem } from '../../../hooks/useHomeworkSubmission';
 import type { StudentShellLiveSession } from '../../../hooks/useStudentShellData';
@@ -28,7 +30,8 @@ export interface StudentShellOverlaysProps {
   onJoinCodeChange: (value: string) => void;
   onJoinClassSubmit: (event: React.FormEvent) => void;
   isJoiningClass: boolean;
-  onNavigateRoute: (route: RouteName, params?: RouteParams, options?: NavigationOptions) => void;
+  onNavigateRoute: (route: RouteName, params?: RouteParams, options?: AppNavigateOptions) => void;
+  onTrackRouteJump: (route: RouteName) => void;
   onJoinLiveSession: (session: StudentShellLiveSession) => void;
   onOpenNotifications: () => void;
   onSignOut: () => void;
@@ -42,7 +45,15 @@ const DESKTOP_POPOVER_GAP = 10;
 const DESKTOP_CLASSES_FLYOUT_SELECTORS = ['[data-testid="student-desktop-classes-flyout"]'] as const;
 const DESKTOP_NAV_OVERLAY_SELECTORS = ['[data-testid="student-desktop-nav-overlay"]'] as const;
 
-const DESKTOP_NAV_ITEMS: Array<{ label: string; route: RouteName; matchPrefix: string }> = [
+type StudentDesktopNavRoute =
+  | 'STUDENT_DASHBOARD'
+  | 'STUDENT_HOMEWORK'
+  | 'STUDENT_LIBRARY'
+  | 'STUDENT_ACADEMIC_RECORD'
+  | 'STUDENT_AGENDA'
+  | 'STUDENT_COURSES';
+
+const DESKTOP_NAV_ITEMS: ReadonlyArray<{ label: string; route: StudentDesktopNavRoute; matchPrefix: string }> = [
   { label: 'Home', route: 'STUDENT_DASHBOARD', matchPrefix: '/student/dashboard' },
   { label: 'Homework', route: 'STUDENT_HOMEWORK', matchPrefix: '/student/homework' },
   { label: 'Library', route: 'STUDENT_LIBRARY', matchPrefix: '/student/library' },
@@ -73,6 +84,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
   onJoinClassSubmit,
   isJoiningClass,
   onNavigateRoute,
+  onTrackRouteJump,
   onJoinLiveSession,
   onOpenNotifications,
   onSignOut,
@@ -91,6 +103,15 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
   const mobileClassesBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileClassesBackBtnRef = useRef<HTMLButtonElement | null>(null);
   const prevMobileClassesOpenRef = useRef(false);
+  const suppressNextFocusRestoreRef = useRef(false);
+
+  const shouldRestoreFocus = useCallback(() => !suppressNextFocusRestoreRef.current, []);
+
+  useEffect(() => {
+    if (navOpen || desktopClassesOpen || avatarOpen || moreOpen) {
+      suppressNextFocusRestoreRef.current = false;
+    }
+  }, [navOpen, desktopClassesOpen, avatarOpen, moreOpen]);
 
   useEffect(() => {
     if (!navOpen) {
@@ -138,11 +159,45 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
     [classLiveSessions],
   );
 
+  const handleLinkNavigate = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    route: RouteName,
+    closeSurface: () => void,
+  ) => {
+    if (!isPlainLeftClick(event)) return;
+    suppressNextFocusRestoreRef.current = true;
+    closeSurface();
+    onTrackRouteJump(route);
+  };
+
   const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !event.defaultPrevented
+      && (event.key === ' ' || event.key === 'Spacebar')
+      && !event.ctrlKey
+      && !event.metaKey
+      && !event.altKey
+      && !event.shiftKey
+    ) {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLAnchorElement
+        && active.closest('[role="menu"]') === event.currentTarget
+        && active.getAttribute('role') === 'menuitem'
+        && active.getAttribute('aria-disabled') !== 'true'
+      ) {
+        event.preventDefault();
+        active.click();
+      }
+      return;
+    }
+
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-    );
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])',
+      ),
+    ).filter((el) => el.closest('[role="menu"]') === event.currentTarget);
     if (items.length === 0) return;
     event.preventDefault();
     const currentIndex = items.findIndex((el) => el === document.activeElement);
@@ -170,6 +225,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
             variant="popover"
             ariaLabel="Navigation"
             returnFocusTo={navTriggerRef}
+            shouldRestoreFocus={shouldRestoreFocus}
             ignoreOutsideSelectors={DESKTOP_CLASSES_FLYOUT_SELECTORS}
             testId="student-desktop-nav-overlay"
             surfaceStyle={{
@@ -187,19 +243,22 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                     ? currentPath === '/student' || currentPath === '/student/dashboard'
                     : currentPath.startsWith(item.matchPrefix);
                 return (
-                  <button
+                  <AppLink
                     key={item.route}
-                    type="button"
+                    to={item.route}
                     role="menuitem"
+                    aria-current={isActive ? 'page' : undefined}
+                    state={item.route === 'STUDENT_DASHBOARD' ? buildIntentionalHomeVisitState() : undefined}
                     className={`student-menu-row ${isActive ? 'student-menu-row--active' : ''}`}
-                    onClick={() => {
-                      setDesktopClassesOpen(false);
-                      onCloseNav();
-                      onNavigateRoute(item.route);
-                    }}
+                    onClick={(event) =>
+                      handleLinkNavigate(event, item.route, () => {
+                        setDesktopClassesOpen(false);
+                        onCloseNav();
+                      })
+                    }
                   >
                     <span>{item.label}</span>
-                  </button>
+                  </AppLink>
                 );
               })}
 
@@ -266,6 +325,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
               title="Classes"
               ariaLabel="Classes"
               returnFocusTo={desktopClassesBtnRef}
+              shouldRestoreFocus={shouldRestoreFocus}
               ignoreOutsideSelectors={DESKTOP_NAV_OVERLAY_SELECTORS}
               testId="student-desktop-classes-flyout"
               surfaceStyle={{
@@ -295,16 +355,19 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                   const isLive = liveClassIds.has(cls.id);
                   const isActiveClass = currentPath === `/student/classes/${cls.id}`;
                   return (
-                    <button
+                    <AppLink
                       key={cls.id}
-                      type="button"
+                      to="STUDENT_CLASS_DETAIL"
+                      params={{ classId: cls.id }}
                       role="menuitem"
+                      aria-current={isActiveClass ? 'page' : undefined}
                       className={`student-menu-row student-menu-row--class ${isActiveClass ? 'student-menu-row--active' : ''}`}
-                      onClick={() => {
-                        setDesktopClassesOpen(false);
-                        onCloseNav();
-                        onNavigateRoute('STUDENT_CLASS_DETAIL', { classId: cls.id });
-                      }}
+                      onClick={(event) =>
+                        handleLinkNavigate(event, 'STUDENT_CLASS_DETAIL', () => {
+                          setDesktopClassesOpen(false);
+                          onCloseNav();
+                        })
+                      }
                     >
                       <span className="student-menu-row__copy">
                         <span className="student-menu-row__label">
@@ -319,7 +382,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                       ) : (
                         <span className="student-menu-chev" aria-hidden="true">›</span>
                       )}
-                    </button>
+                    </AppLink>
                   );
                 })}
               </div>
@@ -336,32 +399,27 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
           variant="popover"
           ariaLabel="Account menu"
           returnFocusTo={avatarTriggerRef}
+          shouldRestoreFocus={shouldRestoreFocus}
           testId="student-desktop-avatar-menu"
           surfaceStyle={{ position: 'fixed', top: 102, left: 68, width: 220 }}
         >
           <div className="student-menu-list" role="menu" onKeyDown={handleMenuKeyDown}>
-            <button
-              type="button"
+            <AppLink
+              to="PROFILE"
               role="menuitem"
               className="student-menu-row"
-              onClick={() => {
-                onCloseAvatar();
-                onNavigateRoute('PROFILE');
-              }}
+              onClick={(event) => handleLinkNavigate(event, 'PROFILE', onCloseAvatar)}
             >
               <span>Profile</span>
-            </button>
-            <button
-              type="button"
+            </AppLink>
+            <AppLink
+              to="STUDENT_SETTINGS"
               role="menuitem"
               className="student-menu-row"
-              onClick={() => {
-                onCloseAvatar();
-                onNavigateRoute('STUDENT_SETTINGS');
-              }}
+              onClick={(event) => handleLinkNavigate(event, 'STUDENT_SETTINGS', onCloseAvatar)}
             >
               <span>Settings</span>
-            </button>
+            </AppLink>
             <button
               type="button"
               role="menuitem"
@@ -385,6 +443,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
           variant="bottom-sheet"
           title={mobileClassesOpen ? 'Classes' : 'More'}
           returnFocusTo={mobileMenuTriggerRef}
+          shouldRestoreFocus={shouldRestoreFocus}
           testId="student-mobile-more-sheet"
         >
           {mobileClassesOpen ? (
@@ -412,14 +471,12 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                 </p>
               ) : (
                 enrolledClasses.map((cls) => (
-                  <button
+                  <AppLink
                     key={cls.id}
-                    type="button"
+                    to="STUDENT_CLASS_DETAIL"
+                    params={{ classId: cls.id }}
                     className="student-menu-row student-menu-row--editorial"
-                    onClick={() => {
-                      onCloseMore();
-                      onNavigateRoute('STUDENT_CLASS_DETAIL', { classId: cls.id });
-                    }}
+                    onClick={(event) => handleLinkNavigate(event, 'STUDENT_CLASS_DETAIL', onCloseMore)}
                   >
                     <span className="student-menu-row__copy">
                       <span className="student-menu-row__label">
@@ -430,7 +487,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                       )}
                     </span>
                     <span className="student-menu-chev" aria-hidden="true">›</span>
-                  </button>
+                  </AppLink>
                 ))
               )}
             </div>
@@ -456,20 +513,17 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                   <div className="student-menu-divider" role="separator" />
                 </>
               )}
-              <button
-                type="button"
+              <AppLink
+                to="STUDENT_AGENDA"
                 className="student-menu-row student-menu-row--editorial"
-                onClick={() => {
-                  onCloseMore();
-                  onNavigateRoute('STUDENT_AGENDA');
-                }}
+                onClick={(event) => handleLinkNavigate(event, 'STUDENT_AGENDA', onCloseMore)}
               >
                 <span className="student-menu-row__copy">
                   <span className="student-menu-row__label">Your agenda</span>
                   <span className="student-menu-row__sub">Personal events and homework deadlines</span>
                 </span>
                 <span className="student-menu-chev" aria-hidden="true">›</span>
-              </button>
+              </AppLink>
 
               {enrolledClasses.length > 0 && (
                 <button
@@ -497,20 +551,17 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
+              <AppLink
+                to="STUDENT_COURSES"
                 className="student-menu-row student-menu-row--editorial"
-                onClick={() => {
-                  onCloseMore();
-                  onNavigateRoute('STUDENT_COURSES');
-                }}
+                onClick={(event) => handleLinkNavigate(event, 'STUDENT_COURSES', onCloseMore)}
               >
                 <span className="student-menu-row__copy">
                   <span className="student-menu-row__label">Courses</span>
                   <span className="student-menu-row__sub">Course structure and progress</span>
                 </span>
                 <span className="student-menu-chev" aria-hidden="true">›</span>
-              </button>
+              </AppLink>
 
               <div className="student-menu-join-block">
                 <div className="student-menu-row__copy">
@@ -561,6 +612,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
           variant="bottom-sheet"
           title="Account"
           returnFocusTo={avatarTriggerRef}
+          shouldRestoreFocus={shouldRestoreFocus}
           testId="student-mobile-avatar-sheet"
         >
           <div className="student-menu-list">
@@ -577,26 +629,20 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                 <span className="student-menu-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
               )}
             </button>
-            <button
-              type="button"
+            <AppLink
+              to="PROFILE"
               className="student-menu-row"
-              onClick={() => {
-                onCloseAvatar();
-                onNavigateRoute('PROFILE');
-              }}
+              onClick={(event) => handleLinkNavigate(event, 'PROFILE', onCloseAvatar)}
             >
               <span>Profile</span>
-            </button>
-            <button
-              type="button"
+            </AppLink>
+            <AppLink
+              to="STUDENT_SETTINGS"
               className="student-menu-row"
-              onClick={() => {
-                onCloseAvatar();
-                onNavigateRoute('STUDENT_SETTINGS');
-              }}
+              onClick={(event) => handleLinkNavigate(event, 'STUDENT_SETTINGS', onCloseAvatar)}
             >
               <span>Settings</span>
-            </button>
+            </AppLink>
             <button
               type="button"
               className="student-menu-row student-menu-row--danger"

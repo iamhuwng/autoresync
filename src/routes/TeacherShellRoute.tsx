@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { TeacherHeader } from '../components/navigation';
 import { toast } from '../components/modern/ToastNotification';
 import { TeacherShellProvider, useTeacherShellContext } from '../context/TeacherShellContext';
@@ -12,13 +12,13 @@ const PASSTHROUGH_STYLE: React.CSSProperties = { display: 'contents' };
 const TeacherShellFrame: React.FC = () => {
     const shell = useTeacherShellContext();
     const { user, profile, logout } = useAuth();
-    const { navigateTo } = useNavigation(profile?.role === 'super_admin' ? 'admin' : 'teacher');
+    const { navigateTo } = useAppNavigate();
     const config = shell?.headerConfig ?? null;
 
     const handleDefaultLogout = useCallback(async () => {
         try {
             await logout();
-            navigateTo('LOGIN_PAGE', undefined, { reason: 'teacher_shell_sign_out', replace: true, userInitiated: true });
+            navigateTo('LOGIN_PAGE', undefined, { replace: true });
         } catch {
             toast.error('Could not sign out. Please try again.');
         }

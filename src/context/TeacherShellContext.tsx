@@ -29,7 +29,7 @@ interface TeacherShellActionsValue {
     readonly viewportRef: React.RefObject<HTMLDivElement | null>;
     readonly setHeaderConfig: (ownerId: symbol, config: TeacherShellHeaderConfig | null) => void;
     readonly setNavigationGuard: (ownerId: symbol, guard: TeacherNavigationGuard | null) => void;
-    readonly runNavigationGuard: () => Promise<boolean>;
+    readonly runNavigationGuard: TeacherNavigationGuard;
     readonly invokeWorkspaceAction: (action: string, metadata?: Record<string, unknown>) => void;
     readonly invokeLogout: () => void | Promise<void>;
 }
@@ -120,13 +120,17 @@ export const TeacherShellProvider: React.FC<{ children: React.ReactNode }> = ({ 
         guardRef.current = { ownerId, guard };
     }, []);
 
-    const runNavigationGuard = useCallback(async (): Promise<boolean> => {
+    const runNavigationGuard = useCallback((): boolean | Promise<boolean> => {
         const current = guardRef.current;
         if (!current) {
             return true;
         }
         try {
-            return Boolean(await current.guard());
+            const result = current.guard();
+            if (result !== null && typeof result === 'object' && typeof (result as PromiseLike<boolean>).then === 'function') {
+                return Promise.resolve(result).then(Boolean, () => false);
+            }
+            return Boolean(result);
         } catch {
             return false;
         }

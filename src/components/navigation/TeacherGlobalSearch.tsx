@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import type { TeacherHeaderProps } from './TeacherHeader';
 import { FEATURE_IDS } from '../../config/featureRegistry';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { EMPTY_SEARCH_FILTERS, type TeacherSearchFilterSelection } from './TeacherSearchResults';
 import type { TeacherQuickFinderActions } from './TeacherQuickFinder';
 import './TeacherGlobalSearch.css';
@@ -28,7 +28,7 @@ export function TeacherGlobalSearch(props: Pick<TeacherHeaderProps, 'workspaceRo
   const suppressNextFocusOpenRef = useRef(false);
   const openRef = useRef(false);
   const location = useLocation();
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherSearch, { trackPageView: false });
 
   const panelId = useId();
@@ -179,18 +179,13 @@ export function TeacherGlobalSearch(props: Pick<TeacherHeaderProps, 'workspaceRo
     closePanel(false);
     if (props.beforeNavigate && !(await props.beforeNavigate())) return;
     const singleKind = filters.types.length === 1 ? filters.types[0] : 'All';
-    const serializedTypes = filters.types.length > 1 ? filters.types.join(',') : undefined;
-    const serializedSources = filters.sources.length > 0 ? filters.sources.join(',') : undefined;
     trackAction('openFullResults', { kind: singleKind });
     navigateTo('TEACHER_SEARCH', undefined, {
-      force: true,
-      userInitiated: true,
-      reason: 'teacher_search',
       query: {
         q: query || undefined,
         type: singleKind === 'All' ? undefined : singleKind,
-        types: serializedTypes,
-        source: serializedSources,
+        types: filters.types.length > 1 ? filters.types : undefined,
+        source: filters.sources.length > 0 ? filters.sources : undefined,
       },
     });
   };

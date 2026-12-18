@@ -2,7 +2,7 @@ import React, { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AppLink } from './AppLink';
+import { AppLink, isPlainLeftClick } from './AppLink';
 import type { RouteName } from '../../constants/routes';
 
 describe('AppLink', () => {
@@ -123,5 +123,25 @@ describe('AppLink', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('classifies plain left-clicks vs modified, non-primary, and default-prevented clicks', () => {
+    const base = {
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+    };
+
+    expect(isPlainLeftClick(base)).toBe(true);
+    expect(isPlainLeftClick({ ...base, metaKey: true })).toBe(false);
+    expect(isPlainLeftClick({ ...base, ctrlKey: true })).toBe(false);
+    expect(isPlainLeftClick({ ...base, shiftKey: true })).toBe(false);
+    expect(isPlainLeftClick({ ...base, altKey: true })).toBe(false);
+    expect(isPlainLeftClick({ ...base, button: 1 })).toBe(false);
+    expect(isPlainLeftClick({ ...base, button: 2 })).toBe(false);
+    expect(isPlainLeftClick({ ...base, defaultPrevented: true })).toBe(false);
   });
 });

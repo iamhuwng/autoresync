@@ -1,7 +1,7 @@
 ﻿import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { IconX } from '@tabler/icons-react';
 import { matchPath, useLocation } from 'react-router-dom';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { ROUTES } from '../../constants/routes';
 import { createTeacherOriginState, readTeacherOriginState } from '../../utils/teacherOriginState';
 import type { TeacherHeaderProps } from './TeacherHeader';
@@ -77,7 +77,7 @@ export default function TeacherQuickFinder({
   beforeNavigate,
 }: Props) {
   const location = useLocation();
-  const { navigateTo } = useNavigation('teacher');
+  const { navigateTo } = useAppNavigate();
   const panelRef = useRef<HTMLDivElement>(null);
   const uid = useId();
   const rowIdPrefix = `${uid}-opt`;
@@ -189,23 +189,20 @@ export default function TeacherQuickFinder({
     dismiss(false);
     if (beforeNavigate && !(await beforeNavigate())) return;
     const singleKind = filters.types.length === 1 ? filters.types[0] : 'All';
-    const serializedTypes = filters.types.length > 1 ? filters.types.join(',') : undefined;
-    const serializedSources = filters.sources.length > 0 ? filters.sources.join(',') : undefined;
-    const options = { force: true, userInitiated: true, reason: 'teacher_search', state: { ...location.state, ...state } };
+    const nextState = { ...location.state, ...state };
     if (row) {
-      navigateTo(row.destination.route, row.destination.params, options);
+      navigateTo(row.destination.route, row.destination.params, { state: nextState });
     } else {
       search.trackAction('openFullResults', { kind: singleKind });
       navigateTo('TEACHER_SEARCH', undefined, {
-        ...options,
         state: workspaceRoute === 'TEACHER_SEARCH'
           ? { ...location.state, searchScroll: 0, searchLimit: 25 }
-          : options.state,
+          : nextState,
         query: {
           q: query || undefined,
           type: singleKind === 'All' ? undefined : singleKind,
-          types: serializedTypes,
-          source: serializedSources,
+          types: filters.types.length > 1 ? filters.types : undefined,
+          source: filters.sources.length > 0 ? filters.sources : undefined,
         },
       });
     }
