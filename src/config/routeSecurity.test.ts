@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { COMPAT_ROUTE_MANIFEST, ROUTE_MANIFEST } from '../constants/routeManifest';
 import {
   ROUTE_SECURITY_CONFIG,
   getUnprotectedRoutes,
@@ -57,5 +58,42 @@ describe('routeSecurity', () => {
     );
     expect(resolvePostLoginRedirectTarget('/student/homework/hw-42/test', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student/solo-test/mat-9', 'teacher')).toBeNull();
+  });
+
+  it('derives every non-smoke manifest and compat entry 1:1 with cloned allowedRoles and unique paths', () => {
+    const manifestEntries = [
+      ...Object.values(ROUTE_MANIFEST),
+      ...Object.values(COMPAT_ROUTE_MANIFEST),
+    ];
+    const nonSmokeEntries = manifestEntries.filter((entry) => entry.roleScope !== 'smoke');
+    const smokeEntries = manifestEntries.filter((entry) => entry.roleScope === 'smoke');
+
+    // No duplicate paths across ROUTE_MANIFEST + COMPAT_ROUTE_MANIFEST
+    const allPaths = manifestEntries.map((entry) => entry.path);
+    expect(new Set(allPaths).size).toBe(allPaths.length);
+
+    // Exact 1:1 key set in ROUTE_SECURITY_CONFIG
+    expect(Object.keys(ROUTE_SECURITY_CONFIG).sort()).toEqual(
+      nonSmokeEntries.map((entry) => entry.path).sort(),
+    );
+
+    // Smoke routes stay excluded from ROUTE_SECURITY_CONFIG
+    for (const smoke of smokeEntries) {
+      expect(ROUTE_SECURITY_CONFIG[smoke.path]).toBeUndefined();
+    }
+
+    // Derived fields match 1:1 and allowedRoles is cloned (not aliased to manifest readonly tuple)
+    for (const entry of nonSmokeEntries) {
+      const derived = ROUTE_SECURITY_CONFIG[entry.path];
+      expect(derived).toBeDefined();
+      expect(derived.path).toBe(entry.path);
+      expect(derived.accessLevel).toBe(entry.accessLevel);
+      expect(derived.allowedRoles).toEqual([...entry.allowedRoles]);
+      expect(derived.allowedRoles).not.toBe(entry.allowedRoles);
+      expect(derived.allowPostLoginRedirect).toBe(entry.allowPostLoginRedirect);
+      expect(derived.requiresOwnership).toBe(entry.requiresOwnership);
+      expect(derived.ownershipField).toBe(entry.ownershipField);
+      expect(derived.description).toBe(entry.description);
+    }
   });
 });

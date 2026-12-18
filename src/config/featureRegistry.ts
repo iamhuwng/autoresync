@@ -8,7 +8,10 @@
  * - validateFeatureId(id): checks if a feature ID is registered
  */
 
-import { ROUTES } from '../constants/routes';
+import { FEATURE_IDS, type FeatureId } from '../constants/featureIds.ts';
+import { getManifestRoutesForFeature } from '../constants/routeManifest.ts';
+
+export { FEATURE_IDS, type FeatureId };
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -20,46 +23,13 @@ export interface FeatureDefinition {
   description: string;
 }
 
-export const FEATURE_IDS = {
-  authentication: 'authentication',
-  aiOperations: 'aiOperations',
-  feedback: 'feedback',
-  notifications: 'notifications',
-  profile: 'profile',
-  adminPanel: 'adminPanel',
-  antiCheat: 'antiCheat',
-  classes: 'classes',
-  courses: 'courses',
-  liveSessions: 'liveSessions',
-  sessions: 'sessions',
-  grading: 'grading',
-  homework: 'homework',
-  materials: 'materials',
-  readingV2Studio: 'readingV2Studio',
-  listeningV2Studio: 'listeningV2Studio',
-  bookAuthoring: 'bookAuthoring',
-  results: 'results',
-  academicRecords: 'academicRecords',
-  studentAgenda: 'studentAgenda',
-  studentDashboard: 'studentDashboard',
-  studentSettings: 'studentSettings',
-  teacherStudents: 'teacherStudents',
-  teacherHome: 'teacherHome',
-  teacherSearch: 'teacherSearch',
-  teacherSchedule: 'teacherSchedule',
-  testTaking: 'testTaking',
-  testCreation: 'testCreation',
-} as const;
-
-export type FeatureId = (typeof FEATURE_IDS)[keyof typeof FEATURE_IDS];
-
 // ─── Registry ───────────────────────────────────────────────────────────────
 
 export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.teacherHome,
     name: 'Teacher Home',
-    routes: ['/teacher/home'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.teacherHome),
     actions: [
       'openWorkspace',
       'openAttention',
@@ -92,35 +62,28 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.teacherSearch,
     name: 'Teacher Global Search',
-    routes: ['/teacher/search'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.teacherSearch),
     actions: ['openQuickFinder', 'openFullResults', 'closeQuickFinder', 'loadMoreResults', 'backToWorkspace', 'openResult', 'retrySearch', 'filterResults'],
     description: 'Teacher workspace quick finder and full metadata search across permitted records',
   },
   {
     id: FEATURE_IDS.teacherSchedule,
     name: 'Teacher Schedule',
-    routes: ['/teacher/schedule'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.teacherSchedule),
     actions: ['createScheduleEvent', 'openSchedule', 'selectScheduleDay', 'changeScheduleView', 'navigateSchedulePeriod', 'openScheduleEvent', 'addScheduleEvent', 'editScheduleEvent', 'cancelScheduleEvent', 'overrideScheduleConflict', 'retrySchedule'],
     description: 'Teacher scheduled events and recurring series management',
   },
   {
     id: FEATURE_IDS.notifications,
     name: 'Notifications',
-    routes: [],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.notifications),
     actions: ['toggleBell', 'closeBell', 'filterInbox', 'markRead', 'markDisplayedRead', 'openFeedLink', 'loadMoreBell', 'openHistory', 'loadMoreHistory', 'closeHistory', 'openSettings'],
     description: 'Shared bounded notification bell and paginated recipient history',
   },
   {
     id: FEATURE_IDS.testTaking,
     name: 'Test Taking',
-    routes: [
-      '/student-test/:sessionCode',
-      '/student-quiz/:gameSessionId',
-      '/student/practice/:materialId',
-      '/student/solo-test/:materialId',
-      '/student/homework/:homeworkId/test',
-      '/__smoke/book-runtime',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.testTaking),
     actions: [
       'startTest',
       'thcsSectionAudioGrant',
@@ -208,17 +171,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.testCreation,
     name: 'Test Creation',
-    routes: [
-      '/lobby',
-      '/teacher-lobby/:sessionCode',
-      '/create-test',
-      '/teacher/test/create',
-      '/teacher/thcs-test/create',
-      '/teacher/thcs-test/edit/:draftId',
-      '/teacher/writing-test/create',
-      '/teacher/writing-test/edit/:draftId',
-      '/__smoke/book-editor',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.testCreation),
     actions: [
       'createTest',
       'changeMaterialsViewMode',
@@ -482,12 +435,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.readingV2Studio,
     name: 'Reading V2 Studio',
-    routes: [
-      '/teacher/reading-v2/create',
-      '/teacher/reading-v2/import',
-      '/teacher/reading-v2/drafts/:draftId',
-      '/teacher/reading-v2/materials/:materialId/revise',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.readingV2Studio),
     actions: [
       'openStudio',
       'startBlankMaterial',
@@ -681,11 +629,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.listeningV2Studio,
     name: 'Listening V2 Studio',
-    routes: [
-      '/teacher/listening-v2/create',
-      '/teacher/listening-v2/drafts/:testId',
-      '/teacher/listening-v2/materials/:testId/revise',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.listeningV2Studio),
     actions: [
       'listeningV2StudioSaveDraft',
       'listeningV2StudioAutosave',
@@ -744,7 +688,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.bookAuthoring,
     name: 'Book Authoring',
-    routes: ['/teacher/materials/books/:bookId', '/__smoke/book-assembly', '/__smoke/book-assembly-mapping-revision', '/__smoke/book-assembly-activity-revision'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.bookAuthoring),
     actions: [
       'openBook', 'editBookMetadata', 'saveBookStructure', 'assignBookMaterialRef',
       'teacher_materials_book_updated', 'teacher_materials_book_public_review_requested',
@@ -812,15 +756,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.homework,
     name: 'Homework',
-    routes: [
-      '/teacher/homework',
-      '/teacher/homework/:homeworkId',
-      '/teacher/homework/student/:studentId',
-      '/student/homework',
-      '/student/homework/:homeworkId',
-      '/__smoke/book-homework-preview',
-      ROUTES.BOOK_HOMEWORK_COMPLETION_SMOKE,
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.homework),
     actions: [
       'assignHomework',
       'configureHomework',
@@ -888,13 +824,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.courses,
     name: 'Courses',
-    routes: [
-      '/teacher/courses',
-      '/teacher/courses/:courseId',
-      '/student/courses',
-      '/student/courses/:courseId',
-      '/student/courses/catalog',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.courses),
     actions: [
       'createCourse',
       'editCourse',
@@ -951,11 +881,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.classes,
     name: 'Classes',
-    routes: [
-      '/teacher/classes',
-      '/teacher/classes/:classId',
-      '/student/classes/:classId',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.classes),
     actions: [
       'createClass',
       'editClass',
@@ -992,9 +918,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.teacherStudents,
     name: 'Teacher Students',
-    routes: [
-      '/teacher/students',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.teacherStudents),
     actions: [
       'syncStudents',
       'switchStudentsTab',
@@ -1018,12 +942,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.liveSessions,
     name: 'Live Sessions',
-    routes: [
-      '/teacher-test/:sessionCode',
-      '/teacher-wait/:gameSessionId',
-      '/teacher-quiz/:gameSessionId',
-      '/student-wait/:gameSessionId',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.liveSessions),
     actions: [
       'createSession',
       'joinSession',
@@ -1044,7 +963,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.antiCheat,
     name: 'Anti-Cheat',
-    routes: [],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.antiCheat),
     actions: [
       'initializeProtection',
       'restoreIntegrityState',
@@ -1065,11 +984,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.grading,
     name: 'Grading',
-    routes: [
-      '/teacher/grading',
-      '/teacher/grading/writing',
-      '/teacher/grading/writing/:submissionId',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.grading),
     actions: [
       'openSubmission',
       'previewSubmission',
@@ -1136,7 +1051,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.aiOperations,
     name: 'AI Operations',
-    routes: [],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.aiOperations),
     actions: [
       'generateFeedback',
       'parseDocument',
@@ -1150,14 +1065,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.authentication,
     name: 'Authentication',
-    routes: [
-      ROUTES.LOGIN,
-      ROUTES.LOGIN_PAGE,
-      ROUTES.ACCESS_DENIED,
-      ROUTES.BLOCKED,
-      ROUTES.GUEST_JOIN,
-      ROUTES.TEACHER_INVITE,
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.authentication),
     actions: [
       'login',
       'logout',
@@ -1175,14 +1083,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.adminPanel,
     name: 'Admin Panel',
-    routes: [
-      '/admin',
-      ROUTES.ADMIN_OVERVIEW, ROUTES.ADMIN_DASHBOARD, ROUTES.ADMIN_PEOPLE,
-      ROUTES.ADMIN_USERS, ROUTES.ADMIN_ACADEMICS, ROUTES.ADMIN_CLASSES,
-      ROUTES.ADMIN_COURSES, ROUTES.ADMIN_MATERIALS, ROUTES.ADMIN_SESSIONS,
-      ROUTES.ADMIN_HEALTH, ROUTES.ADMIN_REPORTS, ROUTES.ADMIN_BACKUP,
-      ROUTES.ADMIN_SETTINGS, ROUTES.ADMIN_MIGRATION,
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.adminPanel),
     actions: [
       'viewDashboard',
       'manageUsers',
@@ -1250,10 +1151,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.studentDashboard,
     name: 'Student Dashboard',
-    routes: [
-      '/student',
-      '/student/dashboard',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.studentDashboard),
     actions: [
       'filterFeed',
       'searchFeed',
@@ -1287,7 +1185,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.studentAgenda,
     name: 'Student Agenda',
-    routes: [ROUTES.STUDENT_AGENDA],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.studentAgenda),
     actions: [
       'openAssignedEventDetail', 'updateAssignedReminder',
       'openHomeworkFromAgenda',
@@ -1307,7 +1205,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.studentSettings,
     name: 'Student Settings',
-    routes: [ROUTES.STUDENT_SETTINGS],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.studentSettings),
     actions: [
       'copyStudentId',
       'openProfileFromSettings',
@@ -1337,7 +1235,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.academicRecords,
     name: 'Academic Records',
-    routes: [ROUTES.STUDENT_ACADEMIC_RECORD, ROUTES.STUDENT_ACADEMIC_RECORD_HISTORY],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.academicRecords),
     actions: [
       'viewRecords',
       'viewFeedback',
@@ -1363,18 +1261,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.results,
     name: 'Results',
-    routes: [
-      '/guest-results',
-      ROUTES.TEACHER_RESULTS_DASHBOARD,
-      '/teacher/student/:studentId/history',
-      '/teacher-test-results/:sessionCode',
-      '/teacher-results/:gameSessionId',
-      '/student-test-results/:sessionCode',
-      '/student-results/:gameSessionId',
-      '/student/results/:sessionCode',
-      '/submission-complete',
-      '/result/:resultId',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.results),
     actions: [
       'viewResults',
       'filterStudentHistory',
@@ -1425,10 +1312,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.feedback,
     name: 'Feedback',
-    routes: [
-      '/teacher-feedback/:gameSessionId',
-      '/student-feedback/:gameSessionId',
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.feedback),
     actions: [
       'viewFeedback',
       'submitFeedback',
@@ -1438,7 +1322,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.profile,
     name: 'Profile',
-    routes: ['/profile'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.profile),
     actions: [
       'editProfile',
       'openIdentityEditor',
@@ -1491,12 +1375,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.materials,
     name: 'Materials',
-    routes: [
-      ROUTES.MATERIAL_PROFILE,
-      ROUTES.MATERIAL_UNAVAILABLE,
-      '/student/library',
-      ROUTES.STUDENT_LIBRARY_BOOKS,
-    ],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.materials),
     actions: [
       'viewMaterial',
       'searchMaterials',
@@ -1528,7 +1407,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     id: FEATURE_IDS.sessions,
     name: 'Session Management',
-    routes: ['/sessions'],
+    routes: getManifestRoutesForFeature(FEATURE_IDS.sessions),
     actions: [
       'viewSessions',
       'archiveSession',
@@ -1655,7 +1534,7 @@ export function resolveFeatureFromRoute(pathname: string): FeatureId | null {
  */
 export function validateFeatureId(featureId: string): boolean {
   const exists = FEATURE_REGISTRY.some((f) => f.id === featureId);
-  if (!exists && import.meta.env.DEV) {
+  if (!exists && typeof import.meta.env !== 'undefined' && import.meta.env.DEV) {
     console.warn('[FeatureRegistry] Unknown feature ID: ' + featureId);
   }
   return exists;

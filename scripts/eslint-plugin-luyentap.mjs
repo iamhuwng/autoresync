@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ROUTE_TOP_LEVEL_SEGMENTS } from '../src/constants/routeManifest.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RATCHET_PATH = path.join(REPO_ROOT, 'config/eslint-legacy-ratchet.json');
@@ -55,6 +56,7 @@ function refCallMentionsPath(arg, pattern) {
 }
 
 const HARDCODED_ROUTE_EXEMPT_FILES = new Set([
+  'src/constants/routeManifest.ts',
   'src/constants/routes.ts',
   'src/config/routeSecurity.ts',
   'src/config/featureRegistry.ts',
@@ -62,16 +64,29 @@ const HARDCODED_ROUTE_EXEMPT_FILES = new Set([
   'src/config/adminCapabilityRegistry.ts',
 ]);
 
+function escapeRegexLiteral(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 const NON_APP_PREFIX_PATTERN = /^\/(?:api|v1|assets|fonts|__smoke)(?:\/|\?|#|$)/;
-const INTERNAL_APP_ROUTE_PATTERN =
-  /^\/(?:login|access-denied|blocked|guest-join|guest-results|teacher-invite|profile|result|admin|teacher|teacher-[a-z0-9-]+|lobby|sessions|create-test|material(?:-[a-z0-9-]+)?|student|student-[a-z0-9-]+|submission-complete|courses)(?:\/|\?|#|$)/;
+const INTERNAL_ROUTE_PREFIX_BRANCHES = [
+  ...ROUTE_TOP_LEVEL_SEGMENTS.map(escapeRegexLiteral),
+  'courses',
+  'teacher-[a-z0-9-]+',
+  'student-[a-z0-9-]+',
+  'material-[a-z0-9-]+',
+  'guest-[a-z0-9-]+',
+];
+const INTERNAL_APP_ROUTE_PATTERN = new RegExp(
+  `^\\/(?:${INTERNAL_ROUTE_PREFIX_BRANCHES.join('|')})(?:\\/|\\?|#|$)`,
+);
 
 function isHardcodedRouteExemptFile(rel) {
   if (!rel) return false;
   if (HARDCODED_ROUTE_EXEMPT_FILES.has(rel)) return true;
   if (rel.startsWith('src/routes/') || rel.startsWith('src/test/')) return true;
   if (/(?:^|\/)__tests__\//.test(rel)) return true;
-  if (/\.(?:test|spec)\.[^/]+$/.test(rel)) return true;
+  if (/\.(?:test|spec|typecheck)\.[^/]+$/.test(rel)) return true;
   return false;
 }
 

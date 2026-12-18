@@ -1,5 +1,5 @@
-import { ROUTES, type RouteName } from '../constants/routes';
-import { FEATURE_IDS, type FeatureId } from './featureRegistry';
+import { ROUTES, type RouteName } from '../constants/routes.ts';
+import { FEATURE_IDS, type FeatureId } from './featureRegistry.ts';
 
 export type AdminWorkspaceId = 'overview' | 'people' | 'academics' | 'materials' | 'sessions' | 'health' | 'backup' | 'settings';
 export type AdminBadgeKey = 'operations' | 'people' | 'materials' | 'sessions';
