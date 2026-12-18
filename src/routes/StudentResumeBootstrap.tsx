@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigation } from '../hooks/useNavigation';
+import { useAppNavigate } from '../hooks/useAppNavigate';
 import { studentResumeService } from '../services/studentResume.service';
 import {
   STUDENT_HOME_PAGE_LOAD_NONCE,
@@ -24,7 +24,7 @@ export function resetStudentResumeBootstrapForTests(): void {
 export default function StudentResumeBootstrap() {
   const location = useLocation();
   const { user, loading } = useAuth();
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const [checking, setChecking] = useState(true);
 
   const locationState = (location.state as ResumeBootstrapLocationState | null) ?? null;
@@ -59,7 +59,6 @@ export default function StudentResumeBootstrap() {
           navigateTo(resumeTarget.route, resumeTarget.params, {
             replace: true,
             state: resumeTarget.state,
-            reason: 'student_activity_resume',
           });
           return;
         }

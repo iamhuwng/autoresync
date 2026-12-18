@@ -7,19 +7,13 @@
     "src/services/notificationProducerClient.ts"
   ],
   "no-legacy-use-navigation": [
-    "src/components/book-runtime/BookPlacementRuntimeHost.tsx",
-    "src/components/listening-v2/runtime/ListeningV2PracticeHost.tsx",
-    "src/components/practice/ListeningPracticeView.tsx",
     "src/components/session/ModuleSessionModal.tsx",
     "src/hooks/monitor/useMonitorControls.ts",
-    "src/hooks/solo/useSoloSubmission.ts",
     "src/hooks/useSessionControls.ts",
     "src/pages/SessionManagementPage.tsx",
-    "src/pages/StudentPracticePage.tsx",
     "src/pages/StudentWaitingRoomPage.jsx",
     "src/pages/TeacherTestMonitorPage.tsx",
     "src/pages/TestPageRouter.tsx",
-    "src/routes/StudentResumeBootstrap.tsx",
     "src/skills/listening/components/ListeningTestPage.tsx"
   ]
 }

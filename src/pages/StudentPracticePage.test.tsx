@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StudentPracticePage from './StudentPracticePage';
 import { READING_V2_PROJECTION_FIXTURES } from '../services/reading-v2/fixtures/readingV2ProjectionFixtures';
-import { navigationService } from '../services/navigation.service';
 import { studentResumeService } from '../services/studentResume.service';
 
 const {
@@ -297,7 +296,6 @@ const mockReadingV2Launch = (input: {
 
 describe('StudentPracticePage', () => {
   beforeEach(() => {
-    navigationService.reset();
     vi.clearAllMocks();
     isBookActivityRolloutGateEnabledMock.mockReturnValue(true);
 

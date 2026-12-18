@@ -20,7 +20,7 @@ import './SectionRecording.css';
  */
 
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { useNavigation } from '../../hooks/useNavigation';
+import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { storage } from '../../core/platform/storage';
 import { useMobileExamMode } from '../../core/platform/hooks/useMobileExamMode';
 
@@ -197,7 +197,7 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
   soloDeliveryIssuer,
   getDeliveryNow,
 }) => {
-  const { navigateTo } = useNavigation('student');
+  const { navigateTo } = useAppNavigate();
   const { isMobileExamMode } = useMobileExamMode();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
   const { user, profile } = useAuth();

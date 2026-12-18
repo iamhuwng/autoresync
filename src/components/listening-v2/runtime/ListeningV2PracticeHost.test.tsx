@@ -1,12 +1,13 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRoute } from '../../../constants/routes';
 import { createCanonical40QuestionListeningV2Document } from '../../../services/listening-v2/fixtures/listeningV2CanonicalFixtures';
 import { buildListeningV2StudentProjection } from '../../../services/listening-v2/listeningV2Projection.service';
 import { ListeningV2PracticeHost } from './ListeningV2PracticeHost';
 import { extractListeningV2PartPackage } from '../../../services/listening-v2/listeningV2PartPackages.service';
 
-const mockNavigateTo = vi.fn();
 const mockTrackAction = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
@@ -22,10 +23,6 @@ vi.mock('../../../services/studentResume.service', () => ({
 vi.mock('../../../services/listening-v2/listeningV2DeliveryClient', () => ({
   loadListeningV2PartProjection: (...args: unknown[]) => mockLoadPart(...args),
   resolveListeningV2PartAudio: (_scope: unknown, part: { audio?: { audioUrl?: string } }) => part.audio?.audioUrl ?? null,
-}));
-
-vi.mock('../../../hooks/useNavigation', () => ({
-  useNavigation: () => ({ navigateTo: mockNavigateTo }),
 }));
 
 vi.mock('../../../hooks/useFeatureTracking', () => ({
@@ -47,6 +44,36 @@ vi.mock('../../../services/listening-v2/listeningV2SubmitClient', () => ({
   submitListeningV2Attempt: (...args: unknown[]) => mockSubmitAttempt(...args),
 }));
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <div
+      data-testid="router-location-probe"
+      data-pathname={location.pathname}
+      data-state={JSON.stringify(location.state)}
+    />
+  );
+}
+
+function renderWithRouter(ui: React.ReactElement, initialEntry = '/student/practice/test-1') {
+  const rendered = render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      {ui}
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+  return {
+    ...rendered,
+    rerenderWithRouter: (nextUi: React.ReactElement) =>
+      rendered.rerender(
+        <MemoryRouter initialEntries={[initialEntry]}>
+          {nextUi}
+          <LocationProbe />
+        </MemoryRouter>,
+      ),
+  };
+}
+
 describe('ListeningV2PracticeHost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -58,8 +85,10 @@ describe('ListeningV2PracticeHost', () => {
     const full = createCanonical40QuestionListeningV2Document();
     const doc = extractListeningV2PartPackage(full, full.parts[2], testId);
     mockLoadPart.mockResolvedValue(buildListeningV2StudentProjection(doc, { testId, versionId }));
-    const { rerender } = render(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
-      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    const { rerenderWithRouter } = renderWithRouter(
+      <ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+        practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />,
+    );
     expect(await screen.findByTestId('lisv2-runtime-shell')).toBeInTheDocument();
     expect(mockLoadPart).toHaveBeenCalledTimes(1);
     expect(mockLoadPart).toHaveBeenCalledWith(expect.objectContaining({ testId, versionId, homeworkId: 'hw-1', submissionId: 'sub-1' }));
@@ -67,8 +96,10 @@ describe('ListeningV2PracticeHost', () => {
     expect(screen.getByText('Questions 1–10')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Part [234]/ })).not.toBeInTheDocument();
 
-    rerender(<ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
-      practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />);
+    rerenderWithRouter(
+      <ListeningV2PracticeHost testId={testId} versionId={versionId} studentId="student-1" materialKind="listening-v2-part" skipSoundCheck
+        practiceContext={{ mode: 'homework', homeworkId: 'hw-1', submissionId: 'sub-1' }} />,
+    );
     expect(mockLoadPart).toHaveBeenCalledTimes(1);
   });
 
@@ -100,7 +131,7 @@ describe('ListeningV2PracticeHost', () => {
       },
     });
 
-    render(
+    renderWithRouter(
       <ListeningV2PracticeHost
         testId="test-hw-1"
         versionId="v1"
@@ -164,9 +195,10 @@ describe('ListeningV2PracticeHost', () => {
       expect.objectContaining({ testId: 'test-hw-1', mode: 'homework' }),
     );
     expect(mockToastSuccess).toHaveBeenCalledWith('Listening test submitted.');
-    expect(mockNavigateTo).toHaveBeenCalledWith('RESULT_DETAIL', {
-      resultId: 'lisv2_result_abc',
-    });
+    expect(screen.getByTestId('router-location-probe')).toHaveAttribute(
+      'data-pathname',
+      buildRoute('RESULT_DETAIL', { resultId: 'lisv2_result_abc' }),
+    );
   });
 
   it('enables open audio controls in Solo mode (basic in bar, secondary in Options) and supports Exit save/discard', async () => {
@@ -174,7 +206,7 @@ describe('ListeningV2PracticeHost', () => {
       createCanonical40QuestionListeningV2Document(),
     );
 
-    const { unmount } = render(
+    const { unmount } = renderWithRouter(
       <ListeningV2PracticeHost
         testId="test-solo-1"
         versionId="v1"
@@ -209,10 +241,9 @@ describe('ListeningV2PracticeHost', () => {
     });
 
     expect(mockSubmitAttempt).not.toHaveBeenCalled();
-    expect(mockNavigateTo).toHaveBeenCalledWith(
-      'STUDENT_LIBRARY',
-      undefined,
-      expect.objectContaining({ reason: 'listening_v2_exit_library', force: true, replace: true }),
+    expect(screen.getByTestId('router-location-probe')).toHaveAttribute(
+      'data-pathname',
+      buildRoute('STUDENT_LIBRARY'),
     );
     expect(mockClearResume).toHaveBeenCalledTimes(1);
     unmount();
@@ -220,7 +251,12 @@ describe('ListeningV2PracticeHost', () => {
 
   it('clears auto-resume before routing a saved course attempt back to its course', async () => {
     const projection = buildListeningV2StudentProjection(createCanonical40QuestionListeningV2Document());
-    render(
+    let pathnameWhenClearResumeCalled: string | null = null;
+    mockClearResume.mockImplementationOnce(async () => {
+      pathnameWhenClearResumeCalled = screen.getByTestId('router-location-probe').getAttribute('data-pathname');
+    });
+
+    renderWithRouter(
       <ListeningV2PracticeHost
         testId="course-test"
         versionId="v1"
@@ -228,6 +264,7 @@ describe('ListeningV2PracticeHost', () => {
         initialProjection={projection}
         practiceContext={{ mode: 'course_material', courseId: 'course-1', moduleId: 'module-1', placementId: 'placement-1' }}
       />,
+      '/student/practice/course-test',
     );
     expect(screen.getByRole('heading', { name: 'Sound Check' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lisv2-exit-btn'));
@@ -235,11 +272,11 @@ describe('ListeningV2PracticeHost', () => {
     await waitFor(() => expect(save).toBeEnabled());
     await act(async () => fireEvent.click(save));
 
-    expect(mockClearResume).toHaveBeenCalledBefore(mockNavigateTo);
-    expect(mockNavigateTo).toHaveBeenCalledWith(
-      'STUDENT_COURSE_DETAIL',
-      { courseId: 'course-1' },
-      expect.objectContaining({ replace: true }),
+    expect(mockClearResume).toHaveBeenCalledTimes(1);
+    expect(pathnameWhenClearResumeCalled).toBe('/student/practice/course-test');
+    expect(screen.getByTestId('router-location-probe')).toHaveAttribute(
+      'data-pathname',
+      buildRoute('STUDENT_COURSE_DETAIL', { courseId: 'course-1' }),
     );
     expect(mockSubmitAttempt).not.toHaveBeenCalled();
   });
@@ -276,7 +313,7 @@ describe('ListeningV2PracticeHost', () => {
       originLabel: 'IELTS Listening Course',
     };
 
-    render(
+    renderWithRouter(
       <ListeningV2PracticeHost
         testId="test-course-1"
         versionId="v1"
@@ -294,11 +331,14 @@ describe('ListeningV2PracticeHost', () => {
     });
 
     await waitFor(() => {
-      expect(mockNavigateTo).toHaveBeenCalledWith(
-        'RESULT_DETAIL',
-        { resultId: 'lisv2_course_res_1' },
-        { state: { returnContext } },
+      const probe = screen.getByTestId('router-location-probe');
+      expect(probe).toHaveAttribute(
+        'data-pathname',
+        buildRoute('RESULT_DETAIL', { resultId: 'lisv2_course_res_1' }),
       );
+      expect(JSON.parse(probe.getAttribute('data-state') || 'null')).toEqual({
+        returnContext,
+      });
     });
   });
 });
