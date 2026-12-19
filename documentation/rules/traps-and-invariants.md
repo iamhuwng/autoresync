@@ -2,12 +2,7 @@
 
 Irreducible domain traps and "why" decisions that TypeScript and ESLint (`scripts/eslint-plugin-luyentap.mjs`) cannot verify statically.
 
-## 1. Live Session Navigation Handshake
-
-- **Pre-navigation liveness check:** Before routing a student to `STUDENT_TEST` or `STUDENT_WAITING` from any cached card, notification, or stored link (anything other than an active `onValue` listener), call `verifyLiveSessionActive(sessionCode)` (`src/services/liveSessionVerification.ts`) to confirm `game_sessions/{code}` exists and has status `'waiting'` or `'in-progress'`. Abort and show `toast.error(...)` if deleted or ended.
-- **Prerequisite player identity:** Always call `sessionService.setPlayerData(user.uid, displayName, sessionCode)` **before** navigating to `STUDENT_TEST` or `STUDENT_WAITING`. `StudentTestPage` reads player identity from session storage on mount and fails silently if missing. Canonical examples: `StudentDashboardPage.jsx` (`handleActivateAttentionItem`) and `StudentLayout.tsx` (`handleJoinLiveSession`).
-
-## 2. React Timers, State & Intent Handoffs
+## 1. React Timers, State & Intent Handoffs
 
 - **Hot values in intervals (`useRef`):** Never place frequently mutating state (`answers`, `currentQuestion`, `timeElapsed`) in a `useEffect` dependency array that registers `setInterval`/`setTimeout`—every keystroke tears down and resets the timer (`src/hooks/solo/useSoloAutoSave.ts`). Mirror hot values into refs and depend only on stable IDs.
 - **Resolve intermediate `'pending'`/`'loading'` states on every branch:** Every `'pending'`/`'loading'` state must explicitly resolve even on the empty/null branch (`savedProgress === null -> 'fresh'`), or gated hooks stay permanently disabled (`src/pages/StudentPracticePage.tsx`).
@@ -17,7 +12,7 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Single route-loading owner (`RouteLoadingFallback.tsx`):** Never stack a second full-screen `<Suspense>` fallback across the app shell and lazy role branches; workspace navigation must share one top-level loading boundary (guarded by `src/routes/workspaceNavigation.test.tsx`).
 - **Discriminated settings reads & auth-clear resets:** Never collapse settings/preferences GET errors to `null` (Save then clobbers stored values; return `{ ok, value | error }`). Reset user-scoped hook state and lazy sub-tab caches + bump request-sequence refs when `uid`/`teacherId` clears; persist selection pruning in state (not render-only); keep active sub-forms mounted across background refreshes; and bind destructive revoke/delete actions to snapshotted lookup targets rather than live mutable inputs.
 
-## 3. Database, Restore Guard & RTDB Security Traps
+## 2. Database, Restore Guard & RTDB Security Traps
 
 - **Restore Guard middleware:** Wrap every service that writes to RTDB/Firestore as a side effect of data events with `withRestoreGuard(label, fallback)` (`src/services/restoreGuard.ts`, canonical example `src/services/badgeService.ts`), or backup restores trigger cascading corrupt writes.
 - **Shared ID immutability:** Once an ID (backup job, submission, session, upload) is shared with a client, DB node, or webhook, treat it as immutable—never regenerate it downstream.
@@ -31,7 +26,7 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Canonical versioned writers & relative URL validation:** Never bypass canonical Reading V2, Listening V2, or Books archive/restore/delete services with direct RTDB writes. Relative asset URL resolvers must reject URI schemes (`https:`) and percent-encoded traversal (`%2e%2e`), not just literal `..`.
 - **Cloudflare DO `SqlStorageCursor` & rate-limit buckets:** DO `SqlStorageCursor` has no `.changes` property—query `SELECT changes() AS n` inside `transactionSync()`. Never share single-request 10-req/min rate-limit buckets with per-page/per-document pipelines (e.g., OCR).
 
-## 4. Result Visibility & Ownership
+## 3. Result Visibility & Ownership
 
 - **Single authority:** Result visibility derives exclusively from `result.visibility` written by the shared ownership resolver (`ensureResultVisibility()`, `rebuildTeacherResultIndexes()`) and evaluated by `classifyTeacherResultVisibility()` + `isStrictTeacherVisibleResult()` (`src/services/resultVisibility.service.ts`).
 - **Forbidden shortcuts:**
@@ -42,7 +37,7 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
   - Every `studentPrivateHomework` writer (`THCSPracticeView`, `useSoloSubmission`, `WritingPracticeView`) must preserve server-verified authority receipts across `students`, `class`, and `group` target types, and `submitHomework` must `await notifyCommittedEvent({ eventKind: 'homework-submitted' })` before completing client navigation so receipt issuance is never aborted mid-flight.
 - **Reuse saved result viewers:** Reuse `SharedSavedResultCore` / `ResultSlidePanel` (student) and `ResultDetailModal` / `ResultDetailPage` (teacher); do not build parallel result renderers.
 
-## 5. Student Data Loading, Caches & Timezone
+## 4. Student Data Loading, Caches & Timezone
 
 - **Single owner, zero N+1, zero write-on-read:** Shell datasets belong to `StudentShellDataProvider` (`useResolvedStudentShellData()`, `useResolvedStudentHomeworkList()`) and `useStudentAgenda(studentId)`. Never re-fetch shell data in child pages/tabs, never query per-card (`array.map(async ...)`), never scan top-level `classes`/`tests`, and never repair/backfill persistent projections during page mount or tab switch.
 - **Fail-closed allowlists:** Enforce `ready && allowedIds.has(id)` inside shared selectors (`filterAuthorizedAcademicResults`, `buildReviewAndImprovePrograms`, `DeferredResultSlidePanel`) so unreleased homework scores or revoked materials never leak via counts, previews, or deep links.
@@ -50,17 +45,17 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Period filters & view-state hygiene:** Keep period filters (`3m`/`12m`/`All`) independent of period-independent features (Progressive Feedback, live sessions). Persist only non-sensitive UI view state (`query`, `filters`, `sort`, `scrollY`, `lens`, `period`) via `studentViewState.service.ts`—never persist scores, answers, feedback, or protected titles.
 - **Vietnam timezone authority:** All Student Agenda day/week grouping and midnight rollovers must use explicit `Asia/Ho_Chi_Minh` helpers in `src/services/studentAgenda.service.ts`.
 
-## 6. Reading V2 & Listening Boundaries
+## 5. Reading V2 & Listening Boundaries
 
 - **RTDB empty-container omission:** Firebase RTDB strips empty objects/arrays (including empty `reviewLabel`). Canonical snapshot readers in Studio and the trusted submission Worker must normalize via `src/services/reading-v2/readingV2FirebaseDocument.service.ts` before validation without fabricating answer keys or marks.
 - **Scoring authority:** Trusted submit and local scoring share `src/services/reading-v2/readingV2AnswerScoring.ts` and `calculateIELTSReadingBandScore` (explicit zero-total guard; never derive IELTS bands as `percentage / 10`).
 
-## 7. Retired Material Purge Boundary (ADR)
+## 6. Retired Material Purge Boundary (ADR)
 
 - **Retired families:** Google Drive upload/playback/import, Reading V1, Quiz (`/quizzes`), and Legacy Listening Text Mode are permanently retired—never re-enable creation, assignment, launch, fallback, or `/quizzes` reads.
 - **Purge vs Academic Result retention:** Application Purge removes app-owned retired material records, drafts, assignments, and catalog rows, while **retaining completed Academic Results** (and saved Answer Review snapshots). Dedicated Quiz routes render a static Retirement Notice; shared purged-material links fail closed with a generic unavailable-source state (no database tombstones). User-owned Google Drive files are outside LuyenTap deletion authority.
 
-## 8. Class Schedule, Attendance & Term Authority
+## 7. Class Schedule, Attendance & Term Authority
 
 - **Teacher Schedule Worker single-authority boundary:** `cloudflare/teacher-schedule-worker.ts` is the sole writer for class timetables, terms, summaries, schedule revisions, exceptions, term-managed lifecycle transitions, `class_attendance`, and `teacher_schedules/lesson_notes`. `PATCH /schedule/events/:eventId` hard-rejects class-owned events (`409 CLASS_OWNED`); Worker-owned `classes/$classId/{term,scheduleSummary,scheduleRevision,pausedAtMs,archivedAtMs,reusedFromClassId}` enforce `".validate": false` in `database.rules.json` to close RTDB's `!data.exists()` ancestor `.write` forgery bypass; and Rule 9 result/feedback predicates across `database.rules.json` (`test_results*`, `teacher_result_keys/**`) and `cloudflare/notification-release/notification-command-active.mjs` use `status === 'active' || (status === 'completed' && term.exists())` so legacy rows without `term` never match `'completed'` while joins, approvals, and new book placements stay `active`-only with `term.endAtMs` guards.
 - **`class_attendance` privacy & roster integrity:** `database.rules.json` denies all direct student RTDB reads/writes on `class_attendance` and `teacher_schedules/lesson_notes`; student routes `GET /attendance/classes/:classId/me` and `GET /schedule/classes/:classId/lesson-notes` MUST remain registered **before** the student deny block in `cloudflare/teacher-schedule-worker.ts` and expose zero sibling records. Started/past attendance docs persist `{ id, name }` in `rosterSnapshot` to retain removed-student display names, and all `teacher_schedules/history/{occurrenceId}` consumers must strip the `'!'` empty sentinel (CAS-overwriting stale `['!']` when active students exist).
