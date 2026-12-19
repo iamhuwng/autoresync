@@ -212,6 +212,9 @@ test('Hosting target cannot use caller dependency JSON or fixed service profiles
 });
 test('shared compiled scoring and contract code affects Hosting and the Homework Worker', () => {
   assert.deepEqual(classifyPaths(['src/services/reading-v2/readingV2AnswerScoring.ts', 'src/services/reading-v2/readingV2ContractGuards.service.ts']), ['backup-worker', 'hosting']);
+  assert.deepEqual(classifyPaths(['shared/reading-v2/firestoreValueDecoder.ts', 'shared/reading-v2/readingV2LoaderCore.ts']), ['backup-worker', 'hosting', 'worker']);
+  assert.deepEqual(classifyPaths(['shared/integrity/integritySealCore.ts']), ['hosting', 'worker']);
+  assert.deepEqual(classifyPaths(['shared/integrity/integritySealCore.test.ts']), ['hosting']);
   assert.deepEqual(classifyPaths(['src/components/reading-v2/runtime/ReadingV2RuntimeShell.css']), ['hosting']);
 });
 test('a shared scorer change cannot be described or qualified as a Hosting-only release', async () => {
