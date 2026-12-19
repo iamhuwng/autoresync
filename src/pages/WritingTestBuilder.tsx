@@ -245,7 +245,7 @@ export default function WritingTestBuilder() {
                         <div className="wtb-dialog-actions">
                             <button
                                 className="wtb-btn wtb-btn--primary"
-                                onClick={() => navigate(buildRoute('LOBBY'))}
+                                onClick={() => navigate(buildRoute('TEACHER_MATERIALS'))}
                             >
                                 Back to Materials
                             </button>
@@ -313,7 +313,7 @@ export default function WritingTestBuilder() {
                         <div className="wtb-dialog-actions">
                             <button
                                 className="wtb-btn wtb-btn--primary"
-                                onClick={() => navigate(buildRoute('LOBBY'))}
+                                onClick={() => navigate(buildRoute('TEACHER_MATERIALS'))}
                             >
                                 📚 Go to Materials
                             </button>

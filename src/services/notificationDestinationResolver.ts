@@ -1,7 +1,14 @@
 import { equalTo, get, orderByChild, query, ref } from 'firebase/database';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, database, firestore } from './firebase';
-import { extractParams, ROUTES, type RouteName, type RouteParams } from '../constants/routes';
+import { LEGACY_REDIRECTS } from '../constants/routeManifest';
+import {
+    extractParams,
+    extractParamsFromTemplate,
+    ROUTES,
+    type RouteName,
+    type RouteParams,
+} from '../constants/routes';
 import type {
     BookNotificationMetadata,
     LegacyNotificationMetadata,
@@ -73,8 +80,8 @@ const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
     'STUDENT_PRACTICE',
     'RESULT_DETAIL',
     'ADMIN_OVERVIEW',
-    'ADMIN_DASHBOARD',
     'TEACHER_HOME',
+    'TEACHER_MATERIALS',
     'TEACHER_CLASSES',
     'TEACHER_CLASS_DETAIL',
     'TEACHER_HOMEWORK',
@@ -113,6 +120,7 @@ const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
 const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
     'PROFILE',
     'TEACHER_HOME',
+    'TEACHER_MATERIALS',
     'TEACHER_CLASSES',
     'TEACHER_CLASS_DETAIL',
     'TEACHER_HOMEWORK',
@@ -128,7 +136,8 @@ const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
     'TEACHER_TEST_MONITOR',
 ]);
 
-const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_OVERVIEW', 'ADMIN_DASHBOARD']);
+const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_OVERVIEW']);
+const INTERNAL_NOTIFICATION_ROUTE_SET = new Set<RouteName>(INTERNAL_NOTIFICATION_ROUTES);
 
 const SESSION_ROUTES = new Set<RouteName>([
     'STUDENT_WAITING',
@@ -220,6 +229,15 @@ const parseLegacyDestination = (
         }
         if (safeParams(destination, params)) {
             return { destination, params };
+        }
+    }
+
+    for (const redirect of Object.values(LEGACY_REDIRECTS)) {
+        if (!INTERNAL_NOTIFICATION_ROUTE_SET.has(redirect.to)) continue;
+        const params = extractParamsFromTemplate(redirect.from, url.pathname);
+        if (!params) continue;
+        if (safeParams(redirect.to, params)) {
+            return { destination: redirect.to, params };
         }
     }
 

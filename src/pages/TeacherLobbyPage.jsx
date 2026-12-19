@@ -774,7 +774,7 @@ const TeacherLobbyPage = () => {
 
   return (
     <TeacherWorkspaceShell
-      route="LOBBY"
+      route="TEACHER_MATERIALS"
       pageTitle="Materials"
       viewportClassName="teacher-materials-viewport"
       layoutClassName="teacher-materials-layout"

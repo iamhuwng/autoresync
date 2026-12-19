@@ -132,7 +132,7 @@ const MaterialProfilePage: React.FC = () => {
             navigateTo('TEACHER_COURSE_DETAIL', { courseId });
             return;
         }
-        navigateTo('LOBBY');
+        navigateTo('TEACHER_MATERIALS');
     }, [courseId, navigateTo, originState]);
 
     const handleEdit = useCallback(() => {
@@ -157,7 +157,7 @@ const MaterialProfilePage: React.FC = () => {
             ];
         }
         return [
-            { label: 'Materials', route: 'LOBBY' },
+            { label: 'Materials', route: 'TEACHER_MATERIALS' },
             { label: detail?.title || 'Material' },
         ];
     }, [courseId, courseName, detail?.title]);

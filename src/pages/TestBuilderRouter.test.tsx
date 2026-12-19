@@ -34,7 +34,7 @@ describe('TestBuilderRouter', () => {
   it('hands existing material edits to the canonical Teacher Lobby editor dispatcher', async () => {
     render(createElement(MemoryRouter, { initialEntries: ['/create-test?edit=material-123'] }, createElement(TestBuilderRouter)));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/lobby', {
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/teacher/materials', {
       replace: true,
       state: { editMaterialId: 'material-123', editSource: 'material-profile' },
     }));

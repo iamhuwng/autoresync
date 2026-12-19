@@ -1909,7 +1909,7 @@ const TestCreationModal: React.FC<TestCreationModalProps> = ({
                 setWritingTask1({ ...DEFAULT_WRITING_TASK1 });
                 setWritingTask2({ ...DEFAULT_WRITING_TASK2 });
                 setWritingDraftId(undefined);
-                navigate(buildRoute('LOBBY'));
+                navigate(buildRoute('TEACHER_MATERIALS'));
             } else {
                 toast.error(`Failed to publish: ${result.error || 'Unknown error'}`);
             }

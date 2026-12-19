@@ -786,7 +786,7 @@ describe('ListeningTestBuilder', () => {
     await waitFor(() => {
       expect(onPublished).toHaveBeenCalledTimes(1);
     });
-    expect(mocks.navigateTo).not.toHaveBeenCalledWith('LOBBY', expect.anything(), expect.anything());
+    expect(mocks.navigateTo).not.toHaveBeenCalledWith('TEACHER_MATERIALS', expect.anything(), expect.anything());
   });
 
   it('saves current questions and visibility before publishing with the returned conflict token', async () => {
@@ -860,7 +860,7 @@ describe('ListeningTestBuilder', () => {
       idempotencyKey: expect.any(String),
     });
     await waitFor(() => {
-      expect(mocks.navigateTo).toHaveBeenCalledWith('LOBBY', undefined, {
+      expect(mocks.navigateTo).toHaveBeenCalledWith('TEACHER_MATERIALS', undefined, {
         replace: true,
       });
     });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { ROUTES } from '../constants/routes';
 import { studentResumeService } from '../services/studentResume.service';
 import {
   STUDENT_HOME_PAGE_LOAD_NONCE,
@@ -11,7 +12,7 @@ import {
 
 export { STUDENT_HOME_PAGE_LOAD_NONCE, buildIntentionalHomeVisitState };
 
-const STUDENT_RESUME_ENTRY_PATHS = new Set(['/student', '/student/dashboard']);
+const STUDENT_RESUME_ENTRY_PATHS = new Set<string>([ROUTES.STUDENT_DASHBOARD]);
 
 // Per-page-load guard: resets automatically on browser reload (cold-start recovery works),
 // while preventing repeated auto-redirects during in-app SPA navigation (HM-9).

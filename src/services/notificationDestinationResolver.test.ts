@@ -543,4 +543,50 @@ describe('notification destination resolver', () => {
             { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher' },
         )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
     });
+
+    it('resolves historical LEGACY_REDIRECTS notification links to their canonical routes with role and state checks', async () => {
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/admin/dashboard' }),
+            { userId: 'admin-1', authUserId: 'admin-1', currentPath: '/admin/overview', role: 'admin' },
+        )).resolves.toEqual({ status: 'allowed', destination: 'ADMIN_OVERVIEW', params: {} });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/admin/dashboard' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher' },
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/lobby' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher' },
+        )).resolves.toEqual({ status: 'allowed', destination: 'TEACHER_MATERIALS', params: {} });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher/grading/writing' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher' },
+        )).resolves.toEqual({ status: 'allowed', destination: 'TEACHER_GRADING', params: {} });
+
+        const readCurrentState = vi.fn().mockResolvedValue({ exists: true, authorized: true });
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student-test-results/SESSION123' }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'STUDENT_TEST_RESULTS',
+            params: { sessionCode: 'SESSION123' },
+        });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student/solo-test/mat-9' }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'STUDENT_PRACTICE',
+            params: { materialId: 'mat-9' },
+        });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/student/solo-test/mat-9' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher', readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+    });
 });

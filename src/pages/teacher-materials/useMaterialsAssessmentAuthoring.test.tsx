@@ -54,11 +54,11 @@ function Harness({ tick = 0 }: { tick?: number }) {
   const location = useLocation();
   const navigateTo = React.useCallback((route: string, _params: unknown, options: any) => {
     navigateToSpy(route, _params, options);
-    if (route === 'LOBBY') {
+    if (route === 'TEACHER_MATERIALS') {
       const search = options?.search
         ? (options.search.startsWith('?') ? options.search : `?${options.search}`)
         : '';
-      routerNavigate(`/lobby${search}`, { replace: Boolean(options?.replace), state: options?.state });
+      routerNavigate(`/teacher/materials${search}`, { replace: Boolean(options?.replace), state: options?.state });
     }
     return { success: true };
   }, [routerNavigate]);
@@ -84,7 +84,7 @@ function Harness({ tick = 0 }: { tick?: number }) {
       <div data-testid="loc-state">{JSON.stringify(location.state ?? null)}</div>
       <button
         type="button"
-        onClick={() => routerNavigate('/lobby?readingV2AutoPipeline=v4-full-doc', { state: { openCreateModal: true } })}
+        onClick={() => routerNavigate('/teacher/materials?readingV2AutoPipeline=v4-full-doc', { state: { openCreateModal: true } })}
       >
         Trigger second handoff
       </button>
@@ -102,7 +102,7 @@ describe('useMaterialsAssessmentAuthoring openCreateModal handoff', () => {
       <MemoryRouter
         initialEntries={[
           {
-            pathname: '/lobby',
+            pathname: '/teacher/materials',
             search: '?readingV2AutoPipeline=v4-full-doc',
             state: {
               openCreateModal: true,
@@ -122,7 +122,7 @@ describe('useMaterialsAssessmentAuthoring openCreateModal handoff', () => {
     expect(screen.getByTestId('creation-modal-state')).toHaveAttribute('data-lane', 'v4-full-doc');
     expect(navigateToSpy).toHaveBeenCalledTimes(1);
     expect(navigateToSpy).toHaveBeenCalledWith(
-      'LOBBY',
+      'TEACHER_MATERIALS',
       {},
       expect.objectContaining({
         force: true,

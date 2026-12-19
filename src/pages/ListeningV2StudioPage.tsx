@@ -238,7 +238,7 @@ export default function ListeningV2StudioPage() {
           const collectionDraft = meta?.materialKind === 'listening-v2-full-test' && meta.state === 'draft';
           const publishedMaster = meta?.state === 'published' && meta.materialKind !== 'listening-v2-part';
           if (publishedMaster || collectionDraft) {
-            navigateTo('LOBBY', undefined, {
+            navigateTo('TEACHER_MATERIALS', undefined, {
               replace: true,
               state: { editListeningV2MasterId: testId, ...(collectionDraft ? { editListeningV2MasterMode: 'draft' } : {}) },
             });
@@ -392,7 +392,7 @@ export default function ListeningV2StudioPage() {
   }, [testId, user?.uid, navigateTo, location.key, location.search, location.state, loadAttempt]);
 
   const handleBackToMaterials = useCallback(() => {
-    navigateTo('LOBBY');
+    navigateTo('TEACHER_MATERIALS');
   }, [navigateTo]);
 
   const handleSaveDraft = useCallback(
@@ -497,7 +497,7 @@ export default function ListeningV2StudioPage() {
     if (pendingLobbyReturnAfterRefUpdateRef.current) {
       return;
     }
-    navigateTo('LOBBY', undefined, { replace: true });
+    navigateTo('TEACHER_MATERIALS', undefined, { replace: true });
   }, [navigateTo]);
 
   const handleListVersions = useCallback(async () => {
@@ -720,7 +720,7 @@ export default function ListeningV2StudioPage() {
           setRefUpdateDiscovery(null);
           if (pendingLobbyReturnAfterRefUpdateRef.current) {
             pendingLobbyReturnAfterRefUpdateRef.current = false;
-            navigateTo('LOBBY', undefined, { replace: true });
+            navigateTo('TEACHER_MATERIALS', undefined, { replace: true });
           }
         }}
         onTrackAction={trackAction}

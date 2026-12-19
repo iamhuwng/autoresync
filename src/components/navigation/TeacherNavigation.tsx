@@ -67,8 +67,8 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
         return currentPath === route || currentPath.startsWith(route);
     };
 
-    // Materials is the lobby/root page
-    const isMaterialsActive = currentPath === ROUTES.LOBBY ||
+    // Materials is the root materials workspace page
+    const isMaterialsActive = currentPath === ROUTES.TEACHER_MATERIALS ||
         currentPath.startsWith('/teacher-lobby');
 
     const handleClickOutside = useCallback((event: MouseEvent) => {
@@ -104,16 +104,16 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
         {
             id: 'materials',
             label: 'Materials',
-            route: ROUTES.LOBBY,
+            route: ROUTES.TEACHER_MATERIALS,
             reason: 'nav_to_materials',
             active: isMaterialsActive,
         },
         {
             id: 'students',
             label: 'Students',
-            route: userRole === 'super_admin' ? ROUTES.ADMIN_USERS : ROUTES.TEACHER_STUDENTS,
+            route: userRole === 'super_admin' ? ROUTES.ADMIN_PEOPLE : ROUTES.TEACHER_STUDENTS,
             reason: userRole === 'super_admin' ? 'nav_to_users' : 'nav_to_students',
-            active: userRole === 'super_admin' ? isActive(ROUTES.ADMIN_USERS) : isActive(ROUTES.TEACHER_STUDENTS),
+            active: userRole === 'super_admin' ? isActive(ROUTES.ADMIN_PEOPLE) : isActive(ROUTES.TEACHER_STUDENTS),
         },
         {
             id: 'classes',
@@ -259,7 +259,7 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
                         variant={isMaterialsActive ? 'primary' : 'glass'}
                         size="sm"
                         style={headerTabButtonStyle}
-                        onClick={() => onNavigate(ROUTES.LOBBY, 'nav_to_materials')}
+                        onClick={() => onNavigate(ROUTES.TEACHER_MATERIALS, 'nav_to_materials')}
                     >
                         Materials
                     </Button>
@@ -281,9 +281,9 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
                             style={headerTabButtonStyle}
                             onClick={() => {
                                 // Security: Route based on role
-                                // Super admins use /admin/users, teachers use /teacher/students
+                                // Super admins use /admin/people, teachers use /teacher/students
                                 if (userRole === 'super_admin') {
-                                    onNavigate(ROUTES.ADMIN_USERS, 'nav_to_users');
+                                    onNavigate(ROUTES.ADMIN_PEOPLE, 'nav_to_users');
                                 } else {
                                     onNavigate(ROUTES.TEACHER_STUDENTS, 'nav_to_students');
                                 }

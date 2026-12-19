@@ -4,7 +4,9 @@ import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { FEATURE_IDS, type FeatureId } from '../config/featureRegistry.ts';
+import { LEGACY_REDIRECTS } from '../constants/routeManifest.ts';
 import { ROUTES } from '../constants/routes.ts';
+import LegacyRedirectRoute from './LegacyRedirectRoute.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 
 const AdminDashboardPage = lazyWithRetry(() => import('../pages/AdminDashboardPage.tsx'));
@@ -36,11 +38,22 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
   const normalized = normalizeAdminPathname(pathname);
   let target: { preload?: () => Promise<unknown> } = AdminDashboardPage;
 
-  if (!normalized || normalized === ROUTES.ADMIN_OVERVIEW || normalized === ROUTES.ADMIN_DASHBOARD) {
+  if (
+    !normalized
+    || normalized === ROUTES.ADMIN_OVERVIEW
+    || normalized === LEGACY_REDIRECTS.ADMIN_ROOT.from
+    || normalized === LEGACY_REDIRECTS.ADMIN_DASHBOARD.from
+  ) {
     target = AdminDashboardPage;
-  } else if (normalized === ROUTES.ADMIN_PEOPLE || normalized === ROUTES.ADMIN_USERS) {
+  } else if (
+    normalized === ROUTES.ADMIN_PEOPLE
+    || normalized === LEGACY_REDIRECTS.ADMIN_USERS.from
+  ) {
     target = AdminUserManagementPage;
-  } else if (normalized === ROUTES.ADMIN_ACADEMICS || normalized === ROUTES.ADMIN_CLASSES) {
+  } else if (
+    normalized === ROUTES.ADMIN_ACADEMICS
+    || normalized === LEGACY_REDIRECTS.ADMIN_CLASSES.from
+  ) {
     target = AdminClassesPage;
   } else if (normalized === ROUTES.ADMIN_COURSES) {
     target = AdminCoursesPage;
@@ -48,11 +61,17 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
     target = AdminMaterialsPage;
   } else if (normalized === ROUTES.ADMIN_SESSIONS) {
     target = AdminSessionsPage;
-  } else if (normalized === ROUTES.ADMIN_HEALTH || normalized === ROUTES.ADMIN_REPORTS) {
+  } else if (
+    normalized === ROUTES.ADMIN_HEALTH
+    || normalized === LEGACY_REDIRECTS.ADMIN_REPORTS.from
+  ) {
     target = AdminReportsPage;
   } else if (normalized === ROUTES.ADMIN_BACKUP) {
     target = AdminBackupPage;
-  } else if (normalized === ROUTES.ADMIN_SETTINGS || normalized === ROUTES.ADMIN_MIGRATION) {
+  } else if (
+    normalized === ROUTES.ADMIN_SETTINGS
+    || normalized === LEGACY_REDIRECTS.ADMIN_MIGRATION.from
+  ) {
     target = AdminSettingsPage;
   }
 
@@ -71,32 +90,32 @@ function asAdminPage(children: React.ReactNode, featureName: FeatureId = FEATURE
 
 export const adminRoutes: RouteObject[] = [
   {
-    path: '/admin',
-    element: <Navigate to={ROUTES.ADMIN_OVERVIEW} replace />,
+    path: LEGACY_REDIRECTS.ADMIN_ROOT.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_ROOT} />),
   },
   {
     path: ROUTES.ADMIN_OVERVIEW,
     element: asAdminPage(<AdminDashboardPage />),
   },
   {
-    path: ROUTES.ADMIN_DASHBOARD,
-    element: asAdminPage(<AdminDashboardPage />),
+    path: LEGACY_REDIRECTS.ADMIN_DASHBOARD.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_DASHBOARD} />),
   },
   {
     path: ROUTES.ADMIN_PEOPLE,
     element: asAdminPage(<AdminUserManagementPage />),
   },
   {
-    path: ROUTES.ADMIN_USERS,
-    element: asAdminPage(<AdminUserManagementPage />),
+    path: LEGACY_REDIRECTS.ADMIN_USERS.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_USERS} />),
   },
   {
     path: ROUTES.ADMIN_ACADEMICS,
     element: asAdminPage(<AdminClassesPage />),
   },
   {
-    path: ROUTES.ADMIN_CLASSES,
-    element: asAdminPage(<AdminClassesPage />),
+    path: LEGACY_REDIRECTS.ADMIN_CLASSES.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_CLASSES} />),
   },
   {
     path: ROUTES.ADMIN_COURSES,
@@ -115,8 +134,8 @@ export const adminRoutes: RouteObject[] = [
     element: asAdminPage(<AdminReportsPage />),
   },
   {
-    path: ROUTES.ADMIN_REPORTS,
-    element: asAdminPage(<AdminReportsPage />),
+    path: LEGACY_REDIRECTS.ADMIN_REPORTS.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_REPORTS} />),
   },
   {
     path: ROUTES.ADMIN_BACKUP,
@@ -127,8 +146,8 @@ export const adminRoutes: RouteObject[] = [
     element: asAdminPage(<AdminSettingsPage />),
   },
   {
-    path: ROUTES.ADMIN_MIGRATION,
-    element: <Navigate to={`${ROUTES.ADMIN_SETTINGS}?tab=maintenance`} replace />,
+    path: LEGACY_REDIRECTS.ADMIN_MIGRATION.from,
+    element: asAdminPage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.ADMIN_MIGRATION} />),
   },
   {
     path: '*',

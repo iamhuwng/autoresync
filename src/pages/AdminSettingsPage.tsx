@@ -66,15 +66,15 @@ import type { SecurityAuthContext } from '../types/security.types';
 export type PlatformConfigTab = AdminSettingsTab;
 
 const ADMIN_SIDEBAR_ROUTES = {
-  dashboard: 'ADMIN_DASHBOARD',
+  dashboard: 'ADMIN_OVERVIEW',
   materials: 'ADMIN_MATERIALS',
-  users: 'ADMIN_USERS',
+  users: 'ADMIN_PEOPLE',
   courses: 'ADMIN_COURSES',
-  classes: 'ADMIN_CLASSES',
+  classes: 'ADMIN_ACADEMICS',
   sessions: 'ADMIN_SESSIONS',
   settings: 'ADMIN_SETTINGS',
   backup: 'ADMIN_BACKUP',
-  reports: 'ADMIN_REPORTS',
+  reports: 'ADMIN_HEALTH',
 } as const satisfies Record<string, RouteName>;
 
 function formatKeyDate(timestamp?: number): string {

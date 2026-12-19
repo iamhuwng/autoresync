@@ -62,7 +62,7 @@ describe('RetiredMaterialNoticePage', () => {
 
     expect(screen.getByRole('button', { name: 'Back to Teacher Lobby' })).toHaveAttribute(
       'data-return-route',
-      buildRoute('LOBBY'),
+      buildRoute('TEACHER_MATERIALS'),
     );
 
     rerender(

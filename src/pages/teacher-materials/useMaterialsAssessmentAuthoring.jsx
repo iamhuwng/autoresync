@@ -73,7 +73,7 @@ function useMaterialsEditIntents({ teacherId, role, navigateTo, editTest, openLi
   useEffect(() => {
     if ((!materialId && !masterId) || !teacherId) return;
     let cancelled = false;
-    const replaceIntent = (reason) => navigateTo('LOBBY', {}, { force: true, replace: true, reason });
+    const replaceIntent = (reason) => navigateTo('TEACHER_MATERIALS', {}, { force: true, replace: true, reason });
 
     // Defer dispatch until this route entry survives the initial effect setup.
     void Promise.resolve().then(async () => {
@@ -134,7 +134,7 @@ export function useMaterialsAssessmentAuthoring({
     setCreationOpen(true);
     const { openCreateModal: _consumed, ...restState } =
       location.state && typeof location.state === 'object' ? location.state : {};
-    navigateTo('LOBBY', {}, {
+    navigateTo('TEACHER_MATERIALS', {}, {
       force: true,
       replace: true,
       search: location.search,
