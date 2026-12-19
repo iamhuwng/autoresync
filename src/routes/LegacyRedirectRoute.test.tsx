@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { MemoryRouter, Outlet, Route, Routes, useLocation, useRoutes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGACY_REDIRECTS } from '../constants/routeManifest';
@@ -88,6 +88,17 @@ function renderRoleTree(
         </Routes>
       </Suspense>
     </MemoryRouter>,
+  );
+}
+
+function ParamProbe({ label }: { label: string }) {
+  const location = useLocation();
+  const params = useParams();
+  return (
+    <div data-testid={label}>
+      <span data-testid={`${label}-path`}>{location.pathname}</span>
+      <span data-testid={`${label}-params`}>{JSON.stringify(params)}</span>
+    </div>
   );
 }
 
@@ -271,6 +282,84 @@ describe('LegacyRedirectRoute', () => {
       source: 'notification',
     });
     resultsView.unmount();
+  });
+
+  it('preserves percent-encoded route params without double-encoding across single-pass redirects', async () => {
+    const cases: Array<{
+      fromPattern: string;
+      toPattern: string;
+      entry: (typeof LEGACY_REDIRECTS)[keyof typeof LEGACY_REDIRECTS];
+      initialUrl: string;
+      expectedPathname: string;
+      expectedParams: Record<string, string>;
+    }> = [
+      {
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/a%2Fb',
+        expectedPathname: '/student/practice/a%2Fb',
+        expectedParams: { materialId: 'a/b' },
+      },
+      {
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/a%2fb',
+        expectedPathname: '/student/practice/a%2Fb',
+        expectedParams: { materialId: 'a/b' },
+      },
+      {
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/mat%20one',
+        expectedPathname: '/student/practice/mat%20one',
+        expectedParams: { materialId: 'mat one' },
+      },
+      {
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/100%25',
+        expectedPathname: '/student/practice/100%25',
+        expectedParams: { materialId: '100%' },
+      },
+      {
+        fromPattern: '/student-test-results/:sessionCode',
+        toPattern: '/student/results/:sessionCode',
+        entry: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS,
+        initialUrl: '/student-test-results/res%252E1',
+        expectedPathname: '/student/results/res%252E1',
+        expectedParams: { sessionCode: 'res%2E1' },
+      },
+      {
+        fromPattern: '/student-test-results/:sessionCode',
+        toPattern: '/student/results/:sessionCode',
+        entry: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS,
+        initialUrl: '/student-test-results/res%2E1',
+        expectedPathname: '/student/results/res.1',
+        expectedParams: { sessionCode: 'res.1' },
+      },
+    ];
+
+    for (const c of cases) {
+      const view = render(
+        <MemoryRouter initialEntries={[c.initialUrl]}>
+          <Routes>
+            <Route path={c.fromPattern} element={<LegacyRedirectRoute entry={c.entry} />} />
+            <Route path={c.toPattern} element={<ParamProbe label="encoded-target" />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByTestId('encoded-target')).toBeInTheDocument();
+      expect(screen.getByTestId('encoded-target-path')).toHaveTextContent(c.expectedPathname);
+      expect(JSON.parse(screen.getByTestId('encoded-target-params').textContent || '{}')).toEqual(
+        c.expectedParams,
+      );
+      view.unmount();
+    }
   });
 
   it('blocks unauthenticated visitors at PrivateRoute FIRST across Admin, Teacher, and Student legacy redirects, preserving original state.from', async () => {
