@@ -125,6 +125,14 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.teacherSchedule,
     description: 'Teacher scheduled events and recurring series',
   },
+  TEACHER_MATERIALS: {
+    path: '/teacher/materials',
+    roleScope: 'teacher',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['teacher', 'super_admin'],
+    featureId: FEATURE_IDS.testCreation,
+    description: 'Teacher materials library and workspace',
+  },
   TEACHER_LOBBY: {
     path: '/teacher-lobby/:sessionCode',
     roleScope: 'teacher',
@@ -298,7 +306,7 @@ export const ROUTE_MANIFEST = {
     description: 'Retired student live-session test notice',
   },
   STUDENT_TEST_RESULTS: {
-    path: '/student-test-results/:sessionCode',
+    path: '/student/results/:sessionCode',
     roleScope: 'student',
     accessLevel: 'role-restricted',
     allowedRoles: ['student'],
@@ -371,22 +379,6 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.adminPanel,
     description: 'Health and audit administration',
   },
-  ADMIN_MIGRATION: {
-    path: '/admin/migration',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Database migration tools',
-  },
-  ADMIN_DASHBOARD: {
-    path: '/admin/dashboard',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Admin dashboard',
-  },
   ADMIN_MATERIALS: {
     path: '/admin/materials',
     roleScope: 'admin',
@@ -403,14 +395,6 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.adminPanel,
     description: 'Session management',
   },
-  ADMIN_USERS: {
-    path: '/admin/users',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Full user management console',
-  },
   ADMIN_COURSES: {
     path: '/admin/courses',
     roleScope: 'admin',
@@ -418,14 +402,6 @@ export const ROUTE_MANIFEST = {
     allowedRoles: ['super_admin'],
     featureId: FEATURE_IDS.adminPanel,
     description: 'Course management',
-  },
-  ADMIN_CLASSES: {
-    path: '/admin/classes',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Class management',
   },
   ADMIN_SETTINGS: {
     path: '/admin/settings',
@@ -442,14 +418,6 @@ export const ROUTE_MANIFEST = {
     allowedRoles: ['super_admin'],
     featureId: FEATURE_IDS.adminPanel,
     description: 'Backup & disaster recovery (PRD-0026)',
-  },
-  ADMIN_REPORTS: {
-    path: '/admin/reports',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Production reporting & observability',
   },
 
   // Teacher Routes - Student Management
@@ -493,14 +461,6 @@ export const ROUTE_MANIFEST = {
   },
 
   // Teacher Routes - Test Creation (PRD-0020)
-  TEACHER_TEST_CREATE: {
-    path: '/teacher/test/create',
-    roleScope: 'teacher',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['teacher', 'super_admin'],
-    featureId: FEATURE_IDS.testCreation,
-    description: 'Teacher test creation redirect/builder entry',
-  },
   TEACHER_READING_V2_CREATE: {
     path: '/teacher/reading-v2/create',
     roleScope: 'teacher',
@@ -611,14 +571,6 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.testCreation,
     description: 'IELTS Writing test builder — edit existing draft (PRD-0030)',
   },
-  TEACHER_GRADING_QUEUE: {
-    path: '/teacher/grading/writing',
-    roleScope: 'teacher',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['teacher', 'super_admin'],
-    featureId: FEATURE_IDS.grading,
-    description: 'IELTS Writing grading queue (PRD-0030)',
-  },
   TEACHER_GRADING_DETAIL: {
     path: '/teacher/grading/writing/:submissionId',
     roleScope: 'teacher',
@@ -644,16 +596,6 @@ export const ROUTE_MANIFEST = {
     allowedRoles: ['teacher', 'super_admin'],
     featureId: FEATURE_IDS.testCreation,
     description: 'Test builder',
-  },
-
-  // LOBBY route - used for "back to lobby" when no session is active
-  LOBBY: {
-    path: '/lobby',
-    roleScope: 'teacher',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['teacher', 'super_admin'],
-    featureId: FEATURE_IDS.testCreation,
-    description: 'Teacher lobby / dashboard',
   },
 
   // Student Routes - Homework & Library (PRD-0016 & PRD-0064)
@@ -779,27 +721,172 @@ export const ROUTE_MANIFEST = {
   },
 } as const satisfies Record<string, RouteManifestEntry>;
 
+export type ManifestRouteName = keyof typeof ROUTE_MANIFEST;
+
+export interface LegacyRedirectEntry<
+  From extends string = string,
+  To extends ManifestRouteName = ManifestRouteName,
+> {
+  readonly from: From;
+  readonly to: To;
+  readonly roleScope: 'public' | 'admin' | 'teacher' | 'student';
+  readonly accessLevel: RouteAccessLevel;
+  readonly allowedRoles: readonly UserRole[];
+  readonly featureId: FeatureId;
+  readonly defaultQuery?: Readonly<Record<string, string>>;
+  readonly defaultState?: Readonly<Record<string, unknown>>;
+  readonly description: string;
+}
+
+/**
+ * Isolated declarative legacy redirect table.
+ *
+ * Every entry maps a retired historical URL directly to a canonical
+ * `ROUTE_MANIFEST` entry (zero redirect chains) and is projected into
+ * `ALL_MANIFEST_ENTRIES`, `ROUTE_TOP_LEVEL_SEGMENTS`, feature ownership, and
+ * `ROUTE_SECURITY_CONFIG` while staying strictly excluded from canonical `ROUTES`.
+ */
+export const LEGACY_REDIRECTS = {
+  // Admin (6)
+  ADMIN_ROOT: {
+    from: '/admin',
+    to: 'ADMIN_OVERVIEW',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    description: 'Legacy admin root redirect to overview',
+  },
+  ADMIN_DASHBOARD: {
+    from: '/admin/dashboard',
+    to: 'ADMIN_OVERVIEW',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    description: 'Legacy admin dashboard redirect to overview',
+  },
+  ADMIN_USERS: {
+    from: '/admin/users',
+    to: 'ADMIN_PEOPLE',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    description: 'Legacy admin users redirect to people workspace',
+  },
+  ADMIN_CLASSES: {
+    from: '/admin/classes',
+    to: 'ADMIN_ACADEMICS',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    description: 'Legacy admin classes redirect to academics workspace',
+  },
+  ADMIN_REPORTS: {
+    from: '/admin/reports',
+    to: 'ADMIN_HEALTH',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    description: 'Legacy admin reports redirect to health workspace',
+  },
+  ADMIN_MIGRATION: {
+    from: '/admin/migration',
+    to: 'ADMIN_SETTINGS',
+    roleScope: 'admin',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['super_admin'],
+    featureId: FEATURE_IDS.adminPanel,
+    defaultQuery: { tab: 'maintenance' },
+    description: 'Legacy admin migration redirect to settings maintenance tab',
+  },
+
+  // Teacher (3)
+  LOBBY: {
+    from: '/lobby',
+    to: 'TEACHER_MATERIALS',
+    roleScope: 'teacher',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['teacher', 'super_admin'],
+    featureId: FEATURE_IDS.testCreation,
+    description: 'Legacy teacher lobby redirect to materials workspace',
+  },
+  TEACHER_TEST_CREATE: {
+    from: '/teacher/test/create',
+    to: 'TEACHER_MATERIALS',
+    roleScope: 'teacher',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['teacher', 'super_admin'],
+    featureId: FEATURE_IDS.testCreation,
+    defaultState: { openCreateModal: true },
+    description: 'Legacy teacher test creation redirect to materials modal',
+  },
+  TEACHER_GRADING_QUEUE: {
+    from: '/teacher/grading/writing',
+    to: 'TEACHER_GRADING',
+    roleScope: 'teacher',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['teacher', 'super_admin'],
+    featureId: FEATURE_IDS.grading,
+    defaultState: { tab: 'writing' },
+    description: 'Legacy writing grading queue redirect to grading workspace writing tab',
+  },
+
+  // Student (3)
+  STUDENT_ROOT: {
+    from: '/student',
+    to: 'STUDENT_DASHBOARD',
+    roleScope: 'student',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['student'],
+    featureId: FEATURE_IDS.studentDashboard,
+    description: 'Legacy student root redirect to student dashboard',
+  },
+  STUDENT_SOLO_TEST: {
+    from: '/student/solo-test/:materialId',
+    to: 'STUDENT_PRACTICE',
+    roleScope: 'student',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['student'],
+    featureId: FEATURE_IDS.testTaking,
+    description: 'Legacy solo test redirect to student practice runtime',
+  },
+  STUDENT_LEGACY_TEST_RESULTS: {
+    from: '/student-test-results/:sessionCode',
+    to: 'STUDENT_TEST_RESULTS',
+    roleScope: 'student',
+    accessLevel: 'role-restricted',
+    allowedRoles: ['student'],
+    featureId: FEATURE_IDS.results,
+    description: 'Legacy flat student test results redirect to nested results route',
+  },
+} as const satisfies Record<string, LegacyRedirectEntry>;
+
+export type LegacyRedirectName = keyof typeof LEGACY_REDIRECTS;
+
+/**
+ * Project a `LegacyRedirectEntry` to the standard `RouteManifestEntry` shape
+ * (`from` -> `path`) for unified security, ESLint, and feature ownership derivation.
+ */
+export function toLegacyManifestEntry(entry: LegacyRedirectEntry): RouteManifestEntry {
+  return {
+    path: entry.from,
+    roleScope: entry.roleScope,
+    accessLevel: entry.accessLevel,
+    allowedRoles: entry.allowedRoles,
+    featureId: entry.featureId,
+    description: entry.description,
+  };
+}
+
 /**
  * Mounted compatibility / alias routes that intentionally remain mounted
  * without adding duplicate canonical `ROUTES` constants.
  */
 export const COMPAT_ROUTE_MANIFEST = {
-  ADMIN_ROOT: {
-    path: '/admin',
-    roleScope: 'admin',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['super_admin'],
-    featureId: FEATURE_IDS.adminPanel,
-    description: 'Admin root redirect to overview',
-  },
-  STUDENT_ROOT: {
-    path: '/student',
-    roleScope: 'student',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['student'],
-    featureId: FEATURE_IDS.studentDashboard,
-    description: 'Student dashboard redirect',
-  },
   STUDENT_HOMEWORK_TEST: {
     path: '/student/homework/:homeworkId/test',
     roleScope: 'student',
@@ -809,22 +896,6 @@ export const COMPAT_ROUTE_MANIFEST = {
     requiresOwnership: true,
     ownershipField: 'homeworkId',
     description: 'Student homework test runtime',
-  },
-  STUDENT_SOLO_TEST: {
-    path: '/student/solo-test/:materialId',
-    roleScope: 'student',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['student'],
-    featureId: FEATURE_IDS.testTaking,
-    description: 'Legacy solo test alias for StudentPracticePage',
-  },
-  STUDENT_NESTED_RESULTS: {
-    path: '/student/results/:sessionCode',
-    roleScope: 'student',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['student'],
-    featureId: FEATURE_IDS.results,
-    description: 'Student test results page (nested route)',
   },
 } as const satisfies Record<string, RouteManifestEntry>;
 
@@ -844,9 +915,10 @@ export const NON_MANIFEST_SMOKE_ROUTES: readonly NonManifestSmokeRouteEntry[] = 
   { path: '/__smoke/reading-v2-vertical-loop', featureId: null },
 ] as const;
 
-const ALL_MANIFEST_ENTRIES: readonly RouteManifestEntry[] = [
+export const ALL_MANIFEST_ENTRIES: readonly RouteManifestEntry[] = [
   ...Object.values(ROUTE_MANIFEST),
   ...Object.values(COMPAT_ROUTE_MANIFEST),
+  ...Object.values(LEGACY_REDIRECTS).map(toLegacyManifestEntry),
 ];
 
 /**

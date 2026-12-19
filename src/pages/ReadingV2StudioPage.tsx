@@ -296,13 +296,13 @@ export default function ReadingV2StudioPage() {
         return { ...result, draftRevision };
       }}
       onPublishSuccess={context.workflowOrigin.mode === 'revise-published' ? undefined : () => {
-        navigateTo('LOBBY', undefined, { replace: true });
+        navigateTo('TEACHER_MATERIALS', undefined, { replace: true });
       }}
       onExit={async () => {
         const key = openingKey;
         await flush();
         if (openingKeyRef.current !== key) return;
-        navigateTo('LOBBY');
+        navigateTo('TEACHER_MATERIALS');
       }}
     />}
     {referenceSummary ? <ReadingV2UpdateReferencesModal open passageTitle={context?.metadata.title ?? ''}

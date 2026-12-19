@@ -727,7 +727,7 @@ describe('WritingGradingPage', () => {
     it('renders on the Warm-Matte Focused Studio shell without legacy TeacherHeader and restores TeacherOriginState on back', async () => {
         locationStateRef.current = {
             teacherOrigin: {
-                originRoute: 'TEACHER_GRADING_QUEUE',
+                originRoute: 'TEACHER_GRADING',
                 originLabel: 'Grading',
                 tab: 'writing',
                 search: 'Student One',
@@ -750,12 +750,12 @@ describe('WritingGradingPage', () => {
 
         await waitFor(() => {
             expect(navigateToMock).toHaveBeenCalledWith(
-                'TEACHER_GRADING_QUEUE',
+                'TEACHER_GRADING',
                 undefined,
                 expect.objectContaining({
                     state: {
                         teacherOrigin: expect.objectContaining({
-                            originRoute: 'TEACHER_GRADING_QUEUE',
+                            originRoute: 'TEACHER_GRADING',
                             originLabel: 'Grading',
                             tab: 'writing',
                             search: 'Student One',
@@ -783,7 +783,9 @@ describe('WritingGradingPage', () => {
 
         await waitFor(() => {
             expect(releaseWritingGradingLockMock).toHaveBeenCalled();
-            expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING_QUEUE');
+            expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING', undefined, {
+                state: { tab: 'writing' },
+            });
         });
     });
 
@@ -803,7 +805,9 @@ describe('WritingGradingPage', () => {
         const backButtons = screen.getAllByRole('button', { name: 'Back to Grading' });
         fireEvent.click(backButtons[backButtons.length - 1]);
 
-        expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING_QUEUE');
+        expect(navigateToMock).toHaveBeenCalledWith('TEACHER_GRADING', undefined, {
+                state: { tab: 'writing' },
+            });
     });
 
     it('keeps gutter marker positions invariant when #essay-editor-container scrolls (no double-scroll offset)', async () => {

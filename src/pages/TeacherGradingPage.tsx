@@ -211,7 +211,7 @@ export function TeacherGradingPage(): React.ReactElement {
             const nextThcsFilter = overrides?.thcsFilter ?? thcsFilter;
 
             return createTeacherOriginState({
-                originRoute: 'TEACHER_GRADING_QUEUE',
+                originRoute: 'TEACHER_GRADING',
                 originLabel: 'Grading',
                 tab: nextTab,
                 search: nextSearch,

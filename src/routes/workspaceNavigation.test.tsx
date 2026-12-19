@@ -231,13 +231,13 @@ describe('workspace navigation with slow route modules', () => {
     expect(location.pathname).toBe('/teacher/home');
   });
 
-  it('redirects /teacher/test/create to /lobby with openCreateModal state', async () => {
+  it('redirects /teacher/test/create to /teacher/materials with openCreateModal state', async () => {
     session.profile.role = 'teacher';
     window.history.replaceState(null, '', '/teacher/test/create');
     render(<App />);
     const lobby = await screen.findByTestId('teacher-lobby');
     expect(lobby).toBeVisible();
-    expect(location.pathname).toBe('/lobby');
+    expect(location.pathname).toBe('/teacher/materials');
     expect(lobby).toHaveAttribute('data-open-create', 'true');
   });
 });

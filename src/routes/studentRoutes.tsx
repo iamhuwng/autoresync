@@ -4,7 +4,9 @@ import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import type { FeatureId } from '../config/featureRegistry.ts';
+import { LEGACY_REDIRECTS } from '../constants/routeManifest.ts';
 import { ROUTES } from '../constants/routes.ts';
+import LegacyRedirectRoute from './LegacyRedirectRoute.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 import StudentShellRoute from './StudentShellRoute.tsx';
 import RetiredMaterialNoticePage from '../pages/RetiredMaterialNoticePage';
@@ -67,6 +69,11 @@ export async function preloadStudentRoute(pathname?: string): Promise<void> {
   } else if (normalized === '/student/settings') {
     target = StudentSettingsPage;
   } else if (
+    /^\/student\/practice\/[^/]+$/.test(normalized)
+    || /^\/student\/solo-test\/[^/]+$/.test(normalized)
+  ) {
+    target = StudentPracticePage;
+  } else if (
     /^\/student\/results\/[^/]+$/.test(normalized)
     || /^\/student-test-results\/[^/]+$/.test(normalized)
   ) {
@@ -112,7 +119,7 @@ export const studentRoutes: RouteObject[] = [
     children: [
       {
         index: true,
-        element: asStudentProfilePage(<StudentDashboardPage />),
+        element: asStudentProfilePage(<LegacyRedirectRoute entry={LEGACY_REDIRECTS.STUDENT_ROOT} />),
       },
       {
         path: 'dashboard',
@@ -199,8 +206,11 @@ export const studentRoutes: RouteObject[] = [
     ),
   },
   {
-    path: '/student-test-results/:sessionCode',
-    element: asStudentPage(<StudentTestResultsPage />, 'results'),
+    path: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS.from,
+    element: asStudentPage(
+      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS} />,
+      'results',
+    ),
   },
   {
     path: '/student-feedback/:gameSessionId',
@@ -218,12 +228,15 @@ export const studentRoutes: RouteObject[] = [
     ),
   },
   {
-    path: '/student/practice/:materialId',
+    path: ROUTES.STUDENT_PRACTICE,
     element: asStudentPage(<StudentPracticePage />, 'testTaking'),
   },
   {
-    path: '/student/solo-test/:materialId',
-    element: asStudentPage(<StudentPracticePage />, 'testTaking'),
+    path: LEGACY_REDIRECTS.STUDENT_SOLO_TEST.from,
+    element: asStudentPage(
+      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.STUDENT_SOLO_TEST} />,
+      'testTaking',
+    ),
   },
   {
     path: '/submission-complete',

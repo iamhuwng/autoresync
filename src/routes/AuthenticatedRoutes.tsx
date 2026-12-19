@@ -7,6 +7,7 @@ import { reportingService } from '../services/reportingService';
 import { useDeferredIdleTask } from '../core/platform/hooks/useDeferredIdleTask.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import type { FeatureId } from '../config/featureRegistry.ts';
+import { LEGACY_REDIRECTS } from '../constants/routeManifest.ts';
 import { ROUTES } from '../constants/routes.ts';
 import AuthenticatedChrome from './AuthenticatedChrome.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
@@ -56,7 +57,9 @@ export async function preloadAuthenticatedTarget(
 
   if (role === 'student') {
     const isDefaultStudentDashboard =
-      !pathname || pathname === '/student' || pathname === '/student/dashboard';
+      !pathname
+      || pathname === LEGACY_REDIRECTS.STUDENT_ROOT.from
+      || pathname === ROUTES.STUDENT_DASHBOARD;
     const dashboardWarmup = isDefaultStudentDashboard
       ? import('../pages/StudentDashboardPage.jsx').catch(() => {})
       : null;
@@ -85,7 +88,10 @@ export async function preloadAuthenticatedTarget(
 
   if (role === 'super_admin') {
     const isDefaultAdminDashboard =
-      !pathname || pathname === '/admin' || pathname === '/admin/overview' || pathname === '/admin/dashboard';
+      !pathname
+      || pathname === LEGACY_REDIRECTS.ADMIN_ROOT.from
+      || pathname === ROUTES.ADMIN_OVERVIEW
+      || pathname === LEGACY_REDIRECTS.ADMIN_DASHBOARD.from;
     const adminDashboardWarmup = isDefaultAdminDashboard
       ? import('../pages/AdminDashboardPage.tsx').catch(() => {})
       : null;

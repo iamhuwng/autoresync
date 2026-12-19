@@ -2973,7 +2973,7 @@ export default function WritingGradingPage() {
             );
             return;
         }
-        navigateTo('TEACHER_GRADING_QUEUE');
+        navigateTo('TEACHER_GRADING', undefined, { state: { tab: 'writing' } });
     }, [navigateTo, originState]);
 
     const executeLeaveIntent = useCallback(async (modeToUse: 'save' | 'discard') => {

@@ -567,7 +567,7 @@ function TeacherHomeContent() {
                     draftsLoading={drafts.loading}
                     draftsError={drafts.error}
                     onOpenDraft={handleOpenDraft}
-                    onOpenAllDrafts={() => go('LOBBY', undefined, 'openWorkspace', { tab: 'drafts' })}
+                    onOpenAllDrafts={() => go('TEACHER_MATERIALS', undefined, 'openWorkspace', { tab: 'drafts' })}
                     onRetryDrafts={() => {
                         trackAction('retryDrafts');
                         void drafts.refreshDrafts();

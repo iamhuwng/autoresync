@@ -45,13 +45,13 @@ function Disclosure({ label, children, trigger, onToggle, className = 'teacher-w
 
 export const TEACHER_MENU_ROOT_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>([
     'TEACHER_HOME',
-    'LOBBY',
+    'TEACHER_MATERIALS',
     'TEACHER_HOMEWORK',
     'TEACHER_GRADING',
     'TEACHER_CLASSES',
     'TEACHER_COURSES',
     'TEACHER_STUDENTS',
-    'ADMIN_USERS',
+    'ADMIN_PEOPLE',
 ]);
 
 function normalizeBreadcrumbLabel(label: string): string {
@@ -197,18 +197,18 @@ export function TeacherWorkspaceHeader({
 
     type TeacherMenuRoute =
         | 'TEACHER_HOME'
-        | 'LOBBY'
+        | 'TEACHER_MATERIALS'
         | 'TEACHER_HOMEWORK'
         | 'TEACHER_GRADING'
         | 'TEACHER_CLASSES'
         | 'TEACHER_COURSES'
         | 'TEACHER_STUDENTS'
-        | 'ADMIN_USERS';
+        | 'ADMIN_PEOPLE';
 
     const items: readonly [string, TeacherMenuRoute][] = [
-        ['Home', 'TEACHER_HOME'], ['Materials', 'LOBBY'], ['Homework', 'TEACHER_HOMEWORK'],
+        ['Home', 'TEACHER_HOME'], ['Materials', 'TEACHER_MATERIALS'], ['Homework', 'TEACHER_HOMEWORK'],
         ['Grading', 'TEACHER_GRADING'], ['Classes', 'TEACHER_CLASSES'], ['Courses', 'TEACHER_COURSES'],
-        ['Students', userRole === 'super_admin' ? 'ADMIN_USERS' : 'TEACHER_STUDENTS'],
+        ['Students', userRole === 'super_admin' ? 'ADMIN_PEOPLE' : 'TEACHER_STUDENTS'],
     ];
 
     const trail = resolveBreadcrumbs(workspaceRoute, pageTitle, breadcrumbs);

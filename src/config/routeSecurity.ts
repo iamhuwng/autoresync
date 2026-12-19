@@ -8,8 +8,7 @@
  */
 
 import {
-  COMPAT_ROUTE_MANIFEST,
-  ROUTE_MANIFEST,
+  ALL_MANIFEST_ENTRIES,
   type RouteAccessLevel,
   type RouteManifestEntry,
   type UserRole,
@@ -32,7 +31,7 @@ export interface RouteSecurityConfig {
 }
 
 // =============================================================================
-// SECURITY POLICY (DERIVED FROM ROUTE_MANIFEST + COMPAT_ROUTE_MANIFEST)
+// SECURITY POLICY (DERIVED FROM ROUTE_MANIFEST + COMPAT_ROUTE_MANIFEST + LEGACY_REDIRECTS)
 // =============================================================================
 
 function buildRouteSecurityConfig(
@@ -73,11 +72,6 @@ function buildRouteSecurityConfig(
 
   return configMap;
 }
-
-const ALL_MANIFEST_ENTRIES: readonly RouteManifestEntry[] = [
-  ...Object.values(ROUTE_MANIFEST),
-  ...Object.values(COMPAT_ROUTE_MANIFEST),
-];
 
 export const ROUTE_SECURITY_CONFIG: Record<string, RouteSecurityConfig> =
   buildRouteSecurityConfig(ALL_MANIFEST_ENTRIES);

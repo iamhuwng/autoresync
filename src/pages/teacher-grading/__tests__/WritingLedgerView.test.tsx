@@ -305,7 +305,7 @@ describe('TeacherGradingPage student navigation wiring', () => {
             pathname: buildRoute('TEACHER_STUDENT_HISTORY', { studentId: 'student-42' }),
             state: {
                 teacherOrigin: expect.objectContaining({
-                    originRoute: 'TEACHER_GRADING_QUEUE',
+                    originRoute: 'TEACHER_GRADING',
                     originLabel: 'Grading',
                     tab: 'writing',
                 }),

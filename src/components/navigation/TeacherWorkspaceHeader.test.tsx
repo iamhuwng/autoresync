@@ -82,14 +82,14 @@ describe('TeacherWorkspaceHeader', () => {
         // Workspace menu and account Profile render real <a href> anchors
         const workspaceNav = screen.getByRole('navigation', { name: 'Teacher workspaces' });
         expect(within(workspaceNav).getByRole('link', { name: 'Classes' })).toHaveAttribute('href', '/teacher/classes');
-        expect(within(workspaceNav).getByRole('link', { name: 'Materials' })).toHaveAttribute('href', '/lobby');
+        expect(within(workspaceNav).getByRole('link', { name: 'Materials' })).toHaveAttribute('href', '/teacher/materials');
         expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/profile');
     });
 
     it('treats every top-level menu page as its own root with no Home breadcrumb', () => {
         const menuRoots = [
             ['TEACHER_HOME', 'Good morning, Minh.'],
-            ['LOBBY', 'Materials'],
+            ['TEACHER_MATERIALS', 'Materials'],
             ['TEACHER_HOMEWORK', 'Homework'],
             ['TEACHER_GRADING', 'Grading'],
             ['TEACHER_CLASSES', 'Classes'],

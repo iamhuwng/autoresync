@@ -125,7 +125,7 @@ describe('studentRoutes catch-all containment and precedence', () => {
     expect(screen.getByTestId('current-location-path')).toHaveTextContent('/student/dashboard');
   });
 
-  it('keeps /student/practice/:materialId and /student/solo-test/:materialId unshadowed outside the shell', async () => {
+  it('keeps /student/practice/:materialId and legacy /student/solo-test/:materialId redirect unshadowed outside the shell', async () => {
     const first = renderStandalone('/student/practice/book-1');
     expect(await screen.findByTestId('student-practice')).toBeInTheDocument();
     expect(screen.queryByTestId('student-shell')).not.toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('studentRoutes catch-all containment and precedence', () => {
     renderStandalone('/student/solo-test/mat-1');
     expect(await screen.findByTestId('student-practice')).toBeInTheDocument();
     expect(screen.queryByTestId('student-shell')).not.toBeInTheDocument();
-    expect(screen.getByTestId('current-location-path')).toHaveTextContent('/student/solo-test/mat-1');
+    expect(screen.getByTestId('current-location-path')).toHaveTextContent('/student/practice/mat-1');
   });
 
   it('sends blocked students hitting /student/unknown straight to /blocked preserving original state.from', async () => {

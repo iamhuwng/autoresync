@@ -14,7 +14,7 @@ export const ExistingMaterialEditRedirect = ({ materialId }: { materialId: strin
   const navigate = useNavigate();
 
   useEffect(() => {
-    navigate(buildRoute('LOBBY'), {
+    navigate(buildRoute('TEACHER_MATERIALS'), {
       replace: true,
       state: { editMaterialId: materialId, editSource: 'material-profile' },
     });

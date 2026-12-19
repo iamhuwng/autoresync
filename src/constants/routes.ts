@@ -7,7 +7,11 @@
  *   const path = buildRoute('STUDENT_TEST', { sessionCode: 'ABC123' });
  */
 
-import { COMPAT_ROUTE_MANIFEST, ROUTE_MANIFEST } from './routeManifest.ts';
+import {
+  COMPAT_ROUTE_MANIFEST,
+  LEGACY_REDIRECTS,
+  ROUTE_MANIFEST,
+} from './routeManifest.ts';
 
 // Type-safe route names and path literals derived from the manifest
 export type RouteName = keyof typeof ROUTE_MANIFEST;
@@ -23,6 +27,14 @@ export const ROUTES = Object.fromEntries(
  */
 export const COMPAT_ROUTE_PATHS: readonly string[] = Object.values(COMPAT_ROUTE_MANIFEST).map(
   (entry) => entry.path,
+);
+
+/**
+ * Retired historical route templates handled exclusively by `LEGACY_REDIRECTS`
+ * and `<LegacyRedirectRoute />`. Excluded from canonical `ROUTES`.
+ */
+export const LEGACY_REDIRECT_PATHS: readonly string[] = Object.values(LEGACY_REDIRECTS).map(
+  (entry) => entry.from,
 );
 
 // Route parameters interface (dynamic / wide RouteName callers & extractParams return shape)
@@ -139,20 +151,12 @@ export function buildRoute(
 }
 
 /**
- * Extract parameters from a route path
- * @param route - Route name
- * @param path - Actual path to extract from
- * @returns Extracted parameters or null if no match
- *
- * @example
- * extractParams('STUDENT_TEST', '/student-test/ABC123')
- * // Returns: { sessionCode: 'ABC123' }
+ * Extract parameters from a concrete path against an arbitrary route template.
  */
-export const extractParams = (
-  route: RouteName,
-  path: string
+export const extractParamsFromTemplate = (
+  template: string,
+  path: string,
 ): RouteParams | null => {
-  const template = ROUTES[route];
   const templateParts = template.split('/');
   const pathParts = path.split('/');
 
@@ -179,6 +183,23 @@ export const extractParams = (
   }
 
   return params;
+};
+
+/**
+ * Extract parameters from a route path
+ * @param route - Route name
+ * @param path - Actual path to extract from
+ * @returns Extracted parameters or null if no match
+ *
+ * @example
+ * extractParams('STUDENT_TEST', '/student-test/ABC123')
+ * // Returns: { sessionCode: 'ABC123' }
+ */
+export const extractParams = (
+  route: RouteName,
+  path: string
+): RouteParams | null => {
+  return extractParamsFromTemplate(ROUTES[route], path);
 };
 
 /**

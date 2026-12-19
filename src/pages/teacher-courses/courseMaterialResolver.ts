@@ -264,5 +264,5 @@ export function resolveCourseMaterialEditTarget(detail: ResolvedCourseMaterialDe
 } {
   if (detail.family === 'listening-v2-part')
     return { route: 'TEACHER_LISTENING_V2_REVISE', params: { testId: detail.id } };
-  return { route: 'LOBBY', state: { editMaterialId: detail.id, editSource: 'material-profile' } };
+  return { route: 'TEACHER_MATERIALS', state: { editMaterialId: detail.id, editSource: 'material-profile' } };
 }

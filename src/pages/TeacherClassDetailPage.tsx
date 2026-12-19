@@ -1703,7 +1703,7 @@ const TeacherClassDetailPage: React.FC = () => {
                             readOnly={isMutationsLocked}
                             onAssignNewTest={() =>
                                 runGuardedNavigation(() => {
-                                    navigateTo('LOBBY', undefined, {
+                                    navigateTo('TEACHER_MATERIALS', undefined, {
                                         state: {
                                             ...buildClassOriginState('assignments'),
                                             preselectedClassId: classData.id,

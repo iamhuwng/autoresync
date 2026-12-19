@@ -100,7 +100,7 @@ it('preserves task, passage and classic statistics', () => {
   expect(canEditCourseMaterial(classic, 'a')).toBe(true);
   expect(canEditCourseMaterial(classic, 'b', 'super_admin')).toBe(true);
   expect(resolveCourseMaterialEditTarget(classic)).toEqual({
-    route: 'LOBBY',
+    route: 'TEACHER_MATERIALS',
     state: { editMaterialId: 'c', editSource: 'material-profile' },
   });
 });

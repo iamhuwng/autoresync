@@ -3,17 +3,20 @@ import path from 'node:path';
 import React from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { COMPAT_ROUTE_PATHS, ROUTES } from '../constants/routes';
+import { COMPAT_ROUTE_PATHS, LEGACY_REDIRECT_PATHS, ROUTES } from '../constants/routes';
 import {
   COMPAT_ROUTE_MANIFEST,
+  LEGACY_REDIRECTS,
   NON_MANIFEST_SMOKE_ROUTES,
   ROUTE_MANIFEST,
+  type LegacyRedirectEntry,
 } from '../constants/routeManifest';
 import { ROUTE_SECURITY_CONFIG, type UserRole } from '../config/routeSecurity';
 import { FEATURE_REGISTRY, resolveFeatureFromRoute, type FeatureId } from '../config/featureRegistry';
 import { hasPermission } from '../config/roleHierarchy';
 import type { UserRole as HierarchyRole } from '../types/security.types';
 import PrivateRoute from '../components/PrivateRoute.jsx';
+import LegacyRedirectRoute from './LegacyRedirectRoute';
 import { createPublicRoutes } from './PublicRoutes';
 import { createAuthenticatedRoutes } from './AuthenticatedRoutes';
 import { adminRoutes } from './adminRoutes';
@@ -50,6 +53,11 @@ function extractNavigateTargets(node: React.ReactNode, out: string[] = []): stri
     if (typeof raw === 'string') {
       const pathname = new URL(raw, 'http://localhost').pathname;
       out.push(normalizePath(pathname));
+    }
+  } else if (node.type === LegacyRedirectRoute) {
+    const entry = (node.props as { entry?: LegacyRedirectEntry }).entry;
+    if (entry && Object.prototype.hasOwnProperty.call(ROUTES, entry.to)) {
+      out.push(normalizePath(ROUTES[entry.to]));
     }
   }
   const children = (node.props as { children?: React.ReactNode }).children;
@@ -161,6 +169,7 @@ describe('route manifest bidirectional parity', () => {
   const declaredRoutePaths = new Set<string>([
     ...Object.values(ROUTES),
     ...COMPAT_ROUTE_PATHS,
+    ...LEGACY_REDIRECT_PATHS,
   ]);
 
   it('invariant 1: every non-smoke path in ROUTES is mounted in the real route tree (zero ghost routes)', () => {
@@ -172,7 +181,7 @@ describe('route manifest bidirectional parity', () => {
     expect(unmounted).toEqual([]);
   });
 
-  it('invariant 2: every mounted path (including teacherDisabledFlat) is registered in ROUTES or COMPAT_ROUTE_PATHS', () => {
+  it('invariant 2: every mounted path (including teacherDisabledFlat) is registered in ROUTES, COMPAT_ROUTE_PATHS, or LEGACY_REDIRECT_PATHS', () => {
     const unregistered = Array.from(mountedPaths).filter((routePath) => !declaredRoutePaths.has(routePath));
     expect(unregistered).toEqual([]);
 
@@ -334,6 +343,7 @@ describe('route manifest bidirectional parity', () => {
     const allRegisteredEntries: Array<{ path: string; featureId: FeatureId | null }> = [
       ...Object.values(ROUTE_MANIFEST).map(({ path: p, featureId }) => ({ path: p, featureId })),
       ...Object.values(COMPAT_ROUTE_MANIFEST).map(({ path: p, featureId }) => ({ path: p, featureId })),
+      ...Object.values(LEGACY_REDIRECTS).map(({ from, featureId }) => ({ path: from, featureId })),
       ...NON_MANIFEST_SMOKE_ROUTES.map(({ path: p, featureId }) => ({ path: p, featureId })),
     ];
 
@@ -389,6 +399,69 @@ describe('route manifest bidirectional parity', () => {
       for (const { label, pattern } of forbiddenPatterns) {
         expect(pattern.test(code), `${relPath} must not reference ${label}`).toBe(false);
       }
+    }
+  });
+
+  it('invariant 9: LEGACY_REDIRECTS are mounted, absent from canonical ROUTES, cycle-free, non-escalating, param-complete, and PrivateRoute-guarded', () => {
+    const canonicalPaths = new Set<string>(Object.values(ROUTES));
+    const legacyPathSet = new Set<string>(LEGACY_REDIRECT_PATHS);
+    const extractParamNames = (template: string): string[] =>
+      Array.from(template.matchAll(/:([A-Za-z0-9_]+)/g), (match) => match[1]);
+
+    const allMountedEntries = [
+      ...adminFlat.paths,
+      ...teacherEnabledFlat.paths,
+      ...studentFlat.paths,
+    ];
+    const guardsByPath = new Map<string, HierarchyRole[][]>();
+    for (const entry of allMountedEntries) {
+      const existing = guardsByPath.get(entry.path) ?? [];
+      guardsByPath.set(entry.path, [...existing, ...entry.privateRouteGuards]);
+    }
+
+    const legacyEntries = Object.entries(LEGACY_REDIRECTS);
+    expect(legacyEntries).toHaveLength(12);
+
+    for (const [name, entry] of legacyEntries) {
+      // Mounted in real route tree & excluded from canonical ROUTES
+      expect(mountedPaths.has(entry.from), `LEGACY_REDIRECTS.${name} (${entry.from}) must be mounted`).toBe(true);
+      expect(canonicalPaths.has(entry.from), `LEGACY_REDIRECTS.${name} (${entry.from}) must NOT be in canonical ROUTES`).toBe(false);
+
+      // Target must be a canonical RouteName in ROUTE_MANIFEST (zero chains/cycles)
+      expect(
+        Object.prototype.hasOwnProperty.call(ROUTE_MANIFEST, entry.to),
+        `LEGACY_REDIRECTS.${name} target ${entry.to} must exist in ROUTE_MANIFEST`,
+      ).toBe(true);
+      const targetEntry = ROUTE_MANIFEST[entry.to];
+      expect(
+        legacyPathSet.has(targetEntry.path),
+        `LEGACY_REDIRECTS.${name} target ${targetEntry.path} must not be another legacy redirect`,
+      ).toBe(false);
+      expect(entry.from).not.toBe(targetEntry.path);
+
+      // Allowed roles must be a subset of target's allowedRoles (zero privilege escalation)
+      for (const role of entry.allowedRoles) {
+        expect(
+          targetEntry.allowedRoles.includes(role),
+          `LEGACY_REDIRECTS.${name} allows '${role}' which is not permitted by target ${entry.to}`,
+        ).toBe(true);
+      }
+
+      // Every :param required by target must exist in from
+      const fromParams = new Set(extractParamNames(entry.from));
+      for (const requiredParam of extractParamNames(targetEntry.path)) {
+        expect(
+          fromParams.has(requiredParam),
+          `LEGACY_REDIRECTS.${name} (${entry.from}) missing required target param :${requiredParam} for ${targetEntry.path}`,
+        ).toBe(true);
+      }
+
+      // Every legacy redirect must be guarded by <PrivateRoute>
+      const guards = guardsByPath.get(entry.from) ?? [];
+      expect(
+        guards.length,
+        `LEGACY_REDIRECTS.${name} (${entry.from}) must be wrapped in <PrivateRoute>`,
+      ).toBeGreaterThan(0);
     }
   });
 });

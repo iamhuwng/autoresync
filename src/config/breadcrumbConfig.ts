@@ -30,7 +30,7 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     // ===========================
 
     // Menu roots: each top-level teacher menu workspace is its own root (no parent)
-    LOBBY: {
+    TEACHER_MATERIALS: {
         label: 'Materials',
     },
 
@@ -92,9 +92,9 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         },
     },
 
-    // Activity Group (parent: LOBBY)
+    // Activity Group (parent: TEACHER_MATERIALS)
     SESSIONS: {
-        parent: 'LOBBY',
+        parent: 'TEACHER_MATERIALS',
         label: 'Sessions',
     },
 
@@ -127,7 +127,7 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     },
 
     CREATE_TEST: {
-        parent: 'LOBBY',
+        parent: 'TEACHER_MATERIALS',
         label: 'Create Test',
     },
 
@@ -135,43 +135,29 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     // Admin Routes
     // ===========================
 
-    // Root: Admin Dashboard - no parent (super admin landing page)
+    // Root: Admin Overview - no parent (super admin landing page)
     ADMIN_OVERVIEW: { label: 'Operations' },
     ADMIN_PEOPLE: { parent: 'ADMIN_OVERVIEW', label: 'People & Access' },
     ADMIN_ACADEMICS: { parent: 'ADMIN_OVERVIEW', label: 'Classes & Courses' },
     ADMIN_HEALTH: { parent: 'ADMIN_OVERVIEW', label: 'Health & Audit' },
-    ADMIN_DASHBOARD: {
-        label: 'Dashboard',
-    },
 
     ADMIN_MATERIALS: {
-        parent: 'ADMIN_DASHBOARD',
+        parent: 'ADMIN_OVERVIEW',
         label: 'Materials',
     },
 
     ADMIN_SESSIONS: {
-        parent: 'ADMIN_DASHBOARD',
+        parent: 'ADMIN_OVERVIEW',
         label: 'Sessions',
     },
 
-    ADMIN_USERS: {
-        parent: 'ADMIN_DASHBOARD',
-        label: 'User Management',
-    },
-
     ADMIN_COURSES: {
-        parent: 'ADMIN_DASHBOARD',
+        parent: 'ADMIN_OVERVIEW',
         label: 'Courses',
-    },
-
-    ADMIN_CLASSES: {
-        parent: 'ADMIN_DASHBOARD',
-        label: 'Classes',
     },
 
     ADMIN_SETTINGS: { parent: 'ADMIN_OVERVIEW', label: 'Platform Config' },
     ADMIN_BACKUP: { parent: 'ADMIN_OVERVIEW', label: 'Backup & Recovery' },
-    ADMIN_REPORTS: { parent: 'ADMIN_HEALTH', label: 'Reports' },
 };
 
 /**

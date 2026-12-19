@@ -4,11 +4,13 @@ import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import PrivateRoute from '../components/PrivateRoute.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { buildRoute, ROUTES } from '../constants/routes.ts';
+import { LEGACY_REDIRECTS } from '../constants/routeManifest.ts';
 import { FEATURE_IDS, type FeatureId } from '../config/featureRegistry.ts';
 import {
   isMaterialBookEditorEnabled,
   isReadingV2TeacherRouteExposureAllowed,
 } from '../config/readingV2FeatureFlags.ts';
+import LegacyRedirectRoute from './LegacyRedirectRoute.tsx';
 import { withTrackedRoute } from './routeHelpers.tsx';
 import TeacherMaterialBookRedirect, { preloadTeacherMaterialBookRoute } from './TeacherMaterialBookRedirect';
 import RetiredMaterialNoticePage from '../pages/RetiredMaterialNoticePage';
@@ -54,7 +56,11 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
 
   if (!normalized || normalized === ROUTES.TEACHER_HOME) {
     target = TeacherHomePage;
-  } else if (normalized === '/lobby') {
+  } else if (
+    normalized === ROUTES.TEACHER_MATERIALS
+    || normalized === LEGACY_REDIRECTS.LOBBY.from
+    || normalized === LEGACY_REDIRECTS.TEACHER_TEST_CREATE.from
+  ) {
     target = TeacherLobbyPage;
   } else if (normalized === '/teacher/classes') {
     target = TeacherClassesPage;
@@ -74,8 +80,6 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = { preload: preloadTeacherMaterialBookRoute };
   } else if (normalized === '/teacher/students') {
     target = TeacherStudentsPage;
-  } else if (normalized === '/teacher/test/create') {
-    target = TeacherLobbyPage;
   } else if (normalized === '/create-test') {
     target = TestBuilderRouter;
   } else if (/^\/teacher-test-results\/[^/]+$/.test(normalized)) {
@@ -101,7 +105,10 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = MaterialProfilePage;
   } else if (/^\/teacher\/student\/[^/]+\/history$/.test(normalized)) {
     target = TeacherStudentHistoryPage;
-  } else if (normalized === '/teacher/grading' || normalized === '/teacher/grading/writing') {
+  } else if (
+    normalized === ROUTES.TEACHER_GRADING
+    || normalized === LEGACY_REDIRECTS.TEACHER_GRADING_QUEUE.from
+  ) {
     target = TeacherGradingPage;
   } else if (/^\/teacher\/grading\/writing\/[^/]+$/.test(normalized)) {
     target = WritingGradingPage;
@@ -214,7 +221,7 @@ export const createTeacherRoutes = (
       ? asTeacherErrorBoundaryPage(<TeacherMaterialBookRedirect />, 'readingV2Studio', ['teacher', 'super_admin'])
       : asTeacherErrorBoundaryPage(
         <Navigate
-          to={buildRoute('LOBBY')}
+          to={buildRoute('TEACHER_MATERIALS')}
           replace
           state={{ teacherMaterialsNotice: TEACHER_MATERIALS_BOOK_EDITOR_DISABLED_NOTICE }}
         />,
@@ -223,8 +230,16 @@ export const createTeacherRoutes = (
       ),
   },
   {
-    path: '/lobby',
+    path: ROUTES.TEACHER_MATERIALS,
     element: asTeacherProfilePage(<TeacherLobbyPage />),
+  },
+  {
+    path: LEGACY_REDIRECTS.LOBBY.from,
+    element: asTeacherPage(
+      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.LOBBY} />,
+      FEATURE_IDS.testCreation,
+      ['teacher', 'super_admin'],
+    ),
   },
   {
     path: '/teacher-lobby/:sessionCode',
@@ -327,9 +342,9 @@ export const createTeacherRoutes = (
     element: asTeacherPage(<TeacherStudentHistoryPage />, 'results'),
   },
   {
-    path: '/teacher/test/create',
+    path: LEGACY_REDIRECTS.TEACHER_TEST_CREATE.from,
     element: asTeacherPage(
-      <Navigate to={ROUTES.LOBBY} state={{ openCreateModal: true }} replace />,
+      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.TEACHER_TEST_CREATE} />,
       'testCreation',
       ['teacher', 'super_admin'],
     ),
@@ -382,8 +397,12 @@ export const createTeacherRoutes = (
     element: asTeacherErrorBoundaryPage(<WritingTestBuilder />, 'testCreation', ['teacher', 'super_admin']),
   },
   {
-    path: '/teacher/grading/writing',
-    element: asTeacherErrorBoundaryPage(<TeacherGradingPage />, 'grading', ['teacher', 'super_admin']),
+    path: LEGACY_REDIRECTS.TEACHER_GRADING_QUEUE.from,
+    element: asTeacherErrorBoundaryPage(
+      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.TEACHER_GRADING_QUEUE} />,
+      'grading',
+      ['teacher', 'super_admin'],
+    ),
   },
   {
     path: '/teacher/grading/writing/:submissionId',

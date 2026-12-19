@@ -324,7 +324,7 @@ describe('TeacherGradingPage overhaul', () => {
                     gradingIntent: 'grade',
                     queueSubmissionIds: ['sub-1'],
                     teacherOrigin: expect.objectContaining({
-                        originRoute: 'TEACHER_GRADING_QUEUE',
+                        originRoute: 'TEACHER_GRADING',
                         originLabel: 'Grading',
                         tab: 'writing',
                     }),
@@ -445,7 +445,7 @@ describe('TeacherGradingPage overhaul', () => {
             expect.objectContaining({
                 state: expect.objectContaining({
                     teacherOrigin: expect.objectContaining({
-                        originRoute: 'TEACHER_GRADING_QUEUE',
+                        originRoute: 'TEACHER_GRADING',
                         originLabel: 'Grading',
                     }),
                 }),
@@ -498,7 +498,7 @@ describe('TeacherGradingPage overhaul', () => {
         mockUseLocation.mockReturnValue({
             pathname: '/teacher/grading/writing',
             state: createTeacherOriginState({
-                originRoute: 'TEACHER_GRADING_QUEUE',
+                originRoute: 'TEACHER_GRADING',
                 originLabel: 'Grading',
                 tab: 'writing',
                 search: '',

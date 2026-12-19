@@ -118,7 +118,7 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
     // Mobile menu items
     const mobileMenuItems = [
         { id: 'home', label: 'Home', onClick: () => handleNavigate(ROUTES.TEACHER_HOME, 'nav_to_home'), isActive: false },
-        { id: 'materials', label: 'Materials', icon: '📚', onClick: () => navigate(ROUTES.LOBBY), isActive: false },
+        { id: 'materials', label: 'Materials', icon: '📚', onClick: () => navigate(ROUTES.TEACHER_MATERIALS), isActive: false },
         { id: 'classes', label: 'Classes', icon: '🏫', onClick: () => navigate(ROUTES.TEACHER_CLASSES), isActive: false },
         { id: 'courses', label: 'Courses', icon: '📖', onClick: () => navigate(ROUTES.TEACHER_COURSES), isActive: false },
         { id: 'homework', label: 'Homework', icon: '📋', onClick: () => navigate(ROUTES.TEACHER_HOMEWORK), isActive: false },

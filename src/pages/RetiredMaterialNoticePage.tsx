@@ -14,7 +14,7 @@ interface RetiredMaterialNoticePageProps {
 }
 
 const RETURN_ROUTE_BY_AUDIENCE: Record<NoticeAudience, RouteName> = {
-  teacher: 'LOBBY',
+  teacher: 'TEACHER_MATERIALS',
   student: 'STUDENT_DASHBOARD',
   guest: 'LOGIN',
 };

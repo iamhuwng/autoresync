@@ -1414,8 +1414,8 @@ export default function THCSTestEditorPage() {
         <THCSTestEditorSurface
             initialDraftId={draftId}
             presentation="page"
-            onExit={() => navigate(buildRoute('LOBBY'), { replace: true })}
-            onPublished={() => navigate(buildRoute('LOBBY'), { replace: true })}
+            onExit={() => navigate(buildRoute('TEACHER_MATERIALS'), { replace: true })}
+            onPublished={() => navigate(buildRoute('TEACHER_MATERIALS'), { replace: true })}
             onDraftCreated={(newDraftId) => navigate(buildRoute('TEACHER_THCS_EDIT', { draftId: newDraftId }), { replace: true })}
             onDuplicateCreated={(newDraftId) => navigate(buildRoute('TEACHER_THCS_EDIT', { draftId: newDraftId }))}
         />
