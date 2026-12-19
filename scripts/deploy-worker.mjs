@@ -36,6 +36,18 @@ const teacherSchedule = (environment, name, configFile, origin) => ({
   },
 });
 
+const resultHandles = (environment, name, configFile, origin) => ({
+  environment, deployable: true, packageDir: 'cloudflare', configFile, wranglerTool: 'cloudflare-wrangler',
+  testArgs: ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.result-handles.config.mjs'],
+  smokeProbe: {
+    url: `https://${name}.iamhuwng.workers.dev/results/handles/resolve`,
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-request-id' },
+    expectedStatuses: [204],
+    expectedAllowHeaders: ['x-request-id'],
+  },
+});
+
 export const WORKER_REGISTRY = Object.freeze({
   'luyentap-book-pdf-prod': production('cloudflare', 'wrangler.book-pdf.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.config.mjs', 'test/book-source-oci-s3-source-provider.test.ts', 'test/book-assembly-publication-repository.test.ts', 'test/student-book-homework-summary.test.ts', 'test/spare-cors-policy.test.ts', 'test/structured-logger-and-cors.test.ts'],
@@ -43,6 +55,8 @@ export const WORKER_REGISTRY = Object.freeze({
   'luyentap-external-notifications': production('cloudflare', 'wrangler.external-notifications.jsonc', 'cloudflare-wrangler',
     ['../scripts/tooling-where.mjs', '--exec', 'cloudflare-vitest', 'run', '--config', 'vitest.external-notifications.config.mjs'],
     { url: 'https://luyentap-external-notifications.iamhuwng.workers.dev/external-notifications/readiness', method: 'OPTIONS', headers: { Origin: 'https://hocthem.net', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' }, expectedStatuses: [204] }),
+  'luyentap-result-handles': resultHandles('production', 'luyentap-result-handles', 'wrangler.result-handles.jsonc', 'https://hocthem.net'),
+  'luyentap-result-handles-spare': resultHandles('spare', 'luyentap-result-handles-spare', 'wrangler.result-handles-spare.jsonc', 'http://localhost:5173'),
   'luyentap-student-agenda': studentAgenda('production', 'luyentap-student-agenda', 'wrangler.student-agenda.jsonc', 'https://hocthem.net'),
   'luyentap-student-agenda-spare': studentAgenda('spare', 'luyentap-student-agenda-spare', 'wrangler.student-agenda-spare.jsonc', 'http://localhost:5174'),
   'luyentap-teacher-schedule': teacherSchedule('production', 'luyentap-teacher-schedule', 'wrangler.teacher-schedule.jsonc', 'https://hocthem.net'),

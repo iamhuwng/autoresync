@@ -33,9 +33,12 @@ export function selectHostingDependencyScope(files) {
     if (scheduleChange && file !== 'cloudflare/wrangler.teacher-schedule-spare.jsonc') workers.add('luyentap-teacher-schedule');
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
     if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
+    const resultHandlesChange = /^cloudflare\/(?:wrangler\.result-handles(?:-spare)?\.jsonc|result-handles-worker\.ts|src\/result-handles\/)/u.test(file)
+      || file === 'src/constants/resultHandleCodec.ts';
+    if (resultHandlesChange && file !== 'cloudflare/wrangler.result-handles-spare.jsonc') workers.add('luyentap-result-handles');
     if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file) || file === 'src/constants/teacherInviteCode.ts') workers.add('r2-upload-signer');
     if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file) || file === 'src/constants/teacherInviteCode.ts') workers.add('luyentap-book-pdf-prod');
-    if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
+    if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !resultHandlesChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
       && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|thcs-gemma-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web)\.jsonc$/u.test(file)
       && !/^cloudflare\/web-static-fallback-worker\.js$/u.test(file)
@@ -209,6 +212,14 @@ export function validateHostingInfrastructure(provider, { scope, lifecycleSha256
         );
       }
     }
+    if (name === 'luyentap-result-handles') {
+      for (const secretName of ['RESULT_HANDLES_GOOGLE_SA_KEY', 'RESULT_HANDLE_KEYRING']) {
+        assert(
+          worker.bindings.some(binding => binding.type === 'secret_text' && binding.name === secretName),
+          `Hosting ${name} is missing required secret_text binding ${secretName}`,
+        );
+      }
+    }
     for (const [key, value] of Object.entries(vars)) if (/EMULATOR/iu.test(key)) {
       assert(key === 'LOCAL_EMULATOR_AUTH' && value === 'false', `Hosting ${name} emulator is enabled or configured`);
     }
@@ -226,7 +237,7 @@ export const HOSTING_HEALTH_SCOPE = Object.freeze({
   cloudflareCommon: true,
 });
 
-const PENDING_BOOTSTRAP_WORKERS = Object.freeze(['luyentap-teacher-schedule']);
+const PENDING_BOOTSTRAP_WORKERS = Object.freeze(['luyentap-teacher-schedule', 'luyentap-result-handles']);
 
 // Health checks never create a trusted dependency observation or a release fingerprint.
 export async function checkHostingDependencyHealth(cwd, {

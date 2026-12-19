@@ -2,11 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveNotificationDestination } from './notificationDestinationResolver';
 import type { Notification } from '../types/notification.types';
 
-const { mockGet, mockRef, mockGetDoc } = vi.hoisted(() => ({
+const { mockGet, mockRef, mockGetDoc, mockResolveResultHandle } = vi.hoisted(() => ({
     mockGet: vi.fn(),
     mockRef: vi.fn(() => ({})),
     mockGetDoc: vi.fn(),
+    mockResolveResultHandle: vi.fn(),
 }));
+
+vi.mock('./resultHandleClient', async () => {
+    const actual = await vi.importActual<typeof import('./resultHandleClient')>('./resultHandleClient');
+    return {
+        ...actual,
+        resolveResultHandle: (...args: unknown[]) => mockResolveResultHandle(...args),
+    };
+});
 
 vi.mock('./reportingService', () => ({ reportingService: { reportError: vi.fn() } }));
 
@@ -56,6 +65,7 @@ describe('notification destination resolver', () => {
         mockGet.mockReset();
         mockRef.mockClear();
         mockGetDoc.mockReset();
+        mockResolveResultHandle.mockReset();
     });
 
     it('allows a registered legacy route after auth validation', async () => {
@@ -588,5 +598,51 @@ describe('notification destination resolver', () => {
             baseNotification({ link: '/student/solo-test/mat-9' }),
             { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher', readCurrentState },
         )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+    });
+
+    it('accepts opaque rh1_ result handles (including > 512 chars) and resolves live authz via resultHandleClient', async () => {
+        const { ResultHandleClientError } = await import('./resultHandleClient');
+        const longOpaqueHandle = `rh1_k2_${'A'.repeat(620)}`;
+
+        mockResolveResultHandle.mockResolvedValueOnce({ kind: 'rtdb_result', resultId: 'res-1' });
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${longOpaqueHandle}` }),
+            studentContext,
+        )).resolves.toEqual({
+            status: 'allowed',
+            destination: 'RESULT_DETAIL',
+            params: { resultId: longOpaqueHandle },
+        });
+        expect(mockResolveResultHandle).toHaveBeenCalledWith(longOpaqueHandle);
+        expect(mockGet).not.toHaveBeenCalled();
+
+        mockResolveResultHandle.mockRejectedValueOnce(new ResultHandleClientError('forbidden', 403));
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${longOpaqueHandle}` }),
+            studentContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+
+        mockResolveResultHandle.mockRejectedValueOnce(new ResultHandleClientError('not_found', 404));
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${longOpaqueHandle}` }),
+            studentContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+
+        mockResolveResultHandle.mockRejectedValueOnce(new ResultHandleClientError('server_unavailable', 503));
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${longOpaqueHandle}` }),
+            studentContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'destination-state-unavailable' });
+
+        // Legacy raw ID > 512 chars or malformed %25 escape stays rejected
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: `/result/${'r'.repeat(513)}` }),
+            studentContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/result/res%252f1' }),
+            studentContext,
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
     });
 });

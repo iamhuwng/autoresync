@@ -28,6 +28,7 @@ export default defineConfig({
       'test/student-agenda-*.test.ts',
       'test/teacher-schedule.test.ts',
       'test/class-schedule-attendance.test.ts',
+      'test/result-handles-worker.test.ts',
     ],
     deps: {
       optimizer: {

@@ -18,6 +18,7 @@ import {
   createBookResultBrowserClient,
   parseBookResultRouteHandle,
   type BookResultBrowserClient,
+  type BookResultRouteAddress,
 } from '../../services/bookResult.browser';
 import { StudentLayout } from '../layout/StudentLayout';
 import { toast } from '../modern';
@@ -27,6 +28,7 @@ import './BookResultAdapter.css';
 
 export interface BookResultAdapterProps {
   readonly routeHandle: string;
+  readonly resolvedAddress?: BookResultRouteAddress;
   readonly viewerRole: 'student' | 'teacher';
   readonly viewerId?: string;
   readonly client?: BookResultBrowserClient;
@@ -34,6 +36,15 @@ export interface BookResultAdapterProps {
   readonly onBackToHomework?: () => void;
   readonly backLabel?: string;
 }
+
+const canonicalAddressCacheKey = (
+  address: BookResultRouteAddress | null | undefined,
+  fallbackHandle: string,
+): string => (
+  address
+    ? `${address.bookId}|${address.studentId}|${address.groupKey}|${address.homeworkId ?? ''}|${address.contextKind ?? ''}|${address.contextId ?? ''}`
+    : fallbackHandle
+);
 
 const groupCache = new Map<string, BookResultGroupSummary>();
 const detailCache = new Map<string, BookResultAttemptDetail>();
@@ -232,6 +243,7 @@ const StudentBookResultView: React.FC<{
 
 const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
   routeHandle,
+  resolvedAddress,
   viewerRole,
   viewerId,
   client: clientOverride,
@@ -240,8 +252,8 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
   backLabel,
 }) => {
   const address = React.useMemo(
-    () => parseBookResultRouteHandle(routeHandle),
-    [routeHandle],
+    () => resolvedAddress ?? parseBookResultRouteHandle(routeHandle),
+    [resolvedAddress, routeHandle],
   );
   const [client] = React.useState<BookResultBrowserClient | null>(() => {
     if (clientOverride) return clientOverride;
@@ -260,7 +272,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
       return null;
     }
   });
-  const viewerCacheKey = `${viewerRole}:${viewerId ?? 'missing'}:${routeHandle}`;
+  const viewerCacheKey = `${viewerRole}:${viewerId ?? 'missing'}:${canonicalAddressCacheKey(address, routeHandle)}`;
   const cachedGroup = viewerId ? groupCache.get(viewerCacheKey) ?? null : null;
   const [group, setGroup] = React.useState<BookResultGroupSummary | null>(cachedGroup);
   const [selectedAttemptId, setSelectedAttemptId] = React.useState(
@@ -599,7 +611,7 @@ const BookResultAdapterState: React.FC<BookResultAdapterProps> = ({
 
 export const BookResultAdapter: React.FC<BookResultAdapterProps> = (props) => (
   <BookResultAdapterState
-    key={`${props.viewerRole}:${props.viewerId ?? 'missing'}:${props.routeHandle}`}
+    key={`${props.viewerRole}:${props.viewerId ?? 'missing'}:${canonicalAddressCacheKey(props.resolvedAddress, props.routeHandle)}`}
     {...props}
   />
 );
