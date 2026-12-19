@@ -39,7 +39,11 @@ const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activi
 export const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
     reports: ['config', 'result_visibility'],
 };
-const FIRESTORE_EXCLUDE = ['parsingCache'];
+const FIRESTORE_EXCLUDE = [
+    'parsingCache',
+    'homework_integrity_timelines',
+    'homework_start_idempotency',
+];
 
 const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {
     game_sessions: (data) => {

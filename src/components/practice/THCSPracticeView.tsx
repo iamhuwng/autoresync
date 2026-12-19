@@ -38,6 +38,9 @@ import { gradePendingWritingResultsInMemory } from '../../services/thcsWritingGr
 import { getTestResult, saveTestResult } from '../../services/testResults.service';
 import { notifyCommittedEvent } from '../../services/notificationProducerClient';
 import { getThcsTestFromFirebase } from '../../services/thcsTestStorage';
+import { homeworkServerAuthorityEnabled, isV2AttemptId } from '../../services/homeworkAttemptClient';
+import { readThcsStudentTest, submitThcsStudentAttempt } from '../../services/thcsStudentClient';
+import { useIntegrityAttempt } from '../../features/integrity-v2';
 import { shuffleTest } from '../../utils/thcsShuffle';
 import { Button } from '../modern';
 import { getSubmissionById } from '../../services/homeworkSubmissionService';
@@ -149,6 +152,7 @@ export const THCSPracticeView: React.FC<THCSPracticeViewProps> = ({
 
     // ── Load THCS test data ────────────────────────────────────────────────────
     const [testData, setTestData] = useState<THCSTest | null>(null);
+    const [serverShuffled, setServerShuffled] = useState(false);
     const [attemptHandle, setAttemptHandle] = useState<string>();
     const [loadingTest, setLoadingTest] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -167,8 +171,26 @@ export const THCSPracticeView: React.FC<THCSPracticeViewProps> = ({
         const load = async () => {
             setLoadingTest(true);
             setLoadError(null);
+            setServerShuffled(false);
             setAttemptHandle(undefined);
             try {
+                if (homeworkServerAuthorityEnabled() && (practiceContext.type !== 'homework' || isV2AttemptId(submissionId))) {
+                    const serverRead = await readThcsStudentTest(
+                        {
+                            mode: practiceContext.type,
+                            testId: materialId,
+                            homeworkId,
+                            attemptId: submissionId,
+                            courseId,
+                            moduleId,
+                        },
+                        { signal: controller.signal },
+                    );
+                    if (controller.signal.aborted) return;
+                    setTestData(serverRead.document);
+                    setServerShuffled(serverRead.serverShuffled === true);
+                    return;
+                }
                 const result = await getThcsTestFromFirebase(materialId);
                 if (result.success && result.data) {
                     const loaded = result.data.externalAudioVersionId
@@ -264,6 +286,7 @@ export const THCSPracticeView: React.FC<THCSPracticeViewProps> = ({
     return (
         <THCSPracticeInner
             testData={testData}
+            serverShuffled={serverShuffled}
             materialId={materialId}
             practiceContext={practiceContext}
             initialElapsedSeconds={initialElapsedSeconds}
@@ -278,13 +301,14 @@ export const THCSPracticeView: React.FC<THCSPracticeViewProps> = ({
 
 const THCSPracticeInner: React.FC<{
     testData: THCSTest;
+    serverShuffled?: boolean;
     materialId: string;
     practiceContext: PracticeContext;
     initialElapsedSeconds?: number;
     audioClient: ReturnType<typeof createExternalAudioClient> | null;
     thcsScope: ThcsAudioScope;
     attemptHandle?: string;
-}> = ({ testData, materialId, practiceContext, initialElapsedSeconds = 0, audioClient, thcsScope, attemptHandle }) => {
+}> = ({ testData, serverShuffled = false, materialId, practiceContext, initialElapsedSeconds = 0, audioClient, thcsScope, attemptHandle }) => {
     const { user, profile } = useAuth();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
     const savedAudioResult = useRef<string | undefined>(undefined);
@@ -315,11 +339,11 @@ const THCSPracticeInner: React.FC<{
         }
     }, [navigate, practiceContext]);
 
-    // Shuffle per student (deterministic)
+    // Shuffle per student (deterministic); skip when server already shuffled with attempt shuffleSeed.
     const shuffledTestData = useMemo(() => {
-        if (!user?.uid) return testData;
+        if (serverShuffled || !user?.uid) return testData;
         return shuffleTest(testData, user.uid);
-    }, [testData, user?.uid]);
+    }, [serverShuffled, testData, user?.uid]);
 
     // ── Navigation State ───────────────────────────────────────────────────────
     const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
@@ -591,18 +615,20 @@ const THCSPracticeInner: React.FC<{
 
     // ── PRD-0036: Anti-Cheat Integration (Task 6.2) ─────────────────────────
     // IMPORTANT: These MUST be declared before handleSubmit which references them
+    const integrityV2 = useIntegrityAttempt();
+    const useLegacyHomeworkIntegrity = isHomework && integrityV2.mode === null;
     const [antiCheatConfig, setAntiCheatConfig] = useState<AntiCheatConfig | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    // Fetch antiCheatConfig from homework document (only for homework context)
+    // Fetch antiCheatConfig from homework document (only for legacy homework context)
     useEffect(() => {
-        if (!isHomework || !practiceContext.homeworkId) return;
+        if (!useLegacyHomeworkIntegrity || !practiceContext.homeworkId) return;
         getHomeworkById(practiceContext.homeworkId).then(hw => {
             if (hw?.antiCheatConfig) {
                 setAntiCheatConfig(hw.antiCheatConfig as AntiCheatConfig);
             }
         }).catch(err => console.warn('[THCSPractice] Failed to load anti-cheat config:', err));
-    }, [isHomework, practiceContext.homeworkId]);
+    }, [useLegacyHomeworkIntegrity, practiceContext.homeworkId]);
 
     const {
         addEvent,
@@ -612,7 +638,7 @@ const THCSPracticeInner: React.FC<{
         flushEvents,
         getIntegrityReport,
     } = useTestIntegrity({
-        config: antiCheatConfig,
+        config: useLegacyHomeworkIntegrity ? antiCheatConfig : null,
         context: 'homework',
         surface: 'thcs_homework',
         studentId: user?.uid || '',
@@ -631,6 +657,60 @@ const THCSPracticeInner: React.FC<{
 
         try {
             if (timerRef.current) clearInterval(timerRef.current);
+
+            let flushMeta: Record<string, unknown> | undefined;
+            if (isHomework) {
+                const flushed = await integrityV2.flushNow();
+                if (flushed) flushMeta = { ...flushed };
+            }
+
+            if (homeworkServerAuthorityEnabled() && (!isHomework || isV2AttemptId(practiceContext.submissionId))) {
+                const submitRes = await submitThcsStudentAttempt({
+                    mode: practiceContext.type,
+                    testId: testData.id,
+                    answers,
+                    timeElapsed,
+                    operationId: crypto.randomUUID(),
+                    homeworkId: practiceContext.homeworkId,
+                    attemptId: practiceContext.submissionId,
+                    courseId: practiceContext.courseId,
+                    moduleId: practiceContext.moduleId,
+                    courseName: practiceContext.courseName,
+                    ...(flushMeta ? { inlineBatch: flushMeta } : {}),
+                });
+                setQuestionResults(submitRes.questionCorrectMap ?? {});
+                setScoreDisplay({
+                    scaledScore: submitRes.scaledScore,
+                    rawScore: submitRes.totalScore,
+                    maxRaw: submitRes.maxScore,
+                    percentage: submitRes.percentage,
+                    pendingWritingCount: submitRes.pendingWritingCount,
+                });
+                if (isHomework && practiceContext.submissionId) {
+                    void notifyCommittedEvent({
+                        eventKind: 'homework-submitted',
+                        submissionId: practiceContext.submissionId,
+                    }).catch(() => {});
+                    const progressScope = {
+                        mode: 'homework' as const,
+                        homeworkId: practiceContext.homeworkId,
+                        submissionId: practiceContext.submissionId,
+                    };
+                    void removeSoloProgress({ materialId, studentId: user.uid, scopeContext: progressScope }).catch(() => undefined);
+                }
+                void notifyCommittedEvent({ eventKind: 'result-completed', resultId: submitRes.resultId }).catch(() => {});
+                void studentResumeService.clearResume();
+                setIsSubmitted(true);
+                if (timerExpired) toast.warning("Time's up! Your answers have been submitted.");
+                setTimeout(() => {
+                    if (isHomework) {
+                        navigate(ROUTES.STUDENT_HOMEWORK, { replace: true, state: { justSubmitted: true } });
+                    } else {
+                        navigate(ROUTES.STUDENT_ACADEMIC_RECORD, { replace: true, state: { resultId: submitRes.resultId, showResult: true } });
+                    }
+                }, 4000);
+                return;
+            }
 
             const { academicContext, resultContext } = buildThcsPracticePersistenceContext({
                 materialId,
@@ -829,7 +909,8 @@ const THCSPracticeInner: React.FC<{
                     // PRD-0036: Flush integrity events and build report before submission
                     await flushEvents(flushReason);
                     const integrityReport = getIntegrityReport();
-                    const shouldNullify = antiCheatConfig?.nullifyRemainingAttempts && integrityReport.riskLevel === 'high';
+                    // Assessment Integrity v2: never write attemptsNullified: true on homework.
+                    const shouldNullify = false;
                     const homeworkIntegrity = antiCheatConfig ? toHomeworkIntegrity(integrityReport) : undefined;
                     const currentSubmission = await getSubmissionById(practiceContext.submissionId);
                     if (!currentSubmission
@@ -1003,16 +1084,16 @@ const THCSPracticeInner: React.FC<{
     // Anti-cheat hooks (useAntiCopyPaste, useFullscreenMode, warning effects) ─
 
     useAntiCopyPaste({
-        enabled: antiCheatConfig?.detectCopyPaste || false,
+        enabled: useLegacyHomeworkIntegrity && (antiCheatConfig?.detectCopyPaste || false),
         containerRef: containerRef as React.RefObject<HTMLElement>,
         onEvent: addEvent,
         detectRightClick: antiCheatConfig?.detectRightClick || false,
         detectKeyboardShortcuts: antiCheatConfig?.detectKeyboardShortcuts || false,
     });
 
-    // PRD-0036 ISSUE-4: Fullscreen mode enforcement for THCS practice
+    // PRD-0036 ISSUE-4: Fullscreen mode enforcement for legacy THCS practice
     useFullscreenMode({
-        enabled: antiCheatConfig?.requireFullscreen || false,
+        enabled: useLegacyHomeworkIntegrity && (antiCheatConfig?.requireFullscreen || false),
         onFullscreenExit: addEvent,
     });
 

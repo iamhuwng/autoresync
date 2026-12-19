@@ -1,4 +1,7 @@
 import { markTest, type StudentAnswer } from '../../../src/services/autoMarking.service.ts';
+import { evaluateEffectiveDeadline } from '../../../shared/integrity/effectiveDeadlineCore.ts';
+import { buildHomeworkSealWrites } from './homework-integrity/sealHelper.ts';
+import { safeDocSegment } from './homework-integrity/firestoreRest.ts';
 import { calculateIELTSListeningBandScore } from '../../../src/config/scoring.config.ts';
 import { deriveIeltsPassageResults } from '../../../src/services/ieltsPassageResults.service.ts';
 import type { ListeningPublishedVersionRecord } from '../../../functions/src/listening-authoring/repository.shared.ts';
@@ -59,6 +62,7 @@ export interface ListeningSubmitRepository {
   readHomeworkAttempts(homeworkId: string, studentId: string): Promise<Data[]>;
   createHomeworkAttempt(submission: Data, homework: FirestoreDocument): Promise<boolean>;
   completeHomework(input: { request: ListeningSubmitRequest; result: Data; homework: Data }): Promise<void>;
+  markHomeworkProjectionComplete?(submissionId: string): Promise<void>;
 }
 
 type Input = { request: Request; env: ListeningDeliveryWorkerEnv; uid: string; now: () => number };
@@ -246,7 +250,7 @@ function buildResult(input: {
       homeworkId: request.homeworkId ?? null, sessionCode: request.sessionCode ?? null, courseId, classId, assignmentId: request.assignmentId ?? null },
     ieltsData: passageResults.length ? { passageResults } : undefined,
     feedbackGenerationMeta: { kind: 'ielts-listening', lastAttemptAt: null, lastTriggerSource: null, lastOutcome: null, lastError: null },
-    listeningIntegrity: request.integrity, listeningAttemptsNullified: request.attemptsNullified,
+    listeningIntegrity: request.mode === 'homework' ? undefined : request.integrity,
     submittedBy: input.teacherSubmit ? 'teacher-end' : 'student',
   });
 }
@@ -367,6 +371,9 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
     };
   }
   await repository.update(clean(updates));
+  if (homework && request.submissionId && repository.markHomeworkProjectionComplete) {
+    await repository.markHomeworkProjectionComplete(request.submissionId);
+  }
   if (live) {
     const totals = { answers: Object.fromEntries(result.questionResults.map((question: Data) => [String(question.questionNumber),
       { answer: question.studentAnswer, timestamp: result.submittedAt }])),
@@ -406,7 +413,7 @@ async function startHomework(input: Input, repository: ListeningSubmitRepository
     const testId = key(assignment.materialId, 'testId');
     const completed = attempts.filter(value => ['submitted', 'graded'].includes(value.status));
     const existing = attempts.find(value => value.id === submissionId) ?? attempts.find(value => value.status === 'in_progress');
-    if (attempts.some(value => value.attemptsNullified === true)) fail('listening_max_attempts_reached', 409);
+    // Assessment Integrity v2: historical attemptsNullified is audit-only and never blocks retakes.
     const maximum = assignment.config?.maxAttempts;
     if (!existing && maximum !== null && maximum !== undefined) {
       if (!Number.isSafeInteger(maximum) || maximum < 1) fail('listening_homework_settings_invalid', 500);
@@ -546,6 +553,18 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
     if (!value.updateTime || !record(value.fields)) fail('listening_homework_invalid', 500);
     return { data: decodeFields(value.fields), updateTime: value.updateTime };
   };
+  const readOptionalDocument = async (path: string) => {
+    const response = await firestore(documentName(path));
+    if (response.status === 404) return null;
+    if (!response.ok) fail('listening_homework_read_failed', 503);
+    const value = await response.json() as Data;
+    if (!value.updateTime) return null;
+    return {
+      name: typeof value.name === 'string' ? value.name : documentName(path),
+      data: decodeFields(value.fields ?? {}),
+      updateTime: value.updateTime,
+    };
+  };
   return {
     read: (path, query) => query ? client.readValue(path, query) : readListeningDatabaseValue(env, path),
     readWithEtag: path => client.readWithEtag(path),
@@ -580,9 +599,14 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
       return fail('listening_homework_write_failed', 503);
     },
     async completeHomework({ request, result }) {
+      const markerPath = `homework_assignment_student_stats/${safeDocSegment(request.homeworkId)}_${safeDocSegment(result.studentId)}`;
       for (let attempt = 0; attempt < 3; attempt++) {
-        const [submission, assignment] = await Promise.all([
-          readDocument(`homework_submissions/${request.submissionId}`), readDocument(`homework_assignments/${request.homeworkId}`),
+        const [submission, assignment, report, timeline, marker] = await Promise.all([
+          readDocument(`homework_submissions/${request.submissionId}`),
+          readDocument(`homework_assignments/${request.homeworkId}`),
+          readOptionalDocument(`homework_integrity_reports/${request.submissionId}`),
+          readOptionalDocument(`homework_integrity_timelines/${request.submissionId}`),
+          readOptionalDocument(markerPath),
         ]);
         const current = submission.data;
         if (current.studentId !== result.studentId || current.homeworkId !== request.homeworkId || current.teacherId !== result.teacherId
@@ -594,22 +618,49 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
         }
         if (current.status !== 'in_progress') fail('listening_homework_changed', 409);
         const homework = assignment.data;
-        const dueDate = homework.studentOverrides?.[result.studentId]?.dueDate ?? homework.scheduling?.dueDate;
-        const isLate = result.submittedAt > Number(dueDate);
-        const submissionUpdate = clean({ status: 'submitted', submittedAt: result.submittedAt, resultId: result.resultId,
-          score: result.totalScore, maxScore: result.maxScore, percentage: result.percentage, bandScore: result.bandScore,
-          timeSpent: result.timeElapsed, isLate, integrity: result.listeningIntegrity,
-          ...(result.listeningAttemptsNullified ? { attemptsNullified: true } : {}) });
-        const stats = { ...(homework.stats ?? {}), submitted: Number(homework.stats?.submitted ?? 0) + 1,
-          lateSubmissions: Number(homework.stats?.lateSubmissions ?? 0) + (isLate ? 1 : 0) };
-        if (Number(stats.totalAssigned) > 0) stats.completionRate = Math.round(stats.submitted / Number(stats.totalAssigned) * 100);
+        const isLate = evaluateEffectiveDeadline({
+          dueAt: homework.scheduling?.dueDate,
+          overrideDueAt: homework.studentOverrides?.[result.studentId]?.dueDate,
+        }, result.submittedAt).isLate;
+        // Never leak legacy integrity or attemptsNullified onto student-readable homework_submissions.
+        const submissionUpdate = clean({
+          status: 'submitted',
+          projectionState: 'pending',
+          submittedAt: result.submittedAt,
+          resultId: result.resultId,
+          score: result.totalScore,
+          maxScore: result.maxScore,
+          percentage: result.percentage,
+          bandScore: result.bandScore,
+          timeSpent: result.timeElapsed,
+          isLate,
+        });
+        const seal = buildHomeworkSealWrites({
+          docName: documentName,
+          attemptId: request.submissionId,
+          homeworkId: request.homeworkId,
+          studentId: result.studentId,
+          teacherId: result.teacherId,
+          resultId: result.resultId,
+          submittedAt: result.submittedAt,
+          isLate,
+          report,
+          timeline,
+          marker,
+          writeNotificationProof: true,
+        });
         const response = await firestore(`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
-          method: 'POST', body: JSON.stringify({ writes: [
-            { update: { name: documentName(`homework_submissions/${request.submissionId}`), fields: encodeFields(submissionUpdate) },
-              updateMask: { fieldPaths: Object.keys(submissionUpdate) }, currentDocument: { updateTime: submission.updateTime } },
-            { update: { name: documentName(`homework_assignments/${request.homeworkId}`), fields: encodeFields({ stats }) },
-              updateMask: { fieldPaths: ['stats'] }, currentDocument: { updateTime: assignment.updateTime } },
-          ] }),
+          method: 'POST',
+          body: JSON.stringify({
+            writes: [
+              {
+                update: { name: documentName(`homework_submissions/${request.submissionId}`), fields: encodeFields(submissionUpdate) },
+                updateMask: { fieldPaths: Object.keys(submissionUpdate) },
+                currentDocument: { updateTime: submission.updateTime },
+              },
+              ...seal.writes,
+            ],
+          }),
         });
         if (response.ok) return;
         const error = await response.json().catch(() => null) as Data | null;
@@ -618,6 +669,26 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
         }
       }
       fail('listening_homework_changed', 409);
+    },
+    async markHomeworkProjectionComplete(submissionId: string) {
+      const response = await firestore(`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: documentName(`homework_submissions/${submissionId}`),
+                fields: encodeFields({ projectionState: 'complete' }),
+              },
+              updateMask: { fieldPaths: ['projectionState'] },
+              currentDocument: { exists: true },
+            },
+          ],
+        }),
+      });
+      if (!response.ok) {
+        fail('listening_homework_write_failed', 503);
+      }
     },
   };
 }

@@ -81,6 +81,13 @@ import TabbedFeedbackEditor, {
 import VoidTaskButton from '../components/writing-grading/VoidTaskButton';
 import GradingAuditTrail from '../components/writing-grading/GradingAuditTrail';
 import { formatWritingRubricNotes } from '../components/writing-results/writingResultSurface';
+import { IntegrityLevelChip } from '../components/homework/integrity/IntegrityLevelChip';
+import { IntegrityReportDrawer } from '../components/homework/integrity/IntegrityReportDrawer';
+import {
+    adaptLegacyIntegrityToV2,
+    getHomeworkIntegrityReportByAttempt,
+    type HomeworkIntegrityReportDoc,
+} from '../services/homeworkIntegrityTeacherService';
 import type {
     CommentCategoryId,
     GradingComment,
@@ -272,6 +279,55 @@ export default function WritingGradingPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [submission, setSubmission] = useState<WritingSubmission | null>(null);
+    const [integrityReportV2, setIntegrityReportV2] = useState<HomeworkIntegrityReportDoc | null>(null);
+    const [integrityDrawerOpen, setIntegrityDrawerOpen] = useState(false);
+
+    useEffect(() => {
+        const hwSubId = submission?.context?.type === 'homework'
+            ? submission.context.homeworkSubmissionId
+            : undefined;
+        if (!hwSubId) {
+            setIntegrityReportV2(null);
+            return;
+        }
+        let cancelled = false;
+        void getHomeworkIntegrityReportByAttempt(hwSubId)
+            .then((doc) => {
+                if (cancelled) return;
+                if (doc) {
+                    setIntegrityReportV2(doc);
+                } else if (typeof submission?.pasteAttemptCount === 'number' && submission.pasteAttemptCount > 0) {
+                    setIntegrityReportV2(adaptLegacyIntegrityToV2({
+                        violationCount: submission.pasteAttemptCount,
+                        totalEvents: submission.pasteAttemptCount,
+                        tabSwitchCount: 0,
+                        totalTimeAwayMs: 0,
+                        copyAttempts: 0,
+                        pasteAttempts: submission.pasteAttemptCount,
+                        rightClickAttempts: 0,
+                        fullscreenExitCount: 0,
+                        keyboardShortcutAttempts: 0,
+                        riskLevel: submission.pasteAttemptCount >= 3 ? 'high' : 'medium',
+                        forceSubmitted: false,
+                        forceSubmittedBy: null,
+                        eventCount: submission.pasteAttemptCount,
+                        eventSummary: `${submission.pasteAttemptCount} paste attempt(s)`,
+                    }, {
+                        attemptId: hwSubId,
+                        homeworkId: submission.context.homeworkId,
+                        studentId: submission.studentId,
+                    }));
+                } else {
+                    setIntegrityReportV2(null);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setIntegrityReportV2(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [submission?.context?.homeworkId, submission?.context?.homeworkSubmissionId, submission?.context?.type, submission?.pasteAttemptCount, submission?.studentId]);
     const [publishedGrading, setPublishedGrading] = useState<PublishedWritingGrading | null>(null);
     const [serverDraft, setServerDraft] = useState<WritingGradingDraft | null>(null);
     const [taskStates, setTaskStates] = useState<Partial<Record<1 | 2, TaskEditorState>>>({});
@@ -3744,8 +3800,17 @@ export default function WritingGradingPage() {
                                         <strong>{Math.round(activeTaskState.activeTimeSeconds / 60)} min</strong>
                                     </div>
                                     <div>
-                                        <span>Paste Attempts</span>
-                                        <strong>{submission.pasteAttemptCount}</strong>
+                                        <span>Integrity</span>
+                                        {integrityReportV2 ? (
+                                            <IntegrityLevelChip
+                                                level={integrityReportV2.summary.level}
+                                                studentName={submission.studentName || 'Student'}
+                                                accommodated={integrityReportV2.policy.accommodated}
+                                                onClick={() => setIntegrityDrawerOpen(true)}
+                                            />
+                                        ) : (
+                                            <strong>{submission.context?.type === 'homework' ? 'Open' : 'Solo'}</strong>
+                                        )}
                                     </div>
                                     <div>
                                         <span>Status</span>
@@ -4319,6 +4384,14 @@ export default function WritingGradingPage() {
                     </div>
                 </div>
             </NativeDialog>
+
+            <IntegrityReportDrawer
+                opened={integrityDrawerOpen}
+                report={integrityReportV2}
+                studentName={submission?.studentName || 'Student'}
+                testDurationSeconds={submission?.totalElapsedTimeSeconds}
+                onClose={() => setIntegrityDrawerOpen(false)}
+            />
         </div>
     );
 }

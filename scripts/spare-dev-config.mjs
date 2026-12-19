@@ -8,6 +8,7 @@ export const spareMediaOrigin = 'https://pub-5cdccfd403e74446a08888b417cac680.r2
 export const spareBookSourceB2UploadOrigin = 'https://axgsodluzsdz.compat.objectstorage.ap-singapore-1.oraclecloud.com';
 export const spareFeatureFlags = Object.freeze({
   ...requiredProductionModes,
+  VITE_HOMEWORK_SERVER_AUTHORITY: 'enabled',
   VITE_BOOK_ACTIVITY_CREATE_PRESENTATION: 'enabled',
   VITE_BOOK_ACTIVITY_PUBLISH_PRESENTATION: 'enabled',
   VITE_BOOK_ACTIVITY_ASSIGN_PLACE_PRESENTATION: 'enabled',
@@ -64,6 +65,18 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
   const releaseSha = typeof inherited.VITE_RELEASE_SHA === 'string' ? inherited.VITE_RELEASE_SHA.trim() : '';
   if (releaseSha) {
     optionalObservabilityEnv.VITE_RELEASE_SHA = releaseSha;
+  }
+  const homeworkAuthorityOverride = typeof inherited.LUYENTAP_SPARE_HOMEWORK_SERVER_AUTHORITY === 'string'
+    ? inherited.LUYENTAP_SPARE_HOMEWORK_SERVER_AUTHORITY.trim().toLowerCase()
+    : '';
+  if (homeworkAuthorityOverride === 'disabled') {
+    optionalObservabilityEnv.VITE_HOMEWORK_SERVER_AUTHORITY = 'disabled';
+  }
+  const flushIntervalRaw = typeof inherited.VITE_INTEGRITY_FLUSH_INTERVAL_MS === 'string'
+    ? inherited.VITE_INTEGRITY_FLUSH_INTERVAL_MS.trim()
+    : '';
+  if (/^[1-9]\d{2,7}$/u.test(flushIntervalRaw)) {
+    optionalObservabilityEnv.VITE_INTEGRITY_FLUSH_INTERVAL_MS = flushIntervalRaw;
   }
   return {
     ...env,

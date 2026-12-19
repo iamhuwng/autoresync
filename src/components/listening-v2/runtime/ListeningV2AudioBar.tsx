@@ -4,6 +4,7 @@ import type { ListeningV2StudentPart } from '../../../services/listening-v2/list
 import type { ListeningV2AudioPolicy } from './listeningV2Runtime.types';
 import type { ListeningV2ResolvedAudio } from '../../../services/listening-v2/listeningV2DeliveryClient';
 import { isCourseSessionReloadError } from '../../../services/listening-v2/listeningV2CoursePlacement.service';
+import { useIntegrityAttempt } from '../../../features/integrity-v2';
 
 export const LISTENING_V2_SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
 export const LISTENING_V2_SKIP_STEP_SECONDS = 5;
@@ -452,6 +453,14 @@ export const ListeningV2AudioBar = forwardRef<ListeningV2AudioBarHandle, Listeni
   const currentPart = parts.find((p) => p.partNumber === playingPartNumber);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const integrityV2 = useIntegrityAttempt();
+
+  useEffect(() => {
+    integrityV2.setAudioPlaying(isPlaying);
+    return () => {
+      integrityV2.setAudioPlaying(false);
+    };
+  }, [integrityV2, isPlaying]);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);

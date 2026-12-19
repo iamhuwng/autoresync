@@ -20,7 +20,6 @@ interface PastePreventionResult {
 }
 
 const INTERNAL_COPY_TTL_MS = 60_000;
-const ALLOWED_BULK_INPUT_TYPES = new Set(['historyUndo', 'historyRedo', 'insertReplacementText']);
 
 function setTextareaValueForReact(textarea: HTMLTextAreaElement, nextValue: string) {
     const prototypeSetter = Object.getOwnPropertyDescriptor(
@@ -47,17 +46,8 @@ export function useExternalPastePrevention({
             return () => {};
         }
 
-        let previousValue = textarea.value;
-        let isComposing = false;
-        let lastInputType: string | null = null;
-        let suppressingSyntheticInput = false;
-
         const incrementAttemptCount = () => {
             setPasteAttemptCount((current) => current + 1);
-        };
-
-        const handleFocus = () => {
-            previousValue = textarea.value;
         };
 
         const handleCopy = () => {
@@ -74,22 +64,10 @@ export function useExternalPastePrevention({
             }
         };
 
-        const handleCut = () => {
-            handleCopy();
-        };
-
-        const handleCompositionStart = () => {
-            isComposing = true;
-            previousValue = textarea.value;
-        };
-
-        const handleCompositionEnd = () => {
-            isComposing = false;
-            previousValue = textarea.value;
-        };
-
+        // Keep enforcement before insertion. IME and glide typing can commit whole phrases
+        // without composition events and must never be reverted or counted as paste.
         const handlePaste = (event: ClipboardEvent) => {
-            const pastedText = event.clipboardData?.getData('text/plain') || '';
+            const pastedText = event.clipboardData?.getData('text/plain').replace(/\r\n?/gu, '\n') ?? '';
             const lastInternalCopy = lastInternalCopyRef.current;
             const isRecentInternalCopy = Boolean(
                 lastInternalCopy
@@ -104,12 +82,9 @@ export function useExternalPastePrevention({
                 const before = textarea.value.substring(0, start);
                 const after = textarea.value.substring(end);
                 const nextValue = before + pastedText + after;
-                previousValue = nextValue;
-                suppressingSyntheticInput = true;
                 setTextareaValueForReact(textarea, nextValue);
                 textarea.selectionStart = textarea.selectionEnd = start + pastedText.length;
                 textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                suppressingSyntheticInput = false;
                 return;
             }
 
@@ -128,73 +103,18 @@ export function useExternalPastePrevention({
             event.preventDefault();
         };
 
-        const handleBeforeInput = (event: Event) => {
-            previousValue = textarea.value;
-            lastInputType = 'inputType' in event && typeof (event as InputEvent).inputType === 'string'
-                ? (event as InputEvent).inputType
-                : null;
-        };
-
-        const handleInput = (event: Event) => {
-            const currentValue = textarea.value;
-
-            if (suppressingSyntheticInput || isComposing || (event as InputEvent).isComposing) {
-                previousValue = currentValue;
-                lastInputType = null;
-                return;
-            }
-
-            const inputType = ('inputType' in event && typeof (event as InputEvent).inputType === 'string'
-                ? (event as InputEvent).inputType
-                : null) ?? lastInputType;
-            lastInputType = null;
-
-            if (inputType && ALLOWED_BULK_INPUT_TYPES.has(inputType)) {
-                previousValue = currentValue;
-                return;
-            }
-
-            const delta = currentValue.length - previousValue.length;
-            const lastInternalCopy = lastInternalCopyRef.current;
-            const hasRecentInternalCopy = Boolean(
-                lastInternalCopy && Date.now() - lastInternalCopy.timestamp < INTERNAL_COPY_TTL_MS,
-            );
-
-            if (delta > 10 && !hasRecentInternalCopy) {
-                suppressingSyntheticInput = true;
-                setTextareaValueForReact(textarea, previousValue);
-                textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                suppressingSyntheticInput = false;
-                incrementAttemptCount();
-                toast.warning('Bulk text insertion is not allowed during the writing test.');
-                return;
-            }
-
-            previousValue = currentValue;
-        };
-
-        textarea.addEventListener('focus', handleFocus);
         textarea.addEventListener('copy', handleCopy);
-        textarea.addEventListener('cut', handleCut);
-        textarea.addEventListener('compositionstart', handleCompositionStart);
-        textarea.addEventListener('compositionend', handleCompositionEnd);
+        textarea.addEventListener('cut', handleCopy);
         textarea.addEventListener('paste', handlePaste);
         textarea.addEventListener('drop', handleDrop);
         textarea.addEventListener('dragover', handleDragOver);
-        textarea.addEventListener('beforeinput', handleBeforeInput);
-        textarea.addEventListener('input', handleInput);
 
         return () => {
-            textarea.removeEventListener('focus', handleFocus);
             textarea.removeEventListener('copy', handleCopy);
-            textarea.removeEventListener('cut', handleCut);
-            textarea.removeEventListener('compositionstart', handleCompositionStart);
-            textarea.removeEventListener('compositionend', handleCompositionEnd);
+            textarea.removeEventListener('cut', handleCopy);
             textarea.removeEventListener('paste', handlePaste);
             textarea.removeEventListener('drop', handleDrop);
             textarea.removeEventListener('dragover', handleDragOver);
-            textarea.removeEventListener('beforeinput', handleBeforeInput);
-            textarea.removeEventListener('input', handleInput);
         };
     }, [enabled]);
 

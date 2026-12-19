@@ -64,6 +64,14 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: false, workers: ['r2-backup-worker'], cloudflareCommon: true,
   });
+  assert.deepEqual(selectHostingDependencyScope(['shared/reading-v2/readingV2LoaderCore.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['r2-backup-worker', 'r2-upload-signer'], cloudflareCommon: true,
+  });
+  assert.deepEqual(selectHostingDependencyScope(['shared/integrity/integritySealCore.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['r2-upload-signer'], cloudflareCommon: true,
+  });
   assert.deepEqual(selectHostingDependencyScope(['r2-backup-worker/src/index.ts']), {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: false, workers: ['r2-backup-worker'], cloudflareCommon: true,

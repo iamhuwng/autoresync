@@ -20,8 +20,9 @@ import {
     isReadingV2PublicRollout,
     type ReadingV2RolloutMode,
 } from '../config/readingV2FeatureFlags';
-import { listActiveMaterialSummaries } from './materialCatalog/materialSummaryPort.service';
+import { listActiveMaterialSummaries, type MaterialSummary } from './materialCatalog/materialSummaryPort.service';
 import { listPublicListeningParts } from './listening-v2/listeningV2PublicLibrary';
+import { homeworkServerAuthorityEnabled } from './homeworkAttemptClient';
 
 function librarySkill(test: TestData): LibraryMaterial['skill'] {
     const skill = test.skillType ?? test.skill?.toLowerCase();
@@ -189,20 +190,113 @@ function shouldReadLegacyPublicTests(filters: LibraryFilters): boolean {
     return !filters.source || filters.source === 'public';
 }
 
+function mapPublicCatalogSummaryToTestData(summary: MaterialSummary): TestData | null {
+    // Reading V2, Listening V2 parts, and Books enter via their dedicated library loaders.
+    if (
+        summary.producerId === 'reading-v2-full-test'
+        || summary.producerId === 'reading-v2-passage'
+        || summary.producerId === 'material-book'
+        || summary.producerId === 'book-activity'
+        || summary.materialKind === 'listening-v2-part'
+        || summary.materialKind === 'book'
+        || summary.surfaceFamily !== 'assessment'
+    ) {
+        return null;
+    }
+
+    const isThcs = summary.producerId === 'thcs-thpt' || summary.materialKind === 'thcs-thpt-test' || summary.skillId === 'thcs';
+    const skillType = summary.skillId === 'listening'
+        ? 'listening'
+        : summary.skillId === 'writing'
+            ? 'writing'
+            : summary.skillId === 'speaking'
+                ? 'speaking'
+                : isThcs
+                    ? 'reading'
+                    : summary.skillId === 'reading'
+                        ? 'reading'
+                        : 'reading';
+
+    if (!isThcs && skillType === 'reading') {
+        return null;
+    }
+
+    return {
+        id: summary.materialId,
+        title: summary.title,
+        isPublic: true,
+        ownerId: summary.ownerId,
+        type: isThcs ? 'THCS-THPT' : 'IELTS',
+        testType: isThcs ? 'THCS-THPT' : 'IELTS',
+        skill: isThcs ? 'Mixed' : skillType.charAt(0).toUpperCase() + skillType.slice(1),
+        skillType,
+        duration: summary.durationMinutes,
+        questionCount: summary.questionCount ?? 0,
+        metadata: {
+            title: summary.title,
+            description: summary.description,
+            tags: [...summary.tags],
+            duration: summary.durationMinutes,
+            questionCount: summary.questionCount ?? 0,
+            gradeLevel: summary.gradeLevel,
+            examType: summary.examType,
+        },
+        soloConfig: {
+            soloEnabled: true,
+            defaults: {
+                timerMinutes: summary.durationMinutes ?? null,
+                feedbackTiming: 'after_completion',
+                suggestedAttempts: 1,
+            },
+            contexts: {
+                selfStudy: { enabled: true, publicLibrary: true },
+                homework: { enabled: true, allowTeacherOverride: true },
+                courseMaterial: { canMarkRequired: true },
+            },
+        },
+    } as unknown as TestData;
+}
+
 async function getLegacyPublicLibraryTests(filters: LibraryFilters): Promise<TestData[]> {
     if (!shouldReadLegacyPublicTests(filters)) {
         return [];
     }
 
-    const testsRef = ref(database, 'tests');
-    const publicTestsQuery = query(testsRef, orderByChild('isPublic'), equalTo(true));
-    const snapshot = await get(publicTestsQuery);
-
-    if (!snapshot.exists()) {
-        return [];
+    if (homeworkServerAuthorityEnabled()) {
+        try {
+            const summaries = await listActiveMaterialSummaries(
+                { scope: 'public' },
+                {
+                    async read(path) {
+                        const snapshot = await get(ref(database, path));
+                        return snapshot.exists() ? snapshot.val() : null;
+                    },
+                },
+            );
+            const catalogTests = summaries
+                .map(mapPublicCatalogSummaryToTestData)
+                .filter((entry): entry is TestData => entry !== null);
+            if (catalogTests.length > 0) {
+                return catalogTests;
+            }
+        } catch {
+            // Fall through to legacy read during Stage 2 pre-backfill window.
+        }
     }
 
-    return Object.values(snapshot.val() ?? {}) as TestData[];
+    try {
+        const testsRef = ref(database, 'tests');
+        const publicTestsQuery = query(testsRef, orderByChild('isPublic'), equalTo(true));
+        const snapshot = await get(publicTestsQuery);
+
+        if (!snapshot.exists()) {
+            return [];
+        }
+
+        return Object.values(snapshot.val() ?? {}) as TestData[];
+    } catch {
+        return [];
+    }
 }
 
 async function getStudentMaterialHistoryMap(studentId: string): Promise<Map<string, StudentMaterialHistory>> {

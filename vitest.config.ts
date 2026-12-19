@@ -73,7 +73,7 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           css: false,
-          include: ['src/**/*.{test,spec}.{ts,js}'],
+          include: ['src/**/*.{test,spec}.{ts,js}', 'shared/**/*.{test,spec}.{ts,js}'],
           exclude: [...defaultExclude, ...emulatorExclude, ...jsdomInclude],
         },
       },

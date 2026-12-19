@@ -10,8 +10,8 @@ vi.mock('firebase/firestore', () => ({
   doc: vi.fn((_db: unknown, name: string, id: string) => ({ name, id })),
   getDoc: (...args: unknown[]) => mockGetDoc(...args),
   onSnapshot: (...args: unknown[]) => mockOnSnapshot(...args),
-  query: vi.fn((ref: unknown) => ref),
-  where: vi.fn(() => ({})),
+  query: vi.fn((...args: unknown[]) => args),
+  where: vi.fn((...args: unknown[]) => args),
 }));
 
 vi.mock('../services/firebase', () => ({
@@ -32,6 +32,13 @@ describe('useHomeworkDetail rapid switch guard', () => {
     });
   });
 
+  it('skips the submissions subscription without a teacher UID', async () => {
+    mockGetDoc.mockResolvedValueOnce({ exists: () => true, id: 'hw-A', data: () => ({}) });
+    const { result } = renderHook(() => useHomeworkDetail('hw-A', undefined));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(mockOnSnapshot).not.toHaveBeenCalled();
+  });
+
   it('ignores stale out-of-order getDoc resolutions so rapid homeworkId switches never lock in loading', async () => {
     let resolveA!: (snap: { exists: () => boolean; id: string; data: () => Record<string, unknown> }) => void;
     let resolveB!: (snap: { exists: () => boolean; id: string; data: () => Record<string, unknown> }) => void;
@@ -41,7 +48,7 @@ describe('useHomeworkDetail rapid switch guard', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveB = resolve; }));
 
     const { result, rerender } = renderHook(
-      ({ id }) => useHomeworkDetail(id),
+      ({ id }) => useHomeworkDetail(id, 'teacher-1'),
       { initialProps: { id: 'hw-A' } },
     );
 
@@ -64,6 +71,12 @@ describe('useHomeworkDetail rapid switch guard', () => {
     });
     expect(result.current.homework?.id).toBe('hw-B');
 
+    expect(mockOnSnapshot.mock.calls[0][0]).toEqual([
+      { name: 'homework_submissions' },
+      ['homeworkId', '==', 'hw-B'],
+      ['teacherId', '==', 'teacher-1'],
+    ]);
+
     // Stale hw-A resolves late — MUST NOT overwrite homework or revert homeworkReadId to hw-A
     await act(async () => {
       resolveA({
@@ -75,6 +88,12 @@ describe('useHomeworkDetail rapid switch guard', () => {
 
     expect(result.current.loading).toBe(false);
     expect(result.current.homework?.id).toBe('hw-B');
+
+    expect(mockOnSnapshot.mock.calls[0][0]).toEqual([
+      { name: 'homework_submissions' },
+      ['homeworkId', '==', 'hw-B'],
+      ['teacherId', '==', 'teacher-1'],
+    ]);
     expect(result.current.error).toBeNull();
   });
 });

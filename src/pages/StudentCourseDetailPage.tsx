@@ -36,6 +36,8 @@ import { CourseBookPrepareAction } from '../components/course/CourseBookPrepareA
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { homeworkServerAuthorityEnabled } from '../services/homeworkAttemptClient';
+import { readThcsCourseSummaries } from '../services/thcsStudentClient';
 
 interface TestMeta {
   title: string;
@@ -319,8 +321,34 @@ const StudentCourseDetailPage: React.FC = () => {
         const uniqueIds = [
           ...new Set(materialsRes.filter((m) => !m.materialKind).map((m) => m.materialId)),
         ];
+        const thcsSummaries: Record<string, TestMeta> = {};
+        if (homeworkServerAuthorityEnabled() && uniqueIds.length > 0) {
+          try {
+            const summaries = await readThcsCourseSummaries({ courseId, testIds: uniqueIds });
+            for (const [tid, summary] of Object.entries(summaries)) {
+              thcsSummaries[tid] = {
+                title: summary.title || 'Untitled THCS Test',
+                type: 'THCS-THPT',
+                duration: summary.duration,
+                testType: 'THCS-THPT',
+                metadata: {
+                  title: summary.title,
+                  duration: summary.duration,
+                  questionCount: summary.questionCount,
+                },
+              };
+            }
+          } catch {
+            // Non-THCS course materials or offline Worker fall back to readCourseMaterialMeta below.
+          }
+        }
         const entries = await Promise.all(
-          uniqueIds.map(async (tid) => [tid, await readCourseMaterialMeta(tid)] as [string, TestMeta]),
+          uniqueIds.map(async (tid) => {
+            if (thcsSummaries[tid]) {
+              return [tid, thcsSummaries[tid]] as [string, TestMeta];
+            }
+            return [tid, await readCourseMaterialMeta(tid)] as [string, TestMeta];
+          }),
         );
         nextTestMeta = Object.fromEntries(entries);
         for (const material of materialsRes) {

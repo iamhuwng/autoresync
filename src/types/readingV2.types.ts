@@ -1,6 +1,5 @@
 // Reading V2 type boundary: V1 Reading files are reference-only. These contracts accept explicit
 // Reading V2 canonical, packaging, or projection shapes; legacy conversions must live in edge adapters.
-import { READING_V2_ENGINE } from '../config/readingV2FeatureFlags';
 import type { ReadingV2AuthoringContext } from '../services/reading-v2/readingV2AuthoringQuality.service';
 export type { ReadingV2AuthoringContext } from '../services/reading-v2/readingV2AuthoringQuality.service';
 import type {
@@ -12,6 +11,7 @@ import type {
   ReadingPassageVisibilityScope,
 } from './materialCatalog.types';
 
+export const READING_V2_ENGINE = 'reading-v2';
 export const READING_V2_SCHEMA_VERSION = 1;
 
 export type ReadingV2SchemaVersion = typeof READING_V2_SCHEMA_VERSION;

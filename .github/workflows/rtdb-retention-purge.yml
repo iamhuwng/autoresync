@@ -99,6 +99,19 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Run weekly Homework Integrity timeline retention purge (Spark-compatible)
+        run: |
+          set -euo pipefail
+          node scripts/purge-integrity-timelines.mjs --project temp-a1437 --confirm-production-purge --json > "$RUNNER_TEMP/weekly-integrity-purge-result.json"
+          cat "$RUNNER_TEMP/weekly-integrity-purge-result.json"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Weekly Integrity Timeline Retention Purge"
+              echo '```json'
+              cat "$RUNNER_TEMP/weekly-integrity-purge-result.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   manual-purge:
     if: ${{ github.repository == 'iamhuwng/autoresync' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}

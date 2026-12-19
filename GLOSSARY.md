@@ -217,3 +217,37 @@ _Avoid_: Full review, source review
 **Source Review**:
 A review that also requires original material context such as passages, question wording, options, images, or audio.
 _Avoid_: Answer review, result review
+
+## Assessment integrity
+
+**Assessment Integrity**:
+The safeguards that protect fair scoring and record quiet activity context for teacher review without automatically failing students.
+_Avoid_: Anti-cheat, proctoring
+
+**Integrity Mode**:
+The policy frozen onto an Attempt when a student starts: `Open` (unmonitored self-study or open-book homework), `Monitored` (quiet homework recording with an external paste guard), or `Exam` (reserved for future Live Sessions).
+_Avoid_: Anti-cheat preset, proctoring level, security mode
+
+**Integrity Summary**:
+The teacher-only post-submission record of a Monitored Attempt's activity level and supporting timeline, kept private from students, peers, and external notifications.
+_Avoid_: Cheat report, violation log, student penalty record
+
+**Integrity Level**:
+The compact three-tier teacher indicator (`Clear`, `Notice`, or `High`) shown on a Monitored submission row to signal whether recorded activity warrants a closer look; `Clear` means no recorded signals, never proof of clean conduct, and `High` never proves misconduct.
+_Avoid_: Violation level, cheat score, risk flag
+
+**Integrity Report**:
+The full teacher-only breakdown opened on demand from an Integrity Level indicator, showing recorded away-time, Extended Exits, total exits, blocked paste/input events, telemetry completeness, and any Writing Timeline.
+_Avoid_: Violation detail modal, cheat audit
+
+**Writing Timeline**:
+A coarse sequence of periodic word-count and active-typing snapshots shown inside a Monitored IELTS Writing Integrity Report as drafting context, without storing keystrokes or essay drafts.
+_Avoid_: Keystroke log, session replay, authorship proof
+
+**Integrity Accommodation**:
+A teacher-assigned exemption for a student who requires assistive or external tools, relaxing input/paste guards and marking the teacher-only Integrity Report with accommodation context while keeping accommodation labels hidden from student UI and student-readable records.
+_Avoid_: Cheat bypass, whitelist, disability tag
+
+**Extended Exit**:
+A continuous absence of 10 seconds or longer from a Monitored homework screen, tracked separately from brief accidental notification slips (1.5–9.9 seconds) and total exits.
+_Avoid_: Tab violation, screen-leave strike

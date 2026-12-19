@@ -1,3 +1,4 @@
+import { resolveEffectiveDeadline } from '../../shared/integrity/effectiveDeadlineCore';
 import {
     collection,
     doc,
@@ -64,6 +65,9 @@ export interface CreateHomeworkInput {
         versionKey?: string;
         pinToVersion?: boolean;
     };
+
+    // Assessment Integrity v2: canonical integrityMode ('open' | 'monitored')
+    integrityMode?: 'open' | 'monitored';
 
     // PRD-0036: Anti-cheat configuration
     antiCheatConfig?: AntiCheatConfig;
@@ -197,6 +201,10 @@ export async function createHomework(data: CreateHomeworkInput): Promise<string>
                 ? { thcsConfig: Object.fromEntries(
                     Object.entries(data.thcsConfig).filter(([, v]) => v !== undefined)
                   ) }
+                : {}),
+            // Assessment Integrity v2: top-level integrityMode ('open' | 'monitored')
+            ...(data.integrityMode === 'open' || data.integrityMode === 'monitored'
+                ? { integrityMode: data.integrityMode }
                 : {}),
             // PRD-0036: Anti-cheat configuration (Task 5.5)
             ...(data.antiCheatConfig ? { antiCheatConfig: data.antiCheatConfig } : {}),
@@ -400,7 +408,10 @@ export function getEffectiveHomeworkDueDate(
     homework: HomeworkAssignment,
     studentId: string
 ): number {
-    return getStudentOverride(homework, studentId).dueDate ?? homework.scheduling.dueDate;
+    return resolveEffectiveDeadline({
+        dueAt: homework.scheduling.dueDate,
+        overrideDueAt: getStudentOverride(homework, studentId).dueDate,
+    });
 }
 
 export function isStudentExemptedFromHomework(

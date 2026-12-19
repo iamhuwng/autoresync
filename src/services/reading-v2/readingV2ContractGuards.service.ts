@@ -1,7 +1,7 @@
 // Reading V2 guard boundary: callers must pass explicit V2 canonical or projection shapes.
 // Legacy Reading payloads are rejected here and must be converted only by named edge adapters.
-import { READING_V2_ENGINE } from '../../config/readingV2FeatureFlags';
 import {
+  READING_V2_ENGINE,
   READING_V2_SCHEMA_VERSION,
   type ReadingV2AnchorId,
   type ReadingV2Document,

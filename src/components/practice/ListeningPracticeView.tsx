@@ -73,6 +73,7 @@ import type { ListeningDeliveryIssuedUrl } from '../../features/assessment/liste
 
 // Integrity hooks
 import { useTestIntegrity } from '../../hooks/test/useTestIntegrity';
+import { useIntegrityAttempt } from '../../features/integrity-v2';
 import { useAntiCopyPaste } from '../../hooks/test/useAntiCopyPaste';
 import { useFullscreenMode } from '../../hooks/test/useFullscreenMode';
 import { useTestCompletionCheck } from '../../hooks/test/useTestCompletionCheck';
@@ -795,6 +796,13 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
         };
     }, [isHomework, practiceContext.homeworkId]);
 
+    const integrityV2 = useIntegrityAttempt();
+    const useLegacyHomeworkIntegrity = isHomework && integrityV2.mode === null;
+
+    useEffect(() => {
+        integrityV2.setAudioPlaying(isPlaying);
+    }, [integrityV2, isPlaying]);
+
     const {
         addEvent,
         violationCount,
@@ -804,7 +812,7 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
         flushEvents,
         getIntegrityReport,
     } = useTestIntegrity({
-        config: isHomework ? antiCheatConfig : null,
+        config: useLegacyHomeworkIntegrity ? antiCheatConfig : null,
         context: isHomework ? 'homework' : 'solo',
         surface: isHomework ? 'listening_homework' : 'listening_solo',
         studentId: user?.uid || '',
@@ -814,7 +822,7 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
     });
 
     useAntiCopyPaste({
-        enabled: isHomework && (antiCheatConfig?.detectCopyPaste || false),
+        enabled: useLegacyHomeworkIntegrity && (antiCheatConfig?.detectCopyPaste || false),
         containerRef: containerRef as React.RefObject<HTMLElement>,
         onEvent: addEvent,
         allowEditorPaste: false,
@@ -823,7 +831,7 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
     });
 
     useFullscreenMode({
-        enabled: isHomework && !isMobileExamMode && (antiCheatConfig?.requireFullscreen || false),
+        enabled: useLegacyHomeworkIntegrity && !isMobileExamMode && (antiCheatConfig?.requireFullscreen || false),
         onFullscreenExit: addEvent,
     });
 
@@ -860,15 +868,12 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
             shuffleQuestions: isHomework && (antiCheatConfig?.shuffleQuestions || false),
             shuffleOptions: isHomework && (antiCheatConfig?.shuffleOptions || false),
         },
-        integrity: isHomework && antiCheatConfig
+        integrity: useLegacyHomeworkIntegrity && antiCheatConfig
             ? toHomeworkIntegrity(getIntegrityReport())
             : undefined,
         skipConfirm: isMobileExamMode,
-        attemptsNullified:
-            isHomework &&
-            Boolean(antiCheatConfig?.nullifyRemainingAttempts) &&
-            violationCount > 0 &&
-            (antiCheatConfig?.enableAutoSubmit ? violationCount >= antiCheatConfig.autoSubmitThreshold : false),
+        // Assessment Integrity v2: never nullify/lock out remaining homework retakes.
+        attemptsNullified: false,
         telemetrySurface: isHomework ? 'listening_homework' : 'listening_solo',
     });
 
@@ -915,7 +920,10 @@ const ListeningPracticeView: React.FC<ListeningPracticeViewProps> = ({
             operation = (async () => {
                 await autoSaveStatus.waitForAcceptedSave();
                 const autosaveFlush = await autoSaveStatus.flushNow();
-                if (isHomework && antiCheatConfig) {
+                if (isHomework) {
+                    await integrityV2.flushNow();
+                }
+                if (useLegacyHomeworkIntegrity && antiCheatConfig) {
                     await flushEvents(isAutoSubmit ? 'auto_submit' : 'homework_submit');
                 }
                 await handleSubmit(isAutoSubmit, { autosaveFlush });

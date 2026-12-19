@@ -15,6 +15,8 @@ const baselineMaxAgeMs = 7 * 24 * 60 * 60 * 1000;
 // Compiled by the Homework Worker; CI checks the real source map against this path map.
 export const sharedHomeworkInputs = Object.freeze([
   'functions/src/readingV2SubmitCore.ts',
+  'shared/reading-v2/firestoreValueDecoder.ts',
+  'shared/reading-v2/readingV2LoaderCore.ts',
   'src/config/readingV2FeatureFlags.ts',
   'src/config/scoring.config.ts',
   'src/services/book-source-delivery/sourceCapacity.service.ts',
@@ -35,9 +37,9 @@ export const sharedHomeworkInputs = Object.freeze([
   'src/types/readingV2Taxonomy.ts',
 ]);
 const rules = [
-  ['hosting', p => /^(?:src|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|firebase\.kahut1-redirect\.json|\.firebaserc|cloudflare\/(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
+  ['hosting', p => /^(?:src|shared|public|index\.html|vite\.config|postcss\.config\.cjs|tailwind\.config\.js|tsconfig[^/]*\.json|firebase\.json|firebase\.kahut1-redirect\.json|\.firebaserc|cloudflare\/(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)|scripts\/deploy-live\.mjs|package(?:\.json|-lock\.json)|cloudflare\/src\/ai-gateway\/tasks\/)/.test(p)],
   ['firebase-rules', p => /^(database\.rules\.json|firestore\.rules|firestore\.indexes\.json|functions\/|scripts\/(?:import-live-firebase|local-firebase)\.mjs)/.test(p)],
-  ['worker', p => /^(?:cloudflare\/(?!(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)$)|scripts\/local-book-source-worker\.mjs)/.test(p)],
+  ['worker', p => /^(?:cloudflare\/(?!(?:wrangler\.web\.jsonc|web-static-fallback-worker\.js)$)|shared\/(?!.*\.(?:test|spec)\.[cm]?[jt]sx?$)|scripts\/local-book-source-worker\.mjs)/.test(p)],
   ['backup-worker', p => /^r2-backup-worker\//u.test(p) || sharedHomeworkInputs.includes(p)],
   ['migrations', p => !/^documentation\//u.test(p) && /(^|\/)(migrations?\/|[^/]*(?:migrate|backfill|reconciliation)[^/]*\.(?:mjs|ts|js)$)/iu.test(p)],
   // The local launcher generates a disposable Worker config; its filename does

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioPlayer, type AuthorizedDeliveryConfig } from '../../skills/listening/components/AudioPlayer';
+import { useIntegrityAttempt } from '../../features/integrity-v2';
 import type { ExternalAudioClient } from '../../services/externalAudioClient';
 import { DEFAULT_THCS_AUDIO_PLAYBACK, type THCSAudioPlayback } from '../../types/thcs-test.types';
 import { Button } from '../modern';
@@ -30,6 +31,14 @@ export function ThcsSectionAudio({
     const delayElapsed = remainingDelay <= 0;
     const [grant, setGrant] = useState<Grant | null>(null);
     const [playing, setPlaying] = useState(false);
+    const integrityV2 = useIntegrityAttempt();
+
+    useEffect(() => {
+        integrityV2.setAudioPlaying(playing);
+        return () => {
+            integrityV2.setAudioPlaying(false);
+        };
+    }, [integrityV2, playing]);
     const [volume, setVolume] = useState(1);
     const [warning, setWarning] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);

@@ -181,7 +181,7 @@ export function getHomeworkLifecycleMeta(
     && !isExempted
     && item.homework.status !== 'closed'
     && !item.canSubmit
-    && (item.attemptsRemaining === 0 || item.attemptsNullified === true);
+    && item.attemptsRemaining === 0;
   const isClosed =
     !isAttemptsExhausted
     && (

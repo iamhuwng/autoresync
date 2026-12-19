@@ -7,6 +7,8 @@ import {
 import { getTestFromFirebase, type TestData } from './testStorage';
 import type { TestResultRecord } from './testResults.service';
 import { getThcsTestFromFirebase } from './thcsTestStorage';
+import { homeworkServerAuthorityEnabled } from './homeworkAttemptClient';
+import { readThcsSourceReview } from './thcsStudentClient';
 import type { THCSGradingResult, THCSSection } from '../types/thcs-test.types';
 import {
   isReadingV2SavedResult,
@@ -340,9 +342,21 @@ async function loadSourceSections(result: TestResultRecord): Promise<THCSSection
 
   try {
     if (String(result.testType || '').toLowerCase().startsWith('thcs') || String(result.testType || '').toLowerCase().startsWith('practice_thcs')) {
+      if (homeworkServerAuthorityEnabled() && result.resultId) {
+        const reviewed = await readThcsSourceReview(result.resultId).catch(() => null);
+        if (reviewed?.sections?.length) {
+          return reviewed.sections;
+        }
+      }
       const thcsTest = await getThcsTestFromFirebase(result.testId);
       if (thcsTest.success && thcsTest.data?.sections?.length) {
         return thcsTest.data.sections;
+      }
+      if (result.resultId) {
+        const reviewedFallback = await readThcsSourceReview(result.resultId).catch(() => null);
+        if (reviewedFallback?.sections?.length) {
+          return reviewedFallback.sections;
+        }
       }
     } else {
       const genericTest = await getTestFromFirebase(result.testId);

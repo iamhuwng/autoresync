@@ -744,10 +744,23 @@ export const authorizeListeningHomework = async (input: {
   if (target.type === 'class') {
     const classId = assertHomeworkId(typeof target.classId === 'string' ? target.classId : undefined);
     const classroom = await readWorkerDatabaseValue(env, `classes/${classId}`);
-    const students = isRecord(classroom) && isRecord(classroom.students) ? classroom.students : {};
+    const students = isRecord(classroom) && classroom.status !== 'deleted' && isRecord(classroom.students)
+      ? classroom.students
+      : {};
     member = Object.entries(students).some(([id, student]) => (id === scope.studentId
       || (isRecord(student) && student.uid === scope.studentId))
       && (!isRecord(student) || student.status === undefined || student.status === 'active'));
+  } else if (target.type === 'group') {
+    const groupId = assertHomeworkId(typeof target.groupId === 'string' ? target.groupId : undefined);
+    const group = await readHomeworkDocument(env, `student_groups/${groupId}`, authorization).catch(() => null);
+    const groupRecord = isRecord(group) ? group : null;
+    const groupStudents = groupRecord && Array.isArray(groupRecord.studentIds)
+      ? groupRecord.studentIds
+      : groupRecord && isRecord(groupRecord.students)
+        ? Object.keys(groupRecord.students)
+        : [];
+    const ownerMatches = Boolean(groupRecord) && (groupRecord!.teacherId === undefined || groupRecord!.teacherId === homework.createdBy);
+    member = ownerMatches && groupStudents.includes(scope.studentId);
   }
   if (!member) throw new ListeningDeliveryWorkerError('delivery_not_authorized', 403);
   return { homework, submission, grant };

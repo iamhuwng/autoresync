@@ -18,6 +18,8 @@ import { HomeworkConfigPanel, type HomeworkTemplateOption } from './HomeworkConf
 import { HomeworkTagChips } from './HomeworkTagChips';
 import { StudentGroupSelector } from './StudentGroupSelector';
 import { AntiCheatConfigSection, summarizeAntiCheatConfig } from './AntiCheatConfigSection';
+import { IntegrityModeSelector, type HomeworkIntegrityModeValue } from './integrity/IntegrityModeSelector';
+import { homeworkServerAuthorityEnabled } from '../../services/homeworkAttemptClient';
 import {
   ScheduleRangeCalendar,
   createDefaultStartDate,
@@ -434,6 +436,7 @@ export function HomeworkCreateModal({
       ? { ...initialDraft.antiCheatConfig }
       : createDefaultHomeworkAntiCheatConfig(),
   );
+  const [integrityMode, setIntegrityMode] = useState<HomeworkIntegrityModeValue>('monitored');
   const normalizedInitialTags = useMemo(
     () => (initialTags ?? []).map((tag) => tag.trim()).filter(Boolean),
     [initialTags],
@@ -1170,6 +1173,7 @@ export function HomeworkCreateModal({
       dueDate,
       instructions,
       tags: mergedTags,
+      integrityMode,
       antiCheatConfig,
       readingPassageSnapshot: selectedMaterial.readingPassageSnapshot,
       readingPassageSet: selectedMaterial.readingPassageSet,
@@ -3148,13 +3152,23 @@ export function HomeworkCreateModal({
                     </div>
 
                     <div className="hw-sd-opt__group">
-                      <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
-                      <AntiCheatConfigSection
-                        embedded
-                        config={antiCheatConfig}
-                        onChange={setAntiCheatConfig}
+                      <h4 className="hw-sd-opt__group-title">Integrity Mode</h4>
+                      <IntegrityModeSelector
+                        value={integrityMode}
+                        onChange={setIntegrityMode}
                       />
                     </div>
+
+                    {!homeworkServerAuthorityEnabled() ? (
+                      <div className="hw-sd-opt__group">
+                        <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
+                        <AntiCheatConfigSection
+                          embedded
+                          config={antiCheatConfig}
+                          onChange={setAntiCheatConfig}
+                        />
+                      </div>
+                    ) : null}
 
                     <div className="hw-sd-opt__group">
                       <h4 className="hw-sd-opt__group-title">

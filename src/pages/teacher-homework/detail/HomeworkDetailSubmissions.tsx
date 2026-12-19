@@ -8,6 +8,11 @@ import {
     IconX,
 } from '@tabler/icons-react';
 import type { HomeworkSubmissionTableRow } from '../../../components/homework/HomeworkSubmissionTable';
+import { IntegrityLevelChip } from '../../../components/homework/integrity/IntegrityLevelChip';
+import {
+    adaptLegacyIntegrityToV2,
+    type HomeworkIntegrityReportDoc,
+} from '../../../services/homeworkIntegrityTeacherService';
 import type { HomeworkIntegrity } from '../../../types/integrity.types';
 import { computeRiskLevel } from '../../../utils/integrityUtils';
 
@@ -66,17 +71,21 @@ const STATUS_TONES: Record<HomeworkSubmissionTableRow['status'], string> = {
 export interface HomeworkDetailSubmissionsProps {
     rows: HomeworkSubmissionTableRow[];
     inspectedStudentId: string | null;
+    integrityMode?: 'open' | 'monitored';
     onInspectStudent: (row: HomeworkSubmissionTableRow) => void;
     onViewResult?: (row: HomeworkSubmissionTableRow) => void;
     onIntegrityClick: (report: HomeworkIntegrity, studentName: string) => void;
+    onIntegrityReportV2Click?: (report: HomeworkIntegrityReportDoc, studentName: string) => void;
 }
 
 export function HomeworkDetailSubmissions({
     rows,
     inspectedStudentId,
+    integrityMode = 'monitored',
     onInspectStudent,
     onViewResult,
     onIntegrityClick,
+    onIntegrityReportV2Click,
 }: HomeworkDetailSubmissionsProps) {
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -107,6 +116,9 @@ export function HomeworkDetailSubmissions({
     const renderRow = (row: HomeworkSubmissionTableRow) => {
         const isSelected = inspectedStudentId === row.studentId;
         const integrity = row.integrityData;
+        const v2Report = row.integrityReportV2
+            ?? (integrity ? adaptLegacyIntegrityToV2(integrity, { studentId: row.studentId }) : null);
+        const showV2Chip = integrityMode !== 'open' && Boolean(v2Report) && Boolean(onIntegrityReportV2Click);
         const riskLevel = integrity
             ? (integrity.riskLevel ?? computeRiskLevel(integrity.violationCount, Boolean(integrity.forceSubmitted)))
             : null;
@@ -164,7 +176,17 @@ export function HomeworkDetailSubmissions({
                         <span className="hw-ledger__score-val">
                             {row.score !== null ? `${row.score}%` : '—'}
                         </span>
-                        {integrity && riskLevel ? (
+                        {showV2Chip && v2Report ? (
+                            <IntegrityLevelChip
+                                level={v2Report.summary.level}
+                                studentName={row.studentName}
+                                accommodated={v2Report.policy.accommodated}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onIntegrityReportV2Click?.(v2Report, row.studentName);
+                                }}
+                            />
+                        ) : !onIntegrityReportV2Click && integrity && riskLevel ? (
                             <button
                                 type="button"
                                 className={`hw-integrity-chip hw-integrity-chip--${riskLevel}`}

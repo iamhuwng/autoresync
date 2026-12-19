@@ -18,9 +18,11 @@ interface HomeworkContentRef {
 }
 
 interface HomeworkTarget {
-    type: 'class' | 'students';
+    type: 'class' | 'students' | 'group';
     classId?: string;
     className?: string;
+    groupId?: string;
+    groupName?: string;
     studentIds?: string[];
     studentNames?: string[];
 }
@@ -35,6 +37,7 @@ interface CreateHomeworkAssignmentRequest {
     title?: string;
     tags?: string[];
     thcsConfig?: Record<string, unknown>;
+    integrityMode?: 'open' | 'monitored';
     antiCheatConfig?: Record<string, unknown>;
 }
 
@@ -244,6 +247,49 @@ function firestoreFields(record: Record<string, unknown>): Record<string, unknow
             .filter(([, value]) => value !== undefined)
             .map(([key, value]) => [key, firestoreValue(value)])
     );
+}
+
+function firestoreDocumentUrl(env: WorkerEnv, collectionId: string, documentId: string): string {
+    const baseUrl = isLocalHomeworkEmulator(env)
+        ? `http://${env.FIRESTORE_EMULATOR_HOST}/v1`
+        : 'https://firestore.googleapis.com/v1';
+    return baseUrl + '/projects/' +
+        encodeURIComponent(env.FIREBASE_PROJECT_ID) +
+        '/databases/(default)/documents/' +
+        encodeURIComponent(collectionId) +
+        '/' +
+        encodeURIComponent(documentId);
+}
+
+async function readFirestoreDoc(
+    env: WorkerEnv,
+    accessToken: string,
+    collectionId: string,
+    documentId: string,
+): Promise<Record<string, any> | null> {
+    const response = await fetch(firestoreDocumentUrl(env, collectionId, documentId), {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (response.status === 404) return null;
+    const text = await response.text();
+    const body = parseJsonBody(text);
+    if (!response.ok) {
+        throw new Error('Firestore GET ' + collectionId + '/' + documentId + ' failed (' + response.status + '): ' + firebaseErrorMessage(body));
+    }
+    if (!isRecord(body) || !isRecord(body.fields)) return null;
+    const decode = (v: any): any => {
+        if (!isRecord(v)) return undefined;
+        if ('stringValue' in v) return String(v.stringValue ?? '');
+        if ('integerValue' in v) return Number(v.integerValue ?? 0);
+        if ('doubleValue' in v) return Number(v.doubleValue ?? 0);
+        if ('booleanValue' in v) return Boolean(v.booleanValue);
+        if ('nullValue' in v) return null;
+        if (isRecord(v.arrayValue)) return (Array.isArray(v.arrayValue.values) ? v.arrayValue.values : []).map(decode);
+        if (isRecord(v.mapValue)) return Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, val]) => [k, decode(val)]));
+        return undefined;
+    };
+    return Object.fromEntries(Object.entries(body.fields).map(([k, val]) => [k, decode(val)]));
 }
 
 async function createFirestoreDoc(
@@ -591,6 +637,43 @@ async function resolveTarget(
             },
             totalAssigned: canonicalIds.length,
             authorizedStudentIds: canonicalIds,
+        };
+    }
+
+    if (target.type === 'group') {
+        const groupId = String(target.groupId ?? '').trim();
+        if (!groupId) {
+            return assignmentError('INVALID_ASSIGNMENT_REQUEST', 'Missing group target.', 400);
+        }
+
+        const groupData = await readFirestoreDoc(env, accessToken, 'student_groups', groupId);
+        if (!groupData) {
+            return assignmentError('TARGET_NOT_ALLOWED', 'Student group target was not found.', 403);
+        }
+
+        if (role !== 'super_admin' && !teacherOwnsRecord(groupData, uid)) {
+            return assignmentError('TARGET_NOT_ALLOWED', 'Teacher cannot assign to this student group.', 403);
+        }
+
+        const rawStudentIds = Array.isArray(groupData.studentIds)
+            ? groupData.studentIds.map((id) => String(id).trim()).filter(Boolean)
+            : isRecord(groupData.students)
+                ? Object.keys(groupData.students).map((id) => id.trim()).filter(Boolean)
+                : [];
+        const uniqueStudentIds = [...new Set(rawStudentIds)];
+        if (uniqueStudentIds.length === 0) {
+            return assignmentError('INVALID_ASSIGNMENT_REQUEST', 'Student group has no assigned students.', 400);
+        }
+
+        return {
+            target: stripUndefined({
+                type: 'group' as const,
+                groupId,
+                groupName: target.groupName || (typeof groupData.name === 'string' ? groupData.name : undefined),
+                studentIds: uniqueStudentIds,
+            }),
+            totalAssigned: uniqueStudentIds.length,
+            authorizedStudentIds: uniqueStudentIds,
         };
     }
 
@@ -1173,6 +1256,9 @@ function buildHomeworkRecord(input: {
             totalAssigned: input.target.totalAssigned,
         },
         thcsConfig: input.content.materialType === 'thcs-test' ? input.request.thcsConfig : undefined,
+        integrityMode: input.request.integrityMode === 'open' || input.request.integrityMode === 'monitored'
+            ? input.request.integrityMode
+            : undefined,
         antiCheatConfig: input.request.antiCheatConfig,
         readingPassageSnapshot: input.content.readingPassageSnapshot,
         readingPassageSet: input.readingV2Assignment?.readingPassageSet ?? input.content.readingPassageSet,

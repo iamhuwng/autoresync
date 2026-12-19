@@ -52,6 +52,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "vite-env.d.ts", "cloudflare/src/ai-gateway/tasks/**/*.ts"],
+  "include": ["src/**/*", "shared/**/*.ts", "vite-env.d.ts", "cloudflare/src/ai-gateway/tasks/**/*.ts"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.test.tsx"]
 }

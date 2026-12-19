@@ -35,6 +35,7 @@ const {
 }));
 
 vi.mock('./firebase', () => ({
+    auth: { currentUser: { uid: 'teacher-1' } },
     database: {},
 }));
 
@@ -290,6 +291,8 @@ describe('writingExternalSubmissionImport.service', () => {
             },
         });
 
+        expect(mockGetHomeworkSubmissions).toHaveBeenCalledWith(homeworkId, teacherId);
+        expect(mockGetStudentSubmissionsForHomework).toHaveBeenCalledWith(homeworkId, studentId, teacherId);
         expect(mockCreateSubmission).toHaveBeenCalledWith(
             expect.objectContaining({
                 id: 'shared-submission-id',
@@ -439,6 +442,8 @@ describe('writingExternalSubmissionImport.service', () => {
         }));
 
         expect(confirmed.success).toBe(true);
+        expect(mockGetHomeworkSubmissions).toHaveBeenCalledWith(homeworkId, teacherId);
+        expect(mockGetStudentSubmissionsForHomework).toHaveBeenCalledWith(homeworkId, studentId, teacherId);
         expect(mockCreateSubmission).toHaveBeenCalledWith(
             expect.objectContaining({
                 id: 'existing-attempt',

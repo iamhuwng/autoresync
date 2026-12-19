@@ -245,6 +245,9 @@ async function persistResult({ repository, request, resultId, studentId, prior, 
     };
   }
   await repository.update(updates);
+  if (homework && request.submissionId) {
+    await repository.markHomeworkProjectionComplete?.(request.submissionId).catch(() => {});
+  }
   return verified;
 }
 

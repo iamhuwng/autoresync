@@ -15,6 +15,10 @@ export const CLOUDFLARE_ZONE_ID = '1aae6fb9889672cf695927eb575a5bbe';
 export const WEB_HOSTING_WORKER_NAME = 'luyentap-web-prod';
 export const FIREBASE_PROJECT_ID = 'temp-a1437';
 export const FIREBASE_DATABASE_URL = 'https://temp-a1437-default-rtdb.firebaseio.com';
+export const ALLOWED_FIREBASE_PROJECTS = Object.freeze({
+  'temp-a1437': FIREBASE_DATABASE_URL,
+  'luyentap-pdf-qa-20261021': 'https://luyentap-pdf-qa-20261021-default-rtdb.asia-southeast1.firebasedatabase.app',
+});
 export const PRIVATE_AUDIO_BUCKET_NAME = 'luyentap-listening-audio-private';
 export const PRODUCTION_WORKER_NAMES = Object.freeze([
   'luyentap-book-pdf-prod',
@@ -56,9 +60,9 @@ export function workerInvariants(worker) {
     schedules: worker.schedules, subdomain: worker.subdomain };
 }
 
-export function validateFirestoreRulesReadback(release, ruleset, releaseAfter) {
-  assert.equal(release.name, `projects/${FIREBASE_PROJECT_ID}/releases/cloud.firestore`, 'Firestore release changed');
-  assert.match(release.rulesetName ?? '', new RegExp(`^projects/${FIREBASE_PROJECT_ID}/rulesets/[a-zA-Z0-9-]+$`, 'u'), 'Firestore ruleset is unavailable');
+export function validateFirestoreRulesReadback(release, ruleset, releaseAfter, projectId = FIREBASE_PROJECT_ID) {
+  assert.equal(release.name, `projects/${projectId}/releases/cloud.firestore`, 'Firestore release changed');
+  assert.match(release.rulesetName ?? '', new RegExp(`^projects/${projectId}/rulesets/[a-zA-Z0-9-]+$`, 'u'), 'Firestore ruleset is unavailable');
   assert.deepEqual(releaseAfter, release, 'Firestore release changed during observation');
   assert.equal(ruleset.name, release.rulesetName, 'Firestore ruleset changed');
   assert.deepEqual(ruleset.metadata?.services, ['cloud.firestore'], 'Firestore service changed');
@@ -120,7 +124,7 @@ export function assertHostingFederation(config, expectedAccount, expectedProvide
   assert(config.service_account_impersonation_url === `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${expectedAccount}:generateAccessToken`, 'Hosting readback service account changed');
 }
 
-export async function readGoogleToken({ hosting = false, firebaseCli, runGcloud = gcloud } = {}) {
+export async function readGoogleToken({ hosting = false, firebaseCli, runGcloud = gcloud, projectId = FIREBASE_PROJECT_ID } = {}) {
   if (hosting && process.env.GITHUB_ACTIONS === 'true') {
     const authFile = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     assert(authFile && process.env.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE === authFile, 'Hosting readback Google credential file is unavailable or differs from the CLI credential');
@@ -144,10 +148,10 @@ export async function readGoogleToken({ hosting = false, firebaseCli, runGcloud 
   }
   assert.deepEqual(active, ['iamhuwng@gmail.com'], 'Google account changed');
   const configuredProject = runGcloud(['config', 'get-value', 'project']).trim();
-  if (configuredProject && configuredProject !== '(unset)') {
+  if (projectId === FIREBASE_PROJECT_ID && configuredProject && configuredProject !== '(unset)') {
     assert.equal(configuredProject, FIREBASE_PROJECT_ID, 'Google project changed');
   }
-  return runGcloud(['auth', 'print-access-token', '--account=iamhuwng@gmail.com', `--project=${FIREBASE_PROJECT_ID}`]);
+  return runGcloud(['auth', 'print-access-token', '--account=iamhuwng@gmail.com', `--project=${projectId}`]);
 }
 
 export async function readCloudflareToken(cwd, { hosting = false } = {}) {
@@ -247,14 +251,17 @@ function findFirebaseCli(cwd) {
 
 export async function readProviderState(cwd, options = {}) {
   const { hosting = false, rtdbRules = false, rtdbFlags = false, firestoreRules = false, firestoreIndexes = false,
-    functions = false, workers = [], workerMigrationMetadata = false, cloudflareCommon = false, privateAudio = false, onDiagnostic } = options;
+    functions = false, workers = [], workerMigrationMetadata = false, cloudflareCommon = false, privateAudio = false, onDiagnostic,
+    firebaseProjectId = FIREBASE_PROJECT_ID } = options;
+  assert(Object.hasOwn(ALLOWED_FIREBASE_PROJECTS, firebaseProjectId), `Unsupported Firebase project: ${firebaseProjectId}`);
+  const targetDatabaseUrl = ALLOWED_FIREBASE_PROJECTS[firebaseProjectId];
   const needsGoogle = Boolean(rtdbRules || rtdbFlags || firestoreRules || firestoreIndexes);
   const needsCloudflare = Boolean((Array.isArray(workers) && workers.length > 0) || cloudflareCommon || privateAudio);
   if (!needsGoogle && !needsCloudflare && !functions) return {};
   const resolveFirebaseCli = () => findFirebaseCli(cwd);
   const acquireGoogle = async () => {
     try {
-      const token = await readGoogleToken({ hosting, firebaseCli: resolveFirebaseCli });
+      const token = await readGoogleToken({ hosting, firebaseCli: resolveFirebaseCli, projectId: firebaseProjectId });
       assert(token, 'Google provider access token unavailable');
       return token;
     } catch (error) {
@@ -287,20 +294,20 @@ export async function readProviderState(cwd, options = {}) {
   if (needsGoogle) {
     if (google.status === 'rejected') probes['Google credential'] = () => readSettled(google);
     else {
-      if (rtdbRules) probes.rulesSha256 = async () => digest(await getGoogle(`${FIREBASE_DATABASE_URL}/.settings/rules.json`));
+      if (rtdbRules) probes.rulesSha256 = async () => digest(await getGoogle(`${targetDatabaseUrl}/.settings/rules.json`));
       if (rtdbFlags) {
-        probes.writesEnabled = () => getGoogle(`${FIREBASE_DATABASE_URL}/system_flags/listening_authoring_writes_enabled.json`);
-        probes.restore = () => getGoogle(`${FIREBASE_DATABASE_URL}/system_flags/restore_in_progress.json`);
+        probes.writesEnabled = () => getGoogle(`${targetDatabaseUrl}/system_flags/listening_authoring_writes_enabled.json`);
+        probes.restore = () => getGoogle(`${targetDatabaseUrl}/system_flags/restore_in_progress.json`);
       }
       if (firestoreRules) probes.firestoreRules = async () => {
-        const releaseUrl = `https://firebaserules.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/releases/cloud.firestore`;
+        const releaseUrl = `https://firebaserules.googleapis.com/v1/projects/${firebaseProjectId}/releases/cloud.firestore`;
         const release = await getGoogle(releaseUrl);
-        assert.match(release.rulesetName ?? '', new RegExp(`^projects/${FIREBASE_PROJECT_ID}/rulesets/[a-zA-Z0-9-]+$`, 'u'), 'Firestore ruleset is unavailable');
+        assert.match(release.rulesetName ?? '', new RegExp(`^projects/${firebaseProjectId}/rulesets/[a-zA-Z0-9-]+$`, 'u'), 'Firestore ruleset is unavailable');
         const ruleset = await getGoogle(`https://firebaserules.googleapis.com/v1/${release.rulesetName}`);
-        return validateFirestoreRulesReadback(release, ruleset, await getGoogle(releaseUrl));
+        return validateFirestoreRulesReadback(release, ruleset, await getGoogle(releaseUrl), firebaseProjectId);
       };
       if (firestoreIndexes) probes.firestoreIndexes = async () => {
-        const result = await getGoogle(`https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/collectionGroups/-/indexes`);
+        const result = await getGoogle(`https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/collectionGroups/-/indexes`);
         assert(!result.nextPageToken, 'Firestore index pagination requires review'); return (result.indexes || []).sort((a, b) => a.name.localeCompare(b.name));
       };
     }

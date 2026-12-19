@@ -52,6 +52,7 @@ export interface ListeningV2SubmitRepository {
     result: Data;
     homework: Data;
   }): Promise<void>;
+  markHomeworkProjectionComplete?(submissionId: string): Promise<void>;
 }
 
 export interface PublishedVersionRecord {

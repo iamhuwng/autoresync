@@ -1,0 +1,10 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": { "noEmit": true },
+    "include": [
+        "src/reading-v2/submit.ts",
+        "../shared/**/*.ts",
+        "../functions/src/readingV2SubmitCore.ts"
+    ],
+    "exclude": ["node_modules", "dist", "**/*.test.ts", "../shared/**/*.test.ts"]
+}

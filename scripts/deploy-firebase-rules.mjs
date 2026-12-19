@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertProtectedMain, digest, FIREBASE_PROJECT_ID, readProviderState } from './release-provider-readback.mjs';
+import { ALLOWED_FIREBASE_PROJECTS, assertProtectedMain, digest, FIREBASE_PROJECT_ID, readProviderState } from './release-provider-readback.mjs';
 import { parseVitestReport } from './release-verification.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -28,6 +28,7 @@ export const RTDB_SECURITY_TEST_FILES = Object.freeze([
 ]);
 export const FIRESTORE_SECURITY_TEST_FILES = Object.freeze([
   'src/__tests__/security/homeworkFirestoreRules.test.ts',
+  'src/__tests__/security/homework-integrity-stage2a-rules.emulator.test.ts',
 ]);
 export function allocateEmulatorPort(host = 'localhost') {
   return new Promise((resolve, reject) => {
@@ -64,14 +65,23 @@ async function run(deps, command, args, options = {}) {
 const outputOf = result => typeof result === 'string' ? result : `${result?.stdout || ''}\n${result?.stderr || ''}`;
 
 export function parseDeployRulesArgs(argv) {
-  const result = { targets: undefined, dryRun: false, allowDirty: false, offline: false, skipTests: false, allowNonMain: false, json: false };
+  const result = { targets: undefined, project: FIREBASE_PROJECT_ID, dryRun: false, allowDirty: false, offline: false, skipTests: false, allowNonMain: false, json: false };
   let only;
+  let projectSet = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--only') {
       if (only) throw new Error('--only may be specified only once');
       only = argv[++i];
       if (!only) throw new Error('--only requires at least one target');
+    } else if (arg === '--project') {
+      if (projectSet) throw new Error('--project may be specified only once');
+      const project = argv[++i];
+      if (!project || !Object.hasOwn(ALLOWED_FIREBASE_PROJECTS, project)) {
+        throw new Error(`Unsupported Firebase project: ${project || '(missing)'}`);
+      }
+      result.project = project;
+      projectSet = true;
     } else if (arg === '--all') {
       if (result.all) throw new Error('--all may be specified only once');
       result.all = true;
@@ -143,24 +153,24 @@ function normalizedFields(actual, declared) {
   return fields;
 }
 
-export function findPendingFirestoreIndexes(declared, observed) {
+export function findPendingFirestoreIndexes(declared, observed, project = FIREBASE_PROJECT_ID) {
   const actual = Array.isArray(observed) ? observed : observed?.firestoreIndexes || observed?.indexes || [];
-  const prefixFor = group => `projects/${FIREBASE_PROJECT_ID}/databases/(default)/collectionGroups/${group}/indexes/`;
+  const prefixFor = group => `projects/${project}/databases/(default)/collectionGroups/${group}/indexes/`;
   return (declared || []).filter(index => !actual.some(candidate => candidate.state === 'READY'
     && typeof candidate.name === 'string' && candidate.name.startsWith(prefixFor(index.collectionGroup))
     && candidate.queryScope === index.queryScope
     && indexKey({ collectionGroup: index.collectionGroup, queryScope: candidate.queryScope, fields: normalizedFields(candidate, index) }) === indexKey(index)));
 }
 
-export function validateRulesReadback(targets, local, observed) {
+export function validateRulesReadback(targets, local, observed, project = FIREBASE_PROJECT_ID) {
   const result = observed || {};
   if (targets.includes('database')) assert.equal(result.rulesSha256 ?? result.rtdbRules?.rulesSha256, local.rtdbRulesSha256, 'Active RTDB rules differ from candidate');
   if (targets.includes('firestore:rules')) {
     const rules = result.firestoreRules || {};
     assert(local.firestoreRulesSha256s.includes(rules.sourceSha256), 'Active Firestore rules source differs from candidate');
-    assert.equal(rules.release?.name || result.firestoreRelease?.name, 'projects/temp-a1437/releases/cloud.firestore', 'Firestore release changed');
+    assert.equal(rules.release?.name || result.firestoreRelease?.name, `projects/${project}/releases/cloud.firestore`, 'Firestore release changed');
   }
-  if (targets.includes('firestore:indexes')) assert.equal(findPendingFirestoreIndexes(local.firestoreIndexes.indexes, Array.isArray(result) ? result : result.firestoreIndexes ?? result.indexes).length, 0, 'Firestore indexes are missing or not READY');
+  if (targets.includes('firestore:indexes')) assert.equal(findPendingFirestoreIndexes(local.firestoreIndexes.indexes, Array.isArray(result) ? result : result.firestoreIndexes ?? result.indexes, project).length, 0, 'Firestore indexes are missing or not READY');
   return true;
 }
 
@@ -171,6 +181,7 @@ export async function waitForRulesLive(targetsOrOptions, localArg, readStateArg,
   const local = objectStyle ? targetsOrOptions.local : localArg;
   const readState = objectStyle ? targetsOrOptions.readState : readStateArg;
   const options = objectStyle ? targetsOrOptions : optionsArg;
+  const project = options.project ?? FIREBASE_PROJECT_ID;
   const timeout = options.timeout ?? (targets.includes('firestore:indexes') ? 90000 : 30000);
   const initialDelay = options.initialDelay ?? 1500;
   const maxDelay = options.maxDelay ?? 10000;
@@ -181,8 +192,8 @@ export async function waitForRulesLive(targetsOrOptions, localArg, readStateArg,
   let lastError;
   while (now() - started <= timeout) {
     try {
-      const observed = observedFor(await readState({ rtdbRules: targets.includes('database'), firestoreRules: targets.includes('firestore:rules'), firestoreIndexes: targets.includes('firestore:indexes') }));
-      validateRulesReadback(targets, local, observed);
+      const observed = observedFor(await readState({ rtdbRules: targets.includes('database'), firestoreRules: targets.includes('firestore:rules'), firestoreIndexes: targets.includes('firestore:indexes'), firebaseProjectId: project }));
+      validateRulesReadback(targets, local, observed, project);
       return observed;
     } catch (error) { lastError = error; }
     const remaining = timeout - (now() - started);
@@ -222,21 +233,22 @@ function assertNoPriorDrift(targets, prior, current) {
   }
 }
 
-export async function deployFirebaseRules({ targets, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, cwd = process.cwd(), deps = {} }) {
+export async function deployFirebaseRules({ targets, project = FIREBASE_PROJECT_ID, dryRun = false, allowDirty = false, offline = false, skipTests = false, allowNonMain = false, cwd = process.cwd(), deps = {} }) {
   assert(Array.isArray(targets) && targets.length > 0, 'Firebase deploy targets are required');
+  assert(Object.hasOwn(ALLOWED_FIREBASE_PROJECTS, project), `Unsupported Firebase project: ${project}`);
   targets = [...new Set(targets)];
   for (const target of targets) assert(TARGETS.includes(target), `Unknown Firebase rules target: ${target}`);
   if ((allowDirty || offline || skipTests) && !dryRun) throw new Error('--allow-dirty, --offline, and --skip-tests require --dry-run');
   const local = await parseLocalRulesFiles(cwd, targets);
   const identity = await gitIdentity(cwd, deps, allowDirty, dryRun);
-  if (!dryRun && !allowNonMain) {
+  if (!dryRun && !allowNonMain && project === FIREBASE_PROJECT_ID) {
     await assertProtectedMain({
       runGit: args => run(deps, 'git', args, { cwd }).then(outputOf),
       revision: identity.revision,
       label: 'Production Firebase rules deploy',
     });
   }
-  const readProvider = options => (deps.readState || readProviderState)(cwd, options);
+  const readProvider = options => (deps.readState || readProviderState)(cwd, { ...options, firebaseProjectId: project });
   const allocatePort = deps.allocatePort ?? (() => allocateEmulatorPort('localhost'));
   const readOptions = { rtdbRules: targets.includes('database'), firestoreRules: targets.includes('firestore:rules'), firestoreIndexes: targets.includes('firestore:indexes') };
   const prior = dryRun && offline ? {} : await readProvider(readOptions);
@@ -264,26 +276,26 @@ export async function deployFirebaseRules({ targets, dryRun = false, allowDirty 
       await writeFile(rulesCopy, local.firestoreRules, 'utf8');
       const firestorePort = await allocatePort();
       await writeFile(config, JSON.stringify({ firestore: { rules: 'firestore.rules' }, emulators: { firestore: { host: 'localhost', port: firestorePort }, ui: { enabled: false } } }), 'utf8');
-      const command = `node scripts/tooling-where.mjs --exec vitest run src/__tests__/security/homeworkFirestoreRules.test.ts --passWithNoTests=false --reporter=json --outputFile="${reportPath.replaceAll('\\', '/')}"`;
+      const command = `node scripts/tooling-where.mjs --exec vitest run --fileParallelism=false ${FIRESTORE_SECURITY_TEST_FILES.join(' ')} --passWithNoTests=false --reporter=json --outputFile="${reportPath.replaceAll('\\', '/')}"`;
       await run(deps, process.execPath, [TOOLING, '--exec', 'firebase', 'emulators:exec', '--only', 'firestore', '--project', 'demo-prd-0052-homework-rules', '--config', config, command], { cwd, env: { ...process.env, FIRESTORE_RULES_PATH: path.join(cwd, 'firestore.rules') } });
       const report = parseJson(await readFile(reportPath, 'utf8'), 'Firestore security Vitest report');
       parseVitestReport(report, FIRESTORE_SECURITY_TEST_FILES, cwd);
       tests.push('firestore:rules');
     }
-    const plannedCommand = `node scripts/tooling-where.mjs --exec firebase deploy --only ${targets.join(',')} --project ${FIREBASE_PROJECT_ID} --non-interactive`;
-    if (dryRun) return { status: 'DRY_RUN', project: FIREBASE_PROJECT_ID, targets, revision: identity.revision, tree: identity.tree, testsSkipped: skipTests, tests, local, prior, plannedCommand };
+    const plannedCommand = `node scripts/tooling-where.mjs --exec firebase deploy --only ${targets.join(',')} --project ${project} --non-interactive`;
+    if (dryRun) return { status: 'DRY_RUN', project, targets, revision: identity.revision, tree: identity.tree, testsSkipped: skipTests, tests, local, prior, plannedCommand };
     const guidance = rollbackGuidance(targets, prior, identity.revision);
     try {
       const priorBeforeDeploy = await readProvider(readOptions);
       assertNoPriorDrift(targets, prior, priorBeforeDeploy);
     } catch (error) { Object.assign(error, { phase: 'pre-deploy-drift', prior, rollbackGuidance: guidance }); throw error; }
     try {
-      await run(deps, process.execPath, [TOOLING, '--exec', 'firebase', 'deploy', '--only', targets.join(','), '--project', FIREBASE_PROJECT_ID, '--non-interactive'], { cwd });
+      await run(deps, process.execPath, [TOOLING, '--exec', 'firebase', 'deploy', '--only', targets.join(','), '--project', project, '--non-interactive'], { cwd });
     } catch (error) { Object.assign(error, { phase: 'deploy', prior, rollbackGuidance: guidance }); throw error; }
     let observed;
-    try { observed = await waitForRulesLive(targets, local, readProvider, { sleep: deps.sleep, now: deps.now }); }
+    try { observed = await waitForRulesLive(targets, local, readProvider, { project, sleep: deps.sleep, now: deps.now }); }
     catch (error) { Object.assign(error, { phase: 'readback', prior, rollbackGuidance: guidance }); throw error; }
-    return { status: 'VERIFIED', project: FIREBASE_PROJECT_ID, targets, revision: identity.revision, tree: identity.tree, tests, prior, deployed: observed, rollbackGuidance: guidance };
+    return { status: 'VERIFIED', project, targets, revision: identity.revision, tree: identity.tree, tests, prior, deployed: observed, rollbackGuidance: guidance };
   } finally { if (tempDir) await rm(tempDir, { recursive: true, force: true }); }
 }
 

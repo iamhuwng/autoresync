@@ -568,7 +568,7 @@ function flattenClaimPrefix(
 export async function mintListeningV2TeacherClaimToken(
   env: RepositoryEnv,
   actor: string,
-  claim: Omit<ListeningV2TeacherClaim, 'until'>,
+  claim: DistributiveOmit<ListeningV2TeacherClaim, 'until'>,
   fetchImpl = globalThis.fetch,
 ): Promise<string> {
   const issuedAt = Math.floor(Date.now() / 1000);

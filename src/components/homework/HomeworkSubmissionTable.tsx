@@ -5,6 +5,7 @@ import StudentActionMenu from './StudentActionMenu';
 import { IntegrityBadge } from '../test/IntegrityBadge'; // PRD-0036
 import { computeRiskLevel } from '../../utils/integrityUtils'; // PRD-0036
 import type { HomeworkIntegrity } from '../../types/integrity.types'; // PRD-0036
+import type { HomeworkIntegrityReportDoc } from '../../services/homeworkIntegrityTeacherService';
 import './HomeworkMobilePolish.css';
 
 /**
@@ -40,6 +41,8 @@ export interface HomeworkSubmissionTableRow {
     note?: string;
     /** PRD-0036: Integrity report from submission, if available */
     integrityData?: HomeworkIntegrity;
+    /** Assessment Integrity v2 teacher-only report */
+    integrityReportV2?: HomeworkIntegrityReportDoc | null;
 }
 
 interface StudentActionCallbacks {

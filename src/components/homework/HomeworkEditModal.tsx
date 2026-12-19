@@ -11,6 +11,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { HomeworkModalShell } from './HomeworkModalShell';
 import { ScheduleQuickPresets } from './ScheduleQuickPresets';
 import { AntiCheatConfigSection } from './AntiCheatConfigSection';
+import { IntegrityModeSelector, type HomeworkIntegrityModeValue } from './integrity/IntegrityModeSelector';
+import { homeworkServerAuthorityEnabled } from '../../services/homeworkAttemptClient';
 import { DateTimeCalendar } from '../common/DateTimeCalendar';
 import { useHomeworkTags } from '../../hooks/useHomeworkTags';
 import { updateHomework, clearSubsumedOverrides } from '../../services/homeworkManager';
@@ -152,6 +154,7 @@ export function HomeworkEditModal({
     ...getContextDefaults('homework'),
   }));
   const [antiCheatTouched, setAntiCheatTouched] = useState(false);
+  const [integrityMode, setIntegrityMode] = useState<HomeworkIntegrityModeValue>('monitored');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const [moreSettingsOpen, setMoreSettingsOpen] = useState(false);
@@ -181,6 +184,7 @@ export function HomeworkEditModal({
       },
     );
     setAntiCheatTouched(false);
+    setIntegrityMode(hw.integrityMode ?? 'open');
     setSelectedTags(hw.tags ?? []);
     setMoreSettingsOpen(false);
     setError(null);
@@ -384,6 +388,7 @@ export function HomeworkEditModal({
         description,
         scheduling,
         config: nextConfig,
+        integrityMode,
         tags: selectedTags,
       };
 
@@ -718,6 +723,16 @@ export function HomeworkEditModal({
 
           {/* Integrity / Anti-cheat */}
           {!isBookBundle ? (
+            <div className="hw-sd-opt__group">
+              <h4 className="hw-sd-opt__group-title">Integrity Mode</h4>
+              <IntegrityModeSelector
+                value={integrityMode}
+                onChange={setIntegrityMode}
+              />
+            </div>
+          ) : null}
+
+          {!isBookBundle && !homeworkServerAuthorityEnabled() ? (
             <div className="hw-sd-opt__group">
               <h4 className="hw-sd-opt__group-title">Integrity &amp; Anti-Cheat</h4>
               <AntiCheatConfigSection

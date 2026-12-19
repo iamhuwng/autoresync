@@ -1,0 +1,45 @@
+.hw-integrity-v2-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.hw-integrity-v2-chip:focus-visible {
+  outline: 2px solid var(--teacher-accent, #3F6A58);
+  outline-offset: 2px;
+}
+
+.hw-integrity-v2-chip--clear {
+  background: #edf5ef;
+  border-color: #c9dfcf;
+  color: #255736;
+}
+
+.hw-integrity-v2-chip--notice {
+  background: #fdf4e3;
+  border-color: #ecd1a2;
+  color: #8a560f;
+}
+
+.hw-integrity-v2-chip--high {
+  background: #fcedea;
+  border-color: #e7b9b0;
+  color: #9e2f24;
+}
+
+.hw-integrity-v2-chip__meta {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}

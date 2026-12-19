@@ -221,6 +221,27 @@ const exactBookOrigin = (value: string): string => {
     return url.origin;
 };
 
+const PRODUCTION_UPLOAD_SIGNER_ORIGIN = 'https://r2-upload-signer.iamhuwng.workers.dev';
+const SPARE_UPLOAD_SIGNER_ORIGIN = 'https://luyentap-qualification-upload-signer.iamhuwng.workers.dev';
+const SPARE_FIREBASE_PROJECT_ID = 'luyentap-pdf-qa-20261021';
+
+export const resolveUploadSignerWorkerOrigin = (
+    env: {
+        VITE_R2_UPLOAD_WORKER_URL?: string;
+        VITE_FIREBASE_PROJECT_ID?: string;
+        VITE_FIREBASE_LOCAL_ONLY?: string;
+    } = import.meta.env,
+): string => {
+    const configured = env.VITE_R2_UPLOAD_WORKER_URL?.trim();
+    if (configured) {
+        return exactBookOrigin(configured);
+    }
+    if (env.VITE_FIREBASE_LOCAL_ONLY !== 'true' && env.VITE_FIREBASE_PROJECT_ID === SPARE_FIREBASE_PROJECT_ID) {
+        return SPARE_UPLOAD_SIGNER_ORIGIN;
+    }
+    return PRODUCTION_UPLOAD_SIGNER_ORIGIN;
+};
+
 export const resolveBookHomeworkWorkerOrigin = (): string => {
     const configured = import.meta.env.VITE_BOOK_HOMEWORK_WORKER_URL?.trim()
         || import.meta.env.VITE_BOOK_DELIVERY_WORKER_URL?.trim()

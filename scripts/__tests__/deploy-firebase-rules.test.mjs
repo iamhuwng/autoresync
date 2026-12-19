@@ -112,9 +112,13 @@ test('emulator port allocation returns a valid ephemeral port', async () => {
   assert.equal(Number.isInteger(port) && port >= 1 && port <= 65535, true);
 });
 
-test('readback validates RTDB hash and Firestore release', () => {
+test('readback validates RTDB hash and Firestore release (prod and spare)', () => {
   const local = { rtdbRulesSha256: 'r'.repeat(64), firestoreRulesSha256s: ['f'.repeat(64)] };
   assert.equal(validateRulesReadback(['database', 'firestore:rules'], local, { rulesSha256: 'r'.repeat(64), firestoreRules: { sourceSha256: 'f'.repeat(64), release: { name: 'projects/temp-a1437/releases/cloud.firestore' } } }), true);
+  assert.equal(validateRulesReadback(['firestore:rules'], local, { firestoreRules: { sourceSha256: 'f'.repeat(64), release: { name: 'projects/luyentap-pdf-qa-20261021/releases/cloud.firestore' } } }, 'luyentap-pdf-qa-20261021'), true);
+  assert.equal(parseDeployRulesArgs(['--only', 'firestore:rules', '--project', 'luyentap-pdf-qa-20261021']).project, 'luyentap-pdf-qa-20261021');
+  assert.throws(() => parseDeployRulesArgs(['--only', 'firestore:rules', '--project', 'unknown-proj']), /Unsupported Firebase project/);
+  assert(FIRESTORE_SECURITY_TEST_FILES.includes('src/__tests__/security/homework-integrity-stage2a-rules.emulator.test.ts'));
 });
 
 test('scoped deploy runs the matching emulator security suite with strict report checks and skips tests for indexes only', async () => {

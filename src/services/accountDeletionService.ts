@@ -12,6 +12,10 @@
 import { ref, get, update } from 'firebase/database';
 import { database } from './firebase';
 import { withRestoreGuard } from './restoreGuard';
+import {
+    homeworkServerAuthorityEnabled,
+    purgeStudentIntegrityRecords,
+} from './homeworkAttemptClient';
 
 export interface DeletedUser {
     userId: string;
@@ -170,6 +174,21 @@ const executeHardDeleteAtomically = async (
     ]);
     if (probeFlagSnapshot.exists() && probeFlagSnapshot.val() === true) {
         throw new Error('Synthetic probe accounts cannot be hard-deleted.');
+    }
+
+    // Purge student-linked Firestore integrity & homework records BEFORE removing RTDB users/{userId}.
+    if (homeworkServerAuthorityEnabled()) {
+        let cursor: string | undefined;
+        for (let page = 0; page < 100; page += 1) {
+            const pageResult = await purgeStudentIntegrityRecords({
+                targetUid: userId,
+                cursor,
+                forceEarlyDelete: true,
+            });
+            if (!pageResult.hasMore) break;
+            cursor = pageResult.cursor;
+            if (!cursor) break;
+        }
     }
     const updates: Record<string, unknown> = {
         [`users/${userId}`]: null,

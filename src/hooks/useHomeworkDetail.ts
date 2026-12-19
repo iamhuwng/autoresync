@@ -22,7 +22,7 @@ const HOMEWORK_COLLECTION = 'homework_assignments';
 const SUBMISSION_COLLECTION = 'homework_submissions';
 type HomeworkReadMode = 'compatibility' | 'ordinary' | null;
 
-export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn {
+export function useHomeworkDetail(homeworkId: string | undefined, teacherId: string | undefined): UseHomeworkDetailReturn {
     const [homework, setHomework] = useState<HomeworkAssignment | null>(null);
     const [submissions, setSubmissions] = useState<HomeworkSubmission[]>([]);
     const [homeworkLoading, setHomeworkLoading] = useState(true);
@@ -107,7 +107,7 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
             return;
         }
 
-        if (homeworkReadMode === 'compatibility') {
+        if (!teacherId || homeworkReadMode === 'compatibility') {
             setSubmissions([]);
             setSubmissionsLoading(false);
             return;
@@ -117,7 +117,8 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
 
         const submissionsQuery = query(
             collection(db, SUBMISSION_COLLECTION),
-            where('homeworkId', '==', normalizedHomeworkId)
+            where('homeworkId', '==', normalizedHomeworkId),
+            where('teacherId', '==', teacherId),
         );
 
         const unsubscribe = onSnapshot(
@@ -150,7 +151,7 @@ export function useHomeworkDetail(homeworkId?: string): UseHomeworkDetailReturn 
 
             unsubscribe();
         };
-    }, [homeworkId, homeworkReadId, homeworkReadMode]);
+    }, [homeworkId, homeworkReadId, homeworkReadMode, teacherId]);
 
     const refetch = useCallback(async () => {
         await loadHomework();

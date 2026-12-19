@@ -39,6 +39,7 @@ import { Card, CardBody, Button } from '../components/modern';
 import { DeferredResultSlidePanel } from '../components/results/DeferredResultSlidePanel';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { S, studentTokens, mobileStyles } from '../components/layout/studentLayoutStyles';
+import { homeworkServerAuthorityEnabled } from '../services/homeworkAttemptClient';
 
 
 // ============================================================================
@@ -1092,6 +1093,28 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                     return;
                 }
 
+                if (
+                    homeworkServerAuthorityEnabled()
+                    && (homework.materialType === 'thcs-test' || homework.contentRef?.contentKind === 'thcs_test')
+                ) {
+                    if (!cancelled) {
+                        const title = homework.materialTitle || homework.title || 'THCS-THPT Test';
+                        const duration = homework.config?.timerMinutes ?? 45;
+                        setMaterial({
+                            id: homework.materialId,
+                            title,
+                            duration,
+                            testType: 'THCS-THPT',
+                            type: 'THCS-THPT',
+                            metadata: {
+                                title,
+                                duration,
+                            },
+                        } as unknown as TestData);
+                    }
+                    return;
+                }
+
                 const result = await getTestFromFirebase(homework.materialId);
                 if (result.success && result.data) {
                     if (!isReadingV2LaunchCandidate(result.data)) {
@@ -1150,6 +1173,8 @@ export const StudentHomeworkDetailPage: React.FC = () => {
                 timerMinutes: homework.config?.timerMinutes,
                 maxAttempts: homework.config?.maxAttempts,
                 startedAt: submission?.startedAt || currentSubmission?.startedAt,
+                integrityMode: homework.integrityMode ?? 'open',
+                ...(submission?.integrityBootstrap ? { integrityBootstrap: submission.integrityBootstrap } : {}),
                 returnContext: {
                     route: 'STUDENT_HOMEWORK_DETAIL',
                     params: { homeworkId },

@@ -14,6 +14,50 @@ import { ref, get, query, orderByChild, equalTo, limitToFirst } from 'firebase/d
 import { auth, database } from './firebase';
 import dataCache, { CacheTypes, CacheTTL } from './dataCache';
 import { resolveTeacherLobbyTestContentKind } from './teacherLobbyAssignability';
+import { homeworkServerAuthorityEnabled } from './homeworkAttemptClient';
+
+const PUBLIC_MATERIAL_CATALOG_PATH = 'material_catalog/material_summary_indexes/v1/by_visibility/public';
+
+function mapCatalogSummaryToOptimizedTest(summary) {
+  if (!summary || typeof summary !== 'object' || summary.lifecycleState !== 'active') {
+    return null;
+  }
+  const isThcs = summary.producerId === 'thcs-thpt' || summary.materialKind === 'thcs-thpt-test' || summary.skillId === 'thcs';
+  const rawSkill = typeof summary.skillId === 'string' ? summary.skillId : '';
+  const skill = isThcs
+    ? 'Mixed'
+    : rawSkill
+      ? rawSkill.charAt(0).toUpperCase() + rawSkill.slice(1)
+      : undefined;
+  const updatedMs = Date.parse(String(summary.updatedAt || '')) || 0;
+  return {
+    id: summary.materialId,
+    title: summary.title,
+    ownerId: summary.ownerId,
+    isPublic: true,
+    type: isThcs ? 'THCS-THPT' : 'IELTS',
+    testType: isThcs ? 'THCS-THPT' : 'IELTS',
+    skill,
+    skillType: rawSkill || undefined,
+    duration: summary.durationMinutes,
+    questionCount: summary.questionCount ?? 0,
+    updatedAt: updatedMs,
+    deliveryEngine: summary.producerId === 'reading-v2-full-test' ? 'reading-v2' : undefined,
+    publishedSnapshotVersionId: summary.sourceSnapshotVersionId,
+    hasStudentSafeProjection: summary.hasStudentSafeProjection,
+    deliveryProjectionReady: summary.deliveryProjectionReady,
+    studentSafeProjectionReady: summary.studentSafeProjectionReady,
+    metadata: {
+      title: summary.title,
+      description: summary.description,
+      tags: Array.isArray(summary.tags) ? summary.tags : [],
+      duration: summary.durationMinutes,
+      questionCount: summary.questionCount ?? 0,
+      gradeLevel: summary.gradeLevel,
+      examType: summary.examType,
+    },
+  };
+}
 
 const toTestList = (data) => data ? Object.keys(data).map(key => ({ id: key, ...data[key] })) : [];
 
@@ -362,6 +406,13 @@ class FirebaseQueryOptimizer {
       }
     }
 
+    const role = await this.getCurrentUserRole(userId);
+    if (role !== 'teacher' && role !== 'super_admin') {
+      const publicTests = await this.getPublicTests(skipCache);
+      dataCache.set(CacheTypes.TEST, cacheKey, publicTests, CacheTTL.MEDIUM);
+      return publicTests;
+    }
+
     const [ownedTests, publicTests] = await Promise.all([
       this.getTeacherOwnedTests(userId, skipCache),
       this.getPublicTests(skipCache),
@@ -424,7 +475,12 @@ class FirebaseQueryOptimizer {
    * @returns {Promise<Array>} Array of public tests
    */
   async getPublicTests(skipCache = false) {
-    const cacheKey = 'public';
+    const currentUserId = auth.currentUser?.uid;
+    const currentUserRole = currentUserId ? await this.getCurrentUserRole(currentUserId) : null;
+    const preferPublicCatalog = homeworkServerAuthorityEnabled()
+      && currentUserRole !== 'teacher'
+      && currentUserRole !== 'super_admin';
+    const cacheKey = preferPublicCatalog ? 'public:catalog' : 'public';
     if (!skipCache) {
       const cached = dataCache.get(CacheTypes.TEST, cacheKey);
       if (cached) {
@@ -432,16 +488,39 @@ class FirebaseQueryOptimizer {
       }
     }
 
-    const testsRef = ref(database, 'tests');
-    const snapshot = await get(query(testsRef, orderByChild('isPublic'), equalTo(true)));
-    const testList = sortTestsByRecentUpdate(toTestList(snapshot.val()));
+    if (preferPublicCatalog) {
+      try {
+        const catalogSnap = await get(ref(database, PUBLIC_MATERIAL_CATALOG_PATH));
+        if (catalogSnap.exists()) {
+          const catalogList = sortTestsByRecentUpdate(
+            Object.values(catalogSnap.val() || {})
+              .map(mapCatalogSummaryToOptimizedTest)
+              .filter(Boolean),
+          );
+          if (catalogList.length > 0) {
+            dataCache.set(CacheTypes.TEST, cacheKey, catalogList, CacheTTL.MEDIUM);
+            return catalogList;
+          }
+        }
+      } catch {
+        // Fall through to legacy read during Stage 2 pre-backfill window.
+      }
+    }
 
-    dataCache.set(CacheTypes.TEST, cacheKey, testList, CacheTTL.MEDIUM);
-    testList.forEach(test => {
-      dataCache.set(CacheTypes.TEST, test.id, test, CacheTTL.LONG);
-    });
+    try {
+      const testsRef = ref(database, 'tests');
+      const snapshot = await get(query(testsRef, orderByChild('isPublic'), equalTo(true)));
+      const testList = sortTestsByRecentUpdate(toTestList(snapshot.val()));
 
-    return testList;
+      dataCache.set(CacheTypes.TEST, cacheKey, testList, CacheTTL.MEDIUM);
+      testList.forEach(test => {
+        dataCache.set(CacheTypes.TEST, test.id, test, CacheTTL.LONG);
+      });
+
+      return testList;
+    } catch {
+      return [];
+    }
   }
 
   /**

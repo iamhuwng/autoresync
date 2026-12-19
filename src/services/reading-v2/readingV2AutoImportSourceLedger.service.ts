@@ -218,7 +218,7 @@ const hashString = (value: string): string => {
 };
 
 const sha256Hex = async (value: string): Promise<string> => {
-  const cryptoApi = globalThis.crypto;
+  const cryptoApi = typeof crypto === 'undefined' ? undefined : crypto;
   if (!cryptoApi?.subtle) {
     return hashString(value);
   }

@@ -1,5 +1,5 @@
-import { READING_V2_ENGINE } from '../../config/readingV2FeatureFlags';
 import {
+  READING_V2_ENGINE,
   READING_V2_SCHEMA_VERSION,
   readingV2Ids,
   type ReadingV2Anchor,

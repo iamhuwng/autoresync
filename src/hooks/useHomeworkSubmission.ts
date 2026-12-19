@@ -118,9 +118,8 @@ export function useHomeworkSubmission({
     const attemptsNullified = allSubmissions.some(
         (submission) => submission.attemptsNullified === true,
     );
-    const attemptsRemaining = attemptsNullified
-        ? 0
-        : maxAttempts !== null
+    // Assessment Integrity v2: historical attemptsNullified is audit-only and never locks out retakes.
+    const attemptsRemaining = maxAttempts !== null
         ? Math.max(0, maxAttempts - attemptsUsed)
         : null;
 
@@ -158,7 +157,6 @@ export function useHomeworkSubmission({
         homework.status !== 'closed' &&
         isAvailable &&
         !hasInProgressAttempt &&
-        !attemptsNullified &&
         (attemptsRemaining === null || attemptsRemaining > 0) &&
         (!isOverdue || homework.config.lateSubmissionAllowed);
 
