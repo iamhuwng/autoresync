@@ -6,6 +6,7 @@ import { toast } from '../components/modern';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentSectionState, useScrollFade } from '../components/student/ui';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { createClassBookPlacementBrowserClient } from '../services/book-delivery/classBookPlacement.browser';
@@ -152,6 +153,7 @@ const StudentClassDetailPage = () => {
   const { classId } = useParams();
   const [searchParams] = useSearchParams();
   const { navigateTo } = useAppNavigate();
+  const { openResultDetail } = useOpaqueResultNavigation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
   const { user } = useAuth();
   const scheduleWorkerConfigured = isTeacherScheduleWorkerConfigured();
@@ -617,10 +619,15 @@ const StudentClassDetailPage = () => {
     const progress = classData?.students?.[user?.uid]?.assignments?.[assignment.id];
     const resultId = progress?.resultId;
     if (!resultId) return;
-    trackAction('viewClassAssignmentResult', { classId, assignmentId: assignment.id });
-    navigateTo('RESULT_DETAIL', { resultId }, {
-      state: { returnContext: buildClassReturnContext() },
-    });
+    void openResultDetail(
+      resultId,
+      { state: { returnContext: buildClassReturnContext() } },
+      {
+        onBeforeNavigate: () => {
+          trackAction('viewClassAssignmentResult', { classId, assignmentId: assignment.id });
+        },
+      },
+    );
   };
 
   const getAssignmentStatusBadge = (assignment) => {

@@ -1,5 +1,14 @@
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import { expect, it, vi } from 'vitest';
+import { mintOpaqueResultHandle, parseResultHandleKeyring } from '../../src/constants/resultHandleCodec.ts';
+import { NOTIFICATION_MAX_BYTES, utf8ByteLength } from '../../src/services/notificationTemplates.ts';
+
+const RELEASE_TEST_KEYRING_JSON = JSON.stringify({
+  activeKid: 'k1',
+  keys: {
+    k1: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
+  },
+});
 
 it('delivers personalized ordinary RTDB notices through the frozen NotificationBridgeObject release', async () => {
   const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true });
@@ -75,6 +84,7 @@ it('delivers personalized ordinary RTDB notices through the frozen NotificationB
       NOTIFICATION_COMMAND_SERVICE_IDENTITY: 'sa@example.test',
       NOTIFICATION_COMMAND_GOOGLE_SA_KEY: JSON.stringify({ client_email: 'sa@example.test', private_key: await exportPKCS8(privateKey) }),
       NOTIFICATION_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      RESULT_HANDLE_KEYRING: RELEASE_TEST_KEYRING_JSON,
     };
     const bridge = new NotificationBridgeObject({}, bindings);
     const studentAuth = await authorize('student1');
@@ -127,18 +137,24 @@ it('delivers personalized ordinary RTDB notices through the frozen NotificationB
       link: '/student/courses/course1',
     });
 
-    // 4. result-completed with 167+ byte Listening solo resultId containing %2E
+    // 4. result-completed with 167+ byte Listening solo resultId containing %2E -> opaque rh1_ handle <= 1024 bytes
+    const expectedOpaqueHandle = await mintOpaqueResultHandle(
+      { kind: 'rtdb_result', resultId: listeningResultId },
+      parseResultHandleKeyring(RELEASE_TEST_KEYRING_JSON),
+    );
     const completeRes = await bridge.fetch(new Request('https://worker.test/events', {
       method: 'POST',
       headers: { Authorization: studentAuth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind: 'result-completed', resultId: listeningResultId }),
     }));
     expect(completeRes.status).toBe(200);
-    expect(values[`notifications/student1/ordinary_complete_${listeningResultId}`]).toMatchObject({
+    const completeNotice = values[`notifications/student1/ordinary_complete_${listeningResultId}`] as Record<string, unknown>;
+    expect(completeNotice).toMatchObject({
       title: 'Test Complete',
       message: 'You completed "Cambridge 18 Test 1". View your result.',
-      link: `/result/${listeningResultId}`,
+      link: `/result/${expectedOpaqueHandle}`,
     });
+    expect(utf8ByteLength(JSON.stringify(completeNotice))).toBeLessThanOrEqual(NOTIFICATION_MAX_BYTES);
 
     // 5. Wrong actor denied
     const forgedRes = await bridge.fetch(new Request('https://worker.test/events', {

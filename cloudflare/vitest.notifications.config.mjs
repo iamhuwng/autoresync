@@ -13,6 +13,7 @@ export default defineConfig({
       'test/notification-public-entry.test.ts',
       'test/notification-release-homework.test.ts',
       'test/notification-release-ordinary.test.ts',
+      'test/notification-release-handle-parity.test.ts',
       'test/homework-notification.test.ts',
       'test/homework-result-authority.test.ts',
       'test/notification-firestore-bridge.test.ts',

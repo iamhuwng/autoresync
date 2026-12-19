@@ -41,6 +41,10 @@ import type {
     IELTSWritingTest,
 } from '../types/ielts-writing.types';
 import { createTrustedNotification } from './notificationProducerClient';
+import {
+    buildOpaqueResultDetailLinkOrFail,
+    isTrustedNotificationWorkerConfigured,
+} from './resultHandleNavigation';
 import { markHomeworkSubmissionGraded } from './homeworkSubmissionService';
 import type { ResultContext } from '../types/solo.types';
 import { resolveResultOwnership } from './resultOwnershipResolver';
@@ -1590,6 +1594,7 @@ export const publishGrading = withRestoreGuard<{
 
         if (
             !options.skipNotification
+            && isTrustedNotificationWorkerConfigured()
             && isTrustedNotificationIdentifier(updatedSubmission.studentId)
             && isTrustedNotificationIdentifier(updatedSubmission.id)
             && typeof updatedSubmission.testMeta.testTitle === 'string'
@@ -1597,16 +1602,19 @@ export const publishGrading = withRestoreGuard<{
         ) {
             // Non-blocking notification dispatch with bounded timeout so slow networks never stall publish.
             void Promise.race<unknown>([
-                createTrustedNotification({
-                    producerFamily: 'writing',
-                    authorityRecordId: updatedSubmission.id,
-                    recipientId: updatedSubmission.studentId,
-                    operationKey: `writing-graded:${updatedSubmission.id}:${publishedGrading.auditVersion}`,
-                    type: 'success',
-                    title: 'Writing Graded',
-                    message: `${publishedGrading.teacherName ? `${publishedGrading.teacherName} has` : 'Your teacher has'} graded your essay "${updatedSubmission.testMeta.testTitle}". Overall Band: ${publishedGrading.overallBand.toFixed(1)}`,
-                    link: buildRoute('RESULT_DETAIL', { resultId: updatedSubmission.id }),
-                }),
+                (async () => {
+                    const link = await buildOpaqueResultDetailLinkOrFail(updatedSubmission.id);
+                    return createTrustedNotification({
+                        producerFamily: 'writing',
+                        authorityRecordId: updatedSubmission.id,
+                        recipientId: updatedSubmission.studentId,
+                        operationKey: `writing-graded:${updatedSubmission.id}:${publishedGrading.auditVersion}`,
+                        type: 'success',
+                        title: 'Writing Graded',
+                        message: `${publishedGrading.teacherName ? `${publishedGrading.teacherName} has` : 'Your teacher has'} graded your essay "${updatedSubmission.testMeta.testTitle}". Overall Band: ${publishedGrading.overallBand.toFixed(1)}`,
+                        link,
+                    });
+                })(),
                 new Promise<{ status: string; code: string }>((resolve) =>
                     setTimeout(() => resolve({ status: 'unknown', code: 'notification_dispatch_timeout' }), 8_000)
                 ),

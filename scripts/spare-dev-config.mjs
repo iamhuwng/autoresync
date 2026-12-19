@@ -73,6 +73,7 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
     VITE_R2_UPLOAD_WORKER_URL: spareUploadWorker,
     VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev',
     VITE_TEACHER_SCHEDULE_WORKER_URL: 'https://luyentap-teacher-schedule-spare.iamhuwng.workers.dev',
+    VITE_RESULT_HANDLE_WORKER_URL: 'https://luyentap-result-handles-spare.iamhuwng.workers.dev',
     VITE_THCS_GEMMA_WORKER_URL: spareAiGatewayWorker,
     VITE_LISTENING_AUTHORING_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_UPLOAD_SESSION_WORKER_URL: spareUploadWorker,

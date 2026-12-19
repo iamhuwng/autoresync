@@ -1518,22 +1518,29 @@ describe('writingSubmissionService', () => {
             val: () => null,
         });
 
-        const result = await publishGrading('submission-1', draft, {
-            expectedDraftVersion: 1,
-            expectedPublishedVersion: 0,
-        });
+        vi.stubEnv('VITE_NOTIFICATION_COMMAND_WORKER_URL', 'https://luyentap-notification-command.iamhuwng.workers.dev');
+        try {
+            const result = await publishGrading('submission-1', draft, {
+                expectedDraftVersion: 1,
+                expectedPublishedVersion: 0,
+            });
 
-        expect(result.success).toBe(true);
-        expect(mockCreateTrustedNotification).toHaveBeenCalledWith({
-            producerFamily: 'writing',
-            authorityRecordId: 'submission-1',
-            recipientId: 'student-1',
-            operationKey: 'writing-graded:submission-1:1',
-            type: 'success',
-            title: 'Writing Graded',
-            message: 'Teacher One has graded your essay "IELTS Writing". Overall Band: 6.0',
-            link: '/result/submission-1',
-        });
+            expect(result.success).toBe(true);
+            await vi.waitFor(() => {
+                expect(mockCreateTrustedNotification).toHaveBeenCalledWith({
+                    producerFamily: 'writing',
+                    authorityRecordId: 'submission-1',
+                    recipientId: 'student-1',
+                    operationKey: 'writing-graded:submission-1:1',
+                    type: 'success',
+                    title: 'Writing Graded',
+                    message: 'Teacher One has graded your essay "IELTS Writing". Overall Band: 6.0',
+                    link: '/result/submission-1',
+                });
+            });
+        } finally {
+            vi.unstubAllEnvs();
+        }
         const compatibilityProjectionCall = (updateDoc as any).mock.calls.find(([_refPath, payload]: [string, any]) => Array.isArray(payload?.annotations));
         expect(compatibilityProjectionCall?.[1]?.annotations).toEqual([
             {

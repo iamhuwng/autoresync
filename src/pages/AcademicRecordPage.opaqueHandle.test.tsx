@@ -1,19 +1,22 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AcademicRecordPage } from './AcademicRecordPage';
+import { createBookResultRouteHandle } from '../services/bookResult.browser';
 import { ResultHandleClientError } from '../services/resultHandleClient';
 
 const {
   mockResolveResultHandle,
   mockMintResultHandle,
   mockToastError,
+  mockNavigateTo,
   slidePanelSpy,
 } = vi.hoisted(() => ({
   mockResolveResultHandle: vi.fn(),
   mockMintResultHandle: vi.fn(),
   mockToastError: vi.fn(),
+  mockNavigateTo: vi.fn(),
   slidePanelSpy: vi.fn(),
 }));
 
@@ -22,7 +25,7 @@ vi.mock('../hooks/useAuth', () => ({
 }));
 
 vi.mock('../hooks/useAppNavigate', () => ({
-  useAppNavigate: () => ({ navigateTo: vi.fn(), goBack: vi.fn() }),
+  useAppNavigate: () => ({ navigateTo: mockNavigateTo, goBack: vi.fn() }),
 }));
 
 vi.mock('../context/StudentShellDataContext', () => ({
@@ -70,7 +73,35 @@ vi.mock('../components/student/academic-record', () => ({
   AcademicRecordBooksLens: () => null,
   AcademicRecordCourseLens: () => null,
   AcademicRecordIeltsLens: () => null,
-  AcademicRecordOverview: () => <div data-testid="overview" />,
+  AcademicRecordOverview: (props: {
+    onOpenResult?: (resultId: string) => void;
+    onOpenBookActivity?: (row: {
+      homeworkId: string;
+      activityId: string;
+      resultHandle: string | null;
+    }) => void;
+  }) => (
+    <div data-testid="overview">
+      <button type="button" onClick={() => props.onOpenResult?.('raw-row-1')}>
+        Open Row Result
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onOpenBookActivity?.({
+          homeworkId: 'hw-1',
+          activityId: 'act-1',
+          resultHandle: createBookResultRouteHandle({
+            bookId: 'book-1',
+            studentId: 'student-1',
+            groupKey: 'g_activity_1',
+            homeworkId: 'hw-1',
+          }),
+        })}
+      >
+        Open Book Row
+      </button>
+    </div>
+  ),
   AcademicRecordThcsLens: () => null,
   ProgressiveFeedbackOverlay: () => null,
   academicRecordFeedbackCache: new Map(),
@@ -163,7 +194,12 @@ describe('AcademicRecordPage opaque handle dual-read and attempt switching', () 
     mockResolveResultHandle.mockReset();
     mockMintResultHandle.mockReset();
     mockToastError.mockReset();
+    mockNavigateTo.mockReset();
     slidePanelSpy.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   const renderPage = (initialUrl: string) =>
@@ -209,7 +245,10 @@ describe('AcademicRecordPage opaque handle dual-read and attempt switching', () 
     await waitFor(() => {
       expect(screen.getByTestId('current-search').textContent).toBe(`?result=${HANDLE_2}`);
     });
-    expect(mockMintResultHandle).toHaveBeenCalledWith({ kind: 'rtdb_result', resultId: 'raw-attempt-2' });
+    expect(mockMintResultHandle).toHaveBeenCalledWith(
+      { kind: 'rtdb_result', resultId: 'raw-attempt-2' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('fails closed with error toast and never overwrites opaque ?result= with raw ID when attempt mint fails', async () => {
@@ -234,5 +273,46 @@ describe('AcademicRecordPage opaque handle dual-read and attempt switching', () 
       );
     });
     expect(screen.queryByTestId('deferred-slide-panel')).toBeNull();
+  });
+
+  it('mints rh1_ on row click and book activity click when Worker URL is configured, and fails closed on mint errors', async () => {
+    vi.stubEnv('VITE_RESULT_HANDLE_WORKER_URL', 'https://luyentap-result-handles-spare.iamhuwng.workers.dev');
+    mockMintResultHandle.mockResolvedValueOnce(HANDLE_1);
+    mockResolveResultHandle.mockResolvedValue({ kind: 'rtdb_result', resultId: 'raw-row-1' });
+
+    renderPage('/student/academic-record');
+
+    fireEvent.click(screen.getByText('Open Row Result'));
+    await waitFor(() => {
+      expect(screen.getByTestId('current-search').textContent).toBe(`?result=${HANDLE_1}`);
+    });
+    expect(mockMintResultHandle).toHaveBeenCalledWith(
+      { kind: 'rtdb_result', resultId: 'raw-row-1' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // Book activity click mints opaque handle instead of navigating with br_...
+    mockMintResultHandle.mockResolvedValueOnce(HANDLE_2);
+    fireEvent.click(screen.getByText('Open Book Row'));
+    await waitFor(() => {
+      expect(mockNavigateTo).toHaveBeenCalledWith(
+        'RESULT_DETAIL',
+        { resultId: HANDLE_2 },
+        expect.objectContaining({
+          state: expect.objectContaining({
+            returnContext: expect.objectContaining({ route: 'STUDENT_ACADEMIC_RECORD' }),
+          }),
+        }),
+      );
+    });
+
+    // Mint failure (403) fails closed with error toast and does NOT navigate with legacy br_...
+    mockNavigateTo.mockReset();
+    mockMintResultHandle.mockRejectedValueOnce(new ResultHandleClientError('forbidden', 403));
+    fireEvent.click(screen.getByText('Open Book Row'));
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith('You do not have access to open this result.');
+    });
+    expect(mockNavigateTo).not.toHaveBeenCalled();
   });
 });

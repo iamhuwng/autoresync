@@ -3,6 +3,7 @@ import { toast } from '../../modern';
 import { FEATURE_IDS } from '../../../config/featureRegistry';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
 import { useAppNavigate } from '../../../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../../../hooks/useOpaqueResultNavigation';
 import { useTestIntegrity } from '../../../hooks/test/useTestIntegrity';
 import { useAntiCopyPaste } from '../../../hooks/test/useAntiCopyPaste';
 import {
@@ -152,7 +153,7 @@ function useListeningV2Submission({
   returnContext?: unknown;
   onSubmitted?: ListeningV2PracticeHostProps['onSubmitted'];
 }) {
-  const { navigateTo } = useAppNavigate();
+  const { openResultDetail } = useOpaqueResultNavigation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
   const operationIdRef = useRef(crypto.randomUUID());
   const handleSubmit = useCallback(
@@ -191,11 +192,11 @@ function useListeningV2Submission({
         if (onSubmitted) {
           onSubmitted(response);
         } else if (returnContext) {
-          navigateTo('RESULT_DETAIL', { resultId: response.resultId }, {
+          void openResultDetail(response.resultId, {
             state: { returnContext },
           });
         } else {
-          navigateTo('RESULT_DETAIL', { resultId: response.resultId });
+          void openResultDetail(response.resultId);
         }
       } catch (err) {
         if (!isCourseSessionReloadError(err)) {
@@ -218,7 +219,7 @@ function useListeningV2Submission({
       draftSubmissionIdRef,
       returnContext,
       onSubmitted,
-      navigateTo,
+      openResultDetail,
     ],
   );
 

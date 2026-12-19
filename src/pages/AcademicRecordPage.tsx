@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
 import {
   deriveAcademicRecordBookResults,
@@ -16,7 +17,6 @@ import {
 import type { RouteName, RouteParams } from '../constants/routes';
 import { isOpaqueResultHandle } from '../constants/resultHandleCodec';
 import {
-  mintResultHandle,
   resolveResultHandle,
   ResultHandleClientError,
 } from '../services/resultHandleClient';
@@ -165,6 +165,7 @@ function resolveReturnRouteFromPath(path: string): { route: RouteName; params?: 
 export const AcademicRecordPage: React.FC = () => {
   const { user } = useAuth();
   const { navigateTo } = useAppNavigate();
+  const { openResultDetail, runWithOpaqueHandle } = useOpaqueResultNavigation();
   const {
     homeworkItems,
     isLoading: isHomeworkLoading,
@@ -194,7 +195,6 @@ export const AcademicRecordPage: React.FC = () => {
     readonly resultId: string | null;
     readonly error: string | null;
   } | null>(null);
-  const attemptSwitchSeqRef = useRef(0);
 
   useEffect(() => {
     if (!isSelectedResultOpaque || !rawSelectedResultParam || !user?.uid) {
@@ -637,19 +637,21 @@ export const AcademicRecordPage: React.FC = () => {
   useEffect(() => {
     const state = location.state as { resultId?: string; showResult?: boolean; resetRecordsView?: boolean; returnContext?: unknown } | null;
     if (state?.resultId && state?.showResult) {
-      setSearchParams(
-        { result: state.resultId },
-        {
-          replace: true,
-          ...(state.returnContext ? { state: { returnContext: state.returnContext } } : {}),
-        },
-      );
+      void runWithOpaqueHandle(state.resultId, (handle) => {
+        setSearchParams(
+          { result: handle },
+          {
+            replace: true,
+            ...(state.returnContext ? { state: { returnContext: state.returnContext } } : {}),
+          },
+        );
+      });
     }
     if (state?.resetRecordsView) {
       setSearchParams({}, { replace: true });
       setActiveLens('overview');
     }
-  }, [location.state, setSearchParams]);
+  }, [location.state, runWithOpaqueHandle, setSearchParams]);
 
   // Period-independent all-time authorized IDs so switching to Last 3 Months never suppresses
   // valid Progressive Feedback while locked or unconfirmed homework IDs still fail closed (Q90, AR-8, HW-8).
@@ -712,34 +714,31 @@ export const AcademicRecordPage: React.FC = () => {
         toast.info('This homework result will be available once your teacher releases feedback.');
         return;
       }
-      setLastResults((previous) => ({ ...previous, [activeLens]: resultId }));
-      setSearchParams({ result: resultId });
-      trackAction('openSlidePanel', { resultId });
+      void runWithOpaqueHandle(resultId, (handle) => {
+        setLastResults((previous) => ({ ...previous, [activeLens]: resultId }));
+        setSearchParams({ result: handle });
+        trackAction('openSlidePanel', { resultId });
+      });
     },
-    [activeLens, lockedResultIds, setSearchParams, trackAction],
+    [activeLens, lockedResultIds, runWithOpaqueHandle, setSearchParams, trackAction],
   );
 
   const handleAttemptSelect = useCallback(
     (nextResultId: string) => {
       if (lockedResultIds.has(nextResultId)) return;
-      if (isSelectedResultOpaque) {
-        const seq = ++attemptSwitchSeqRef.current;
-        void mintResultHandle({ kind: 'rtdb_result', resultId: nextResultId })
-          .then((nextHandle) => {
-            if (attemptSwitchSeqRef.current !== seq) return;
-            setSearchParams({ result: nextHandle }, { replace: true });
-            trackAction('selectAttempt', { resultId: nextResultId, surface: 'academic_record' });
-          })
-          .catch(() => {
-            if (attemptSwitchSeqRef.current !== seq) return;
-            toast.error('Could not open that attempt right now. Please try again.');
-          });
-        return;
-      }
-      setSearchParams({ result: nextResultId }, { replace: true });
-      trackAction('selectAttempt', { resultId: nextResultId, surface: 'academic_record' });
+      void runWithOpaqueHandle(
+        nextResultId,
+        (nextHandle) => {
+          setSearchParams({ result: nextHandle }, { replace: true });
+          trackAction('selectAttempt', { resultId: nextResultId, surface: 'academic_record' });
+        },
+        {
+          forceMint: isSelectedResultOpaque,
+          errorMessage: 'Could not open that attempt right now. Please try again.',
+        },
+      );
     },
-    [isSelectedResultOpaque, lockedResultIds, setSearchParams, trackAction],
+    [isSelectedResultOpaque, lockedResultIds, runWithOpaqueHandle, setSearchParams, trackAction],
   );
 
   const validatedReturnDestination = useMemo(() => {
@@ -760,25 +759,37 @@ export const AcademicRecordPage: React.FC = () => {
 
   const handleOpenBookActivityResult = useCallback(
     (row: AcademicRecordBookResultRow) => {
+      if (row.resultHandle) {
+        void openResultDetail(
+          row.resultHandle,
+          {
+            state: {
+              returnContext: {
+                route: 'STUDENT_ACADEMIC_RECORD',
+                originLabel: 'Academic Record',
+              },
+            },
+          },
+          {
+            onBeforeNavigate: () => {
+              persistView();
+              trackAction('openBookActivityResult', {
+                homeworkId: row.homeworkId,
+                activityId: row.activityId,
+              });
+            },
+          },
+        );
+        return;
+      }
       persistView();
       trackAction('openBookActivityResult', {
         homeworkId: row.homeworkId,
         activityId: row.activityId,
       });
-      if (row.resultHandle) {
-        navigateTo('RESULT_DETAIL', { resultId: row.resultHandle }, {
-          state: {
-            returnContext: {
-              route: 'STUDENT_ACADEMIC_RECORD',
-              originLabel: 'Academic Record',
-            },
-          },
-        });
-        return;
-      }
       navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: row.homeworkId });
     },
-    [navigateTo, persistView, trackAction],
+    [navigateTo, openResultDetail, persistView, trackAction],
   );
 
   const handleOpenHistory = (source: 'recent' | 'pending' | 'more') => {

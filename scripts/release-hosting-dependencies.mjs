@@ -16,7 +16,7 @@ export function selectHostingDependencyScope(files) {
   const workers = new Set();
   for (const file of files) {
     if (/^r2-backup-worker\//u.test(file) || sharedHomeworkInputs.includes(file)) workers.add('r2-backup-worker');
-    if (/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|notification-firestore-(?:bridge|auth)\.ts|course-enrollment-approval-(?:handler|route)\.ts)/u.test(file) || file === 'src/services/notificationTemplates.ts') workers.add('luyentap-notification-command');
+    if (/^cloudflare\/(?:wrangler\.notifications\.jsonc|notification-command-worker\.js|notification-release\/notification-command-|homework-notification\.ts|homework-result-authority\.ts|ordinary-rtdb-notifications\.ts|notification-firestore-(?:bridge|auth)\.ts|course-enrollment-approval-(?:handler|route)\.ts)/u.test(file) || file === 'src/services/notificationTemplates.ts' || file === 'src/constants/resultHandleCodec.ts') workers.add('luyentap-notification-command');
     if (/^cloudflare\/(?:wrangler\.notification-firestore-bridge\.jsonc|notification-release\/notification-firestore-)/u.test(file)) workers.add('luyentap-notification-firestore-qa');
     if (/^cloudflare\/(?:wrangler\.thcs-gemma\.jsonc|thcs-gemma-worker\.js|src\/ai-gateway\/|src\/shared\/)/u.test(file)) workers.add('thcs-gemma');
     if (/^cloudflare\/(?:wrangler\.book-pdf\.jsonc|src\/book-source-worker\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
@@ -220,6 +220,14 @@ export function validateHostingInfrastructure(provider, { scope, lifecycleSha256
         );
       }
     }
+    if (name === 'luyentap-notification-command') {
+      for (const secretName of ['RESULT_HANDLE_KEYRING']) {
+        assert(
+          worker.bindings.some(binding => binding.type === 'secret_text' && binding.name === secretName),
+          `Hosting ${name} is missing required secret_text binding ${secretName}`,
+        );
+      }
+    }
     for (const [key, value] of Object.entries(vars)) if (/EMULATOR/iu.test(key)) {
       assert(key === 'LOCAL_EMULATOR_AUTH' && value === 'false', `Hosting ${name} emulator is enabled or configured`);
     }
@@ -237,7 +245,7 @@ export const HOSTING_HEALTH_SCOPE = Object.freeze({
   cloudflareCommon: true,
 });
 
-const PENDING_BOOTSTRAP_WORKERS = Object.freeze(['luyentap-teacher-schedule', 'luyentap-result-handles']);
+const PENDING_BOOTSTRAP_WORKERS = Object.freeze(['luyentap-teacher-schedule']);
 
 // Health checks never create a trusted dependency observation or a release fingerprint.
 export async function checkHostingDependencyHealth(cwd, {

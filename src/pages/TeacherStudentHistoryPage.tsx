@@ -8,6 +8,7 @@ import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetyp
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
 import { TeacherUnderlineTabs } from '../components/teacher-ui/TeacherUnderlineTabs';
 import { useAuth } from '../hooks/useAuth';
+import { useOpaqueResultHandle } from '../hooks/useOpaqueResultNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useStudentDataAccessCheck } from '../hooks/useOwnershipCheck';
 import { getTeacherStudentResults, TestResultRecord } from '../services/testResults.service';
@@ -47,6 +48,7 @@ export const TeacherStudentHistoryPage: React.FC = () => {
     const { studentId } = useParams<{ studentId: string }>();
     const location = useLocation();
     const navigate = useNavigate();
+    const { runWithOpaqueHandle } = useOpaqueResultHandle();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const initialContext = useMemo(() => parseRestoredHistoryContext(location.state), [location.state]);
     const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
@@ -210,21 +212,23 @@ export const TeacherStudentHistoryPage: React.FC = () => {
     };
 
     const openResult = (result: TestResultRecord) => {
-        trackAction('viewResults', {
-            source: 'teacher_student_history',
-            resultId: result.resultId,
-            studentId: result.studentId,
-            sessionCode: result.sessionCode,
-        });
-        navigate(buildRoute('RESULT_DETAIL', { resultId: result.resultId }), {
-            state: createTeacherOriginState({
-                originRoute: 'TEACHER_STUDENT_HISTORY',
-                originLabel: studentName !== 'Student' ? `${studentName}'s History` : 'Student History',
-                originParams: studentId ? { studentId } : undefined,
-                tab: activeTab,
-                filters: serializeHistoryFilters(filters, needsGradingOnly, selectedProgram, workSource),
-                parentOrigin: originState ?? undefined,
-            }),
+        void runWithOpaqueHandle(result.resultId, (handle) => {
+            trackAction('viewResults', {
+                source: 'teacher_student_history',
+                resultId: result.resultId,
+                studentId: result.studentId,
+                sessionCode: result.sessionCode,
+            });
+            navigate(buildRoute('RESULT_DETAIL', { resultId: handle }), {
+                state: createTeacherOriginState({
+                    originRoute: 'TEACHER_STUDENT_HISTORY',
+                    originLabel: studentName !== 'Student' ? `${studentName}'s History` : 'Student History',
+                    originParams: studentId ? { studentId } : undefined,
+                    tab: activeTab,
+                    filters: serializeHistoryFilters(filters, needsGradingOnly, selectedProgram, workSource),
+                    parentOrigin: originState ?? undefined,
+                }),
+            });
         });
     };
 

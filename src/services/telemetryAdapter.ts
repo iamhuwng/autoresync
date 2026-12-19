@@ -234,6 +234,7 @@ const CORRELATED_WORKER_PREFIXES: readonly string[] = [
   'luyentap-book-pdf-spare',
   'luyentap-notification-command',
   'luyentap-qualification-upload-signer',
+  'luyentap-result-handles',
 ];
 
 const ROUTE_LIKE_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([

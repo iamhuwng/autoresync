@@ -1,9 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  decryptOpaqueResultHandle,
+  isOpaqueResultHandle,
+  mintOpaqueResultHandle,
+  parseResultHandleKeyring,
+} from '../../src/constants/resultHandleCodec.ts';
+import { NOTIFICATION_MAX_BYTES, utf8ByteLength } from '../../src/services/notificationTemplates.ts';
+import {
   deliverOrdinaryRtdbNotice,
   validateOrdinaryRtdbEventPayload,
   type OrdinaryRtdbDatabase,
 } from '../ordinary-rtdb-notifications.ts';
+
+const TEST_KEYRING_K1_JSON = JSON.stringify({
+  activeKid: 'k1',
+  keys: {
+    k1: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
+  },
+});
+
+const TEST_KEYRING_K2_JSON = JSON.stringify({
+  activeKid: 'k2',
+  keys: {
+    k1: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
+    k2: 'AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=',
+  },
+});
 
 function createDb(initial: Record<string, unknown>): {
   values: Record<string, unknown>;
@@ -490,7 +512,7 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
   });
 
   describe('result-completed, result-reviewed, and feedback-saved (Stage 2)', () => {
-    it('supports 167+ byte Listening solo result IDs containing %2E on result-completed', async () => {
+    it('supports 167+ byte Listening solo result IDs containing %2E on result-completed with opaque rh1_ handle <= 1024 bytes', async () => {
       const listeningResultId = 'listening_solo__course_material__student1__material_cambridge_18_test_1__course_ielts_band_7__module_listening_section_4__attempt-2026-12-05T10%2E20%2E30Z-abcdef123456';
       expect(listeningResultId.length).toBeGreaterThanOrEqual(167);
       const encoded = encodeURIComponent(listeningResultId);
@@ -507,18 +529,145 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
       const payload = { kind: 'result-completed' as const, resultId: listeningResultId };
       expect(validateOrdinaryRtdbEventPayload(payload)).toBe(true);
 
-      const res = await deliverOrdinaryRtdbNotice({ payload, actorUid: 'student1', database: async () => db });
+      const res = await deliverOrdinaryRtdbNotice({
+        payload,
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
+      });
       expect(res).toEqual({ httpStatus: 200, status: 'created' });
       const noticePath = `notifications/student1/${encodeURIComponent(`ordinary_complete_${listeningResultId}`)}`;
-      expect(values[noticePath]).toMatchObject({
+      const saved = values[noticePath] as Record<string, unknown>;
+      expect(saved).toMatchObject({
         type: 'success',
         title: 'Test Complete',
         message: 'You completed "Cambridge 18 Test 1". View your result.',
-        link: `/result/${encodeURIComponent(listeningResultId)}`,
       });
+      expect(utf8ByteLength(JSON.stringify(saved))).toBeLessThanOrEqual(NOTIFICATION_MAX_BYTES);
+      expect(typeof saved.link).toBe('string');
+      expect((saved.link as string).startsWith('/result/rh1_k1_')).toBe(true);
+      const handle = (saved.link as string).slice('/result/'.length);
+      expect(isOpaqueResultHandle(handle)).toBe(true);
+      const decrypted = await decryptOpaqueResultHandle(handle, parseResultHandleKeyring(TEST_KEYRING_K1_JSON));
+      expect(decrypted).toEqual({ kind: 'rtdb_result', resultId: listeningResultId });
     });
 
-    it('delivers result-reviewed and feedback-saved with 3-branch authority without reading feedback body', async () => {
+    it('fails closed with 503 result_handle_unconfigured when RESULT_HANDLE_KEYRING is missing or invalid', async () => {
+      const { values, db, writes } = createDb({
+        'system_flags/restore_in_progress': false,
+        'users/student1/role': 'student',
+        'test_results/res1/resultId': 'res1',
+        'test_results/res1/studentId': 'student1',
+        'test_results/res1/isGuest': false,
+        'test_results/res1/submittedAt': 1765000000000,
+        'test_results/res1/testTitle': 'Cambridge 18 Test 1',
+      });
+
+      const missingRes = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: 'res1' },
+        actorUid: 'student1',
+        database: async () => db,
+      });
+      expect(missingRes).toEqual({ httpStatus: 503, status: 'result_handle_unconfigured' });
+
+      const invalidRes = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: 'res1' },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: '{"activeKid":"k1","keys":{}}',
+      });
+      expect(invalidRes).toEqual({ httpStatus: 503, status: 'result_handle_unconfigured' });
+      expect(writes).toHaveLength(0);
+      expect(values['notifications/student1/ordinary_complete_res1']).toBeUndefined();
+    });
+
+    it('replays safely across legacy raw ID cutover and kid key rotation while rejecting mismatched targets with 409', async () => {
+      const listeningResultId = 'listening_solo__course_material__student1__material_cambridge_18_test_1__course_ielts_band_7__module_listening_section_4__attempt-2026-12-05T10%2E20%2E30Z-abcdef123456';
+      const encoded = encodeURIComponent(listeningResultId);
+      const noticePath = `notifications/student1/${encodeURIComponent(`ordinary_complete_${listeningResultId}`)}`;
+      const legacyRecord = {
+        id: `ordinary_complete_${listeningResultId}`,
+        type: 'success',
+        title: 'Test Complete',
+        message: 'You completed "Cambridge 18 Test 1". View your result.',
+        link: `/result/${encoded}`,
+        createdAt: 1765000000000,
+        read: true,
+      };
+      const { values, db } = createDb({
+        'system_flags/restore_in_progress': false,
+        'users/student1/role': 'student',
+        [`test_results/${encoded}/resultId`]: listeningResultId,
+        [`test_results/${encoded}/studentId`]: 'student1',
+        [`test_results/${encoded}/isGuest`]: false,
+        [`test_results/${encoded}/submittedAt`]: 1765000000000,
+        [`test_results/${encoded}/testTitle`]: 'Cambridge 18 Test 1',
+        [noticePath]: { ...legacyRecord },
+      });
+
+      // 1. Pre-cutover percent-encoded raw link -> replayed without clobbering read: true
+      const replayedLegacyEncoded = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: listeningResultId },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
+      });
+      expect(replayedLegacyEncoded).toEqual({ httpStatus: 200, status: 'replayed' });
+      expect((values[noticePath] as Record<string, unknown>).read).toBe(true);
+      expect((values[noticePath] as Record<string, unknown>).link).toBe(`/result/${encoded}`);
+
+      // 2. Pre-cutover unencoded raw link -> also replayed
+      values[noticePath] = { ...legacyRecord, link: `/result/${listeningResultId}` };
+      const replayedLegacyRaw = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: listeningResultId },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
+      });
+      expect(replayedLegacyRaw).toEqual({ httpStatus: 200, status: 'replayed' });
+
+      // 3. Prior kid (k1) opaque handle replayed under rotated activeKid (k2) -> replayed
+      const k1Handle = await mintOpaqueResultHandle(
+        { kind: 'rtdb_result', resultId: listeningResultId },
+        parseResultHandleKeyring(TEST_KEYRING_K1_JSON),
+      );
+      values[noticePath] = { ...legacyRecord, link: `/result/${k1Handle}` };
+      const replayedRotated = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: listeningResultId },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K2_JSON,
+      });
+      expect(replayedRotated).toEqual({ httpStatus: 200, status: 'replayed' });
+      expect((values[noticePath] as Record<string, unknown>).read).toBe(true);
+      expect((values[noticePath] as Record<string, unknown>).link).toBe(`/result/${k1Handle}`);
+
+      // 4. Mismatched raw resultId -> 409 conflict
+      values[noticePath] = { ...legacyRecord, link: '/result/other_result_id' };
+      const conflictRaw = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: listeningResultId },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K2_JSON,
+      });
+      expect(conflictRaw).toEqual({ httpStatus: 409, status: 'conflict' });
+
+      // 5. Mismatched opaque handle -> 409 conflict
+      const otherHandle = await mintOpaqueResultHandle(
+        { kind: 'rtdb_result', resultId: 'other_result_id' },
+        parseResultHandleKeyring(TEST_KEYRING_K1_JSON),
+      );
+      values[noticePath] = { ...legacyRecord, link: `/result/${otherHandle}` };
+      const conflictOpaque = await deliverOrdinaryRtdbNotice({
+        payload: { kind: 'result-completed', resultId: listeningResultId },
+        actorUid: 'student1',
+        database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K2_JSON,
+      });
+      expect(conflictOpaque).toEqual({ httpStatus: 409, status: 'conflict' });
+    });
+
+    it('delivers result-reviewed and feedback-saved with 3-branch authority and opaque handles without reading feedback body', async () => {
       const eventId = '11111111-2222-4333-8444-555555555555';
       const { values, db, reads } = createDb({
         'system_flags/restore_in_progress': false,
@@ -560,30 +709,37 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
         [`test_results/res1/feedbackHistory/${eventId}/feedback`]: 'PRIVATE FEEDBACK BODY MUST NEVER BE READ',
       });
 
+      const expectedHandle = await mintOpaqueResultHandle(
+        { kind: 'rtdb_result', resultId: 'res1' },
+        parseResultHandleKeyring(TEST_KEYRING_K1_JSON),
+      );
+
       const reviewed = await deliverOrdinaryRtdbNotice({
         payload: { kind: 'result-reviewed', resultId: 'res1', eventId },
         actorUid: 'teacher1',
         database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
       });
       expect(reviewed).toEqual({ httpStatus: 200, status: 'created' });
       expect(values[`notifications/student1/ordinary_review_res1_${eventId}`]).toMatchObject({
         type: 'success',
         title: 'Test Reviewed',
         message: 'Your teacher reviewed your result for "Cambridge 18 Reading". View your score.',
-        link: '/result/res1',
+        link: `/result/${expectedHandle}`,
       });
 
       const feedback = await deliverOrdinaryRtdbNotice({
         payload: { kind: 'feedback-saved', resultId: 'res1', eventId },
         actorUid: 'teacher1',
         database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
       });
       expect(feedback).toEqual({ httpStatus: 200, status: 'created' });
       expect(values[`notifications/student1/ordinary_feedback_res1_${eventId}`]).toMatchObject({
         type: 'info',
         title: 'New Teacher Feedback',
         message: 'Ms. Hoa left feedback on "Cambridge 18 Reading".',
-        link: '/result/res1',
+        link: `/result/${expectedHandle}`,
       });
       expect(reads.some(path => path.endsWith('/feedback'))).toBe(false);
     });
@@ -627,14 +783,21 @@ describe('ordinary RTDB notifications (Stage 1)', () => {
         },
       });
 
+      const expectedHandle = await mintOpaqueResultHandle(
+        { kind: 'rtdb_result', resultId: 'wres1' },
+        parseResultHandleKeyring(TEST_KEYRING_K1_JSON),
+      );
+
       const res = await deliverOrdinaryRtdbNotice({
         payload: { kind: 'result-reviewed', resultId: 'wres1', eventId },
         actorUid: 'teacher1',
         database: async () => db,
+        resultHandleKeyring: TEST_KEYRING_K1_JSON,
       });
       expect(res).toEqual({ httpStatus: 200, status: 'created' });
       expect(values[`notifications/student1/ordinary_review_wres1_${eventId}`]).toMatchObject({
         message: 'Your teacher reviewed your result for "Writing Task 1". View your score.',
+        link: `/result/${expectedHandle}`,
       });
     });
   });

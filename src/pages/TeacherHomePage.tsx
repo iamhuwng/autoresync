@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useTeacherDrafts, type LobbyDraft } from '../hooks/thcs/useTeacherDrafts';
 import { useTeacherHomeAttention } from '../hooks/useTeacherHomeAttention';
@@ -73,6 +74,7 @@ export default function TeacherHomePage() {
 function TeacherHomeContent() {
     const { user, profile, logout } = useAuth();
     const { navigateTo } = useAppNavigate();
+    const { openResultDetail } = useOpaqueResultNavigation();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.teacherHome);
 
     const [classes, setClasses] = useState<ClassState>({ status: user?.uid ? 'loading' : 'ready', rows: [] });
@@ -446,7 +448,15 @@ function TeacherHomeContent() {
     };
 
     const handleOpenResult = (result: TestResultRecord) => {
-        go('RESULT_DETAIL', { resultId: result.resultId }, 'openWorkspace');
+        void openResultDetail(
+            result.resultId,
+            { state: createTeacherOriginState(TEACHER_HOME_ORIGIN) },
+            {
+                onBeforeNavigate: (handle) => {
+                    trackAction('openWorkspace', { destination: 'RESULT_DETAIL', resultId: handle });
+                },
+            },
+        );
     };
 
     const viewSwitch = (

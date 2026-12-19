@@ -2208,7 +2208,7 @@ var init_routes = __esm({
       if (params) {
         Object.entries(params).forEach(([key, value]) => {
           if (value !== void 0 && value !== null) {
-            path = path.replace(`:${key}`, String(value));
+            path = path.replace(`:${key}`, encodeURIComponent(String(value)));
           }
         });
       }
@@ -2217,7 +2217,7 @@ var init_routes = __esm({
   }
 });
 
-// ../cloudflare/homework-notification.ts + ../cloudflare/ordinary-rtdb-notifications.ts + ../src/services/notificationTemplates.ts
+// ../cloudflare/homework-notification.ts + ../cloudflare/ordinary-rtdb-notifications.ts + ../src/services/notificationTemplates.ts + ../src/constants/resultHandleCodec.ts
 var createNotificationOverhaul = /* @__PURE__ */ __name((__buildRoute) => {
 var __overhaul = (() => {
   var __defProp = Object.defineProperty;
@@ -2339,6 +2339,8 @@ var __overhaul = (() => {
         return { type: "info", title: "Homework reset" };
       case "homework-reminder":
         return { type: "homework_reminder", title: "Homework reminder" };
+      case "study-reminder":
+        return { type: "info", title: "Study reminder" };
       case "teacher-schedule":
         return { type: "info", title: {
           created: "New scheduled event",
@@ -2402,6 +2404,23 @@ var __overhaul = (() => {
       case "homework-reminder": {
         const title = firstDisplayText([input.homeworkTitle, input.materialTitle], labelMax) || "Homework";
         return `Your teacher reminded you to complete "${title}".`;
+      }
+      case "study-reminder": {
+        const title = firstDisplayText([input.title, input.fallbackTitle], labelMax);
+        const isEvent = input.targetKind === "personal_event";
+        const verb = isEvent ? "starts" : "is due";
+        let timing = "is coming up";
+        if (input.leadMinutes === 0) {
+          timing = `${verb} now`;
+        } else if (input.leadMinutes === 60) {
+          timing = `${verb} in 1 hour`;
+        } else if (typeof input.leadMinutes === "number" && Number.isSafeInteger(input.leadMinutes) && input.leadMinutes > 0) {
+          timing = `${verb} in ${input.leadMinutes} min`;
+        }
+        if (isEvent) {
+          return title ? `Study block "${title}" ${timing}.` : `Your planned study session ${timing}.`;
+        }
+        return title ? `Homework "${title}" ${timing}.` : `Your homework ${timing}.`;
       }
       case "teacher-schedule": {
         const title = firstDisplayText([input.eventTitle], labelMax) || "Scheduled event";
@@ -2510,6 +2529,7 @@ var __overhaul = (() => {
     "homework-submitted": /^.+ submitted ".+"\.$/u,
     "homework-reset": /^Your teacher removed a homework attempt(?: for ".+")?\. Open Homework to check your current status\.$/u,
     "homework-reminder": /^Your teacher reminded you to complete (?:"[^"]+"|your homework)\.$/u,
+    "study-reminder": /^(?:Study block "[^"]+"|Your planned study session|Homework "[^"]+"|Your homework) (?:starts now|starts in \d+ min|starts in 1 hour|is due now|is due in \d+ min|is due in 1 hour|is coming up)\.$/u,
     "thcs-homework-assigned": /^Your teacher assigned (?:"[^"]+"(?: \(due [A-Z][a-z]{2} \d{1,2}, \d{4}\))?|new THCS homework)\.$/u,
     "writing-submitted-teacher": /^.+ submitted writing for (?:".+"|review)\.$/u,
     "writing-submitted-student": /^Your writing submission(?: for ".+")? has been received for review\.$/u,
@@ -2644,7 +2664,7 @@ var __overhaul = (() => {
         db.read(`${path2}/students/${studentId}/status`)
       ]);
       const hasTerm = status === "completed" && Boolean(await db.read(`${path2}/term`, true));
-      const classOpen = status === "active" || (status === "completed" && hasTerm);
+      const classOpen = status === "active" || status === "completed" && hasTerm;
       if (classOwner !== owner || !classOpen || member !== "active") return deny();
     } else if (["students", "group"].includes(String(target?.type))) {
       if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
@@ -2802,6 +2822,428 @@ var __overhaul = (() => {
     return "replayed";
   }
 
+  // src/constants/resultHandleCodec.ts
+  var OPAQUE_RESULT_HANDLE_PATTERN = /^rh1_[a-z0-9]{1,12}_[A-Za-z0-9_-]{38,1600}$/u;
+  var KID_PATTERN = /^[a-z0-9]{1,12}$/u;
+  var RTDB_RESULT_ID_PATTERN = /^[A-Za-z0-9_%!~*'():@.-]{1,768}$/u;
+  var FORBIDDEN_RESULT_ID_SEQUENCE = /\.\.|%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00)/iu;
+  var BOOK_SAFE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/u;
+  var BOOK_GROUP_KEY_PATTERN = /^g_[A-Za-z0-9_-]{4,638}$/u;
+  var BOOK_CONTEXT_KINDS = /* @__PURE__ */ new Set(["public", "course", "class"]);
+  var HKDF_SALT = "luyentap-rh1";
+  var COMPRESSION_THRESHOLD_BYTES = 96;
+  var FRAME_RAW = 0;
+  var FRAME_DEFLATE_RAW = 1;
+  var IV_BYTES = 12;
+  var GCM_TAG_BYTES = 16;
+  var MIN_DECODED_BYTES = IV_BYTES + 1 + GCM_TAG_BYTES;
+  var MAX_DECODED_BYTES = 2048;
+  var MAX_DECOMPRESSED_BYTES = 2048;
+  var MASTER_KEY_BYTES = 32;
+  var textEncoder = new TextEncoder();
+  var textDecoder = new TextDecoder("utf-8", { fatal: true });
+  var derivedKeyCache = /* @__PURE__ */ new Map();
+  var MAX_DERIVED_KEY_CACHE_ENTRIES = 32;
+  var asPlainRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+  var concatBytes = (...parts) => {
+    const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      out.set(part, offset);
+      offset += part.byteLength;
+    }
+    return out;
+  };
+  var encodeBase64Url = (bytes) => {
+    let binary = "";
+    for (let i = 0; i < bytes.byteLength; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "");
+  };
+  var decodeBase64 = (encoded) => {
+    if (typeof encoded !== "string" || encoded.length === 0) return null;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) {
+      return null;
+    }
+    try {
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    } catch {
+      return null;
+    }
+  };
+  var decodeBase64Url = (encoded) => {
+    if (typeof encoded !== "string" || encoded.length === 0) return null;
+    if (!/^[A-Za-z0-9_-]+$/u.test(encoded) || encoded.length % 4 === 1) {
+      return null;
+    }
+    const normalized = encoded.replace(/-/gu, "+").replace(/_/gu, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return decodeBase64(padded);
+  };
+  var isOpaqueResultHandle = (value) => typeof value === "string" && OPAQUE_RESULT_HANDLE_PATTERN.test(value);
+  var isValidRtdbResultId = (value) => typeof value === "string" && value !== "." && value !== ".." && RTDB_RESULT_ID_PATTERN.test(value) && !FORBIDDEN_RESULT_ID_SEQUENCE.test(value);
+  var isValidBookResultAddress = (value) => {
+    const record = asPlainRecord(value);
+    if (!record) return false;
+    const { bookId, studentId, groupKey, homeworkId, contextKind, contextId } = record;
+    if (typeof bookId !== "string" || !BOOK_SAFE_ID_PATTERN.test(bookId) || bookId.includes("..") || typeof studentId !== "string" || !BOOK_SAFE_ID_PATTERN.test(studentId) || studentId.includes("..") || typeof groupKey !== "string" || !BOOK_GROUP_KEY_PATTERN.test(groupKey)) {
+      return false;
+    }
+    const hasHomework = homeworkId !== void 0;
+    const hasContextKind = contextKind !== void 0;
+    const hasContextId = contextId !== void 0;
+    if (hasHomework && (hasContextKind || hasContextId)) {
+      return false;
+    }
+    if (hasHomework) {
+      return typeof homeworkId === "string" && BOOK_SAFE_ID_PATTERN.test(homeworkId) && !homeworkId.includes("..");
+    }
+    if (hasContextKind || hasContextId) {
+      return typeof contextKind === "string" && BOOK_CONTEXT_KINDS.has(contextKind) && typeof contextId === "string" && BOOK_SAFE_ID_PATTERN.test(contextId) && !contextId.includes("..");
+    }
+    return true;
+  };
+  var isValidOpaqueResultTarget = (value) => {
+    const record = asPlainRecord(value);
+    if (!record) return false;
+    if (record.kind === "rtdb_result") {
+      return isValidRtdbResultId(record.resultId);
+    }
+    if (record.kind === "book_result") {
+      return isValidBookResultAddress(record.address);
+    }
+    return false;
+  };
+  var normalizeBookAddress = (address) => Object.freeze({
+    bookId: address.bookId,
+    studentId: address.studentId,
+    groupKey: address.groupKey,
+    ...address.homeworkId !== void 0 ? { homeworkId: address.homeworkId } : {},
+    ...address.contextKind !== void 0 && address.contextId !== void 0 ? { contextKind: address.contextKind, contextId: address.contextId } : {}
+  });
+  var parseResultHandleKeyring = (rawJson) => {
+    if (typeof rawJson !== "string" || rawJson.trim().length === 0) {
+      throw new Error("result_handle_keyring_missing");
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new Error("result_handle_keyring_invalid_json");
+    }
+    const record = asPlainRecord(parsed);
+    if (!record) {
+      throw new Error("result_handle_keyring_invalid_shape");
+    }
+    const activeKid = record.activeKid;
+    if (typeof activeKid !== "string" || !KID_PATTERN.test(activeKid)) {
+      throw new Error("result_handle_keyring_invalid_active_kid");
+    }
+    const rawKeys = asPlainRecord(record.keys);
+    if (!rawKeys) {
+      throw new Error("result_handle_keyring_invalid_keys");
+    }
+    const keyEntries = Object.entries(rawKeys);
+    if (keyEntries.length === 0 || keyEntries.length > 32) {
+      throw new Error("result_handle_keyring_invalid_key_count");
+    }
+    const validatedKeys = {};
+    for (const [kid, rawKey] of keyEntries) {
+      if (!KID_PATTERN.test(kid)) {
+        throw new Error(`result_handle_keyring_invalid_kid:${kid}`);
+      }
+      if (typeof rawKey !== "string") {
+        throw new Error(`result_handle_keyring_invalid_key:${kid}`);
+      }
+      const decoded = decodeBase64(rawKey.trim());
+      if (!decoded || decoded.byteLength !== MASTER_KEY_BYTES) {
+        throw new Error(`result_handle_keyring_invalid_key_length:${kid}`);
+      }
+      validatedKeys[kid] = rawKey.trim();
+    }
+    if (!Object.prototype.hasOwnProperty.call(validatedKeys, activeKid)) {
+      throw new Error("result_handle_keyring_active_kid_missing");
+    }
+    return Object.freeze({
+      activeKid,
+      keys: Object.freeze(validatedKeys)
+    });
+  };
+  var getDerivedKeys = (kid, keyBase64) => {
+    const cacheKey = `${kid}:${keyBase64}`;
+    const existing = derivedKeyCache.get(cacheKey);
+    if (existing) return existing;
+    const promise = (async () => {
+      const rawKey = decodeBase64(keyBase64);
+      if (!rawKey || rawKey.byteLength !== MASTER_KEY_BYTES) {
+        throw new Error(`result_handle_keyring_invalid_key_length:${kid}`);
+      }
+      const hkdfKey = await crypto.subtle.importKey(
+        "raw",
+        rawKey,
+        "HKDF",
+        false,
+        ["deriveKey"]
+      );
+      const salt = textEncoder.encode(HKDF_SALT);
+      const [encKey, ivKey] = await Promise.all([
+        crypto.subtle.deriveKey(
+          {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt,
+            info: textEncoder.encode(`enc:${kid}`)
+          },
+          hkdfKey,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["encrypt", "decrypt"]
+        ),
+        crypto.subtle.deriveKey(
+          {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt,
+            info: textEncoder.encode(`iv:${kid}`)
+          },
+          hkdfKey,
+          { name: "HMAC", hash: "SHA-256", length: 256 },
+          false,
+          ["sign"]
+        )
+      ]);
+      return { encKey, ivKey };
+    })();
+    if (derivedKeyCache.size >= MAX_DERIVED_KEY_CACHE_ENTRIES) {
+      const oldestKey = derivedKeyCache.keys().next().value;
+      if (oldestKey !== void 0) {
+        derivedKeyCache.delete(oldestKey);
+      }
+    }
+    derivedKeyCache.set(cacheKey, promise);
+    promise.catch(() => {
+      derivedKeyCache.delete(cacheKey);
+    });
+    return promise;
+  };
+  var deflateRaw = async (input) => {
+    const stream = new CompressionStream("deflate-raw");
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+    const writePromise = (async () => {
+      await writer.write(input);
+      await writer.close();
+    })();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      chunks.push(value);
+    }
+    await writePromise;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  };
+  var inflateRawBounded = async (compressed, maxBytes) => {
+    const stream = new DecompressionStream("deflate-raw");
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+    const writePromise = (async () => {
+      try {
+        await writer.write(compressed);
+        await writer.close();
+      } catch {
+      }
+    })();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {
+          });
+          await writer.abort().catch(() => {
+          });
+          await writePromise;
+          return null;
+        }
+        chunks.push(value);
+      }
+      await writePromise;
+    } catch {
+      await reader.cancel().catch(() => {
+      });
+      await writer.abort().catch(() => {
+      });
+      await writePromise;
+      return null;
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  };
+  var serializeCanonicalTuple = (target) => {
+    if (target.kind === "rtdb_result") {
+      return textEncoder.encode(JSON.stringify(["r", target.resultId]));
+    }
+    const { bookId, studentId, groupKey, homeworkId, contextKind, contextId } = target.address;
+    const tuple = contextKind !== void 0 && contextId !== void 0 ? ["b", bookId, studentId, groupKey, contextKind, contextId] : homeworkId !== void 0 ? ["b", bookId, studentId, groupKey, homeworkId] : ["b", bookId, studentId, groupKey];
+    return textEncoder.encode(JSON.stringify(tuple));
+  };
+  var parseCanonicalTuple = (bytes) => {
+    let json;
+    try {
+      json = textDecoder.decode(bytes);
+    } catch {
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parsed) || parsed.length < 2 || !parsed.every((item) => typeof item === "string")) {
+      return null;
+    }
+    const tag = parsed[0];
+    if (tag === "r") {
+      if (parsed.length !== 2) return null;
+      const resultId = parsed[1];
+      if (!isValidRtdbResultId(resultId)) return null;
+      return Object.freeze({ kind: "rtdb_result", resultId });
+    }
+    if (tag === "b") {
+      if (parsed.length !== 4 && parsed.length !== 5 && parsed.length !== 6) return null;
+      const bookId = parsed[1];
+      const studentId = parsed[2];
+      const groupKey = parsed[3];
+      const address = parsed.length === 6 ? {
+        bookId,
+        studentId,
+        groupKey,
+        contextKind: parsed[4],
+        contextId: parsed[5]
+      } : parsed.length === 5 ? { bookId, studentId, groupKey, homeworkId: parsed[4] } : { bookId, studentId, groupKey };
+      if (!isValidBookResultAddress(address)) return null;
+      return Object.freeze({ kind: "book_result", address: normalizeBookAddress(address) });
+    }
+    return null;
+  };
+  var mintOpaqueResultHandle = async (target, keyring) => {
+    if (!isValidOpaqueResultTarget(target)) {
+      throw new Error("result_handle_target_invalid");
+    }
+    if (!KID_PATTERN.test(keyring.activeKid)) {
+      throw new Error("result_handle_keyring_invalid_active_kid");
+    }
+    const keyBase64 = Object.prototype.hasOwnProperty.call(keyring.keys, keyring.activeKid) ? keyring.keys[keyring.activeKid] : void 0;
+    if (!keyBase64) {
+      throw new Error("result_handle_keyring_active_kid_missing");
+    }
+    const utf8Bytes = serializeCanonicalTuple(target);
+    if (utf8Bytes.byteLength > MAX_DECOMPRESSED_BYTES) {
+      throw new Error("result_handle_payload_too_large");
+    }
+    const framed = utf8Bytes.byteLength <= COMPRESSION_THRESHOLD_BYTES ? concatBytes(new Uint8Array([FRAME_RAW]), utf8Bytes) : concatBytes(new Uint8Array([FRAME_DEFLATE_RAW]), await deflateRaw(utf8Bytes));
+    const { encKey, ivKey } = await getDerivedKeys(keyring.activeKid, keyBase64);
+    const aad = textEncoder.encode(`rh1:${keyring.activeKid}`);
+    const ivInput = concatBytes(aad, new Uint8Array([0]), framed);
+    const macBuffer = await crypto.subtle.sign("HMAC", ivKey, ivInput);
+    const iv = new Uint8Array(macBuffer, 0, IV_BYTES);
+    const encryptedBuffer = await crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv,
+        additionalData: aad,
+        tagLength: GCM_TAG_BYTES * 8
+      },
+      encKey,
+      framed
+    );
+    const combined = concatBytes(iv, new Uint8Array(encryptedBuffer));
+    if (combined.byteLength > MAX_DECODED_BYTES) {
+      throw new Error("result_handle_encoded_too_large");
+    }
+    const handle = `rh1_${keyring.activeKid}_${encodeBase64Url(combined)}`;
+    if (!OPAQUE_RESULT_HANDLE_PATTERN.test(handle)) {
+      throw new Error("result_handle_format_overflow");
+    }
+    return handle;
+  };
+  var decryptOpaqueResultHandle = async (handle, keyring) => {
+    if (!isOpaqueResultHandle(handle)) return null;
+    const firstSep = handle.indexOf("_");
+    const secondSep = handle.indexOf("_", firstSep + 1);
+    if (firstSep !== 3 || secondSep <= firstSep + 1) return null;
+    const kid = handle.slice(firstSep + 1, secondSep);
+    const encodedPayload = handle.slice(secondSep + 1);
+    if (!KID_PATTERN.test(kid)) return null;
+    const keyBase64 = Object.prototype.hasOwnProperty.call(keyring.keys, kid) ? keyring.keys[kid] : void 0;
+    if (!keyBase64) return null;
+    const raw = decodeBase64Url(encodedPayload);
+    if (!raw || raw.byteLength < MIN_DECODED_BYTES || raw.byteLength > MAX_DECODED_BYTES) {
+      return null;
+    }
+    const iv = raw.subarray(0, IV_BYTES);
+    const ciphertextWithTag = raw.subarray(IV_BYTES);
+    const aad = textEncoder.encode(`rh1:${kid}`);
+    let framed;
+    try {
+      const { encKey } = await getDerivedKeys(kid, keyBase64);
+      const decrypted = await crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv,
+          additionalData: aad,
+          tagLength: GCM_TAG_BYTES * 8
+        },
+        encKey,
+        ciphertextWithTag
+      );
+      framed = new Uint8Array(decrypted);
+    } catch {
+      return null;
+    }
+    if (framed.byteLength < 2) return null;
+    const flag = framed[0];
+    const body = framed.subarray(1);
+    let plaintextBytes;
+    if (flag === FRAME_RAW) {
+      if (body.byteLength > MAX_DECOMPRESSED_BYTES) return null;
+      plaintextBytes = body;
+    } else if (flag === FRAME_DEFLATE_RAW) {
+      plaintextBytes = await inflateRawBounded(body, MAX_DECOMPRESSED_BYTES);
+      if (!plaintextBytes) return null;
+    } else {
+      return null;
+    }
+    return parseCanonicalTuple(plaintextBytes);
+  };
+
   // cloudflare/ordinary-rtdb-notifications.ts
   var CLASS_ID = /^[A-Za-z0-9_-]{1,64}$/u;
   var MAX_ANNOUNCEMENT_PAGE_SIZE = 8;
@@ -2857,13 +3299,58 @@ var __overhaul = (() => {
     }
     return false;
   }
-  async function writeOrReplay(db, recipientId, notice, templateKind) {
+  var RESULT_DETAIL_PREFIX = "/result/";
+  function resolveResultHandleKeyring(raw) {
+    if (!raw) return null;
+    try {
+      if (typeof raw === "string") {
+        return parseResultHandleKeyring(raw);
+      }
+      return parseResultHandleKeyring(JSON.stringify(raw));
+    } catch {
+      return null;
+    }
+  }
+  function extractResultDetailSegment(link) {
+    if (typeof link !== "string" || !link.startsWith(RESULT_DETAIL_PREFIX)) return null;
+    const segment = link.slice(RESULT_DETAIL_PREFIX.length);
+    if (!segment || segment.includes("/") || segment.includes("?") || segment.includes("#")) {
+      return null;
+    }
+    return segment;
+  }
+  async function isCompatibleResultDetailReplay(saved, notice, templateKind, resultReplay) {
+    if (isCompatibleNotificationReplay(saved, notice, templateKind)) {
+      return true;
+    }
+    if (!resultReplay || typeof saved.link !== "string" || saved.link === notice.link) {
+      return false;
+    }
+    const savedSegment = extractResultDetailSegment(saved.link);
+    if (!savedSegment) return false;
+    let sameCanonicalResult = false;
+    if (savedSegment === resultReplay.canonicalResultId) {
+      sameCanonicalResult = true;
+    } else if (isOpaqueResultHandle(savedSegment)) {
+      const decrypted = await decryptOpaqueResultHandle(savedSegment, resultReplay.keyring);
+      sameCanonicalResult = decrypted?.kind === "rtdb_result" && decrypted.resultId === resultReplay.canonicalResultId;
+    } else {
+      try {
+        sameCanonicalResult = decodeURIComponent(savedSegment) === resultReplay.canonicalResultId;
+      } catch {
+        sameCanonicalResult = false;
+      }
+    }
+    if (!sameCanonicalResult) return false;
+    return isCompatibleNotificationReplay({ ...saved, link: notice.link }, notice, templateKind);
+  }
+  async function writeOrReplay(db, recipientId, notice, templateKind, resultReplay) {
     const path = `notifications/${encodeURIComponent(recipientId)}/${encodeURIComponent(notice.id)}`;
     try {
       if (await db.create(path, notice)) return "created";
       const saved = row2(await db.read(path));
       if (!saved) return "unknown";
-      return isCompatibleNotificationReplay(saved, notice, templateKind) ? "replayed" : "conflict";
+      return await isCompatibleResultDetailReplay(saved, notice, templateKind, resultReplay) ? "replayed" : "conflict";
     } catch {
       return "unknown";
     }
@@ -2957,7 +3444,7 @@ var __overhaul = (() => {
         db.read(`${classBase}/students/${encodeURIComponent(studentId)}/status`)
       ]);
       const hasTerm = classStatus === "completed" && Boolean(await db.read(`${classBase}/term`));
-      return classOwner === actorUid && (classStatus === "active" || (classStatus === "completed" && hasTerm)) && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
+      return classOwner === actorUid && (classStatus === "active" || classStatus === "completed" && hasTerm) && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
     }
     const [
       authorityRaw,
@@ -3299,15 +3786,26 @@ var __overhaul = (() => {
       if (savedResultId !== resultId || studentId !== actorUid || isGuest === true || !positiveInt(submittedAt)) {
         return denied();
       }
+      const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+      if (!keyring) return { httpStatus: 503, status: "result_handle_unconfigured" };
+      let opaqueHandle;
+      try {
+        opaqueHandle = await mintOpaqueResultHandle({ kind: "rtdb_result", resultId }, keyring);
+      } catch {
+        return { httpStatus: 503, status: "result_handle_unconfigured" };
+      }
       const noticeId = `ordinary_complete_${resultId}`;
       const notice = buildCanonicalNotification({
         id: noticeId,
-        link: buildRoute("RESULT_DETAIL", { resultId }),
+        link: buildRoute("RESULT_DETAIL", { resultId: opaqueHandle }),
         createdAt: submittedAt,
         template: { kind: "result-completed", testTitle, sourceNameSnapshot }
       });
       if (!notice) return denied("notice_too_large");
-      return summarizeSingle(await writeOrReplay(db, actorUid, notice, "result-completed"));
+      return summarizeSingle(await writeOrReplay(db, actorUid, notice, "result-completed", {
+        canonicalResultId: resultId,
+        keyring
+      }));
     }
     if (payload.kind === "result-reviewed") {
       const resultId = payload.resultId;
@@ -3354,10 +3852,18 @@ var __overhaul = (() => {
         context
       });
       if (!authorized) return denied();
+      const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+      if (!keyring) return { httpStatus: 503, status: "result_handle_unconfigured" };
+      let opaqueHandle;
+      try {
+        opaqueHandle = await mintOpaqueResultHandle({ kind: "rtdb_result", resultId }, keyring);
+      } catch {
+        return { httpStatus: 503, status: "result_handle_unconfigured" };
+      }
       const noticeId = `ordinary_review_${resultId}_${eventId}`;
       const notice = buildCanonicalNotification({
         id: noticeId,
-        link: buildRoute("RESULT_DETAIL", { resultId }),
+        link: buildRoute("RESULT_DETAIL", { resultId: opaqueHandle }),
         createdAt: reviewedAt,
         template: {
           kind: "result-reviewed",
@@ -3366,7 +3872,10 @@ var __overhaul = (() => {
         }
       });
       if (!notice) return denied("notice_too_large");
-      return summarizeSingle(await writeOrReplay(db, studentId, notice, "result-reviewed"));
+      return summarizeSingle(await writeOrReplay(db, studentId, notice, "result-reviewed", {
+        canonicalResultId: resultId,
+        keyring
+      }));
     }
     if (payload.kind === "feedback-saved") {
       const resultId = payload.resultId;
@@ -3426,10 +3935,18 @@ var __overhaul = (() => {
         context
       });
       if (!authorized) return denied();
+      const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+      if (!keyring) return { httpStatus: 503, status: "result_handle_unconfigured" };
+      let opaqueHandle;
+      try {
+        opaqueHandle = await mintOpaqueResultHandle({ kind: "rtdb_result", resultId }, keyring);
+      } catch {
+        return { httpStatus: 503, status: "result_handle_unconfigured" };
+      }
       const noticeId = `ordinary_feedback_${resultId}_${eventId}`;
       const notice = buildCanonicalNotification({
         id: noticeId,
-        link: buildRoute("RESULT_DETAIL", { resultId }),
+        link: buildRoute("RESULT_DETAIL", { resultId: opaqueHandle }),
         createdAt: histTimestamp,
         template: {
           kind: "feedback-saved",
@@ -3439,7 +3956,10 @@ var __overhaul = (() => {
         }
       });
       if (!notice) return denied("notice_too_large");
-      return summarizeSingle(await writeOrReplay(db, studentId, notice, "feedback-saved"));
+      return summarizeSingle(await writeOrReplay(db, studentId, notice, "feedback-saved", {
+        canonicalResultId: resultId,
+        keyring
+      }));
     }
     return denied();
   }
@@ -4254,6 +4774,7 @@ var init_notification_firestore_bridge = __esm({
             const delivery = await deliverOrdinaryRtdbNotice({
               payload: input,
               actorUid: identity.uid,
+              resultHandleKeyring: env.RESULT_HANDLE_KEYRING,
               database: /* @__PURE__ */ __name(async () => {
                 const accessToken = await token(env, fetcher, request.headers.get("CF-Ray"));
                 const headers2 = { Authorization: `Bearer ${accessToken}` };

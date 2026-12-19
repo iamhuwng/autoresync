@@ -127,6 +127,7 @@ VITE_FIREBASE_QUALIFICATION_APP_ID=1:987654321:web:qualification
     assert.equal(loaded.envFingerprint, crypto.createHash('sha256').update(validFirebaseEnv).digest('hex'));
     assert.notEqual(loaded.buildInputFingerprint, loaded.envFingerprint);
     assert.equal(loaded.env.VITE_FIREBASE_QUALIFICATION_PROJECT_ID, 'qualification-project');
+    assert.equal(loaded.env.VITE_RESULT_HANDLE_WORKER_URL, 'https://luyentap-result-handles.iamhuwng.workers.dev');
     await rm(loaded.tempEnvDir, { recursive: true, force: true });
     await writeFile(productionPath, `${validFirebaseEnv}\n${qualification}`);
     await assert.rejects(() => readProductionEnv(repositoryRoot), /belongs in LUYENTAP_QUALIFICATION_ENV_FILE/u);

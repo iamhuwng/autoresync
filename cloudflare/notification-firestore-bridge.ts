@@ -36,6 +36,7 @@ export type Env = {
   HOMEWORK_NOTIFICATION_RULES_CUTOFF?: string;
   WRITING_NOTIFICATION_RULES_CUTOFF?: string;
   STUDY_REMINDER_INTERNAL_SECRET?: string;
+  RESULT_HANDLE_KEYRING?: string;
 };
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/u;
@@ -367,6 +368,7 @@ export const createNotificationFirestoreBridge = (fetcher: typeof fetch = fetch)
         const delivery = await deliverOrdinaryRtdbNotice({
           payload: input,
           actorUid: identity.uid,
+          resultHandleKeyring: env.RESULT_HANDLE_KEYRING,
           database: async () => {
             const accessToken = await token(env, fetcher, request.headers.get('CF-Ray'));
             const headers = { Authorization: `Bearer ${accessToken}` };

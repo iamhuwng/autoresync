@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StudentOverlaySurface } from './ui';
 import type { RouteName, RouteParams } from '../../constants/routes';
 import type { AppNavigateOptions } from '../../hooks/useAppNavigate';
+import { useOpaqueResultHandle } from '../../hooks/useOpaqueResultNavigation';
 import type { ClassSummary } from '../../types/class.types';
 import type { StudentHomeworkItem } from '../../hooks/useHomeworkSubmission';
 import {
@@ -195,6 +196,7 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
   onNavigateRoute,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const { runWithOpaqueHandle, cancelInFlight } = useOpaqueResultHandle();
   const [catalogue, setCatalogue] = useState<readonly StudentMaterialSearchItem[]>([]);
   const [courses, setCourses] = useState<readonly EnrolledCourseHit[]>([]);
   const [rawResults, setRawResults] = useState<readonly GlobalSearchResultLike[]>([]);
@@ -448,9 +450,16 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
   }, [accessRevoked, homeworkItems, homeworkReleaseReady, isEmptyQuery, normalizedQuery, rawResults]);
 
   const handleClose = () => {
+    cancelInFlight();
     setSearchQuery('');
     onClose();
   };
+
+  useEffect(() => {
+    if (!open) {
+      cancelInFlight();
+    }
+  }, [cancelInFlight, open]);
 
   const navigateAndClose = (
     route: RouteName,
@@ -716,13 +725,17 @@ export const GlobalSearchOverlay: React.FC<GlobalSearchOverlayProps> = ({
                       key={record.resultId}
                       type="button"
                       className="student-menu-row"
-                      onClick={() =>
-                        record.isBookActivity
-                          ? navigateAndClose('RESULT_DETAIL', { resultId: record.resultId })
-                          : navigateAndClose('STUDENT_ACADEMIC_RECORD', undefined, {
-                              query: { result: record.resultId },
-                            })
-                      }
+                      onClick={() => {
+                        void runWithOpaqueHandle(record.resultId, (handle) => {
+                          if (record.isBookActivity) {
+                            navigateAndClose('RESULT_DETAIL', { resultId: handle });
+                          } else {
+                            navigateAndClose('STUDENT_ACADEMIC_RECORD', undefined, {
+                              query: { result: handle },
+                            });
+                          }
+                        });
+                      }}
                     >
                       <span>{record.title}</span>
                       <span style={{ fontSize: '0.76rem', color: 'var(--student-ink-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>

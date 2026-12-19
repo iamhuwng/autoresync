@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockCreateTrustedNotification = vi.hoisted(() => vi.fn());
+const mockMintResultHandle = vi.hoisted(() => vi.fn());
 
 // ═══════════════════════════════════════════════════════════════
 // We need to mock Firebase and AI service BEFORE importing the service
@@ -24,6 +25,14 @@ vi.mock('./firebase', () => ({
 vi.mock('./notificationProducerClient', () => ({
     createTrustedNotification: mockCreateTrustedNotification,
 }));
+
+vi.mock('./resultHandleClient', async () => {
+    const actual = await vi.importActual<typeof import('./resultHandleClient')>('./resultHandleClient');
+    return {
+        ...actual,
+        mintResultHandle: (...args: unknown[]) => mockMintResultHandle(...args),
+    };
+});
 
 // Mock AI service — we control when AI "works" vs "fails"
 const mockGradeWritingAnswer = vi.fn();
@@ -132,11 +141,14 @@ describe('gradeWritingQuestions', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.clearAllMocks();
+        vi.stubEnv('VITE_NOTIFICATION_COMMAND_WORKER_URL', 'https://luyentap-notification-command.iamhuwng.workers.dev');
         mockCreateTrustedNotification.mockResolvedValue({ success: true, notificationId: 'notification-1' });
+        mockMintResultHandle.mockReset();
     });
 
     afterEach(async () => {
         await vi.runOnlyPendingTimersAsync();
+        vi.unstubAllEnvs();
         vi.useRealTimers();
     });
 
@@ -216,6 +228,51 @@ describe('gradeWritingQuestions', () => {
             message: 'Your answer for Q1 in "THCS Test" has been graded: 1 points.',
             link: '/result/-Oresult-1',
         });
+    });
+
+    it('makes zero mint or notification calls when VITE_NOTIFICATION_COMMAND_WORKER_URL is unset', async () => {
+        vi.stubEnv('VITE_NOTIFICATION_COMMAND_WORKER_URL', '');
+        vi.stubEnv('VITE_RESULT_HANDLE_WORKER_URL', 'https://luyentap-result-handles-spare.iamhuwng.workers.dev');
+        const sections = [makeWritingSection([{
+            questionNumber: 1,
+            type: 'sentence-rewrite',
+            originalSentence: 'She is beautiful.',
+            modelAnswers: ['She is very pretty.'],
+            autoGradeWriting: true,
+        }])];
+        const result = makeGradingResult({ 1: 'She is very pretty.' });
+
+        await gradeWritingQuestions(result, sections, 'session-1', 'student-1', '-Oresult-inert');
+        await vi.runOnlyPendingTimersAsync();
+
+        expect(mockMintResultHandle).not.toHaveBeenCalled();
+        expect(mockCreateTrustedNotification).not.toHaveBeenCalled();
+    });
+
+    it('mints rh1_ link when both workers are configured and fails closed when mint fails', async () => {
+        const opaqueHandle = `rh1_k1_${'a'.repeat(56)}`;
+        vi.stubEnv('VITE_NOTIFICATION_COMMAND_WORKER_URL', 'https://luyentap-notification-command.iamhuwng.workers.dev');
+        vi.stubEnv('VITE_RESULT_HANDLE_WORKER_URL', 'https://luyentap-result-handles-spare.iamhuwng.workers.dev');
+        const sections = [makeWritingSection([{
+            questionNumber: 1,
+            type: 'sentence-rewrite',
+            originalSentence: 'She is beautiful.',
+            modelAnswers: ['She is very pretty.'],
+            autoGradeWriting: true,
+        }])];
+
+        mockMintResultHandle.mockResolvedValueOnce(opaqueHandle);
+        await gradeWritingQuestions(makeGradingResult({ 1: 'She is very pretty.' }), sections, 'session-1', 'student-1', '-Oresult-opaque');
+        await vi.runOnlyPendingTimersAsync();
+        expect(mockCreateTrustedNotification).toHaveBeenCalledWith(expect.objectContaining({
+            link: `/result/${opaqueHandle}`,
+        }));
+
+        mockCreateTrustedNotification.mockClear();
+        mockMintResultHandle.mockRejectedValueOnce(new Error('forbidden'));
+        await gradeWritingQuestions(makeGradingResult({ 1: 'She is very pretty.' }), sections, 'session-1', 'student-1', '-Oresult-fail');
+        await vi.runOnlyPendingTimersAsync();
+        expect(mockCreateTrustedNotification).not.toHaveBeenCalled();
     });
 
     it('should auto-grade low-confidence mismatches via Tier 1 (<30% similarity)', async () => {

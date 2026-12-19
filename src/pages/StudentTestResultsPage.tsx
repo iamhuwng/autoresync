@@ -17,7 +17,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { ref, get, onValue } from 'firebase/database';
 // @ts-ignore
 import { database } from '../services/firebase';
-import { Card, CardBody } from '../components/modern';
+import { Card, CardBody, toast } from '../components/modern';
 import { Button } from '../components/modern';
 import {
   markTest,
@@ -39,6 +39,10 @@ import { deriveSessionReleaseState, getReleaseVisibility } from '../types/releas
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import {
+  formatResultHandleMintError,
+  mintResultHandleOrFail,
+} from '../services/resultHandleNavigation';
 import { useScreenSize } from '../core/platform';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { mobileStyles, studentTokens } from '../components/layout/studentLayoutStyles';
@@ -262,6 +266,7 @@ export const StudentTestResultsPage: React.FC = () => {
     }
 
     let cancelled = false;
+    const mintController = new AbortController();
 
     const startLoad = async () => {
       const isLegacyStudentResultLink = location.pathname.startsWith('/student/results/');
@@ -278,7 +283,22 @@ export const StudentTestResultsPage: React.FC = () => {
           if (!legacySessionSnap.exists()) {
             const directResult = await getTestResult(sessionCode);
             if (!cancelled && directResult) {
-              navigateTo('RESULT_DETAIL', { resultId: sessionCode }, { replace: true });
+              try {
+                const routeHandle = await mintResultHandleOrFail(
+                  directResult.resultId || sessionCode,
+                  { signal: mintController.signal },
+                );
+                if (!cancelled) {
+                  navigateTo('RESULT_DETAIL', { resultId: routeHandle }, { replace: true });
+                }
+              } catch (mintError) {
+                if (!cancelled) {
+                  const message = formatResultHandleMintError(mintError);
+                  toast.error(message);
+                  setError(message);
+                  setLoading(false);
+                }
+              }
               return;
             }
           }
@@ -301,6 +321,7 @@ export const StudentTestResultsPage: React.FC = () => {
 
     return () => {
       cancelled = true;
+      mintController.abort();
     };
   }, [sessionCode, location.pathname, navigateTo]);
 
