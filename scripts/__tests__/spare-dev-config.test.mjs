@@ -51,6 +51,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.VITE_FIREBASE_AUTH_EMULATOR_HOST, undefined);
   assert.deepEqual(spareFeatureFlags, {
     ...requiredProductionModes,
+    VITE_HOMEWORK_SERVER_AUTHORITY: 'enabled',
     VITE_BOOK_ACTIVITY_CREATE_PRESENTATION: 'enabled',
     VITE_BOOK_ACTIVITY_PUBLISH_PRESENTATION: 'enabled',
     VITE_BOOK_ACTIVITY_ASSIGN_PLACE_PRESENTATION: 'enabled',
@@ -94,6 +95,14 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.VITE_BOOK_RESULT_WORKER_URL, spareUploadWorker);
   assert.equal(env.VITE_BOOK_EVALUATION_WORKER_URL, spareUploadWorker);
   assert.equal(env.VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN, spareBookSourceB2UploadOrigin);
+  assert.equal(env.VITE_HOMEWORK_SERVER_AUTHORITY, 'enabled');
+
+  const rollbackEnv = spareDevelopmentEnv(spareBrowserConfig, {
+    LUYENTAP_SPARE_HOMEWORK_SERVER_AUTHORITY: 'disabled',
+    VITE_INTEGRITY_FLUSH_INTERVAL_MS: '5000',
+  });
+  assert.equal(rollbackEnv.VITE_HOMEWORK_SERVER_AUTHORITY, 'disabled');
+  assert.equal(rollbackEnv.VITE_INTEGRITY_FLUSH_INTERVAL_MS, '5000');
 });
 
 test('spare development refuses incomplete or mismatched Firebase metadata', () => {
