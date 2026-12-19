@@ -117,7 +117,10 @@ export async function handleStudentIntegrityPurge(input: {
     return json(await input.handlers.purge({ request, env: input.env, uid: input.uid, now: input.now ?? Date.now() }));
   } catch (error) {
     if (error instanceof HomeworkIntegrityError) return json({ error: error.code }, error.status);
-    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'body_too_large', 'invalid_purge'].includes(error.message)) {
+    if (error instanceof Error && error.message === 'body_too_large') {
+      return json({ error: 'body_too_large' }, 413);
+    }
+    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'invalid_purge'].includes(error.message)) {
       return json({ error: 'invalid_purge' }, 400);
     }
     return json({ error: 'homework_integrity_unavailable' }, 503);
@@ -137,7 +140,10 @@ export async function handleHomeworkAttemptReset(input: {
     return json(await input.handlers.reset({ request, env: input.env, uid: input.uid, now: input.now ?? Date.now() }));
   } catch (error) {
     if (error instanceof HomeworkIntegrityError) return json({ error: error.code }, error.status);
-    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'body_too_large', 'invalid_reset'].includes(error.message)) {
+    if (error instanceof Error && error.message === 'body_too_large') {
+      return json({ error: 'body_too_large' }, 413);
+    }
+    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'invalid_reset'].includes(error.message)) {
       return json({ error: 'invalid_reset' }, 400);
     }
     return json({ error: 'homework_integrity_unavailable' }, 503);
@@ -157,7 +163,10 @@ export async function handleHomeworkAttemptStart(input: {
     return json(await input.handlers.start({ request, env: input.env, uid: input.uid, now: input.now ?? Date.now() }));
   } catch (error) {
     if (error instanceof HomeworkIntegrityError) return json({ error: error.code }, error.status);
-    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'body_too_large', 'invalid_request'].includes(error.message)) {
+    if (error instanceof Error && error.message === 'body_too_large') {
+      return json({ error: 'body_too_large' }, 413);
+    }
+    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'invalid_request'].includes(error.message)) {
       return json({ error: 'invalid_request' }, 400);
     }
     return json({ error: 'homework_integrity_unavailable' }, 503);
@@ -177,7 +186,10 @@ export async function handleHomeworkIntegrityBatch(input: {
     return json(await input.handlers.batch({ ...value, uid: input.uid, env: input.env, now: input.now ?? Date.now() }));
   } catch (error) {
     if (error instanceof HomeworkIntegrityError) return json({ error: error.code }, error.status);
-    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'body_too_large', 'invalid_batch'].includes(error.message)) {
+    if (error instanceof Error && error.message === 'body_too_large') {
+      return json({ error: 'body_too_large' }, 413);
+    }
+    if (error instanceof Error && ['invalid_content_type', 'invalid_json', 'invalid_batch'].includes(error.message)) {
       return json({ error: 'invalid_batch' }, 400);
     }
     return json({ error: 'homework_integrity_unavailable' }, 503);

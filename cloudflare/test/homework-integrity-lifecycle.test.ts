@@ -206,4 +206,38 @@ describe('Homework Integrity v2 Worker lifecycle & fetch-budget contracts', () =
       now: 1_700_000_000_000,
     })).rejects.toMatchObject({ status: 403, code: 'homework_forbidden' });
   });
+
+  it('returns 413 body_too_large on oversized (>64 KB) authenticated JSON integrity batch', async () => {
+    const worker = createUploadWorker({
+      firebaseVerifier: {
+        verifyAuthorizationHeader: async () => ({ valid: true, uid: 'student-1' }),
+      },
+      homeworkIntegrityHandlers: createHomeworkIntegrityWorkerHandlers(),
+    });
+    const oversized = JSON.stringify({
+      attemptId: 'hw_att_1',
+      batchId: 'b1',
+      clientId: 'c1',
+      seq: 1,
+      chainHash: 'h',
+      events: [{ type: 'exit_ended', at: 1_700_000_000_000, note: 'x'.repeat(70_000) }],
+    });
+    const res = await worker.fetch(
+      new Request('https://worker.example/api/homework/integrity/batch', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5174',
+          Authorization: 'Bearer ok',
+          'Content-Type': 'application/json',
+        },
+        body: oversized,
+      }),
+      {
+        SPARE_ALLOWED_LOCALHOST_PORTS: '5173-5182',
+        UPLOAD_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      },
+    );
+    expect(res.status).toBe(413);
+    await expect(res.json()).resolves.toEqual({ error: 'body_too_large' });
+  });
 });
