@@ -21,6 +21,7 @@ export const PRODUCTION_WORKER_NAMES = Object.freeze([
   'luyentap-external-notifications',
   'luyentap-notification-command',
   'luyentap-notification-firestore-qa',
+  'luyentap-result-handles',
   'luyentap-student-agenda',
   'luyentap-teacher-schedule',
   'r2-backup-worker',

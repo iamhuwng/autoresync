@@ -21,7 +21,9 @@ import { LegacyResultDetailView } from '../components/results/LegacyResultDetail
 import { RecordDetailLayout } from '../components/teacher-ui/TeacherPageArchetypes';
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
 import type { TeacherBreadcrumbItem } from '../context/TeacherShellContext';
-import { parseBookResultRouteHandle } from '../services/bookResult.browser';
+import { parseBookResultRouteHandle, type BookResultRouteAddress } from '../services/bookResult.browser';
+import { isOpaqueResultHandle, type OpaqueResultTarget } from '../constants/resultHandleCodec';
+import { resolveResultHandle, ResultHandleClientError } from '../services/resultHandleClient';
 import { buildRoute, type RouteName, type RouteParams } from '../constants/routes';
 import { useAppNavigate } from '../hooks/useAppNavigate';
 import {
@@ -90,7 +92,54 @@ export const ResultDetailPage: React.FC = () => {
     const location = useLocation();
     const { user, profile, loading: authLoading, logout } = useAuth();
     const { navigateTo, goBack } = useAppNavigate();
-    const bookResultAddress = parseBookResultRouteHandle(resultId);
+    const isOpaqueHandle = isOpaqueResultHandle(resultId);
+    const legacyBookResultAddress = React.useMemo(
+        () => (isOpaqueHandle ? null : parseBookResultRouteHandle(resultId)),
+        [isOpaqueHandle, resultId],
+    );
+    const [opaqueResolution, setOpaqueResolution] = React.useState<{
+        readonly handle: string;
+        readonly uid: string | null;
+        readonly target: OpaqueResultTarget | null;
+        readonly error: unknown;
+    } | null>(null);
+
+    React.useEffect(() => {
+        if (!isOpaqueHandle || !resultId || authLoading) {
+            return undefined;
+        }
+        const currentUid = user?.uid ?? null;
+        let active = true;
+        const controller = new AbortController();
+        void resolveResultHandle(resultId, { signal: controller.signal })
+            .then((target) => {
+                if (!active) return;
+                setOpaqueResolution({ handle: resultId, uid: currentUid, target, error: null });
+            })
+            .catch((error: unknown) => {
+                if (!active) return;
+                setOpaqueResolution({ handle: resultId, uid: currentUid, target: null, error });
+            });
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [authLoading, isOpaqueHandle, resultId, user?.uid]);
+
+    const opaqueMatchesCurrent = isOpaqueHandle
+        && opaqueResolution !== null
+        && opaqueResolution.handle === resultId
+        && opaqueResolution.uid === (user?.uid ?? null);
+    const isResolvingOpaqueHandle = isOpaqueHandle && !authLoading && !opaqueMatchesCurrent;
+    const resolvedOpaqueTarget = opaqueMatchesCurrent ? opaqueResolution.target : null;
+    const opaqueResolutionError = opaqueMatchesCurrent ? opaqueResolution.error : null;
+
+    const bookResultAddress: BookResultRouteAddress | null = legacyBookResultAddress
+        ?? (resolvedOpaqueTarget?.kind === 'book_result' ? resolvedOpaqueTarget.address : null);
+    const resolvedRtdbResultId = resolvedOpaqueTarget?.kind === 'rtdb_result'
+        ? resolvedOpaqueTarget.resultId
+        : (!isOpaqueHandle ? resultId ?? null : null);
+
     const returnContext = (location.state as { returnContext?: ResultReturnContext } | null)?.returnContext;
     const validatedStudentReturnTarget = resolveValidatedStudentReturnTarget(returnContext);
     const originState = React.useMemo(() => readTeacherOriginState(location.state), [location.state]);
@@ -179,7 +228,7 @@ export const ResultDetailPage: React.FC = () => {
     /**
      * Wait for auth to resolve before deciding route behavior
      */
-    if (authLoading) {
+    if (authLoading || isResolvingOpaqueHandle) {
         return (
             <div className="teacher-workspace-viewport" style={centeredContainerStyle}>
                 <TeacherStateBlock variant="loading" title="Loading result..." />
@@ -203,10 +252,32 @@ export const ResultDetailPage: React.FC = () => {
         );
     }
 
+    if (isOpaqueHandle && (opaqueResolutionError || !resolvedOpaqueTarget)) {
+        const errorTitle = opaqueResolutionError instanceof ResultHandleClientError
+            ? opaqueResolutionError.code === 'forbidden' || opaqueResolutionError.code === 'unauthorized'
+                ? 'You do not have access to this result.'
+                : opaqueResolutionError.code === 'not_found'
+                    ? 'This result is no longer available.'
+                    : 'We could not load this result right now.'
+            : 'We could not load this result right now.';
+        return (
+            <div className="teacher-workspace-viewport" style={centeredContainerStyle}>
+                <TeacherStateBlock
+                    variant="error"
+                    title={errorTitle}
+                    actionLabel="Return to Dashboard"
+                    onAction={() => navigateTo(profile?.role === 'student' ? 'STUDENT_DASHBOARD' : 'TEACHER_HOME')}
+                />
+            </div>
+        );
+    }
+
     /**
      * PRD-0039 Task 4.9: Role-based routing
      * Students are redirected to the academic record page with ?result= query param
      * so the slide panel opens there instead of a standalone page.
+     * Note: Always preserve the public route param (`resultId`, including opaque `rh1_...`)
+     * so decrypted raw RTDB IDs never leak back into the URL.
      */
     if (profile?.role === 'student' && !bookResultAddress) {
         return (
@@ -225,6 +296,7 @@ export const ResultDetailPage: React.FC = () => {
         return (
             <BookResultAdapter
                 routeHandle={resultId}
+                resolvedAddress={bookResultAddress}
                 viewerRole="student"
                 viewerId={user?.uid}
                 backLabel={backLabel}
@@ -263,6 +335,7 @@ export const ResultDetailPage: React.FC = () => {
             {bookResultAddress && profile?.role === 'teacher' ? (
                 <BookResultAdapter
                     routeHandle={resultId}
+                    resolvedAddress={bookResultAddress}
                     viewerRole="teacher"
                     viewerId={user?.uid}
                     onBackToHomework={() => {
@@ -280,7 +353,8 @@ export const ResultDetailPage: React.FC = () => {
                 />
             ) : (
                 <LegacyResultDetailView
-                    resultId={resultId}
+                    resultId={resolvedRtdbResultId ?? resultId}
+                    publicRouteHandle={resultId}
                     onReturn={handleReturn}
                 />
             )}

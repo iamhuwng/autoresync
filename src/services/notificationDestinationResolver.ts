@@ -17,6 +17,11 @@ import type {
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { telemetryAdapter } from './telemetryAdapter';
 import { parseNotificationMetadata } from './notificationMetadata';
+import {
+  isOpaqueResultHandle,
+  OPAQUE_RESULT_HANDLE_MAX_LENGTH,
+} from '../constants/resultHandleCodec';
+import { resolveResultHandle, ResultHandleClientError } from './resultHandleClient';
 import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as SAFE_ID } from './notificationTemplates';
 
 export type NotificationResolverRole = 'student' | 'teacher' | 'admin';
@@ -171,7 +176,7 @@ const safeParams = (destination: RouteName, params: RouteParams): boolean =>
     Object.entries(params).every(([key, value]) => value === undefined || (
         typeof value === 'string' && (
             destination === 'RESULT_DETAIL' && key === 'resultId'
-                ? RESULT_ID_PATTERN.test(value)
+                ? isOpaqueResultHandle(value) || RESULT_ID_PATTERN.test(value)
                 : SAFE_ID.test(value)
         )
     ));
@@ -209,6 +214,10 @@ const parseLegacyDestination = (
         if (!params) continue;
         if (destination === 'RESULT_DETAIL' && typeof params.resultId === 'string') {
             const rawId = params.resultId;
+            // Accept opaque rh1_ handles up to OPAQUE_RESULT_HANDLE_MAX_LENGTH BEFORE legacy 512-char raw-ID validation.
+            if (rawId.length <= OPAQUE_RESULT_HANDLE_MAX_LENGTH && isOpaqueResultHandle(rawId)) {
+                return { destination, params };
+            }
             // Step 1 (unconditional, BEFORE %25 check): reject oversized inputs, malformed % escapes, & raw encoded separators/nulls
             if (rawId.length > 512 || /%(?![0-9A-Fa-f]{2})|%(?:2f|5c|00)/iu.test(rawId)) continue;
             let normalizedId = rawId;
@@ -285,7 +294,24 @@ const defaultStateReader = async (
         const membership = await get(ref(database, `classes/${target.classId}/students/${request.userId}`));
         return { exists: true, authorized: membership.exists() && (!membership.val().status || membership.val().status === 'active') };
     } else if (request.destination === 'RESULT_DETAIL') {
-        const snapshot = await get(ref(database, `test_results/${request.params.resultId ?? ''}`));
+        const resultId = request.params.resultId ?? '';
+        if (isOpaqueResultHandle(resultId)) {
+            try {
+                await resolveResultHandle(resultId);
+                return { exists: true, authorized: true };
+            } catch (error) {
+                if (error instanceof ResultHandleClientError) {
+                    if (error.code === 'forbidden' || error.code === 'unauthorized') {
+                        return { exists: true, authorized: false };
+                    }
+                    if (error.code === 'not_found' || error.code === 'invalid_handle') {
+                        return { exists: false, authorized: false };
+                    }
+                }
+                throw new Error('Notification destination state unavailable');
+            }
+        }
+        const snapshot = await get(ref(database, `test_results/${resultId}`));
         if (!snapshot.exists()) return { exists: false, authorized: false };
         const value = snapshot.val();
         return { exists: true, authorized: role === 'admin' || (role === 'student' ? value.studentId === request.userId : value.teacherId === request.userId || value.createdBy === request.userId) };

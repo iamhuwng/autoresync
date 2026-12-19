@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "luyentap-result-handles",
+  "account_id": "e41db829dabe9993f03674afdfd56510",
+  "main": "result-handles-worker.ts",
+  "compatibility_date": "2026-09-19",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "ratelimits": [
+    {
+      "name": "RESULT_HANDLES_RATE_LIMITER",
+      "namespace_id": "205518",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "temp-a1437",
+    "FIREBASE_DB_URL": "https://temp-a1437-default-rtdb.firebaseio.com",
+    "RESULT_HANDLES_ALLOWED_ORIGINS": "https://kahut1.web.app,https://hocthem.net,https://www.hocthem.net,https://app.hocthem.net,https://kahoot.hocthem.net,https://portal.hocthem.net,https://mstu.work,https://app.mstu.work,https://kahoot.mstu.work,https://portal.mstu.work,https://temp-a1437.web.app,https://temp-a1437.firebaseapp.com",
+    "RESULT_HANDLES_SERVICE_IDENTITY": "result-handles-runtime@temp-a1437.iam.gserviceaccount.com"
+  },
+  "secrets": {
+    "required": [
+      "FIREBASE_WEB_API_KEY",
+      "RESULT_HANDLES_GOOGLE_SA_KEY",
+      "RESULT_HANDLE_KEYRING"
+    ]
+  }
+}

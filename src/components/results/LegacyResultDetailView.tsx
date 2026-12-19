@@ -25,7 +25,7 @@ import {
     IconSchool,
 } from '@tabler/icons-react';
 import { database } from '../../services/firebase';
-import { ROUTES } from '../../constants/routes';
+import { buildRoute, ROUTES } from '../../constants/routes';
 import { TestResultRecord } from '../../services/testResults.service';
 import { useAuth } from '../../hooks/useAuth';
 import { generateCertificatePDF, isPDFGenerationAvailable } from '../../utils/pdfCertificate';
@@ -53,14 +53,18 @@ import './LegacyResultDetailView.css';
 
 interface LegacyResultDetailViewProps {
     resultId: string;
+    /** Optional public route handle (e.g. opaque `rh1_...`) preserved on origin/return links */
+    publicRouteHandle?: string;
     /** Optional: callback for the "Return" button */
     onReturn?: () => void;
 }
 
 export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
     resultId,
+    publicRouteHandle,
     onReturn,
 }) => {
+    const routeResultId = publicRouteHandle ?? resultId;
     const { user, profile } = useAuth();
     const { navigateTo } = useAppNavigate();
     const [loading, setLoading] = useState(true);
@@ -324,7 +328,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
             <Navigate
                 to={ROUTES.ACCESS_DENIED}
                 state={{
-                    from: `/result/${resultId}`,
+                    from: buildRoute('RESULT_DETAIL', { resultId: routeResultId }),
                     reason: 'ownership'
                 }}
                 replace
@@ -577,7 +581,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
                                             ...createTeacherOriginState({
                                                 originRoute: 'RESULT_DETAIL',
                                                 originLabel: result.testTitle || 'Result Detail',
-                                                originParams: { resultId },
+                                                originParams: { resultId: routeResultId },
                                             }),
                                             gradingIntent: writingSubmission.gradingDraftMeta?.ownerTeacherId === user?.uid ? 'resume' : 'grade',
                                         },
@@ -593,7 +597,7 @@ export const LegacyResultDetailView: React.FC<LegacyResultDetailViewProps> = ({
                                             ...createTeacherOriginState({
                                                 originRoute: 'RESULT_DETAIL',
                                                 originLabel: result.testTitle || 'Result Detail',
-                                                originParams: { resultId },
+                                                originParams: { resultId: routeResultId },
                                             }),
                                             gradingIntent: 'grade',
                                         },

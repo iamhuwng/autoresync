@@ -31,6 +31,10 @@ test('worker registry covers production workers and qualification service', () =
   }
   assert(Object.hasOwn(WORKER_REGISTRY, 'luyentap-qualification-upload-signer'));
   assert.equal(WORKER_REGISTRY['luyentap-qualification-upload-signer'].smokeProbe.headers.Origin, 'http://localhost:5173');
+  assert(Object.hasOwn(WORKER_REGISTRY, 'luyentap-result-handles'));
+  assert.equal(WORKER_REGISTRY['luyentap-result-handles'].smokeProbe.headers.Origin, 'https://hocthem.net');
+  assert(Object.hasOwn(WORKER_REGISTRY, 'luyentap-result-handles-spare'));
+  assert.equal(WORKER_REGISTRY['luyentap-result-handles-spare'].smokeProbe.headers.Origin, 'http://localhost:5173');
 });
 
 test('notification Worker config and smoke probe match the live entrypoint', async () => {

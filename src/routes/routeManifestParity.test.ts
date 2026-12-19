@@ -380,6 +380,7 @@ describe('route manifest bidirectional parity', () => {
   it('invariant 8: Worker-shared constant leaves have zero React, DOM, Firebase, import.meta, or featureRegistry coupling', () => {
     const leafFiles = [
       'src/constants/featureIds.ts',
+      'src/constants/resultHandleCodec.ts',
       'src/constants/routeManifest.ts',
       'src/constants/routes.ts',
       'src/constants/teacherInviteCode.ts',
