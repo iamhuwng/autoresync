@@ -363,7 +363,8 @@ export function createHomeworkIntegrityRepository(
           };
         }
         const report = await client.readDoc(`homework_integrity_reports/${attemptId}`);
-        const resumeMode: HomeworkIntegrityMode = inProgress.data.integrityMode === 'monitored' ? 'monitored' : 'open';
+        const reportPolicyMode = asRecord(report?.data.policy).mode;
+        const resumeMode: HomeworkIntegrityMode = reportPolicyMode === 'monitored' ? 'monitored' : 'open';
         const guardFlags = resolveGuardFlagsFromPolicy(resumeMode, report?.data);
         const expireAt = readTimestampMs(report?.data.timelineExpiresAt)
           || (Number.isFinite(startedAt) ? startedAt + TIMELINE_RETENTION_MS : nowTime + TIMELINE_RETENTION_MS);
@@ -426,7 +427,6 @@ export function createHomeworkIntegrityRepository(
         projectionState: 'none',
         resultId: null,
         shuffleSeed: attemptId,
-        integrityMode: mode,
         startedAt: nowTime,
         ...(listeningVersionId ? { listeningVersionId } : {}),
       };

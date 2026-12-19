@@ -152,6 +152,7 @@ describe('Homework Integrity v2 Worker lifecycle & fetch-budget contracts', () =
 
     const subWrite = committedWrites.find((w) => String((w.update as Record<string, unknown>)?.name ?? '').includes('/homework_submissions/'));
     expect((subWrite?.update as { fields: Record<string, unknown> }).fields.listeningVersionId).toEqual({ stringValue: 'v2-pub-42' });
+    expect((subWrite?.update as { fields: Record<string, unknown> }).fields.integrityMode).toBeUndefined();
 
     const idemWrite = committedWrites.find((w) => String((w.update as Record<string, unknown>)?.name ?? '').includes('/homework_start_idempotency/'));
     expect((idemWrite?.update as { fields: { guardFlags: { mapValue: { fields: Record<string, unknown> } } } }).fields.guardFlags.mapValue.fields).toEqual({
