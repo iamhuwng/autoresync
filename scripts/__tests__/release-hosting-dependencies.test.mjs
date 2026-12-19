@@ -52,6 +52,10 @@ test('Hosting dependency scope selects only affected backend probes', () => {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
     privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
   });
+  assert.deepEqual(selectHostingDependencyScope(['src/constants/teacherInviteCode.ts']), {
+    rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: false,
+    privateAudio: false, workers: ['luyentap-book-pdf-prod', 'r2-upload-signer'], cloudflareCommon: true,
+  });
   assert.deepEqual(selectHostingDependencyScope([sharedHomeworkInputs[0]]), {
     rtdbRules: false, rtdbFlags: false, firestoreRules: false, firestoreIndexes: false, functions: true,
     privateAudio: false, workers: ['r2-backup-worker'], cloudflareCommon: true,

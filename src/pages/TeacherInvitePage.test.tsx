@@ -5,16 +5,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../constants/routes';
 import { TEACHER_INVITE_PERMISSION_DENIED_MESSAGE } from '../services/invitationService';
 
-const { authState, redeemMock } = vi.hoisted(() => ({
+const {
+  authState,
+  redeemMock,
+  clearAcademicRecordCachesMock,
+  clearStudentAgendaCacheMock,
+  clearStudentMaterialSearchCacheMock,
+} = vi.hoisted(() => ({
   authState: {
-    user: null as { uid: string } | null,
+    user: null as { uid: string; getIdToken?: ReturnType<typeof vi.fn> } | null,
     profile: null as { role: string } | null,
     loading: false,
   },
   redeemMock: vi.fn(),
+  clearAcademicRecordCachesMock: vi.fn(),
+  clearStudentAgendaCacheMock: vi.fn(),
+  clearStudentMaterialSearchCacheMock: vi.fn(),
 }));
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => authState }));
+vi.mock('../components/student/academic-record/academicRecordCache', () => ({
+  clearAcademicRecordCachesForStudent: (...args: unknown[]) => clearAcademicRecordCachesMock(...args),
+}));
+vi.mock('../services/studentAgenda.service', () => ({
+  clearStudentAgendaCache: (...args: unknown[]) => clearStudentAgendaCacheMock(...args),
+}));
+vi.mock('../services/studentMaterialSearch.service', () => ({
+  clearStudentMaterialSearchCache: (...args: unknown[]) => clearStudentMaterialSearchCacheMock(...args),
+}));
 vi.mock('../services/invitationService', async () => {
   const actual = await vi.importActual<typeof import('../services/invitationService')>('../services/invitationService');
   return {
@@ -125,9 +143,10 @@ describe('TeacherInvitePage', () => {
     });
   });
 
-  it('keeps success UI visible even after AuthContext flips profile.role to teacher and redirects cleanly via location.assign', async () => {
+  it('refreshes ID token, clears student caches, keeps success UI visible across role flip, and redirects cleanly via location.assign', async () => {
     vi.useFakeTimers();
-    authState.user = { uid: 'student-1' };
+    const getIdTokenMock = vi.fn().mockResolvedValue('fresh-token');
+    authState.user = { uid: 'student-1', getIdToken: getIdTokenMock };
     authState.profile = { role: 'student' };
     redeemMock.mockResolvedValueOnce({ success: true });
 
@@ -136,8 +155,13 @@ describe('TeacherInvitePage', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Redeem Code' }));
       await Promise.resolve();
+      await Promise.resolve();
     });
 
+    expect(getIdTokenMock).toHaveBeenCalledWith(true);
+    expect(clearAcademicRecordCachesMock).toHaveBeenCalledWith('student-1');
+    expect(clearStudentAgendaCacheMock).toHaveBeenCalledWith('student-1');
+    expect(clearStudentMaterialSearchCacheMock).toHaveBeenCalledWith('student-1');
     expect(screen.getByText('Success!')).toBeInTheDocument();
 
     // Simulate live RTDB AuthContext role upgrade to teacher before redirect timer fires

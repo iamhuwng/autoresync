@@ -8,8 +8,11 @@ import {
   TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
 } from '../services/invitationService';
 import { ROUTES } from '../constants/routes';
-import { TEACHER_INVITE_CODE_PATTERN } from '../constants/routeQuerySchemas';
+import { normalizeTeacherInviteCode } from '../constants/teacherInviteCode';
 import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
+import { clearAcademicRecordCachesForStudent } from '../components/student/academic-record/academicRecordCache';
+import { clearStudentAgendaCache } from '../services/studentAgenda.service';
+import { clearStudentMaterialSearchCache } from '../services/studentMaterialSearch.service';
 import { Card, CardBody, Button, Input } from '../components/modern';
 import { IconArrowLeft } from '@tabler/icons-react';
 
@@ -57,8 +60,7 @@ const TeacherInvitePage: React.FC = () => {
   }, []);
 
   const handleSignInClick = () => {
-    const trimmedCode = inviteCode.trim().toUpperCase();
-    const validCode = TEACHER_INVITE_CODE_PATTERN.test(trimmedCode) ? trimmedCode : '';
+    const validCode = normalizeTeacherInviteCode(inviteCode) ?? '';
     const normalizedFromSearch = validCode
       ? `?code=${encodeURIComponent(validCode)}`
       : location.search;
@@ -100,8 +102,14 @@ const TeacherInvitePage: React.FC = () => {
       const result = await redeemTeacherInvite(normalizedCode, user.uid);
 
       if (result.success) {
+        clearAcademicRecordCachesForStudent(user.uid);
+        clearStudentAgendaCache(user.uid);
+        clearStudentMaterialSearchCache(user.uid);
         setInviteSuccess(true);
         setInviteCode('');
+        if (typeof user.getIdToken === 'function') {
+          await user.getIdToken(true).catch(() => undefined);
+        }
         if (redirectTimerRef.current !== null) {
           window.clearTimeout(redirectTimerRef.current);
         }

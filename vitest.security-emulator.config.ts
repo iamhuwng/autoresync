@@ -14,6 +14,7 @@ export default defineConfig({
       'src/__tests__/security/externalAudioPublishRules.emulator.test.ts',
       'src/__tests__/security/teacherRosterIsolation.emulator.test.ts',
       'src/__tests__/security/observabilityPhase0ARules.emulator.test.ts',
+      'src/__tests__/security/teacherInviteRules.emulator.test.ts',
     ],
     fileParallelism: false,
     maxWorkers: 1,

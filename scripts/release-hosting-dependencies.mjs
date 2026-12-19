@@ -33,8 +33,8 @@ export function selectHostingDependencyScope(files) {
     if (scheduleChange && file !== 'cloudflare/wrangler.teacher-schedule-spare.jsonc') workers.add('luyentap-teacher-schedule');
     const agendaChange = /^cloudflare\/(?:wrangler\.student-agenda(?:-spare)?\.jsonc|student-agenda-(?:worker|object|engine)\.ts)$/u.test(file);
     if (agendaChange && file !== 'cloudflare/wrangler.student-agenda-spare.jsonc') workers.add('luyentap-student-agenda');
-    if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file)) workers.add('r2-upload-signer');
-    if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file)) workers.add('luyentap-book-pdf-prod');
+    if (/^cloudflare\/(?:wrangler\.jsonc|worker\.js|src\/upload-worker\/|src\/shared\/|src\/book-rollout-)/u.test(file) || file === 'src/constants/teacherInviteCode.ts') workers.add('r2-upload-signer');
+    if (/^cloudflare\/(?:worker\.js|src\/upload-worker\/|src\/shared\/)/u.test(file) || file === 'src/constants/teacherInviteCode.ts') workers.add('luyentap-book-pdf-prod');
     if (/^cloudflare\//u.test(file) && !agendaChange && !scheduleChange && !/^cloudflare\/r2-lifecycle\.listening-private\.json$/u.test(file)
       && !/^cloudflare\/(?:__tests__|test|scripts)\//u.test(file) && !/^cloudflare\/vitest[^/]*\.mjs$/u.test(file)
       && !/^cloudflare\/wrangler\.(?:qualification|notifications-spare|thcs-gemma-spare|remote-dev|canary|ticket[^/]*|book-source[^/]*|web)\.jsonc$/u.test(file)

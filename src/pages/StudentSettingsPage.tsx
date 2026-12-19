@@ -24,9 +24,12 @@ import { getProfile } from '../services/profileService';
 import { fetchWithCache } from '../utils/errorHandling';
 import { useStudentAgenda } from '../hooks/useStudentAgenda';
 import {
+  clearStudentAgendaCache,
   updateReminderPreferences,
   type ReminderLeadMinutes,
 } from '../services/studentAgenda.service';
+import { clearAcademicRecordCachesForStudent } from '../components/student/academic-record/academicRecordCache';
+import { clearStudentMaterialSearchCache } from '../services/studentMaterialSearch.service';
 import { REMINDER_LEAD_OPTIONS } from '../components/student/agenda/agendaUiModel';
 import {
   DEFAULT_STUDENT_HOME_LAYOUT_PREFERENCE,
@@ -248,8 +251,14 @@ export default function StudentSettingsPage() {
     try {
       const result = await redeemTeacherInvite(normalized, user.uid);
       if (result.success) {
+        clearAcademicRecordCachesForStudent(user.uid);
+        clearStudentAgendaCache(user.uid);
+        clearStudentMaterialSearchCache(user.uid);
         setInviteSuccess(true);
         setInviteCode('');
+        if (typeof user.getIdToken === 'function') {
+          await user.getIdToken(true).catch(() => undefined);
+        }
         trackAction('redeemTeacherInvite', { outcome: 'success' });
         toast.success('Teacher invitation redeemed. Redirecting to teacher workspace...');
         if (inviteRedirectTimerRef.current !== null) {

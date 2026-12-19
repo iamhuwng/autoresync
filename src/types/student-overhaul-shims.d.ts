@@ -2,9 +2,10 @@ declare module '@/services/invitationService' {
   export const TEACHER_INVITE_PERMISSION_DENIED_MESSAGE: string;
   export function redeemTeacherInvite(
     code: string,
-    userUid: string
+    userUid?: string
   ): Promise<{
     success?: boolean;
+    alreadyRedeemedByCaller?: boolean;
     code?: string;
     error?: string;
     message?: string;
@@ -16,9 +17,10 @@ declare module '../../services/invitationService' {
   export const TEACHER_INVITE_PERMISSION_DENIED_MESSAGE: string;
   export function redeemTeacherInvite(
     code: string,
-    userUid: string
+    userUid?: string
   ): Promise<{
     success?: boolean;
+    alreadyRedeemedByCaller?: boolean;
     code?: string;
     error?: string;
     message?: string;
@@ -30,9 +32,10 @@ declare module '../services/invitationService' {
   export const TEACHER_INVITE_PERMISSION_DENIED_MESSAGE: string;
   export function redeemTeacherInvite(
     code: string,
-    userUid: string
+    userUid?: string
   ): Promise<{
     success?: boolean;
+    alreadyRedeemedByCaller?: boolean;
     code?: string;
     error?: string;
     message?: string;
