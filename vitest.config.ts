@@ -17,7 +17,6 @@ const jsdomInclude = [
   'src/components/**/*.{test,spec}.{ts,js}',
   'src/pages/**/*.{test,spec}.{ts,js}',
   'src/core/platform/**/*.{test,spec}.{ts,js}',
-  'src/services/navigation.service.test.ts',
   'src/services/studentResume.service.test.ts',
   'src/services/file-extractor/**/*.test.ts',
   'src/services/r2UploadClient.test.ts',

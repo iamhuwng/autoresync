@@ -4,7 +4,6 @@ import {
     TeacherStateBlock,
     type TeacherRouteStateCarrier,
 } from '../../components/teacher-ui';
-import { CreateSessionModal } from '../../components/session/CreateSessionModal';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppNavigate } from '../../hooks/useAppNavigate';
 import { useFeatureTracking } from '../../hooks/useFeatureTracking';
@@ -50,7 +49,6 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
     const [detail, setDetail] = useState<ResolvedCourseMaterialDetail | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
 
     const loadMaterial = useCallback(async () => {
         if (!target) {
@@ -95,27 +93,9 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
         };
     }, [loadMaterial]);
 
-    useEffect(() => {
-        if (!target) {
-            setIsSessionModalOpen(false);
-        }
-    }, [target]);
-
     const canEdit = useMemo(
         () => (detail ? canEditCourseMaterial(detail, user?.uid, profile?.role) : false),
         [detail, profile?.role, user?.uid],
-    );
-
-    const handleSessionCreated = useCallback(
-        (sessionCode: string) => {
-            trackAction('startCourseMaterialSession', {
-                materialId: detail?.id || target?.materialId,
-                courseId: target?.courseId,
-                moduleId: target?.moduleId,
-            });
-            navigateTo('TEACHER_LOBBY', { sessionCode });
-        },
-        [detail?.id, navigateTo, target?.courseId, target?.materialId, target?.moduleId, trackAction],
     );
 
     const handleEditMaterial = useCallback(() => {
@@ -171,7 +151,6 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
                     <CourseMaterialActions
                         detail={detail}
                         canEdit={canEdit}
-                        onStartSession={() => setIsSessionModalOpen(true)}
                         onEditMaterial={handleEditMaterial}
                         showFullPageLink
                         fullPageState={fullPageState}
@@ -195,23 +174,9 @@ export const CourseMaterialInspector: React.FC<CourseMaterialInspectorProps> = (
         </TeacherContextualInspector>
     );
 
-    return (
-        <>
-            {mode === 'overlay' ? (
-                <div className="course-inspector-overlay-force">{inspectorNode}</div>
-            ) : (
-                inspectorNode
-            )}
-
-            <CreateSessionModal
-                opened={isSessionModalOpen}
-                onClose={() => setIsSessionModalOpen(false)}
-                onSessionCreated={handleSessionCreated}
-                courseId={target?.courseId}
-                courseName={target?.courseName}
-                moduleId={target?.moduleId}
-                testId={detail?.id || target?.materialId}
-            />
-        </>
+    return mode === 'overlay' ? (
+        <div className="course-inspector-overlay-force">{inspectorNode}</div>
+    ) : (
+        inspectorNode
     );
 };

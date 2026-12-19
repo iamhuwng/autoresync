@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Link, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
-import { navigationService } from '../services/navigation.service';
 import { TeacherWorkspaceShell } from '../components/teacher-ui/TeacherWorkspaceShell';
 import { preloadTeacherRoute } from './teacherRoutes';
 import { preloadAdminRoute } from './adminRoutes';
@@ -102,7 +101,6 @@ vi.mock('../pages/TeacherStudentHistoryPage', () => { historyPage(); return { de
 vi.mock('../components/books/BookEditorPage', () => { book(); return { default: () => null }; });
 
 afterEach(() => {
-  navigationService.reset();
   window.history.replaceState(null, '', '/');
 });
 

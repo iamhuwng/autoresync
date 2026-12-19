@@ -143,13 +143,6 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
             reason: 'nav_to_grading',
             active: isActive(ROUTES.TEACHER_GRADING),
         },
-        {
-            id: 'sessions',
-            label: 'Sessions',
-            route: ROUTES.SESSIONS,
-            reason: 'nav_to_sessions',
-            active: isActive(ROUTES.SESSIONS),
-        },
     ];
 
     const handleNavItemClick = (route: string, reason: string) => {
@@ -335,25 +328,6 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
                             Grading
                         </Button>
                     </div>
-
-                    {/* Divider */}
-                    <div
-                        style={{
-                            width: '1px',
-                            height: '24px',
-                            background: 'rgba(203, 213, 225, 0.5)',
-                        }}
-                    />
-
-                    {/* Activity Group: Sessions */}
-                    <Button
-                        variant={isActive(ROUTES.SESSIONS) ? 'primary' : 'glass'}
-                        size="sm"
-                        style={headerTabButtonStyle}
-                        onClick={() => onNavigate(ROUTES.SESSIONS, 'nav_to_sessions')}
-                    >
-                        Sessions
-                    </Button>
 
                     {/* Divider */}
                     <div

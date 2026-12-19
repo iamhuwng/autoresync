@@ -49,7 +49,6 @@ import type { ExtendedMaterial } from '../components/course/ModuleItem';
 import { RequestReviewList } from '../components/course/RequestReviewList';
 import CourseAnnouncementEditor from '../components/course/CourseAnnouncementEditor';
 import { CourseCreateModal } from '../components/course/CourseCreateModal';
-import { ModuleSessionModal } from '../components/session/ModuleSessionModal';
 import { PracticeSettingsModal } from '../components/PracticeSettingsModal';
 import {
     RecordDetailLayout,
@@ -162,8 +161,6 @@ const TeacherCourseProfilePage: React.FC = () => {
     const [isCreatingAnnouncement, setIsCreatingAnnouncement] = useState(false);
     const [isSubmittingAnnouncement, setIsSubmittingAnnouncement] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
-    const [selectedModule, setSelectedModule] = useState<Module | null>(null);
     const [inspectedMaterial, setInspectedMaterial] =
         useState<CourseMaterialInspectorTarget | null>(null);
     const [lifecycleConfirm, setLifecycleConfirm] = useState<LifecycleConfirmKind | null>(null);
@@ -428,15 +425,6 @@ const TeacherCourseProfilePage: React.FC = () => {
             setLifecycleBusy(false);
         }
     };
-
-    const handleStartModuleSession = useCallback(
-        (module: Module) => {
-            trackAction('startModuleSession', { courseId: course?.id, moduleId: module.id });
-            setSelectedModule(module);
-            setIsSessionModalOpen(true);
-        },
-        [course?.id, trackAction],
-    );
 
     const handleInspectMaterial = useCallback(
         (material: ExtendedMaterial) => {
@@ -713,25 +701,10 @@ const TeacherCourseProfilePage: React.FC = () => {
                     <section role="tabpanel" aria-label="Modules">
                         <ModuleList
                             courseId={courseId}
-                            onStartSession={handleStartModuleSession}
                             onInspectMaterial={handleInspectMaterial}
                             selectedMaterialId={inspectedMaterial?.materialId ?? null}
                             onModulesCountChange={setModuleCount}
                         />
-
-                        {selectedModule && (
-                            <ModuleSessionModal
-                                opened={isSessionModalOpen}
-                                onClose={() => {
-                                    setIsSessionModalOpen(false);
-                                    setSelectedModule(null);
-                                }}
-                                courseId={courseId}
-                                courseName={course.name}
-                                moduleId={selectedModule.id}
-                                moduleName={selectedModule.name}
-                            />
-                        )}
                     </section>
                 )}
 

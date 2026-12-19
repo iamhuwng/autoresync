@@ -106,8 +106,12 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         },
     },
 
+    TEACHER_RESULTS_DASHBOARD: {
+        label: 'Results',
+    },
+
     TEACHER_TEST_RESULTS: {
-        parent: 'SESSIONS',
+        parent: 'TEACHER_RESULTS_DASHBOARD',
         label: 'Test Results',
         labelResolver: async (params) => {
             return `Results: ${params.sessionCode || 'Session'}`;

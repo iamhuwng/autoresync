@@ -121,7 +121,7 @@ jobs:
             src/features/assessment/shared/components/AssessmentValidationSummary.test.tsx
             src/skills/listening/builders/ListeningTestBuilder.test.tsx
             src/services/serverClock.test.ts
-            src/pages/TestPageRouter.test.tsx
+            src/pages/RetiredMaterialNoticePage.test.tsx
             src/pages/TestBuilderRouter.test.tsx
             src/pages/StudentPracticePage.test.tsx
             src/components/TestEditor.test.tsx
@@ -132,7 +132,6 @@ jobs:
             src/services/reading-v2/readingV2AnswerScoring.test.ts
             src/services/reading-v2/readingV2ContractGuards.service.test.ts
             src/services/studentResume.service.test.ts
-            src/__tests__/integration/ListeningTestPage.test.tsx
             src/features/assessment/listening/authoring/listeningTestEditing.test.ts
             src/services/listening-v2/listeningV2Validation.service.test.ts
             src/components/listening-v2/runtime/ListeningV2PracticeHost.test.tsx

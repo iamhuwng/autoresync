@@ -1,7 +1,7 @@
 // TeacherLobbyPage composition layer (PRD-0033 refactor)
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { endBefore, get, limitToLast, orderByChild, query as dbQuery, ref, remove, set, update as updateDb } from 'firebase/database';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
@@ -12,7 +12,7 @@ import {
 } from '../config/readingV2FeatureFlags';
 import { logTeacherMaterialsDiagnostic } from '../utils/teacherMaterialsDiagnostics';
 import { toast } from '../components/modern';
-import { TeacherConfirmDialog, TeacherWorkspaceShell, readTeacherOriginState } from '../components/teacher-ui';
+import { TeacherConfirmDialog, TeacherWorkspaceShell } from '../components/teacher-ui';
 import { createMaterialBooksRepository } from '../services/materialCatalog/materialBooks.service';
 import { database } from '../services/firebase';
 import { shouldShowReadingV2TeacherLobbyItem } from '../services/reading-v2/readingV2TeacherLobbyIntegration.service';
@@ -51,7 +51,7 @@ import { readingMaterialsRepository } from './teacher-materials/readingMaterials
 import { useMaterialsReadingMasterAuthoring } from './teacher-materials/useMaterialsReadingMasterAuthoring';
 import { useMaterialsReadingMasterRemoval } from './teacher-materials/useMaterialsReadingMasterRemoval';
 import { useMaterialsAssessmentAuthoring } from './teacher-materials/useMaterialsAssessmentAuthoring';
-import { useMaterialsSessions } from './teacher-materials/useMaterialsSessions';
+import UseAsIsModal from '../components/UseAsIsModal';
 import { matchesActiveTestType, useMaterialsTestTypes } from './teacher-materials/useMaterialsTestTypes';
 import { useMaterialsBrowsing } from './teacher-materials/useMaterialsBrowsing';
 import './TeacherLobbyPage.css';
@@ -115,34 +115,12 @@ const draftMatchesSearchTerm = (draft, searchTerm) => {
 
 const TeacherLobbyPage = () => {
   const { navigateTo } = useAppNavigate();
-  const { sessionCode } = useParams();
   const location = useLocation();
   const { user, profile, logout } = useAuth();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testCreation);
   const teacherMaterialsCapabilities = useMemo(() => getTeacherMaterialsCapabilities(), []);
   const teacherMaterialsNotice = location.state?.teacherMaterialsNotice === BOOK_EDITOR_DISABLED_NOTICE
     ? 'Book editing is disabled for this rollout.'
-    : null;
-  const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
-  const classReturnOrigin = useMemo(() => {
-    if (originState) return originState;
-    if (typeof location.state?.originRoute === 'string') {
-      return {
-        originRoute: location.state.originRoute,
-        originParams: location.state.originParams,
-        originLabel: typeof location.state.originLabel === 'string' ? location.state.originLabel : 'class',
-      };
-    }
-    return null;
-  }, [location.state, originState]);
-  const preselectedClassId = typeof location.state?.preselectedClassId === 'string' && location.state.preselectedClassId.trim()
-    ? location.state.preselectedClassId.trim()
-    : null;
-  const preselectedClassName = typeof location.state?.preselectedClassName === 'string' && location.state.preselectedClassName.trim()
-    ? location.state.preselectedClassName.trim()
-    : null;
-  const preselectedClassCode = typeof location.state?.preselectedClassCode === 'string' && location.state.preselectedClassCode.trim()
-    ? location.state.preselectedClassCode.trim()
     : null;
 
   // ---------- Local UI State ----------
@@ -429,18 +407,7 @@ const TeacherLobbyPage = () => {
     trackAction,
   });
 
-  const sessions = useMaterialsSessions({
-    sessionCode,
-    userId: user?.uid || '',
-    userRole: profile?.role || '',
-    tests,
-    navigateTo,
-    assignUseAsIs,
-    defaultClassId: preselectedClassId,
-    defaultClassName: preselectedClassName,
-    defaultClassCode: preselectedClassCode,
-    returnOrigin: classReturnOrigin,
-  });
+  const [useAsIsTest, setUseAsIsTest] = useState(null);
 
   const removeArchivedPassages = useCallback((ids) => {
     setReadingPassageRows((rows) => rows.filter((row) => !ids.has(getReadingPassageId(row))));
@@ -707,8 +674,7 @@ const TeacherLobbyPage = () => {
       onEdit: assessmentAuthoring.editTest,
       onPreview: assessmentAuthoring.previewTest,
       onDelete: handleDeleteTest,
-      onStartTest: sessions.startTest,
-      onUseAsIs: sessions.openUseAsIs,
+      onUseAsIs: setUseAsIsTest,
       onClone: assessmentAuthoring.clonePublicThcsTest,
       onAssignHw: handleAssignHomework,
       onToggleSelection: handleToggleTestSelection,
@@ -817,30 +783,26 @@ const TeacherLobbyPage = () => {
       onLogout={handleLogout}
     >
         <main>
-          {sessions.status}
-          {sessions.canShowCatalog && (
-            <div className="teacher-materials-stage" data-browse={extendedBrowsing}>
-              <TestTypeBlockModule
-                testTypes={testTypeConfigs}
-                pinnedTestTypeIds={pinnedTestTypeIds}
-                activeTestTypeId={activeTestTypeId}
-                summariesByTestTypeId={testTypeSummariesByTestTypeId}
-                onActiveTestTypeChange={handleActiveTestTypeChange}
-              />
-              <section className="teacher-materials-catalog" aria-label="Materials catalog">
-                <ContentTabs activeTab={contentFilter} onTabChange={handleContentFilterChange}
-                  capabilities={teacherMaterialsCapabilities} />
-                <div className="sheet-stack">
-                  <div className="teacher-materials-sheet" data-first-active={contentFilter === 'my'}
-                    role="tabpanel" id={getMaterialsPanelId(contentFilter)}
-                    aria-labelledby={getMaterialsTabId(contentFilter)}>
-                    {catalogControls}
-                    <div className="teacher-materials-results" ref={resultsViewport} tabIndex={0} role="region" aria-label="Materials results">
-                      {sessions.banner}
-
-                      {teacherMaterialsNotice && (
-                        <div className="teacher-materials-route-notice" role="status">{teacherMaterialsNotice}</div>
-                      )}
+          <div className="teacher-materials-stage" data-browse={extendedBrowsing}>
+            <TestTypeBlockModule
+              testTypes={testTypeConfigs}
+              pinnedTestTypeIds={pinnedTestTypeIds}
+              activeTestTypeId={activeTestTypeId}
+              summariesByTestTypeId={testTypeSummariesByTestTypeId}
+              onActiveTestTypeChange={handleActiveTestTypeChange}
+            />
+            <section className="teacher-materials-catalog" aria-label="Materials catalog">
+              <ContentTabs activeTab={contentFilter} onTabChange={handleContentFilterChange}
+                capabilities={teacherMaterialsCapabilities} />
+              <div className="sheet-stack">
+                <div className="teacher-materials-sheet" data-first-active={contentFilter === 'my'}
+                  role="tabpanel" id={getMaterialsPanelId(contentFilter)}
+                  aria-labelledby={getMaterialsTabId(contentFilter)}>
+                  {catalogControls}
+                  <div className="teacher-materials-results" ref={resultsViewport} tabIndex={0} role="region" aria-label="Materials results">
+                    {teacherMaterialsNotice && (
+                      <div className="teacher-materials-route-notice" role="status">{teacherMaterialsNotice}</div>
+                    )}
 
                       {contentFilter === 'listening-part' ? (
                         <ListeningPartsPanel
@@ -917,15 +879,13 @@ const TeacherLobbyPage = () => {
                         getScrollRoot={getMaterialsScrollRoot} />
                     )}
                   </div>
-                </div>
-              </section>
-            </div>
-          )}
+              </div>
+            </section>
+          </div>
         </main>
 
       {/* ===== Modals ===== */}
 
-      {sessions.classChooser}
       {assessmentAuthoring.editorOverlay}
       {readingMasterEditorOverlay}
       {assessmentAuthoring.masterOverlay}
@@ -941,7 +901,16 @@ const TeacherLobbyPage = () => {
       {bookWorkflow.overlays}
 
       {assessmentAuthoring.writingOverlay}
-      {sessions.useAsIsDialog}
+      <UseAsIsModal
+        test={useAsIsTest}
+        opened={Boolean(useAsIsTest)}
+        onClose={() => setUseAsIsTest(null)}
+        onAssignHomework={(test) => {
+          setUseAsIsTest(null);
+          assignUseAsIs(test);
+        }}
+        userId={user?.uid || ''}
+      />
       {assessmentAuthoring.previewOverlay}
       <ListeningV2MasterArchiveModal
         open={Boolean(listeningV2ArchiveTarget)}

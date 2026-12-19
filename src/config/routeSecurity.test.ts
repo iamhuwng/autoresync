@@ -28,9 +28,11 @@ describe('routeSecurity', () => {
     expect(resolvePostLoginRedirectTarget('/lobby', 'super_admin')).toBeNull();
   });
 
-  it('rejects live-session handshake routes from post-login redirects', () => {
-    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBeNull();
-    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBeNull();
+  it('permits retired live-session notice routes for students only without requiring a live handshake', () => {
+    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBe('/student-test/ABC123');
+    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBe('/student-wait/ABC123');
+    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'teacher')).toBeNull();
+    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'super_admin')).toBeNull();
   });
 
   it('rejects open redirects, protocol-relative URLs, backslashes, CRLF, and login/error pages', () => {

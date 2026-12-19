@@ -1,27 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './useAuth';
-import { getStudentClasses, subscribeToActiveSessions, subscribeToStudentClasses } from '../services/classManager';
-import { subscribeToSession } from '../services/sessionManager';
+import { getStudentClasses, subscribeToStudentClasses } from '../services/classManager';
 import { useStudentHomeworkList, type StudentHomeworkItem } from './useHomeworkSubmission';
 import type { ClassSummary } from '../types/class.types';
 
-interface SessionPointerMeta {
-    createdAt?: number;
-}
-
-export interface StudentShellLiveSession {
-    code: string;
-    classId: string;
-    className: string;
-    createdAt: number;
-    mode: string;
-    status: string;
-    title: string;
-}
-
 export interface StudentShellData {
     enrolledClasses: ClassSummary[];
-    classLiveSessions: StudentShellLiveSession[];
     homeworkItems: StudentHomeworkItem[];
     notStarted: StudentHomeworkItem[];
     inProgress: StudentHomeworkItem[];
@@ -39,17 +23,10 @@ interface UseStudentShellDataOptions {
     enabled?: boolean;
 }
 
-function getLiveSessionWeight(status: string): number {
-    if (status === 'in-progress') return 0;
-    if (status === 'waiting') return 1;
-    return 2;
-}
-
 export function useStudentShellData(options: UseStudentShellDataOptions = {}): StudentShellData {
     const enabled = options.enabled ?? true;
     const { user } = useAuth();
     const [enrolledClasses, setEnrolledClasses] = useState<ClassSummary[]>([]);
-    const [classLiveSessions, setClassLiveSessions] = useState<StudentShellLiveSession[]>([]);
     const [isClassesLoading, setIsClassesLoading] = useState(enabled && Boolean(user?.uid));
     const membershipProjectionSignatureRef = useRef<string | null>(null);
     const [classesOwnerStudentId, setClassesOwnerStudentId] = useState<string | null>(null);
@@ -97,7 +74,6 @@ export function useStudentShellData(options: UseStudentShellDataOptions = {}): S
 
         setEnrolledClasses([]);
         setClassesOwnerStudentId(null);
-        setClassLiveSessions([]);
         setIsClassesLoading(false);
     }, [enabled, refreshClasses]);
 
@@ -135,149 +111,6 @@ export function useStudentShellData(options: UseStudentShellDataOptions = {}): S
         };
     }, [enabled, refreshClasses, user?.uid]);
 
-    useEffect(() => {
-        if (!enabled || !enrolledClasses.length) {
-            setClassLiveSessions([]);
-            return;
-        }
-
-        let isCancelled = false;
-        const sessionsByClass = new Map<string, Map<string, StudentShellLiveSession>>();
-        const sessionPointersByClass = new Map<string, Record<string, SessionPointerMeta | boolean>>();
-        const sessionSubscriptionsByClass = new Map<string, Map<string, () => void>>();
-
-        const syncSessions = () => {
-            if (isCancelled) return;
-
-            const nextSessions = Array.from(sessionsByClass.values())
-                .flatMap((sessions) => Array.from(sessions.values()))
-                .sort((left, right) => {
-                    const weightDelta = getLiveSessionWeight(left.status) - getLiveSessionWeight(right.status);
-                    if (weightDelta !== 0) return weightDelta;
-                    return right.createdAt - left.createdAt;
-                });
-
-            setClassLiveSessions(nextSessions);
-        };
-
-        const syncClassSession = (
-            cls: ClassSummary,
-            code: string,
-            sessionData: Record<string, unknown> | null,
-        ) => {
-            if (isCancelled) return;
-
-            const pointerMeta = sessionPointersByClass.get(cls.id)?.[code];
-            const classSessions = sessionsByClass.get(cls.id) ?? new Map<string, StudentShellLiveSession>();
-
-            if (!sessionData || sessionData.status === 'completed' || sessionData.status === 'expired') {
-                classSessions.delete(code);
-                sessionsByClass.set(cls.id, classSessions);
-                syncSessions();
-                return;
-            }
-
-            const createdAt =
-                (typeof sessionData.createdAt === 'number' ? sessionData.createdAt : undefined)
-                || (typeof pointerMeta === 'object' && pointerMeta?.createdAt)
-                || 0;
-
-            classSessions.set(code, {
-                code,
-                classId: cls.id,
-                className: cls.name || cls.classCode || 'Class',
-                createdAt,
-                mode: typeof sessionData.mode === 'string' ? sessionData.mode : 'test',
-                status: typeof sessionData.status === 'string' ? sessionData.status : 'waiting',
-                title:
-                    (typeof sessionData.testTitle === 'string' && sessionData.testTitle)
-                    || 'Live Session',
-            });
-
-            sessionsByClass.set(cls.id, classSessions);
-            syncSessions();
-        };
-
-        const reconcileClassSessions = (
-            cls: ClassSummary,
-            sessionPointers: Record<string, SessionPointerMeta | boolean>,
-        ) => {
-            if (isCancelled) return;
-
-            const codes = Object.keys(sessionPointers || {});
-            const nextCodeSet = new Set(codes);
-            const activePointers = sessionPointers || {};
-            sessionPointersByClass.set(cls.id, activePointers);
-
-            let classSubscriptions = sessionSubscriptionsByClass.get(cls.id);
-            if (!classSubscriptions) {
-                classSubscriptions = new Map<string, () => void>();
-                sessionSubscriptionsByClass.set(cls.id, classSubscriptions);
-            }
-
-            let classSessions = sessionsByClass.get(cls.id);
-            if (!classSessions) {
-                classSessions = new Map<string, StudentShellLiveSession>();
-                sessionsByClass.set(cls.id, classSessions);
-            }
-
-            Array.from(classSubscriptions.entries()).forEach(([code, unsubscribe]) => {
-                if (nextCodeSet.has(code)) {
-                    return;
-                }
-
-                unsubscribe();
-                classSubscriptions?.delete(code);
-                classSessions?.delete(code);
-            });
-
-            if (!codes.length) {
-                sessionsByClass.set(cls.id, new Map<string, StudentShellLiveSession>());
-                syncSessions();
-                return;
-            }
-
-            codes.forEach((code) => {
-                if (classSubscriptions?.has(code)) {
-                    return;
-                }
-
-                const unsubscribe = subscribeToSession(code, (sessionData) => {
-                    try {
-                        syncClassSession(
-                            cls,
-                            code,
-                            sessionData && typeof sessionData === 'object'
-                                ? (sessionData as Record<string, unknown>)
-                                : null,
-                        );
-                    } catch (error) {
-                        console.warn(`Skipping invalid live session ${code}`, error);
-                    }
-                });
-
-                classSubscriptions?.set(code, unsubscribe);
-            });
-        };
-
-        const unsubscribers = enrolledClasses.map((cls) =>
-            subscribeToActiveSessions(cls.id, (sessionPointers) => {
-                reconcileClassSessions(
-                    cls,
-                    (sessionPointers || {}) as Record<string, SessionPointerMeta | boolean>,
-                );
-            }),
-        );
-
-        return () => {
-            isCancelled = true;
-            unsubscribers.forEach((unsubscribe) => unsubscribe());
-            sessionSubscriptionsByClass.forEach((sessionSubscriptions) => {
-                sessionSubscriptions.forEach((unsubscribe) => unsubscribe());
-            });
-        };
-    }, [enabled, enrolledClasses]);
-
     const sortedAssignments = useMemo(
         () =>
             [...notStarted, ...inProgress, ...overdue].sort(
@@ -295,7 +128,6 @@ export function useStudentShellData(options: UseStudentShellDataOptions = {}): S
 
     return {
         enrolledClasses,
-        classLiveSessions,
         homeworkItems,
         notStarted,
         inProgress,

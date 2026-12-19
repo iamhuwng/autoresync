@@ -13,14 +13,6 @@ export interface HomeAttentionPyramidProps {
 }
 
 function renderAttentionIcon(kind: HomeAttentionItem['kind']) {
-  if (kind === 'live') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-        <rect x="4" y="6" width="12" height="12" rx="2" />
-        <path d="m16 10 4-3v10l-4-3" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
   if (kind === 'overdue' || kind === 'due_today') {
     return (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -46,7 +38,6 @@ function renderAttentionIcon(kind: HomeAttentionItem['kind']) {
 }
 
 function getToneClass(kind: HomeAttentionItem['kind']): string {
-  if (kind === 'live') return 'student-home-pyramid__item--live';
   if (kind === 'overdue' || kind === 'due_today') return 'student-home-pyramid__item--urgent';
   if (kind === 'feedback' || kind === 'pending_review') return 'student-home-pyramid__item--feedback';
   return '';
@@ -67,11 +58,9 @@ export const HomeAttentionPyramid: React.FC<HomeAttentionPyramidProps> = ({
   onOpenAcademicRecord,
 }) => {
   const [overflowOpen, setOverflowOpen] = useState(false);
-  const [liveSheetOpen, setLiveSheetOpen] = useState(false);
   const overflowBtnRef = useRef<HTMLButtonElement | null>(null);
-  const liveBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const { pyramidItems, overflowItems, liveSessions, items, hasUrgentOrLive } = attention;
+  const { pyramidItems, overflowItems, items, hasUrgentOrLive } = attention;
   const hasPendingReviews = items.some((item) => item.kind === 'pending_review');
   const isAboveDesktop = !isMobile && layoutMode === 'above';
   const hasMetaAction =
@@ -174,18 +163,6 @@ export const HomeAttentionPyramid: React.FC<HomeAttentionPyramidProps> = ({
           </div>
         )}
 
-        {liveSessions.length > 1 && (
-          <button
-            ref={liveBtnRef}
-            type="button"
-            className="student-home-attention__live-pill"
-            onClick={() => setLiveSheetOpen(true)}
-            data-testid="home-multi-live-trigger"
-          >
-            {liveSessions.length} live sessions active · View all
-          </button>
-        )}
-
         {pyramidItems.length === 0 ? (
           <div
             className="student-home-attention__caught-up"
@@ -279,47 +256,6 @@ export const HomeAttentionPyramid: React.FC<HomeAttentionPyramidProps> = ({
                   {item.statusLabel}
                   {item.secondaryMeta ? ` · ${item.secondaryMeta}` : ''}
                 </span>
-              </span>
-              <span className="student-home-pyramid__chev" aria-hidden="true">›</span>
-            </button>
-          ))}
-        </div>
-      </StudentOverlaySurface>
-
-      <StudentOverlaySurface
-        open={liveSheetOpen}
-        onClose={() => setLiveSheetOpen(false)}
-        variant={isMobile ? 'bottom-sheet' : 'dialog'}
-        title="Active live sessions"
-        description="Choose a live session to join now."
-        returnFocusTo={liveBtnRef}
-        testId="home-multi-live-overlay"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {liveSessions.map((session) => (
-            <button
-              key={session.code}
-              type="button"
-              className="student-home-pyramid__item student-home-pyramid__item--live"
-              style={{ width: '100%', maxWidth: '100%' }}
-              onClick={() => {
-                setLiveSheetOpen(false);
-                onActivateItem({
-                  id: `live:${session.code}`,
-                  kind: 'live',
-                  title: session.title,
-                  statusLabel: 'Live now · Join',
-                  secondaryMeta: session.className,
-                  liveSession: session,
-                  sortRank: 0,
-                  sortTime: session.createdAt,
-                });
-              }}
-            >
-              <span className="student-home-pyramid__icon">{renderAttentionIcon('live')}</span>
-              <span className="student-home-pyramid__content">
-                <span className="student-home-pyramid__title">{session.title}</span>
-                <span className="student-home-pyramid__status">{session.className} · Join</span>
               </span>
               <span className="student-home-pyramid__chev" aria-hidden="true">›</span>
             </button>

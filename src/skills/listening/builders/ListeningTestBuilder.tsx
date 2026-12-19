@@ -1209,14 +1209,14 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
         return;
       }
       if (canDiscard) {
-        trackStepNavigation('back', currentStep, 'sessions', 'discard-pending');
+        trackStepNavigation('back', currentStep, 'materials', 'discard-pending');
         openDiscardConfirmation('navigation-away', () => {
-          navigateTo('SESSIONS');
+          navigateTo('LOBBY');
         });
         return;
       }
-      trackStepNavigation('back', currentStep, 'sessions');
-      navigateTo('SESSIONS');
+      trackStepNavigation('back', currentStep, 'materials');
+      navigateTo('LOBBY');
     }
     else if (currentStep === 'audio') {
       if (isEmbedded && initialStep === 'audio' && onExit) {
@@ -2049,7 +2049,7 @@ const ListeningTestBuilder: React.FC<ListeningTestBuilderProps> = ({
                 onExit();
                 return;
               }
-              navigateTo('SESSIONS');
+              navigateTo('LOBBY');
             }}
           >
             Back

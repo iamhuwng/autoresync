@@ -8,7 +8,6 @@ import type { Notification } from '../../types/notification.types';
 
 const mockSubscribeToNotifications = vi.fn();
 const mockResolveNotificationDestination = vi.fn();
-const mockSetPlayerData = vi.fn();
 const mockTrackAction = vi.fn();
 
 vi.mock('../../services/notificationService', () => ({
@@ -20,18 +19,6 @@ vi.mock('../../services/notificationService', () => ({
 
 vi.mock('../../services/notificationDestinationResolver', () => ({
   resolveNotificationDestination: (...args: unknown[]) => mockResolveNotificationDestination(...args),
-}));
-
-vi.mock('../../services/sessionService', () => ({
-  sessionService: {
-    setPlayerData: (...args: unknown[]) => mockSetPlayerData(...args),
-  },
-}));
-
-vi.mock('../../services/firebase', () => ({
-  auth: {
-    currentUser: { displayName: 'Minh Student' },
-  },
 }));
 
 vi.mock('../../hooks/useFeatureTracking', () => ({
@@ -142,18 +129,12 @@ describe('NotificationBell', () => {
       );
       expect(screen.getByTestId('bell-location')).toHaveTextContent('/student/homework/hw-99');
     });
-    expect(mockSetPlayerData).not.toHaveBeenCalled();
   });
 
-  it('calls sessionService.setPlayerData before navigating to STUDENT_WAITING or STUDENT_TEST', async () => {
-    const callOrder: string[] = [];
-    mockSetPlayerData.mockImplementation(() => {
-      callOrder.push('setPlayerData');
-    });
+  it('does not navigate when a retired live-session notification resolves as stale-destination', async () => {
     mockResolveNotificationDestination.mockResolvedValueOnce({
-      status: 'allowed',
-      destination: 'STUDENT_WAITING',
-      params: { gameSessionId: 'LIVE42' },
+      status: 'blocked',
+      reason: 'stale-destination',
     });
 
     render(
@@ -167,10 +148,9 @@ describe('NotificationBell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Live Session Started' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('bell-location')).toHaveTextContent('/student-wait/LIVE42');
+      expect(mockResolveNotificationDestination).toHaveBeenCalledTimes(1);
     });
-    expect(mockSetPlayerData).toHaveBeenCalledWith('stu-1', 'Minh Student', 'LIVE42');
-    expect(callOrder).toEqual(['setPlayerData']);
+    expect(screen.getByTestId('bell-location')).toHaveTextContent('/student/dashboard');
   });
 
   it('does not navigate when resolveNotificationDestination denies the destination', async () => {
@@ -193,6 +173,5 @@ describe('NotificationBell', () => {
       expect(mockResolveNotificationDestination).toHaveBeenCalledTimes(1);
     });
     expect(screen.getByTestId('bell-location')).toHaveTextContent('/student/dashboard');
-    expect(mockSetPlayerData).not.toHaveBeenCalled();
   });
 });

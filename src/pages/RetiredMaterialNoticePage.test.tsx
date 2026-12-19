@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import RetiredMaterialNoticePage from './RetiredMaterialNoticePage';
 import { buildRoute } from '../constants/routes';
@@ -89,5 +89,51 @@ describe('RetiredMaterialNoticePage', () => {
       returnRoute: 'STUDENT_DASHBOARD',
     });
     expect(screen.getByTestId('current-pathname')).toHaveTextContent(buildRoute('STUDENT_DASHBOARD'));
+  });
+
+  it('renders paused live-session notice for students and returns to Student Dashboard', () => {
+    renderWithRouter(<RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />);
+
+    expect(screen.getByText('Live sessions paused')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Live sessions are currently paused' })).toBeInTheDocument();
+    expect(screen.getByText(/Past test results remain available in Results \/ Academic Record/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View Historical Session Results' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Student Dashboard' }));
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent(buildRoute('STUDENT_DASHBOARD'));
+  });
+
+  it('renders Teacher Home return and historical results CTA when sessionCode is present on teacher live-session routes', () => {
+    render(
+      <MemoryRouter initialEntries={['/teacher-lobby/ABC123']}>
+        <Routes>
+          <Route
+            path="/teacher-lobby/:sessionCode"
+            element={<RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />}
+          />
+          <Route path="*" element={null} />
+        </Routes>
+        <LocationDisplay />
+      </MemoryRouter>,
+    );
+
+    const homeButton = screen.getByRole('button', { name: 'Return to Teacher Home' });
+    expect(homeButton).toHaveAttribute('data-return-route', buildRoute('TEACHER_HOME'));
+
+    const resultsButton = screen.getByRole('button', { name: 'View Historical Session Results' });
+    expect(resultsButton).toHaveAttribute(
+      'data-results-route',
+      buildRoute('TEACHER_TEST_RESULTS', { sessionCode: 'ABC123' }),
+    );
+
+    fireEvent.click(resultsButton);
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/teacher-test-results/ABC123');
+  });
+
+  it('omits historical results CTA on teacher /sessions when no sessionCode param is present', () => {
+    renderWithRouter(<RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />);
+
+    expect(screen.getByRole('button', { name: 'Return to Teacher Home' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View Historical Session Results' })).not.toBeInTheDocument();
   });
 });

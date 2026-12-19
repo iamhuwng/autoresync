@@ -111,17 +111,6 @@ const DISALLOWED_POST_LOGIN_PATHS = new Set([
   '/blocked',
 ]);
 
-/**
- * Live-session runtime routes require the `sessionService.setPlayerData()` handshake
- * and pre-navigation active-session check (`navigation.md` Rules 2 & 4). Never
- * auto-redirect straight into them from LoginPage without running that handshake.
- */
-const HANDSHAKE_REQUIRED_PATTERNS = new Set(
-  ALL_MANIFEST_ENTRIES
-    .filter((entry) => entry.requiresHandshake === true)
-    .map((entry) => entry.path),
-);
-
 function matchesRoutePattern(pattern: string, pathname: string): boolean {
   const patternSegments = pattern.split('/').filter(Boolean);
   const pathSegments = pathname.split('/').filter(Boolean);
@@ -229,10 +218,6 @@ export const resolvePostLoginRedirectTarget = (
 
   const matchedConfig = findMatchingRouteSecurityConfig(normalizedPathname);
   if (!matchedConfig || (matchedConfig.accessLevel === 'public' && !matchedConfig.allowPostLoginRedirect)) {
-    return null;
-  }
-
-  if (HANDSHAKE_REQUIRED_PATTERNS.has(matchedConfig.path)) {
     return null;
   }
 

@@ -1,7 +1,5 @@
-import { get, ref } from 'firebase/database';
 import type { RouteName, RouteParams } from '../constants/routes';
 import { storage } from '../core/platform/storage';
-import { database } from './firebase';
 import { getSubmissionById } from './homeworkSubmissionService';
 import { hasSoloProgress } from './soloProgress.service';
 import { hasWritingProgress } from './writingProgress.service';
@@ -194,23 +192,8 @@ export const studentResumeService = {
     }
 
     if (record.kind === 'live_session') {
-      const snapshot = await get(ref(database, `game_sessions/${record.sessionCode}`));
-      const session = snapshot.val();
-      const isActive = session && ['waiting', 'in-progress'].includes(session.status);
-
-      if (!isActive) {
-        await this.clearResume();
-        return null;
-      }
-
-      const { sessionService } = await import('./sessionService');
-      sessionService.setPlayerData(record.playerId, record.playerName, record.sessionCode);
-
-      return {
-        route: 'STUDENT_WAITING',
-        params: { gameSessionId: record.sessionCode },
-        state: { autoResume: true },
-      };
+      await this.clearResume();
+      return null;
     }
 
     if (isHomeworkPractice(record.locationState)) {

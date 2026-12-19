@@ -316,7 +316,7 @@ const defaultStateReader = async (
         } catch {
             throw new Error('Notification destination state unavailable');
         }
-    } else if (SESSION_ROUTES.has(request.destination) || RESULT_ROUTES.has(request.destination)) {
+    } else if (RESULT_ROUTES.has(request.destination)) {
         const sessionId = request.params.gameSessionId ?? request.params.sessionCode;
         if (sessionId) path = `game_sessions/${sessionId}`;
     } else if (request.destination === 'TEACHER_COURSE_DETAIL') {
@@ -360,11 +360,6 @@ const defaultStateReader = async (
                 && !Array.isArray(players)
                 && Object.prototype.hasOwnProperty.call(players, request.userId);
             return { exists: true, authorized };
-        }
-
-        if (SESSION_ROUTES.has(request.destination) && value?.status) {
-            const active = value.status === 'waiting' || value.status === 'in-progress';
-            return { exists: true, authorized: active, active };
         }
 
         return { exists: true, authorized: true };
@@ -439,9 +434,12 @@ export async function resolveNotificationDestination(
         return { status: 'blocked', reason: 'unauthorized' };
     }
 
+    if (SESSION_ROUTES.has(target.destination)) {
+        return { status: 'blocked', reason: 'stale-destination' };
+    }
+
     if (
-        !SESSION_ROUTES.has(target.destination)
-        && !RESULT_ROUTES.has(target.destination)
+        !RESULT_ROUTES.has(target.destination)
         && !STATE_GATED_LEGACY_ROUTES.has(target.destination)
     ) {
         return { status: 'allowed', ...target };

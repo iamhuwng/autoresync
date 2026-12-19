@@ -173,6 +173,9 @@ test('no-legacy-use-navigation flags all legacy import/re-export/require forms i
     ["import nav = require('../services/navigation.service'); export { nav };", 'src/pages/NewFeaturePage.tsx'],
     ["const nav = require('../services/navigation.service'); export { nav };", 'src/pages/NewFeaturePage.tsx'],
     ["export const load = () => import('../hooks/useNavigation' as string);", 'src/pages/NewFeaturePage.tsx'],
+    ["import { navigationService } from '../services/navigation.service';", 'src/hooks/useNavigation.ts'],
+    ["import { useNavigation } from '../hooks/useNavigation';", 'src/services/navigation.service.ts'],
+    ["import type { NavigationOptions } from '../types/navigation.types';", 'src/pages/NewFeaturePage.tsx'],
   ];
 
   for (const [snippet, filename] of invalidCases) {
@@ -182,37 +185,27 @@ test('no-legacy-use-navigation flags all legacy import/re-export/require forms i
   }
 });
 
-test('no-legacy-use-navigation safely allows dynamic specifiers, modern navigation modules, self-exempt, test, and ratcheted files', () => {
-  const sampleRatchetedFile = LEGACY_RATCHET['no-legacy-use-navigation'][0];
-  assert.ok(sampleRatchetedFile, 'Expected at least one ratcheted file in config/eslint-legacy-ratchet.json');
+test('no-legacy-use-navigation has zero ratchet allowlist and allows dynamic specifiers, modern navigation, and test files', () => {
+  assert.deepEqual(
+    LEGACY_RATCHET['no-legacy-use-navigation'],
+    [],
+    'Expected empty zero-allowlist no-legacy-use-navigation ratchet in config/eslint-legacy-ratchet.json',
+  );
 
   const validCases = [
     ['export const load = (pathVar: string) => import(pathVar);', 'src/pages/NewFeaturePage.tsx'],
     ['export const load = (modVar: string) => require(modVar);', 'src/pages/NewFeaturePage.tsx'],
     ['export const load = (name: string) => import(`../hooks/${name}`);', 'src/pages/NewFeaturePage.tsx'],
-    ["import { navigationService } from '../services/navigation.service';", 'src/hooks/useNavigation.ts'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/services/navigation.service.ts'],
     ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/NewFeaturePage.test.tsx'],
     ["import { useNavigation } from '../hooks/useNavigation';", 'src/components/navigation/navigation.typecheck.tsx'],
     ["import { useNavigation } from '../hooks/useNavigation';", 'src/test/routerHelper.tsx'],
     ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/__tests__/helper.ts'],
     ["import { useAppNavigate } from '../hooks/useAppNavigate';", 'src/pages/NewFeaturePage.tsx'],
     ["import { useNavigationContext } from '../context/NavigationContext';", 'src/pages/NewFeaturePage.tsx'],
-    ["import type { NavigationOptions } from '../types/navigation.types';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '@/hooks/useNavigation';", sampleRatchetedFile],
   ];
 
   for (const [snippet, filename] of validCases) {
     const violations = lint(snippet, 'no-legacy-use-navigation', filename);
     assert.deepEqual(violations, [], `Unexpected violation in ${filename} for: ${snippet}`);
   }
-
-  // ignoreRatchet: true still flags ratcheted files (used by CI freshness guard)
-  const forcedViolations = lint(
-    "import { useNavigation } from '@/hooks/useNavigation';",
-    'no-legacy-use-navigation',
-    sampleRatchetedFile,
-    ['error', { ignoreRatchet: true }],
-  );
-  assert.equal(forcedViolations.length, 1);
 });

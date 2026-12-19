@@ -436,11 +436,11 @@ describe('TeacherGradingPage overhaul', () => {
         expect(screen.getByText('Grade 9 Midterm Writing')).toBeTruthy();
         expect(screen.queryByText('Grade 8 Completed Quiz')).toBeNull();
 
-        // Unlocked THCS grading opens via TEACHER_TEST_MONITOR
+        // Unlocked THCS grading opens via TEACHER_TEST_RESULTS
         await user.click(screen.getByRole('button', { name: 'Open grading' }));
         expect(mockTrackAction).toHaveBeenCalledWith('openThcsGrading', { sessionCode: 'THCS88' });
         expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_TEST_MONITOR',
+            'TEACHER_TEST_RESULTS',
             { sessionCode: 'THCS88' },
             expect.objectContaining({
                 state: expect.objectContaining({

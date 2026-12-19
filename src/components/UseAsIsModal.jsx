@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { IconAlertTriangle, IconBook2, IconClipboard, IconPlayerPlay } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBook2, IconClipboard } from '@tabler/icons-react';
 import { doc, collection, setDoc } from 'firebase/firestore';
 import { NativeDialog } from './assignment/NativeDialog';
 import { firestore as db } from '../services/firebase';
@@ -30,7 +30,7 @@ async function saveLinkedTestReference(userId, test) {
   }
 }
 
-const UseAsIsModal = ({ test, opened, onClose, onStartLiveSession, onAssignHomework, userId }) => {
+const UseAsIsModal = ({ test, opened, onClose, onAssignHomework, userId }) => {
   const [saving, setSaving] = useState(false);
   if (!test) return null;
 
@@ -81,15 +81,6 @@ const UseAsIsModal = ({ test, opened, onClose, onStartLiveSession, onAssignHomew
             <button
               type="button"
               className="tm-btn tm-btn--primary"
-              disabled={saving}
-              onClick={() => saveAndContinue(onStartLiveSession)}
-            >
-              <IconPlayerPlay size={16} aria-hidden="true" />
-              <span>Start Live Session</span>
-            </button>
-            <button
-              type="button"
-              className="tm-btn"
               disabled={saving}
               onClick={() => saveAndContinue(onAssignHomework)}
             >

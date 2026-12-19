@@ -10,8 +10,6 @@ import {
 import type { NotificationCursor } from '../../services/notificationService';
 import { toast } from '../modern/ToastNotification';
 import { FEATURE_IDS } from '../../config/featureRegistry';
-import { sessionService } from '../../services/sessionService';
-import { auth } from '../../services/firebase';
 import { Notification } from '../../types/notification.types';
 import NotificationPanel, { type NotificationInboxFilter } from './NotificationPanel';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
@@ -235,10 +233,6 @@ export function NotificationBell({
         });
 
         if (resolution.status === 'allowed') {
-            if (resolution.destination === 'STUDENT_TEST' || resolution.destination === 'STUDENT_WAITING') {
-                const sessionCode = resolution.params.sessionCode ?? resolution.params.gameSessionId;
-                if (sessionCode) sessionService.setPlayerData(userId, auth.currentUser?.displayName || 'Student', sessionCode);
-            }
             navigateTo(resolution.destination, resolution.params);
         }
 

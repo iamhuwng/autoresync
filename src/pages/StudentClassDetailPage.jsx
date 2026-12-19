@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { getClass, subscribeToClass, subscribeToActiveSessions } from '../services/classManager';
-import { getSession } from '../services/sessionManager';
-import { sessionService } from '../services/sessionService';
+import { getClass, subscribeToClass } from '../services/classManager';
+import { toast } from '../components/modern';
 import { StudentLayout } from '../components/layout/StudentLayout';
 import { StudentSectionState, useScrollFade } from '../components/student/ui';
 import { useAppNavigate } from '../hooks/useAppNavigate';
@@ -173,7 +172,6 @@ const StudentClassDetailPage = () => {
       : 'assignments'
   ));
   const [selectedLessonKey, setSelectedLessonKey] = useState(null);
-  const [, setActiveSessions] = useState([]);
   const [launchingBookAssignmentId, setLaunchingBookAssignmentId] = useState(null);
   const [bookLaunchError, setBookLaunchError] = useState(null);
 
@@ -219,48 +217,6 @@ const StudentClassDetailPage = () => {
 
   useEffect(() => {
     if (!classId) return;
-
-    const unsubscribeClassSessions = subscribeToActiveSessions(classId, (classSessionPointers) => {
-      if (!classSessionPointers) {
-        setActiveSessions([]);
-        return;
-      }
-
-      const codes = Object.keys(classSessionPointers);
-
-      const verifyAndFetchSessions = async () => {
-        const validSessions = [];
-
-        for (const code of codes) {
-          try {
-            const sessionData = await getSession(code);
-
-            if (
-              sessionData
-              && sessionData.status !== 'completed'
-              && sessionData.status !== 'expired'
-            ) {
-              validSessions.push({
-                code,
-                ...sessionData,
-              });
-            }
-          } catch (e) {
-            console.warn(`Skipping invalid session ${code}`, e);
-          }
-        }
-
-        setActiveSessions(validSessions);
-      };
-
-      void verifyAndFetchSessions();
-    });
-
-    return () => unsubscribeClassSessions();
-  }, [classId]);
-
-  useEffect(() => {
-    if (!classId) return;
     let cancelled = false;
 
     const loadClass = async () => {
@@ -298,7 +254,6 @@ const StudentClassDetailPage = () => {
         if (cancelled) return;
         if (!data || data.status === 'deleted') {
           setClassData(null);
-          setActiveSessions([]);
           setAttendanceData(null);
           setLoadError("This class doesn't exist or you no longer have access to it.");
         } else {
@@ -311,7 +266,6 @@ const StudentClassDetailPage = () => {
         if (cancelled) return;
         console.error('Class subscription revoked or failed:', error);
         setClassData(null);
-        setActiveSessions([]);
         setAttendanceData(null);
         setLoadError('You no longer have access to this class, or it is currently unavailable.');
         setIsLoading(false);
@@ -607,27 +561,8 @@ const StudentClassDetailPage = () => {
   };
 
   const handleStartTest = (assignment) => {
-    trackAction('startClassAssignment', { classId, assignmentId: assignment.id });
-    const returnContext = buildClassReturnContext();
-
-    if (assignment.testType === 'quiz') {
-      navigateTo('STUDENT_QUIZ', { gameSessionId: assignment.testId }, {
-        state: { classId, assignmentId: assignment.id, returnContext },
-      });
-      return;
-    }
-
-    if (user) {
-      sessionService.setPlayerData(
-        user.uid,
-        user.displayName || user.email || 'Student',
-        assignment.testId,
-      );
-    }
-
-    navigateTo('STUDENT_TEST', { sessionCode: assignment.testId }, {
-      state: { classId, assignmentId: assignment.id, returnContext },
-    });
+    trackAction('startClassAssignmentRetired', { classId, assignmentId: assignment.id });
+    toast.info('Live sessions are currently paused. Past test results remain available in your Academic Record.');
   };
 
   const handleStartClassBook = async (assignment, placement) => {

@@ -12,10 +12,7 @@ const storageHarness = vi.hoisted(() => {
   };
 });
 
-const getMock = vi.hoisted(() => vi.fn());
-const refMock = vi.hoisted(() => vi.fn((_database: unknown, path: string) => ({ path })));
 const getSubmissionByIdMock = vi.hoisted(() => vi.fn());
-const setPlayerDataMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../core/platform/storage', () => ({
   storage: {
@@ -30,23 +27,8 @@ vi.mock('../core/platform/storage', () => ({
   },
 }));
 
-vi.mock('firebase/database', () => ({
-  get: getMock,
-  ref: refMock,
-}));
-
-vi.mock('./firebase', () => ({
-  database: {},
-}));
-
 vi.mock('./homeworkSubmissionService', () => ({
   getSubmissionById: getSubmissionByIdMock,
-}));
-
-vi.mock('./sessionService', () => ({
-  sessionService: {
-    setPlayerData: setPlayerDataMock,
-  },
 }));
 
 describe('studentResumeService', () => {
@@ -55,7 +37,7 @@ describe('studentResumeService', () => {
     vi.clearAllMocks();
   });
 
-  it('resolves an active live session and restores session identity', async () => {
+  it('clears stale live_session resume records cleanly and returns null', async () => {
     const { studentResumeService } = await import('./studentResume.service');
 
     await studentResumeService.saveLiveSessionResume({
@@ -65,19 +47,10 @@ describe('studentResumeService', () => {
       sessionCode: 'LIVE123',
     });
 
-    getMock.mockResolvedValue({
-      val: () => ({ status: 'in-progress' }),
-    });
-
     const result = await studentResumeService.resolveResume('student-1');
 
-    expect(refMock).toHaveBeenCalledWith({}, 'game_sessions/LIVE123');
-    expect(setPlayerDataMock).toHaveBeenCalledWith('student-1', 'Student One', 'LIVE123');
-    expect(result).toEqual({
-      route: 'STUDENT_WAITING',
-      params: { gameSessionId: 'LIVE123' },
-      state: { autoResume: true },
-    });
+    expect(result).toBeNull();
+    expect(storageHarness.data.has('student_activity_resume_v1')).toBe(false);
   });
 
   it('resolves an in-progress homework practice attempt', async () => {

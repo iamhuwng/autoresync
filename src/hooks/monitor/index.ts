@@ -15,10 +15,6 @@ export type {
 } from './useMonitorSession';
 export { useMonitorSession } from './useMonitorSession';
 
-// Export all types and functions from useMonitorControls
-export type { MonitorControlsResult } from './useMonitorControls';
-export { useMonitorControls } from './useMonitorControls';
-
 // Export all types and functions from usePagination
 export type { PaginationResult } from './usePagination';
 export { usePagination } from './usePagination';

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StudentOverlaySurface } from '../../student/ui';
 import { GlobalSearchOverlay } from '../../student/GlobalSearchOverlay';
 import { AppLink, isPlainLeftClick } from '../../navigation/AppLink';
@@ -7,7 +7,6 @@ import type { AppNavigateOptions } from '../../../hooks/useAppNavigate';
 import { buildIntentionalHomeVisitState } from '../../../routes/studentHomeVisitState';
 import type { ClassSummary } from '../../../types/class.types';
 import type { StudentHomeworkItem } from '../../../hooks/useHomeworkSubmission';
-import type { StudentShellLiveSession } from '../../../hooks/useStudentShellData';
 
 export interface StudentShellOverlaysProps {
   isMobile: boolean;
@@ -22,7 +21,6 @@ export interface StudentShellOverlaysProps {
   searchOpen: boolean;
   onCloseSearch: () => void;
   enrolledClasses: ClassSummary[];
-  classLiveSessions: StudentShellLiveSession[];
   homeworkItems: StudentHomeworkItem[];
   homeworkReleaseReady?: boolean;
   unreadCount: number;
@@ -32,7 +30,6 @@ export interface StudentShellOverlaysProps {
   isJoiningClass: boolean;
   onNavigateRoute: (route: RouteName, params?: RouteParams, options?: AppNavigateOptions) => void;
   onTrackRouteJump: (route: RouteName) => void;
-  onJoinLiveSession: (session: StudentShellLiveSession) => void;
   onOpenNotifications: () => void;
   onSignOut: () => void;
   navTriggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -75,7 +72,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
   searchOpen,
   onCloseSearch,
   enrolledClasses,
-  classLiveSessions,
   homeworkItems,
   homeworkReleaseReady = true,
   unreadCount,
@@ -85,7 +81,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
   isJoiningClass,
   onNavigateRoute,
   onTrackRouteJump,
-  onJoinLiveSession,
   onOpenNotifications,
   onSignOut,
   navTriggerRef,
@@ -153,11 +148,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
       mobileClassesBtnRef.current?.focus();
     }
   }, [mobileClassesOpen, moreOpen]);
-
-  const liveClassIds = useMemo(
-    () => new Set(classLiveSessions.map((session) => session.classId).filter(Boolean)),
-    [classLiveSessions],
-  );
 
   const handleLinkNavigate = (
     event: React.MouseEvent<HTMLAnchorElement>,
@@ -290,29 +280,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                   </button>
                 </>
               )}
-
-              {classLiveSessions.length > 0 && (
-                <>
-                  <div className="student-menu-divider" role="separator" />
-                  <div className="student-menu-section-label">Live Now</div>
-                  {classLiveSessions.map((session) => (
-                    <button
-                      key={session.code}
-                      type="button"
-                      role="menuitem"
-                      className="student-menu-row student-menu-row--active"
-                      onClick={() => {
-                        setDesktopClassesOpen(false);
-                        onCloseNav();
-                        onJoinLiveSession(session);
-                      }}
-                    >
-                      <span className="student-menu-row__label">{session.title}</span>
-                      <span className="student-menu-badge">Join</span>
-                    </button>
-                  ))}
-                </>
-              )}
             </div>
           </StudentOverlaySurface>
 
@@ -352,7 +319,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                 }}
               >
                 {enrolledClasses.map((cls) => {
-                  const isLive = liveClassIds.has(cls.id);
                   const isActiveClass = currentPath === `/student/classes/${cls.id}`;
                   return (
                     <AppLink
@@ -377,11 +343,7 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
                           <span className="student-menu-row__sub">Code {cls.classCode}</span>
                         )}
                       </span>
-                      {isLive ? (
-                        <span className="student-menu-badge">Live</span>
-                      ) : (
-                        <span className="student-menu-chev" aria-hidden="true">›</span>
-                      )}
+                      <span className="student-menu-chev" aria-hidden="true">›</span>
                     </AppLink>
                   );
                 })}
@@ -493,26 +455,6 @@ export const StudentShellOverlays: React.FC<StudentShellOverlaysProps> = ({
             </div>
           ) : (
             <div className="student-menu-list">
-              {classLiveSessions.length > 0 && (
-                <>
-                  <div className="student-menu-section-label">Live Now</div>
-                  {classLiveSessions.map((session) => (
-                    <button
-                      key={session.code}
-                      type="button"
-                      className="student-menu-row student-menu-row--active"
-                      onClick={() => {
-                        onCloseMore();
-                        onJoinLiveSession(session);
-                      }}
-                    >
-                      <span className="student-menu-row__label">{session.title}</span>
-                      <span className="student-menu-badge">Join</span>
-                    </button>
-                  ))}
-                  <div className="student-menu-divider" role="separator" />
-                </>
-              )}
               <AppLink
                 to="STUDENT_AGENDA"
                 className="student-menu-row student-menu-row--editorial"

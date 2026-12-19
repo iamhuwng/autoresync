@@ -167,11 +167,7 @@ const TS_EXPRESSION_WRAPPERS = new Set([
 const LEGACY_NAV_TARGETS = new Set([
   'src/hooks/useNavigation',
   'src/services/navigation.service',
-]);
-
-const LEGACY_NAV_SELF_EXEMPT = new Set([
-  'src/hooks/useNavigation.ts',
-  'src/services/navigation.service.ts',
+  'src/types/navigation.types',
 ]);
 
 function extractStaticImportSpecifier(rawNode) {
@@ -219,7 +215,6 @@ function resolveLegacyNavigationTarget(relFile, rawSpecifier) {
 
 function isLegacyNavigationExemptFile(rel) {
   if (!rel) return false;
-  if (LEGACY_NAV_SELF_EXEMPT.has(rel)) return true;
   if (rel.startsWith('src/test/')) return true;
   if (/(?:^|\/)__tests__\//.test(rel)) return true;
   if (/\.(?:test|spec|typecheck)\.[^/]+$/.test(rel)) return true;
@@ -647,7 +642,7 @@ export const luyentapPlugin = {
       meta: {
         type: 'problem',
         docs: {
-          description: 'Forbid new imports of legacy useNavigation or navigation.service outside the downward-only ratchet allowlist.',
+          description: 'Unconditionally forbid imports of retired legacy useNavigation, navigation.service, or navigation.types.',
         },
         schema: [
           {
@@ -662,8 +657,6 @@ export const luyentapPlugin = {
       create(context) {
         const rel = relPathFor(context);
         if (isLegacyNavigationExemptFile(rel)) return {};
-        const ignoreRatchet = context.options[0]?.ignoreRatchet === true;
-        if (!ignoreRatchet && isRatcheted('no-legacy-use-navigation', context)) return {};
 
         const checkSourceNode = (sourceNode) => {
           const specifier = extractStaticImportSpecifier(sourceNode);
@@ -673,7 +666,7 @@ export const luyentapPlugin = {
           context.report({
             node: sourceNode,
             message:
-              'Legacy navigation import ({{target}}) is forbidden in non-ratcheted files. Use useAppNavigate() from @/hooks/useAppNavigate or <AppLink> from @/components/navigation/AppLink.',
+              'Legacy navigation import ({{target}}) is permanently retired and forbidden. Use useAppNavigate() from @/hooks/useAppNavigate or <AppLink> from @/components/navigation/AppLink.',
             data: { target },
           });
         };
