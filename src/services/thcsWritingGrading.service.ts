@@ -20,8 +20,11 @@ import { normalizeAnswer } from './thcsAutoMarking.service';
 import { runWritingGrade } from './ai-port';
 import { ref, update } from 'firebase/database';
 import { database } from './firebase';
-import { buildRoute } from '../constants/routes';
 import { createTrustedNotification } from './notificationProducerClient';
+import {
+    buildOpaqueResultDetailLinkOrFail,
+    isTrustedNotificationWorkerConfigured,
+} from './resultHandleNavigation';
 
 const TRUSTED_NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const isTrustedNotificationIdentifier = (value: unknown): value is string =>
@@ -58,18 +61,25 @@ const queueGradeUpdatedNotification = (
         const firstQuestion = questionNumbers[0];
         const firstPoints = current.questionPoints.get(firstQuestion) ?? 0;
 
-        void createTrustedNotification({
-            producerFamily: 'thcs-grading',
-            authorityRecordId: resultId,
-            recipientId: studentId,
-            operationKey,
-            type: 'success',
-            title: isBatch ? '📝 Grades Updated' : '📝 Grade Updated',
-            message: isBatch
-                ? `${questionNumbers.length} answers in "THCS Test" have been graded.`
-                : `Your answer for Q${firstQuestion} in "THCS Test" has been graded: ${firstPoints} points.`,
-            link: buildRoute('RESULT_DETAIL', { resultId }),
-        }).catch(err => console.warn('[WritingGrading] Grade notification failed:', err));
+        if (!isTrustedNotificationWorkerConfigured()) {
+            return;
+        }
+
+        void (async () => {
+            const link = await buildOpaqueResultDetailLinkOrFail(resultId);
+            await createTrustedNotification({
+                producerFamily: 'thcs-grading',
+                authorityRecordId: resultId,
+                recipientId: studentId,
+                operationKey,
+                type: 'success',
+                title: isBatch ? '📝 Grades Updated' : '📝 Grade Updated',
+                message: isBatch
+                    ? `${questionNumbers.length} answers in "THCS Test" have been graded.`
+                    : `Your answer for Q${firstQuestion} in "THCS Test" has been graded: ${firstPoints} points.`,
+                link,
+            });
+        })().catch(err => console.warn('[WritingGrading] Grade notification failed:', err));
     }, 10000);
 };
 

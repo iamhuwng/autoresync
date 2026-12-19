@@ -33,6 +33,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
     PATH: 'native',
     VITE_FIREBASE_PROJECT_ID: 'temp-a1437',
     VITE_STUDENT_AGENDA_WORKER_URL: 'https://luyentap-student-agenda.iamhuwng.workers.dev',
+    VITE_RESULT_HANDLE_WORKER_URL: 'https://luyentap-result-handles.iamhuwng.workers.dev',
     vite_homework_notification_url: 'https://production.invalid',
     VITE_FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099',
     VITE_READING_V2_ROLLOUT_MODE: 'off',
@@ -43,6 +44,7 @@ test('spare development replaces browser config, discards ambient Vite settings,
   assert.equal(env.VITE_FIREBASE_PROJECT_ID, spareFirebaseProject);
   assert.equal(env.VITE_R2_UPLOAD_WORKER_URL, spareUploadWorker);
   assert.equal(env.VITE_STUDENT_AGENDA_WORKER_URL, 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev');
+  assert.equal(env.VITE_RESULT_HANDLE_WORKER_URL, 'https://luyentap-result-handles-spare.iamhuwng.workers.dev');
   assert.equal(env.VITE_THCS_GEMMA_WORKER_URL, spareAiGatewayWorker);
   assert.equal(env.VITE_R2_PUBLIC_ORIGIN, spareMediaOrigin);
   assert.equal(env.vite_homework_notification_url, undefined);
@@ -336,6 +338,7 @@ test('spare-vite.config.mjs applies preview CSP parity on build/preview and enab
     'VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN',
     'VITE_SENTRY_DSN',
     'VITE_STUDENT_AGENDA_WORKER_URL',
+    'VITE_RESULT_HANDLE_WORKER_URL',
     'VITE_R2_PUBLIC_ORIGIN',
     'LUYENTAP_SPARE_SOURCEMAPS',
   ];
@@ -346,6 +349,7 @@ test('spare-vite.config.mjs applies preview CSP parity on build/preview and enab
     process.env.VITE_BOOK_SOURCE_B2_UPLOAD_ORIGIN = spareBookSourceB2UploadOrigin;
     process.env.VITE_SENTRY_DSN = 'https://key123@o450123.ingest.us.sentry.io/450999';
     process.env.VITE_STUDENT_AGENDA_WORKER_URL = 'https://luyentap-student-agenda-spare.iamhuwng.workers.dev';
+    process.env.VITE_RESULT_HANDLE_WORKER_URL = 'https://luyentap-result-handles-spare.iamhuwng.workers.dev';
     process.env.VITE_R2_PUBLIC_ORIGIN = spareMediaOrigin;
     delete process.env.LUYENTAP_SPARE_SOURCEMAPS;
 
@@ -358,6 +362,7 @@ test('spare-vite.config.mjs applies preview CSP parity on build/preview and enab
     assert.match(previewCsp, /https:\/\/o450123\.ingest\.us\.sentry\.io\b/u);
     assert.doesNotMatch(previewCsp, /key123|450999/u);
     assert.match(previewCsp, /https:\/\/luyentap-student-agenda-spare\.iamhuwng\.workers\.dev\b/u);
+    assert.match(previewCsp, /https:\/\/luyentap-result-handles-spare\.iamhuwng\.workers\.dev\b/u);
     assert.equal(previewConfig.build.sourcemap, false);
 
     process.env.LUYENTAP_SPARE_SOURCEMAPS = '1';

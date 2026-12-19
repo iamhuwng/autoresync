@@ -170,6 +170,9 @@ function fixture() {
         { name: 'RESULT_HANDLES_GOOGLE_SA_KEY', type: 'secret_text' },
         { name: 'RESULT_HANDLE_KEYRING', type: 'secret_text' },
       ] : []),
+      ...(name === 'luyentap-notification-command' ? [
+        { name: 'RESULT_HANDLE_KEYRING', type: 'secret_text' },
+      ] : []),
     ];
     const deployment = { versions: [{ version_id: 'active-version', percentage: 100 }] };
     provider.workers[name] = { versionId: 'active-version', bindings, settings: { bindings: structuredClone(bindings) },
@@ -350,15 +353,17 @@ test('schedule changes select only their production consumers', () => {
     'cloudflare/wrangler.result-handles.jsonc',
     'cloudflare/result-handles-worker.ts',
     'cloudflare/src/result-handles/authz.ts',
-    'src/constants/resultHandleCodec.ts',
   ]) {
     assert.deepEqual(selectHostingDependencyScope([file]).workers, ['luyentap-result-handles']);
   }
+  assert.deepEqual(
+    selectHostingDependencyScope(['src/constants/resultHandleCodec.ts']).workers,
+    ['luyentap-notification-command', 'luyentap-result-handles'],
+  );
 });
 
 const schedule = 'luyentap-teacher-schedule';
-const resultHandles = 'luyentap-result-handles';
-const pendingWorkers = [schedule, resultHandles];
+const pendingWorkers = [schedule];
 
 function healthFixture(fetchImpl) {
   const { provider } = fixture();
@@ -383,20 +388,25 @@ function healthFixture(fetchImpl) {
       return provider;
     },
   };
-  return { worker: pendingMap[schedule], resultHandlesWorker: pendingMap[resultHandles], check: () => checkHostingDependencyHealth(process.cwd(), deps) };
+  return {
+    worker: pendingMap[schedule],
+    resultHandlesWorker: provider.workers['luyentap-result-handles'],
+    notificationCommandWorker: provider.workers['luyentap-notification-command'],
+    check: () => checkHostingDependencyHealth(process.cwd(), deps),
+  };
 }
 
 function absent(url) {
   return Response.json({ success: false, errors: [{ code: url.includes('/services/') ? 10090 : 10007 }] }, { status: 404 });
 }
 
-test('health tolerates only unanimous schedule/result-handles absence and reports pending bootstrap', async () => {
+test('health tolerates only unanimous schedule absence and reports pending bootstrap', async () => {
   const routes = [];
   const health = await healthFixture(url => { routes.push(url); return absent(url); }).check();
   assert.equal(health.status, 'HEALTHY');
   assert.equal(routes.length, 6 * pendingWorkers.length);
   assert(health.diagnostics.includes('Pending first-deploy Worker not yet bootstrapped: luyentap-teacher-schedule; Hosting publication remains fail-closed when its files change.'));
-  assert(health.diagnostics.includes('Pending first-deploy Worker not yet bootstrapped: luyentap-result-handles; Hosting publication remains fail-closed when its files change.'));
+  assert(!health.diagnostics.some(message => message.includes('luyentap-result-handles')));
   assert(!isHostingDependenciesObserved(health));
   for (const status of [401, 403, 500, 404, 200]) {
     const partial = await healthFixture(url => url.endsWith('/settings')
@@ -406,8 +416,8 @@ test('health tolerates only unanimous schedule/result-handles absence and report
   }
 });
 
-test('health automatically validates deployed schedule and result-handles traffic, drift and Firebase identity', async () => {
-  const { worker, resultHandlesWorker, check } = healthFixture(() => Response.json({ success: true }));
+test('health automatically validates deployed schedule, result-handles, and notification-command traffic, drift and secret bindings', async () => {
+  const { worker, resultHandlesWorker, notificationCommandWorker, check } = healthFixture(() => Response.json({ success: true }));
   const health = await check();
   assert.equal(health.status, 'HEALTHY');
   assert(!health.diagnostics.some(message => message.includes('Pending first-deploy')));
@@ -431,11 +441,19 @@ test('health automatically validates deployed schedule and result-handles traffi
   assert.match(missingSecrets.diagnostics.at(-1), /missing required secret_text binding TEACHER_SCHEDULE_SERVICE_IDENTITY/);
   worker.bindings = savedScheduleBindings;
   worker.settings.bindings = structuredClone(savedScheduleBindings);
+  const savedResultHandlesBindings = structuredClone(resultHandlesWorker.bindings);
   resultHandlesWorker.bindings = resultHandlesWorker.bindings.filter(b => b.name !== 'RESULT_HANDLE_KEYRING');
   resultHandlesWorker.settings.bindings = structuredClone(resultHandlesWorker.bindings);
   const missingKeyring = await check();
   assert.equal(missingKeyring.status, 'UNVERIFIED');
   assert.match(missingKeyring.diagnostics.at(-1), /missing required secret_text binding RESULT_HANDLE_KEYRING/);
+  resultHandlesWorker.bindings = savedResultHandlesBindings;
+  resultHandlesWorker.settings.bindings = structuredClone(savedResultHandlesBindings);
+  notificationCommandWorker.bindings = notificationCommandWorker.bindings.filter(b => b.name !== 'RESULT_HANDLE_KEYRING');
+  notificationCommandWorker.settings.bindings = structuredClone(notificationCommandWorker.bindings);
+  const missingNotificationKeyring = await check();
+  assert.equal(missingNotificationKeyring.status, 'UNVERIFIED');
+  assert.match(missingNotificationKeyring.diagnostics.at(-1), /Hosting luyentap-notification-command is missing required secret_text binding RESULT_HANDLE_KEYRING/);
 });
 
 test('plan and publish dependency validation rejects missing schedule even with healthy pending status', async () => {

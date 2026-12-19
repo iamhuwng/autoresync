@@ -15,6 +15,7 @@ import {
 } from '@tabler/icons-react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useAuth } from '../hooks/useAuth';
 import { useRouteQuery } from '../hooks/useRouteQuery';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
@@ -143,6 +144,7 @@ const TeacherClassDetailPage: React.FC = () => {
 
     const { user, profile, loading: authLoading } = useAuth();
     const { navigateTo } = useAppNavigate();
+    const { openResultDetail } = useOpaqueResultNavigation();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.classes);
     const { writeText } = useClipboard();
 
@@ -1548,13 +1550,9 @@ const TeacherClassDetailPage: React.FC = () => {
                             classHomework={classHomework}
                             onOpenResult={(result) =>
                                 runGuardedNavigation(() => {
-                                    navigateTo(
-                                        'RESULT_DETAIL',
-                                        { resultId: result.resultId },
-                                        {
-                                            state: buildClassOriginState('students'),
-                                        },
-                                    );
+                                    void openResultDetail(result.resultId, {
+                                        state: buildClassOriginState('students'),
+                                    });
                                 })
                             }
                             classCode={classData.classCode}

@@ -5,6 +5,7 @@ export interface BookSourceBrowserPolicyEnv {
   readonly VITE_SENTRY_DSN?: string;
   readonly VITE_STUDENT_AGENDA_WORKER_URL?: string;
   readonly VITE_TEACHER_SCHEDULE_WORKER_URL?: string;
+  readonly VITE_RESULT_HANDLE_WORKER_URL?: string;
   readonly VITE_THCS_GEMMA_WORKER_URL?: string;
   readonly VITE_R2_PUBLIC_ORIGIN?: string;
   readonly VITE_BACKUP_WORKER_URL?: string;
@@ -22,6 +23,7 @@ const GA4_ORIGINS = [
 const OPTIONAL_ORIGIN_KEYS = [
   'VITE_STUDENT_AGENDA_WORKER_URL',
   'VITE_TEACHER_SCHEDULE_WORKER_URL',
+  'VITE_RESULT_HANDLE_WORKER_URL',
   'VITE_THCS_GEMMA_WORKER_URL',
   'VITE_R2_PUBLIC_ORIGIN',
   'VITE_BACKUP_WORKER_URL',

@@ -1,5 +1,12 @@
 import { buildRoute } from '../src/constants/routes.ts';
 import {
+  decryptOpaqueResultHandle,
+  isOpaqueResultHandle,
+  mintOpaqueResultHandle,
+  parseResultHandleKeyring,
+  type ResultHandleKeyring,
+} from '../src/constants/resultHandleCodec.ts';
+import {
   buildCanonicalNotification,
   firstPersonName,
   isCompatibleNotificationReplay,
@@ -104,18 +111,79 @@ export function validateOrdinaryRtdbEventPayload(input: Record<string, unknown> 
   return false;
 }
 
+const RESULT_DETAIL_PREFIX = '/result/';
+
+function resolveResultHandleKeyring(
+  raw: string | ResultHandleKeyring | undefined,
+): ResultHandleKeyring | null {
+  if (!raw) return null;
+  try {
+    if (typeof raw === 'string') {
+      return parseResultHandleKeyring(raw);
+    }
+    return parseResultHandleKeyring(JSON.stringify(raw));
+  } catch {
+    return null;
+  }
+}
+
+function extractResultDetailSegment(link: unknown): string | null {
+  if (typeof link !== 'string' || !link.startsWith(RESULT_DETAIL_PREFIX)) return null;
+  const segment = link.slice(RESULT_DETAIL_PREFIX.length);
+  if (!segment || segment.includes('/') || segment.includes('?') || segment.includes('#')) {
+    return null;
+  }
+  return segment;
+}
+
+async function isCompatibleResultDetailReplay(
+  saved: Record<string, unknown>,
+  notice: CanonicalNotificationRecord,
+  templateKind: NotificationTemplateKind,
+  resultReplay?: { readonly canonicalResultId: string; readonly keyring: ResultHandleKeyring },
+): Promise<boolean> {
+  if (isCompatibleNotificationReplay(saved, notice, templateKind)) {
+    return true;
+  }
+  if (!resultReplay || typeof saved.link !== 'string' || saved.link === notice.link) {
+    return false;
+  }
+  const savedSegment = extractResultDetailSegment(saved.link);
+  if (!savedSegment) return false;
+
+  let sameCanonicalResult = false;
+  if (savedSegment === resultReplay.canonicalResultId) {
+    sameCanonicalResult = true;
+  } else if (isOpaqueResultHandle(savedSegment)) {
+    const decrypted = await decryptOpaqueResultHandle(savedSegment, resultReplay.keyring);
+    sameCanonicalResult = decrypted?.kind === 'rtdb_result'
+      && decrypted.resultId === resultReplay.canonicalResultId;
+  } else {
+    try {
+      sameCanonicalResult = decodeURIComponent(savedSegment) === resultReplay.canonicalResultId;
+    } catch {
+      sameCanonicalResult = false;
+    }
+  }
+  if (!sameCanonicalResult) return false;
+  return isCompatibleNotificationReplay({ ...saved, link: notice.link }, notice, templateKind);
+}
+
 async function writeOrReplay(
   db: OrdinaryRtdbDatabase,
   recipientId: string,
   notice: CanonicalNotificationRecord,
   templateKind: NotificationTemplateKind,
+  resultReplay?: { readonly canonicalResultId: string; readonly keyring: ResultHandleKeyring },
 ): Promise<'created' | 'replayed' | 'conflict' | 'unknown'> {
   const path = `notifications/${encodeURIComponent(recipientId)}/${encodeURIComponent(notice.id)}`;
   try {
     if (await db.create(path, notice)) return 'created';
     const saved = row(await db.read(path));
     if (!saved) return 'unknown';
-    return isCompatibleNotificationReplay(saved, notice, templateKind) ? 'replayed' : 'conflict';
+    return (await isCompatibleResultDetailReplay(saved, notice, templateKind, resultReplay))
+      ? 'replayed'
+      : 'conflict';
   } catch {
     return 'unknown';
   }
@@ -308,6 +376,7 @@ export async function deliverOrdinaryRtdbNotice(input: {
   payload: Record<string, unknown> & { kind: OrdinaryRtdbKind };
   actorUid: string;
   database(): Promise<OrdinaryRtdbDatabase>;
+  resultHandleKeyring?: string | ResultHandleKeyring;
 }): Promise<OrdinaryRtdbDeliveryResponse> {
   const { payload, actorUid } = input;
   if (!ID.test(actorUid)) return denied('actor_denied');
@@ -669,15 +738,26 @@ export async function deliverOrdinaryRtdbNotice(input: {
       || !positiveInt(submittedAt)) {
       return denied();
     }
+    const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+    if (!keyring) return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    let opaqueHandle: string;
+    try {
+      opaqueHandle = await mintOpaqueResultHandle({ kind: 'rtdb_result', resultId }, keyring);
+    } catch {
+      return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    }
     const noticeId = `ordinary_complete_${resultId}`;
     const notice = buildCanonicalNotification({
       id: noticeId,
-      link: buildRoute('RESULT_DETAIL', { resultId }),
+      link: buildRoute('RESULT_DETAIL', { resultId: opaqueHandle }),
       createdAt: submittedAt,
       template: { kind: 'result-completed', testTitle, sourceNameSnapshot },
     });
     if (!notice) return denied('notice_too_large');
-    return summarizeSingle(await writeOrReplay(db, actorUid, notice, 'result-completed'));
+    return summarizeSingle(await writeOrReplay(db, actorUid, notice, 'result-completed', {
+      canonicalResultId: resultId,
+      keyring,
+    }));
   }
 
   if (payload.kind === 'result-reviewed') {
@@ -719,10 +799,18 @@ export async function deliverOrdinaryRtdbNotice(input: {
     });
     if (!authorized) return denied();
 
+    const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+    if (!keyring) return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    let opaqueHandle: string;
+    try {
+      opaqueHandle = await mintOpaqueResultHandle({ kind: 'rtdb_result', resultId }, keyring);
+    } catch {
+      return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    }
     const noticeId = `ordinary_review_${resultId}_${eventId}`;
     const notice = buildCanonicalNotification({
       id: noticeId,
-      link: buildRoute('RESULT_DETAIL', { resultId }),
+      link: buildRoute('RESULT_DETAIL', { resultId: opaqueHandle }),
       createdAt: reviewedAt,
       template: {
         kind: 'result-reviewed',
@@ -731,7 +819,10 @@ export async function deliverOrdinaryRtdbNotice(input: {
       },
     });
     if (!notice) return denied('notice_too_large');
-    return summarizeSingle(await writeOrReplay(db, studentId, notice, 'result-reviewed'));
+    return summarizeSingle(await writeOrReplay(db, studentId, notice, 'result-reviewed', {
+      canonicalResultId: resultId,
+      keyring,
+    }));
   }
 
   if (payload.kind === 'feedback-saved') {
@@ -786,10 +877,18 @@ export async function deliverOrdinaryRtdbNotice(input: {
     });
     if (!authorized) return denied();
 
+    const keyring = resolveResultHandleKeyring(input.resultHandleKeyring);
+    if (!keyring) return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    let opaqueHandle: string;
+    try {
+      opaqueHandle = await mintOpaqueResultHandle({ kind: 'rtdb_result', resultId }, keyring);
+    } catch {
+      return { httpStatus: 503, status: 'result_handle_unconfigured' };
+    }
     const noticeId = `ordinary_feedback_${resultId}_${eventId}`;
     const notice = buildCanonicalNotification({
       id: noticeId,
-      link: buildRoute('RESULT_DETAIL', { resultId }),
+      link: buildRoute('RESULT_DETAIL', { resultId: opaqueHandle }),
       createdAt: histTimestamp,
       template: {
         kind: 'feedback-saved',
@@ -799,7 +898,10 @@ export async function deliverOrdinaryRtdbNotice(input: {
       },
     });
     if (!notice) return denied('notice_too_large');
-    return summarizeSingle(await writeOrReplay(db, studentId, notice, 'feedback-saved'));
+    return summarizeSingle(await writeOrReplay(db, studentId, notice, 'feedback-saved', {
+      canonicalResultId: resultId,
+      keyring,
+    }));
   }
 
   return denied();

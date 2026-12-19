@@ -16,6 +16,7 @@ import { useHomeworkDetail } from '../hooks/useHomeworkDetail';
 import { useClassRoster } from '../hooks/useClassRoster';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { recordManualHomeworkReminder } from '../services/homeworkManager';
@@ -64,6 +65,7 @@ function TeacherHomeworkDetailPage() {
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
     const { user, logout } = useAuth();
     const { navigateTo } = useAppNavigate();
+    const { openResultDetail } = useOpaqueResultNavigation();
     const { trackAction } = useFeatureTracking(FEATURE_IDS.homework);
     const { homework: rawHomework, submissions, loading, error, refetch } = useHomeworkDetail(homeworkId);
     const homework = useMemo<HomeworkAssignment | null>(() => {
@@ -323,9 +325,9 @@ function TeacherHomeworkDetailPage() {
                         }
                         navigateTo('TEACHER_HOMEWORK');
                     }}
-                    onOpenResult={(resultId) =>
-                        navigateTo('RESULT_DETAIL', { resultId })
-                    }
+                    onOpenResult={(resultId) => {
+                        void openResultDetail(resultId);
+                    }}
                     onTrackAction={trackAction}
                 />
             </RecordDetailLayout>

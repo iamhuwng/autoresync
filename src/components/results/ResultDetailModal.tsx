@@ -10,6 +10,7 @@ import { isPermissionDeniedError, AccessLostState, ACCESS_LOST_INITIAL } from '.
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppNavigate } from '../../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../../hooks/useOpaqueResultNavigation';
 import { classifyTeacherResultVisibility } from '../../services/resultVisibility.service';
 import { getAuthorizedTeacherResult } from '../../services/feedbackService';
 import WritingTeacherResultSurface from '../writing-results/WritingTeacherResultSurface';
@@ -61,6 +62,7 @@ const SubmissionReview: React.FC<ResultDetailModalProps> = ({ opened, onClose, r
     const titleId = React.useId();
     const { user } = useAuth();
     const { navigateTo } = useAppNavigate();
+    const { openResultDetail } = useOpaqueResultNavigation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<TeacherResult | null>(null);
@@ -154,7 +156,17 @@ const SubmissionReview: React.FC<ResultDetailModalProps> = ({ opened, onClose, r
         return () => { cancelled = true; };
     }, [isWritingResult, result]);
 
-    const openFullReport = () => { reportingService.trackAction(FEATURE_IDS.results, 'viewResults', { source: 'ResultDetailModal' }); navigateTo('RESULT_DETAIL', { resultId }, { state: createTeacherOriginState(originState || { originRoute: 'TEACHER_HOMEWORK', originLabel: 'Homework' }) }); };
+    const openFullReport = () => {
+        void openResultDetail(
+            resultId,
+            { state: createTeacherOriginState(originState || { originRoute: 'TEACHER_HOMEWORK', originLabel: 'Homework' }) },
+            {
+                onBeforeNavigate: () => {
+                    reportingService.trackAction(FEATURE_IDS.results, 'viewResults', { source: 'ResultDetailModal' });
+                },
+            },
+        );
+    };
     const renderBody = () => {
         if (accessLost.isAccessLost) return <div className="rdm-state" data-testid="rdm-access-lost"><div><strong>Access Revoked</strong><p>This student result is no longer available because access changed.</p></div><button type="button" className="rdm-secondary-button" onClick={onClose}>Close</button></div>;
         if (loading) return <div className="rdm-state" role="status"><div className="rdm-shimmer" aria-hidden="true" /><p>Loading student submission...</p></div>;

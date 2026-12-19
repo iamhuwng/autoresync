@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useLocation } from 'react-router-dom';
 import { WorkspaceLedgerLayout } from '../components/teacher-ui/TeacherPageArchetypes';
@@ -19,6 +20,7 @@ import { classifyTeacherResultVisibility } from '../services/resultVisibility.se
 const TeacherResultsDashboard = () => {
   const { user, profile } = useAuth();
   const { navigateTo } = useAppNavigate();
+  const { openResultDetail } = useOpaqueResultNavigation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.results);
   const { state } = useLocation();
   const carrier = readTeacherOriginState(state);
@@ -164,17 +166,19 @@ const TeacherResultsDashboard = () => {
       return;
     }
 
-    trackAction('viewResults', {
-      source: 'teacher_results_dashboard',
-      resultId: result.id,
-      sessionCode: result.sessionCode,
-      studentId: result.studentId,
-    });
-
-    navigateTo(
-      'RESULT_DETAIL',
-      { resultId: result.id },
+    void openResultDetail(
+      result.id,
       { state: origin },
+      {
+        onBeforeNavigate: () => {
+          trackAction('viewResults', {
+            source: 'teacher_results_dashboard',
+            resultId: result.id,
+            sessionCode: result.sessionCode,
+            studentId: result.studentId,
+          });
+        },
+      },
     );
   };
 

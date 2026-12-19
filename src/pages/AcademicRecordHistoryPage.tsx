@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useAppNavigate } from '../hooks/useAppNavigate';
+import { useOpaqueResultNavigation } from '../hooks/useOpaqueResultNavigation';
+import { isOpaqueResultHandle } from '../constants/resultHandleCodec';
+import { resolveResultHandle, ResultHandleClientError } from '../services/resultHandleClient';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useResolvedStudentHomeworkList } from '../context/StudentShellDataContext';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -54,6 +57,7 @@ const TRACK_OPTIONS: ReadonlyArray<{ readonly value: AcademicRecordTrackFilter; 
 export default function AcademicRecordHistoryPage() {
   const { user } = useAuth();
   const { navigateTo } = useAppNavigate();
+  const { openResultDetail, runWithOpaqueHandle } = useOpaqueResultNavigation();
   const { trackAction } = useFeatureTracking(FEATURE_IDS.academicRecords);
   const {
     homeworkItems,
@@ -67,7 +71,74 @@ export default function AcademicRecordHistoryPage() {
   const [filtersSheetOpen, setFiltersSheetOpen] = useState(false);
   const filtersTriggerRef = useRef<HTMLButtonElement>(null);
 
-  const selectedResultId = searchParams.get('result');
+  const rawSelectedResultParam = searchParams.get('result');
+  const isSelectedResultOpaque = isOpaqueResultHandle(rawSelectedResultParam);
+  const [resolvedOpaqueResult, setResolvedOpaqueResult] = useState<{
+    readonly handle: string;
+    readonly uid: string;
+    readonly resultId: string | null;
+    readonly error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isSelectedResultOpaque || !rawSelectedResultParam || !user?.uid) {
+      return undefined;
+    }
+    let active = true;
+    const controller = new AbortController();
+    const uid = user.uid;
+    void resolveResultHandle(rawSelectedResultParam, { signal: controller.signal })
+      .then((target) => {
+        if (!active) return;
+        if (target.kind === 'rtdb_result') {
+          setResolvedOpaqueResult({
+            handle: rawSelectedResultParam,
+            uid,
+            resultId: target.resultId,
+            error: null,
+          });
+        } else {
+          setResolvedOpaqueResult({
+            handle: rawSelectedResultParam,
+            uid,
+            resultId: null,
+            error: 'This Activity result opens on its dedicated result page.',
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const message = err instanceof ResultHandleClientError
+          ? err.code === 'forbidden' || err.code === 'unauthorized'
+            ? 'You do not have access to this result.'
+            : err.code === 'not_found'
+              ? 'This result is no longer available.'
+              : 'Could not open this result right now. Please try again.'
+          : 'Could not open this result right now. Please try again.';
+        setResolvedOpaqueResult({
+          handle: rawSelectedResultParam,
+          uid,
+          resultId: null,
+          error: message,
+        });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isSelectedResultOpaque, rawSelectedResultParam, user?.uid]);
+
+  const opaqueResolutionMatches = isSelectedResultOpaque
+    && Boolean(user?.uid)
+    && resolvedOpaqueResult !== null
+    && resolvedOpaqueResult.handle === rawSelectedResultParam
+    && resolvedOpaqueResult.uid === user?.uid;
+  const isResolvingHandle = isSelectedResultOpaque && Boolean(user?.uid) && !opaqueResolutionMatches;
+  const opaqueHandleError = opaqueResolutionMatches ? resolvedOpaqueResult.error : null;
+  const selectedResultId = isSelectedResultOpaque
+    ? (opaqueResolutionMatches ? resolvedOpaqueResult.resultId : null)
+    : rawSelectedResultParam;
 
   const [entryFilters] = useState<{ pending: boolean; period: AcademicRecordPeriod | null }>(() => {
     const period = searchParams.get('period');
@@ -279,24 +350,37 @@ export default function AcademicRecordHistoryPage() {
 
   const handleOpenEntry = useCallback(
     (entry: AcademicHistoryEntry) => {
-      persistCurrentScroll();
       if (entry.kind === 'book') {
+        if (entry.bookRow.resultHandle) {
+          void openResultDetail(
+            entry.bookRow.resultHandle,
+            {
+              state: {
+                returnContext: {
+                  route: 'STUDENT_ACADEMIC_RECORD_HISTORY',
+                  originLabel: 'Result History',
+                },
+              },
+            },
+            {
+              onBeforeNavigate: () => {
+                persistCurrentScroll();
+                trackAction('openBookActivityResult', {
+                  homeworkId: entry.bookRow.homeworkId,
+                  activityId: entry.bookRow.activityId,
+                  source: 'result_history',
+                });
+              },
+            },
+          );
+          return;
+        }
+        persistCurrentScroll();
         trackAction('openBookActivityResult', {
           homeworkId: entry.bookRow.homeworkId,
           activityId: entry.bookRow.activityId,
           source: 'result_history',
         });
-        if (entry.bookRow.resultHandle) {
-          navigateTo('RESULT_DETAIL', { resultId: entry.bookRow.resultHandle }, {
-            state: {
-              returnContext: {
-                route: 'STUDENT_ACADEMIC_RECORD_HISTORY',
-                originLabel: 'Result History',
-              },
-            },
-          });
-          return;
-        }
         navigateTo('STUDENT_HOMEWORK_DETAIL', { homeworkId: entry.bookRow.homeworkId });
         return;
       }
@@ -306,28 +390,40 @@ export default function AcademicRecordHistoryPage() {
         return;
       }
 
-      setSelectedEntry(entry.resultId);
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('result', entry.resultId);
-        return next;
-      }, { state: location.state });
-      trackAction('openSlidePanel', { resultId: entry.resultId, source: 'result_history' });
+      void runWithOpaqueHandle(entry.resultId, (handle) => {
+        persistCurrentScroll();
+        setSelectedEntry(entry.resultId);
+        setSearchParams((previous) => {
+          const next = new URLSearchParams(previous);
+          next.set('result', handle);
+          return next;
+        }, { state: location.state });
+        trackAction('openSlidePanel', { resultId: entry.resultId, source: 'result_history' });
+      });
     },
-    [location.state, lockedResultIds, navigateTo, persistCurrentScroll, setSearchParams, trackAction],
+    [location.state, lockedResultIds, navigateTo, openResultDetail, persistCurrentScroll, runWithOpaqueHandle, setSearchParams, trackAction],
   );
 
   const handleAttemptSelect = useCallback(
     (nextResultId: string) => {
       if (lockedResultIds.has(nextResultId)) return;
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('result', nextResultId);
-        return next;
-      }, { replace: true, state: location.state });
-      trackAction('selectAttempt', { resultId: nextResultId, surface: 'result_history' });
+      void runWithOpaqueHandle(
+        nextResultId,
+        (nextHandle) => {
+          setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.set('result', nextHandle);
+            return next;
+          }, { replace: true, state: location.state });
+          trackAction('selectAttempt', { resultId: nextResultId, surface: 'result_history' });
+        },
+        {
+          forceMint: isSelectedResultOpaque,
+          errorMessage: 'Could not open that attempt right now. Please try again.',
+        },
+      );
     },
-    [location.state, lockedResultIds, setSearchParams, trackAction],
+    [isSelectedResultOpaque, location.state, lockedResultIds, runWithOpaqueHandle, setSearchParams, trackAction],
   );
 
   const handleClosePanel = useCallback(() => {
@@ -341,7 +437,7 @@ export default function AcademicRecordHistoryPage() {
 
   // Allow `?result=<id>` (including locked homework IDs) to open ResultSlidePanel so the
   // fail-closed warm restricted-homework notice + Close button renders cleanly (RP-8, Q185).
-  const canOpenSelectedResult = Boolean(selectedResultId) && !accessDenied;
+  const canOpenSelectedResult = Boolean(selectedResultId) && !isResolvingHandle && !opaqueHandleError && !accessDenied;
 
   const changeFilter = (filter: string, value?: string) => {
     restoreSheet(0);
@@ -604,6 +700,59 @@ export default function AcademicRecordHistoryPage() {
           {statusFilters}
         </div>
       </StudentOverlaySurface>
+
+      {isResolvingHandle && !accessDenied && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Loading test result details"
+          data-testid="academic-record-history-handle-resolving"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(15, 23, 42, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div style={{ background: '#ffffff', borderRadius: '12px', padding: '24px 32px', fontWeight: 600 }}>
+            Loading result details…
+          </div>
+        </div>
+      )}
+
+      {!isResolvingHandle && opaqueHandleError && !accessDenied && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Result unavailable"
+          data-testid="academic-record-history-handle-error"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(15, 23, 42, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div style={{ background: '#ffffff', borderRadius: '12px', padding: '24px 32px', maxWidth: '420px', textAlign: 'center' }}>
+            <p style={{ marginBottom: '16px', fontWeight: 600 }}>{opaqueHandleError}</p>
+            <button
+              type="button"
+              onClick={handleClosePanel}
+              style={{ minHeight: 44, minWidth: 88, padding: '0.5rem 1.25rem', borderRadius: '8px', cursor: 'pointer' }}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {canOpenSelectedResult && selectedResultId && (
         <DeferredResultSlidePanel
