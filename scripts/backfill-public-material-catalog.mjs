@@ -76,14 +76,17 @@ export function buildPublicMaterialSummary(testId, test) {
 
   const rawSkill = String(test.skillType ?? test.skill ?? '').trim().toLowerCase();
   const isReadingV2 = test.deliveryEngine === 'reading-v2' || test.testType === 'ReadingV2';
+  const isListeningV2 = test.engine === 'listening-v2'
+    || test.materialKind === 'listening-v2-full-test'
+    || test.materialKind === 'listening-v2-part';
   const isThcs = test.testType === 'THCS-THPT' || test.type === 'THCS-THPT';
 
   // Retired Reading V1 tests are intentionally excluded from public catalog parity.
   if (!isThcs && !isReadingV2 && rawSkill === 'reading') {
     return null;
   }
-  if (isReadingV2) {
-    // Reading V2 manages its own published summary lifecycle via reading_v2/material_metadata.
+  if (isReadingV2 || isListeningV2) {
+    // Reading V2 & Listening V2 manage their own published summary lifecycles via dedicated metadata roots.
     return null;
   }
 

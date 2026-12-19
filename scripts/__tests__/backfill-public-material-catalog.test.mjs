@@ -44,6 +44,16 @@ test('buildPublicMaterialSummary strips all answer-key fields and excludes retir
     title: 'Old Reading V1',
   });
   assert.equal(retiredReadingV1, null);
+
+  const listeningV2 = buildPublicMaterialSummary('lisv2_test_1', {
+    id: 'lisv2_test_1',
+    isPublic: true,
+    engine: 'listening-v2',
+    materialKind: 'listening-v2-full-test',
+    skill: 'Listening',
+    title: 'Listening V2 Full Test',
+  });
+  assert.equal(listeningV2, null);
 });
 
 test('runBackfillPublicMaterialCatalog audits parity in dry-run and reaches 100% idempotent parity on apply', async () => {
