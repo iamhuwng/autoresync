@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   generateTeacherInvite,
   redeemTeacherInvite,
@@ -8,10 +8,17 @@ import {
 } from '../../services/invitationService';
 import * as firebaseDatabase from 'firebase/database';
 
-// Mock Firebase Database
+const { mockAuth } = vi.hoisted(() => ({
+  mockAuth: {
+    currentUser: null as { uid: string; getIdToken: ReturnType<typeof vi.fn> } | null,
+  },
+}));
+
+// Mock Firebase Database & Auth
 vi.mock('firebase/database');
 vi.mock('../../services/firebase', () => ({
-  database: {}
+  database: {},
+  auth: mockAuth,
 }));
 
 describe('invitationService', () => {
@@ -20,6 +27,7 @@ describe('invitationService', () => {
   let mockSet: any;
   let mockUpdate: any;
   let mockServerTimestamp: any;
+  let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -29,12 +37,22 @@ describe('invitationService', () => {
     mockSet = vi.fn();
     mockUpdate = vi.fn();
     mockServerTimestamp = vi.fn().mockReturnValue({ '.sv': 'timestamp' });
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    mockAuth.currentUser = {
+      uid: 'user-uid-456',
+      getIdToken: vi.fn().mockResolvedValue('firebase-id-token-123'),
+    };
 
     vi.mocked(firebaseDatabase.ref).mockImplementation(mockRef);
     vi.mocked(firebaseDatabase.get).mockImplementation(mockGet);
     vi.mocked(firebaseDatabase.set).mockImplementation(mockSet);
     vi.mocked(firebaseDatabase.update).mockImplementation(mockUpdate);
     vi.mocked(firebaseDatabase.serverTimestamp).mockImplementation(mockServerTimestamp);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe('generateTeacherInvite', () => {
@@ -114,150 +132,117 @@ describe('invitationService', () => {
   });
 
   describe('redeemTeacherInvite', () => {
-    it('should successfully redeem a valid active code', async () => {
-      const mockInvite = {
-        code: 'ABC123',
-        createdBy: 'admin-uid',
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-        status: 'active',
-        redeemedBy: null,
-        redeemedAt: null
-      };
-
-      mockGet.mockResolvedValue({
-        exists: () => true,
-        val: () => mockInvite
-      });
-
-      mockUpdate.mockResolvedValue(undefined);
-
-      const result = await redeemTeacherInvite('ABC123', 'user-uid-456');
-
-      expect(result.success).toBe(true);
-      
-      // Verify invitation was marked as redeemed
-      expect(mockUpdate).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          status: 'redeemed',
-          redeemedBy: 'user-uid-456'
-        })
-      );
-
-      // Verify user was upgraded to teacher
-      expect(mockUpdate).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          role: 'teacher',
-          invitedBy: 'admin-uid'
-        })
-      );
-    });
-
-    it('should fail with invalid invitation code', async () => {
-      mockGet.mockResolvedValue({
-        exists: () => false,
-        val: () => null
-      });
-
-      const result = await redeemTeacherInvite('INVALID', 'user-uid-456');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('Invalid invitation code');
-    });
-
-    it('should fail if code already redeemed', async () => {
-      const mockInvite = {
-        code: 'ABC123',
-        createdBy: 'admin-uid',
-        status: 'redeemed',
-        redeemedBy: 'another-user',
-        redeemedAt: Date.now() - 1000
-      };
-
-      mockGet.mockResolvedValue({
-        exists: () => true,
-        val: () => mockInvite
-      });
-
-      const result = await redeemTeacherInvite('ABC123', 'user-uid-456');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('This code has already been used');
-    });
-
-    it('should fail if code is expired', async () => {
-      const mockInvite = {
-        code: 'ABC123',
-        createdBy: 'admin-uid',
-        expiresAt: Date.now() - 1000, // Expired 1 second ago
-        status: 'active',
-        redeemedBy: null
-      };
-
-      mockGet.mockResolvedValue({
-        exists: () => true,
-        val: () => mockInvite
-      });
-
-      mockUpdate.mockResolvedValue(undefined);
-
-      const result = await redeemTeacherInvite('ABC123', 'user-uid-456');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('This invitation code has expired');
-      
-      // Verify code was marked as expired
-      expect(mockUpdate).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          status: 'expired'
-        })
-      );
-    });
-
-    it('should fail if code has been revoked', async () => {
-      mockGet.mockResolvedValue({
-        exists: () => true,
-        val: () => ({
-          code: 'REV123',
-          createdBy: 'admin-uid',
-          expiresAt: Date.now() + 60_000,
-          status: 'revoked',
+    it('redeems via POST /auth/teacher-invite/redeem with Bearer ID token and normalized code without any client RTDB reads or writes', async () => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
         }),
+      );
+
+      const result = await redeemTeacherInvite('  abc123  ', 'user-uid-456');
+
+      expect(result).toEqual({ success: true });
+      expect(mockAuth.currentUser?.getIdToken).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toMatch(/\/auth\/teacher-invite\/redeem$/);
+      expect(init).toMatchObject({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer firebase-id-token-123',
+        },
+        body: JSON.stringify({ code: 'ABC123' }),
       });
 
-      const result = await redeemTeacherInvite('REV123', 'user-uid-456');
-
-      expect(result).toEqual({
-        success: false,
-        error: 'This invitation code has been revoked',
-      });
+      // Zero client RTDB access during redemption!
+      expect(mockGet).not.toHaveBeenCalled();
+      expect(mockSet).not.toHaveBeenCalled();
       expect(mockUpdate).not.toHaveBeenCalled();
     });
 
-    it('should return structured PERMISSION_DENIED when RTDB rejects with Permission denied message', async () => {
-      mockGet.mockResolvedValue({
-        exists: () => true,
-        val: () => ({
-          code: 'ABC123',
-          createdBy: 'admin-uid',
-          expiresAt: Date.now() + 60_000,
-          status: 'active',
+    it('preserves alreadyRedeemedByCaller on idempotent Worker success', async () => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, alreadyRedeemedByCaller: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
         }),
-      });
-      const permissionError = Object.assign(new Error('Permission denied'), {
-        code: 'PERMISSION_DENIED',
-      });
-      mockUpdate.mockRejectedValueOnce(permissionError);
+      );
 
-      const result = await redeemTeacherInvite('ABC123', 'user-uid-456');
+      const result = await redeemTeacherInvite('ABC123');
+
+      expect(result).toEqual({ success: true, alreadyRedeemedByCaller: true });
+    });
+
+    it('rejects malformed or too-short codes locally before calling fetch', async () => {
+      const result = await redeemTeacherInvite('AB!', 'user-uid-456');
 
       expect(result).toEqual({
         success: false,
-        code: 'PERMISSION_DENIED',
-        error: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+        code: 'invalid_code',
+        error: 'Invalid invitation code. Please check the code and try again.',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    it('returns unauthorized when auth.currentUser is missing', async () => {
+      mockAuth.currentUser = null;
+
+      const result = await redeemTeacherInvite('ABC123');
+
+      expect(result).toEqual({
+        success: false,
+        code: 'unauthorized',
+        error: 'Your session has expired. Please sign in again and retry.',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['invite_not_found', 404, 'Invalid invitation code'],
+      ['invite_revoked', 410, 'This invitation code has been revoked'],
+      ['invite_expired', 410, 'This invitation code has expired'],
+      ['invite_already_redeemed', 409, 'This code has already been used'],
+      ['invite_claim_in_progress', 409, 'This invitation code is currently being processed. Please try again in a moment.'],
+      ['already_elevated', 409, 'Your account already has teacher or administrator access.'],
+      ['forbidden_role', 403, 'Only student accounts can redeem a teacher invitation code.'],
+      ['account_inactive', 403, 'This account is not active. Please contact an administrator.'],
+      ['profile_incomplete', 409, 'Please finish setting up your account profile before redeeming an invitation code.'],
+      ['rate_limited', 429, 'Too many attempts. Please wait a moment and try again.'],
+      ['restoring', 503, 'System maintenance is in progress. Please try again shortly.'],
+      ['unauthorized', 401, 'Your session has expired. Please sign in again and retry.'],
+      ['upgrade_failed', 503, 'We could not upgrade your account right now. Your invitation code was not used. Please try again.'],
+      ['origin_denied', 403, TEACHER_INVITE_PERMISSION_DENIED_MESSAGE],
+    ])('maps structured Worker error code %s cleanly', async (code, status, expectedError) => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ code }), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const result = await redeemTeacherInvite('ABC123');
+
+      expect(result).toEqual({
+        success: false,
+        code,
+        error: expectedError,
+      });
+      expect(mockGet).not.toHaveBeenCalled();
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('returns structured unavailable error when network fetch fails', async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      const result = await redeemTeacherInvite('ABC123');
+
+      expect(result).toEqual({
+        success: false,
+        code: 'teacher_invite_unavailable',
+        error: 'Could not reach the invitation service. Please check your connection and try again.',
       });
     });
   });

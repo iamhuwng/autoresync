@@ -175,6 +175,17 @@ describe('useRouteQuery', () => {
     );
     expect(badInviteResult.current[0].normalizedCode).toBe('');
 
+    const shortInviteWrapper = ({ children }: { children: React.ReactNode }) => (
+      <MemoryRouter initialEntries={['/teacher-invite?code=ab1']}>
+        {children}
+      </MemoryRouter>
+    );
+    const { result: shortInviteResult } = renderHook(
+      () => useRouteQuery('TEACHER_INVITE'),
+      { wrapper: shortInviteWrapper },
+    );
+    expect(shortInviteResult.current[0].normalizedCode).toBe('');
+
     const searchWrapper = ({ children }: { children: React.ReactNode }) => (
       <MemoryRouter
         initialEntries={['/teacher/search?q=ielts&type=Bogus&types=Materials,InvalidKind,Homework&source=BadSource,Your+work']}

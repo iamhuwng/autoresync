@@ -45,6 +45,7 @@ import { startListeningV2CourseAttempt } from './src/upload-worker/listening-v2-
 import { createBookRouter } from './src/upload-worker/book-router.ts';
 import { createProductionBookAssemblyRouteOptions } from './src/upload-worker/book-assembly/production-composition.ts';
 import { createStudentAuthWorkerHandlers } from './src/upload-worker/student-auth/worker.ts';
+import { createTeacherInviteWorkerHandlers } from './src/upload-worker/teacher-invite/worker.ts';
 import { handleExternalAudioRoute, resolveExternalAudioRoute } from './src/upload-worker/external-audio/route.ts';
 import { externalAudioDraftsEnabled, externalAudioThcsEnabled } from './src/upload-worker/external-audio/draft-assets.ts';
 import { handleExternalAudioContent } from './src/upload-worker/external-audio/proxy.ts';
@@ -110,6 +111,7 @@ export function createUploadWorker({
   bookRouter,
   bookRouteHandlers,
   studentAuthHandlers,
+  teacherInviteHandlers,
 } = {}) {
   const canonicalBookRouter = bookRouter ?? createBookRouter({
     firebaseVerifier,
@@ -117,6 +119,11 @@ export function createUploadWorker({
   });
   const canonicalStudentAuthHandlers = studentAuthHandlers ?? createStudentAuthWorkerHandlers({
     firebaseVerifier,
+    now,
+  });
+  const canonicalTeacherInviteHandlers = teacherInviteHandlers ?? createTeacherInviteWorkerHandlers({
+    firebaseVerifier,
+    fetchImpl,
     now,
   });
   return {
@@ -136,6 +143,10 @@ export function createUploadWorker({
 
       if (url.pathname.startsWith('/auth/student/')) {
         return canonicalStudentAuthHandlers.fetch(request, env);
+      }
+
+      if (url.pathname === '/auth/teacher-invite/redeem') {
+        return canonicalTeacherInviteHandlers.fetch(request, env);
       }
 
       const bookResponse = await canonicalBookRouter.fetch(request, env, ctx);

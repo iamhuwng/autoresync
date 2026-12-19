@@ -9,6 +9,10 @@
 
 import type { RouteName, RouteQueryValue } from './routes.ts';
 import {
+  TEACHER_INVITE_CODE_PATTERN,
+  normalizeTeacherInviteCode,
+} from './teacherInviteCode.ts';
+import {
   parseBookPlacementLaunchQuery,
   type BookPlacementLaunchQuery,
 } from '../services/book-delivery/bookPlacementLaunch.browser';
@@ -176,7 +180,7 @@ export type RouteQueryInputFor<R extends RouteName> =
 // Schema Constants & Helpers
 // ---------------------------------------------------------------------------
 
-export const TEACHER_INVITE_CODE_PATTERN = /^[A-Z0-9]{1,32}$/i;
+export { TEACHER_INVITE_CODE_PATTERN, normalizeTeacherInviteCode };
 
 const VALID_TEACHER_SEARCH_TYPES = new Set<TeacherSearchKindQuery>([
   'Materials',
@@ -430,9 +434,8 @@ export const ROUTE_QUERY_SCHEMAS: { readonly [K in RouteQuerySchemaKey]: RouteQu
     parse(params) {
       const code = readOptionalNonEmpty(params, 'code');
       const invite = readOptionalNonEmpty(params, 'invite');
-      const raw = (code || invite || '').trim();
-      const normalizedCode =
-        raw.length > 0 && TEACHER_INVITE_CODE_PATTERN.test(raw) ? raw.toUpperCase() : '';
+      const raw = code?.trim() || invite?.trim() || '';
+      const normalizedCode = normalizeTeacherInviteCode(raw) ?? '';
       return {
         ...(code !== undefined ? { code } : {}),
         ...(invite !== undefined ? { invite } : {}),

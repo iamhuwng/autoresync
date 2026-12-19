@@ -382,6 +382,7 @@ describe('route manifest bidirectional parity', () => {
       'src/constants/featureIds.ts',
       'src/constants/routeManifest.ts',
       'src/constants/routes.ts',
+      'src/constants/teacherInviteCode.ts',
     ];
     const forbiddenPatterns: Array<{ label: string; pattern: RegExp }> = [
       { label: 'react import', pattern: /['"]react(?:\/|['"])/ },

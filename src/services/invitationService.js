@@ -1,9 +1,40 @@
 import { ref, get, set, update, serverTimestamp } from 'firebase/database';
-import { database } from './firebase';
-import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
+import { auth, database } from './firebase';
+import { normalizeTeacherInviteCode } from '../constants/teacherInviteCode';
+import { DEFAULT_R2_UPLOAD_WORKER_URL, trimWorkerEndpoint } from './r2WorkerEndpoint';
 
 export const TEACHER_INVITE_PERMISSION_DENIED_MESSAGE =
   'Self-service teacher invite activation is currently restricted. Please contact an administrator to activate your teacher account.';
+
+const TEACHER_INVITE_ERROR_MESSAGES = {
+  invalid_code: 'Invalid invitation code. Please check the code and try again.',
+  invite_not_found: 'Invalid invitation code',
+  invite_revoked: 'This invitation code has been revoked',
+  invite_expired: 'This invitation code has expired',
+  invite_already_redeemed: 'This code has already been used',
+  invite_claim_in_progress: 'This invitation code is currently being processed. Please try again in a moment.',
+  invite_unavailable: 'This invitation code is no longer available.',
+  already_elevated: 'Your account already has teacher or administrator access.',
+  forbidden_role: 'Only student accounts can redeem a teacher invitation code.',
+  account_inactive: 'This account is not active. Please contact an administrator.',
+  profile_incomplete: 'Please finish setting up your account profile before redeeming an invitation code.',
+  rate_limited: 'Too many attempts. Please wait a moment and try again.',
+  restoring: 'System maintenance is in progress. Please try again shortly.',
+  unauthorized: 'Your session has expired. Please sign in again and retry.',
+  upgrade_failed: 'We could not upgrade your account right now. Your invitation code was not used. Please try again.',
+  origin_denied: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+  PERMISSION_DENIED: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
+  teacher_invite_unavailable: 'Teacher invite activation is temporarily unavailable. Please try again later.',
+};
+
+function resolveTeacherInviteWorkerUrl() {
+  const configured = String(import.meta.env.VITE_R2_UPLOAD_WORKER_URL || '').trim();
+  return trimWorkerEndpoint(configured || DEFAULT_R2_UPLOAD_WORKER_URL);
+}
+
+function mapTeacherInviteErrorMessage(code) {
+  return TEACHER_INVITE_ERROR_MESSAGES[code] || TEACHER_INVITE_ERROR_MESSAGES.teacher_invite_unavailable;
+}
 
 /**
  * Generate a unique 6-character invitation code
@@ -79,64 +110,108 @@ export async function generateTeacherInvite(adminUid, expiresInDays = 7) {
 }
 
 /**
- * Redeem a teacher invitation code
+ * Redeem a teacher invitation code via the server-side Cloudflare Worker.
+ * Never performs direct client RTDB reads or writes on /invitations or /users/$uid/role.
  * @param {string} code - The invitation code
- * @param {string} userUid - UID of the user redeeming the code
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @param {string} [_userUid] - Unused legacy parameter kept for caller compatibility
+ * @returns {Promise<{success: boolean, alreadyRedeemedByCaller?: boolean, code?: string, error?: string}>}
  */
-export async function redeemTeacherInvite(code, userUid) {
-  try {
-    const inviteRef = ref(database, `invitations/${code}`);
-    const snapshot = await get(inviteRef);
-    
-    if (!snapshot.exists()) {
-      return { success: false, error: 'Invalid invitation code' };
-    }
-    
-    const invite = snapshot.val();
-    
-    // Check if revoked or already redeemed
-    if (invite.status === 'revoked') {
-      return { success: false, error: 'This invitation code has been revoked' };
-    }
-    if (invite.status === 'redeemed') {
-      return { success: false, error: 'This code has already been used' };
-    }
-    
-    // Check if expired
-    if (invite.expiresAt < Date.now()) {
-      // Mark as expired
-      await update(inviteRef, { status: 'expired' });
-      return { success: false, error: 'This invitation code has expired' };
-    }
-    
-    // Mark invitation as redeemed
-    await update(inviteRef, {
-      status: 'redeemed',
-      redeemedBy: userUid,
-      redeemedAt: serverTimestamp()
-    });
-    
-    // Upgrade user to teacher role
-    const userRef = ref(database, `users/${userUid}`);
-    await update(userRef, {
-      role: 'teacher',
-      invitedBy: invite.createdBy,
-      upgradedAt: serverTimestamp()
-    });
-    
-    return { success: true };
-  } catch (error) {
-    console.error('Error redeeming invite:', error);
-    if (isPermissionDeniedError(error)) {
-      return {
-        success: false,
-        code: 'PERMISSION_DENIED',
-        error: TEACHER_INVITE_PERMISSION_DENIED_MESSAGE,
-      };
-    }
-    return { success: false, error: error?.message || 'Failed to redeem invitation code' };
+export async function redeemTeacherInvite(code, _userUid) {
+  const normalizedCode = normalizeTeacherInviteCode(code);
+  if (!normalizedCode) {
+    return {
+      success: false,
+      code: 'invalid_code',
+      error: mapTeacherInviteErrorMessage('invalid_code'),
+    };
   }
+
+  const currentUser = auth?.currentUser;
+  if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+    return {
+      success: false,
+      code: 'unauthorized',
+      error: mapTeacherInviteErrorMessage('unauthorized'),
+    };
+  }
+
+  let idToken;
+  try {
+    idToken = await currentUser.getIdToken();
+  } catch (error) {
+    console.error('Error retrieving Firebase ID token for invite redemption:', error);
+    return {
+      success: false,
+      code: 'unauthorized',
+      error: mapTeacherInviteErrorMessage('unauthorized'),
+    };
+  }
+
+  if (!idToken) {
+    return {
+      success: false,
+      code: 'unauthorized',
+      error: mapTeacherInviteErrorMessage('unauthorized'),
+    };
+  }
+
+  const workerBaseUrl = resolveTeacherInviteWorkerUrl();
+  if (!workerBaseUrl) {
+    return {
+      success: false,
+      code: 'teacher_invite_unavailable',
+      error: mapTeacherInviteErrorMessage('teacher_invite_unavailable'),
+    };
+  }
+
+  let response;
+  try {
+    response = await fetch(`${workerBaseUrl}/auth/teacher-invite/redeem`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ code: normalizedCode }),
+    });
+  } catch (error) {
+    console.error('Error reaching teacher invite redemption Worker:', error);
+    return {
+      success: false,
+      code: 'teacher_invite_unavailable',
+      error: 'Could not reach the invitation service. Please check your connection and try again.',
+    };
+  }
+
+  let payload = {};
+  try {
+    payload = (await response.json()) || {};
+  } catch {
+    payload = {};
+  }
+
+  if (response.ok && payload.success === true) {
+    return {
+      success: true,
+      ...(payload.alreadyRedeemedByCaller ? { alreadyRedeemedByCaller: true } : {}),
+    };
+  }
+
+  const errorCode = typeof payload.code === 'string' && payload.code.trim()
+    ? payload.code.trim()
+    : (response.status === 401
+      ? 'unauthorized'
+      : response.status === 403
+        ? 'forbidden_role'
+        : response.status === 429
+          ? 'rate_limited'
+          : 'teacher_invite_unavailable');
+
+  return {
+    success: false,
+    code: errorCode,
+    error: mapTeacherInviteErrorMessage(errorCode),
+  };
 }
 
 /**
