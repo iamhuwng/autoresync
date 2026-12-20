@@ -55,7 +55,7 @@ export const ROUTE_MANIFEST = {
     roleScope: 'public',
     accessLevel: 'public',
     allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
-    featureId: null,
+    featureId: FEATURE_IDS.authentication,
     description: 'Privacy Notice',
   },
   ACCESS_DENIED: {
