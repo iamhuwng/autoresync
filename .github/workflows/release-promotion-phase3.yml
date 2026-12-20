@@ -251,7 +251,12 @@ jobs:
             printf 'VITE_SENTRY_DSN=%s\n' "$SENTRY_DSN_CLEAN" >> "$RUNNER_TEMP/.env.production"
           fi
           AUTHORITY_FLAG_CLEAN="$(printf '%s' "${VITE_HOMEWORK_SERVER_AUTHORITY_VAR:-}" | tr -d '\r\n')"
-          if [ -n "$AUTHORITY_FLAG_CLEAN" ] && ! grep -q '^VITE_HOMEWORK_SERVER_AUTHORITY=' "$RUNNER_TEMP/.env.production"; then
+          if [ -n "$AUTHORITY_FLAG_CLEAN" ]; then
+            case "$AUTHORITY_FLAG_CLEAN" in
+              enabled|disabled) ;;
+              *) echo 'VITE_HOMEWORK_SERVER_AUTHORITY must be enabled or disabled.' >&2; exit 1 ;;
+            esac
+            sed -i '/^VITE_HOMEWORK_SERVER_AUTHORITY=/d' "$RUNNER_TEMP/.env.production"
             printf 'VITE_HOMEWORK_SERVER_AUTHORITY=%s\n' "$AUTHORITY_FLAG_CLEAN" >> "$RUNNER_TEMP/.env.production"
           fi
           test -s "$RUNNER_TEMP/.env.production"

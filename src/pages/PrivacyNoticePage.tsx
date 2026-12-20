@@ -29,7 +29,7 @@ export default function PrivacyNoticePage() {
 
         <section aria-labelledby="privacy-retention-title">
           <h2 id="privacy-retention-title">How long it is kept</h2>
-          <p>Detailed event timelines are retained for up to 90 days and then removed under the operational retention schedule.</p>
+          <p>Detailed event timelines are retained for up to 90 days and then removed under the operational retention schedule. Compact homework integrity summaries remain attached to the teacher's assignment record until the assignment is removed or the account is hard-deleted.</p>
         </section>
 
         <p className="privacy-notice-page__footer">

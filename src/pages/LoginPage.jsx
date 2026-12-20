@@ -1,5 +1,5 @@
 import React, { startTransition, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { FEATURE_IDS } from '../config/featureRegistry';
@@ -796,12 +796,16 @@ const LoginPage = () => {
               )}
             </>
           )}
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.75rem' }}>
+            <Link
+              to={ROUTES.PRIVACY_NOTICE}
+              style={{ display: 'inline-flex', minHeight: '44px', alignItems: 'center', padding: '0 12px', color: '#fff', fontSize: '0.8rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}
+            >
+              Privacy Notice
+            </Link>
+          </div>
         </CardBody>
       </Card>
-
-      <a href="/privacy" style={{ position: 'fixed', left: '50%', bottom: '1.25rem', transform: 'translateX(-50%)', color: '#fff', fontSize: '0.8rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
-        Privacy Notice
-      </a>
 
       {allowDevQuickLogin && <button
         type="button"
