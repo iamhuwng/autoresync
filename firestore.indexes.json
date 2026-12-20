@@ -5,6 +5,24 @@
             "queryScope": "COLLECTION",
             "fields": [
                 {
+                    "fieldPath": "studentId",
+                    "order": "ASCENDING"
+                },
+                {
+                    "fieldPath": "teacherId",
+                    "order": "ASCENDING"
+                },
+                {
+                    "fieldPath": "submittedAt",
+                    "order": "DESCENDING"
+                }
+            ]
+        },
+        {
+            "collectionGroup": "homework_submissions",
+            "queryScope": "COLLECTION",
+            "fields": [
+                {
                     "fieldPath": "homeworkId",
                     "order": "ASCENDING"
                 },

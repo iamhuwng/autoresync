@@ -192,6 +192,15 @@ describe('notification destination resolver', () => {
         await expect(resolveNotificationDestination(baseNotification({ link: '/teacher/grading/writing/submission-1' }), { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/lobby', role: 'teacher' })).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
     });
 
+    it('fails closed when Stage 3.2 denies a direct writing submission read', async () => {
+        mockGetDoc.mockRejectedValueOnce(Object.assign(new Error('Firestore read denied'), { code: 'permission-denied' }));
+
+        await expect(resolveNotificationDestination(
+            baseNotification({ link: '/teacher/grading/writing/submission-1' }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/grading', role: 'teacher' },
+        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+    });
+
     it('fails closed for foreign teacher homework and course destinations', async () => {
         mockGetDoc.mockResolvedValueOnce({
             exists: () => true,

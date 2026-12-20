@@ -54,7 +54,7 @@ interface UseStudentHomeworkReturn {
 /** Lightweight cache for homework docs to avoid re-fetching across pagination */
 const homeworkCache = new Map<string, HomeworkAssignment>();
 
-export function useStudentHomework(studentId: string): UseStudentHomeworkReturn {
+export function useStudentHomework(studentId: string, teacherId: string): UseStudentHomeworkReturn {
     const [submissions, setSubmissions] = useState<HomeworkSubmission[]>([]);
     const [homeworkMap, setHomeworkMap] = useState<Map<string, HomeworkAssignment>>(new Map());
     const [loading, setLoading] = useState(true);
@@ -64,7 +64,14 @@ export function useStudentHomework(studentId: string): UseStudentHomeworkReturn 
 
     const fetchPage = useCallback(
         async (isInitial: boolean) => {
-            if (!studentId) return;
+            if (!studentId || !teacherId) {
+                setSubmissions([]);
+                setHomeworkMap(new Map());
+                setHasMore(false);
+                setLastDoc(null);
+                setLoading(false);
+                return;
+            }
 
             try {
                 setLoading(true);
@@ -72,6 +79,7 @@ export function useStudentHomework(studentId: string): UseStudentHomeworkReturn 
 
                 const constraints: QueryConstraint[] = [
                     where('studentId', '==', studentId),
+                    where('teacherId', '==', teacherId),
                     orderBy('submittedAt', 'desc'),
                 ];
                 if (!isInitial && lastDoc) {
@@ -129,18 +137,20 @@ export function useStudentHomework(studentId: string): UseStudentHomeworkReturn 
                 setLoading(false);
             }
         },
-        [studentId, lastDoc]
+        [studentId, teacherId, lastDoc]
     );
 
     // Initial fetch
     useEffect(() => {
         homeworkCache.clear();
         setSubmissions([]);
+        setHomeworkMap(new Map());
         setLastDoc(null);
         setHasMore(false);
+        setLoading(true);
         fetchPage(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [studentId]);
+    }, [studentId, teacherId]);
 
     const loadMore = useCallback(() => {
         if (!loading && hasMore) {
