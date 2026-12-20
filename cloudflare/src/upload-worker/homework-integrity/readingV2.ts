@@ -171,7 +171,6 @@ export function createReadingV2HomeworkHandlers(fetchImpl: typeof fetch = global
 
       const loadedRecords: ReadingV2SubmitLoadedRecords = {
         ...records,
-        session: null,
         studentProfile,
         homework: records.homework ?? { ...assignment.data, id: assignment.data.id ?? homeworkId },
       };

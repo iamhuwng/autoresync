@@ -188,37 +188,11 @@ export const studentRoutes: RouteObject[] = [
     ],
   },
   {
-    path: '/student-wait/:gameSessionId',
-    element: asStudentPage(
-      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
-      'liveSessions',
-    ),
-  },
-  {
-    path: '/student-quiz/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
-  },
-  {
-    path: '/student-test/:sessionCode',
-    element: asStudentPage(
-      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
-      'testTaking',
-    ),
-  },
-  {
     path: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS.from,
     element: asStudentPage(
       <LegacyRedirectRoute entry={LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS} />,
       'results',
     ),
-  },
-  {
-    path: '/student-feedback/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
-  },
-  {
-    path: '/student-results/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
   },
   {
     path: ROUTES.MATERIAL_UNAVAILABLE,

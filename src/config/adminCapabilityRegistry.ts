@@ -1,8 +1,8 @@
 import { ROUTES, type RouteName } from '../constants/routes.ts';
 import { FEATURE_IDS, type FeatureId } from './featureRegistry.ts';
 
-export type AdminWorkspaceId = 'overview' | 'people' | 'academics' | 'materials' | 'sessions' | 'health' | 'backup' | 'settings';
-export type AdminBadgeKey = 'operations' | 'people' | 'materials' | 'sessions';
+export type AdminWorkspaceId = 'overview' | 'people' | 'academics' | 'materials' | 'health' | 'backup' | 'settings';
+export type AdminBadgeKey = 'operations' | 'people' | 'materials';
 
 export interface AdminNavItem {
   id: AdminWorkspaceId;
@@ -23,7 +23,6 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   ] },
   { id: 'content-delivery', label: 'Content & Delivery', items: [
     { id: 'materials', label: 'Materials & Reviews', routeName: 'ADMIN_MATERIALS', path: ROUTES.ADMIN_MATERIALS, aliases: [], badgeKey: 'materials' },
-    { id: 'sessions', label: 'Live Sessions', routeName: 'ADMIN_SESSIONS', path: ROUTES.ADMIN_SESSIONS, aliases: [], badgeKey: 'sessions' },
   ] },
   { id: 'system-reliability', label: 'System & Reliability', items: [
     { id: 'health', label: 'Health & Audit', routeName: 'ADMIN_HEALTH', path: ROUTES.ADMIN_HEALTH, aliases: ['/admin/reports'] },
@@ -56,18 +55,6 @@ export const ADMIN_DOMAIN_CAPABILITY_REGISTRY: Record<FeatureId, AdminDomainGove
   antiCheat: monitored('health', 'Integrity and anti-cheat signals'),
   classes: managed('academics', 'Class administration'),
   courses: managed('academics', 'Course administration'),
-  liveSessions: {
-    posture: 'retired',
-    workspace: 'sessions',
-    backupCovered: true,
-    summary: 'Retired live session runtime (historical records retained)',
-  },
-  sessions: {
-    posture: 'retired',
-    workspace: 'sessions',
-    backupCovered: true,
-    summary: 'Historical live session archive and cleanup (new live sessions paused)',
-  },
   grading: { posture: 'teacher-owned', backupCovered: true, summary: 'Teacher grading workflows' },
   homework: { posture: 'teacher-owned', backupCovered: true, summary: 'Homework assignment workflows' },
   materials: managed('materials', 'Material catalog and reviews'),

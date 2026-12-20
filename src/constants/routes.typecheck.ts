@@ -19,8 +19,8 @@ declare const paramlessUnion: 'STUDENT_DASHBOARD' | 'TEACHER_HOME' | 'ADMIN_OVER
 const okParamless1: string = buildRoute('LOGIN');
 const okParamless2: string = buildRoute('PROFILE', undefined, { hash: 'alert-preferences' });
 const okParamless3: string = buildRoute('PROFILE', {});
-const okParam1: string = buildRoute('STUDENT_TEST', { sessionCode: 'ABC123' });
-const okParam2: string = buildRoute('STUDENT_TEST', { sessionCode: 'ABC123' }, { strict: true });
+const okParam1: string = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'ABC123' });
+const okParam2: string = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'ABC123' }, { strict: true });
 const okSameParamUnion: string = buildRoute(
   cond ? 'TEACHER_HOMEWORK_DETAIL' : 'STUDENT_HOMEWORK_DETAIL',
   { homeworkId: 'hw-1' },
@@ -72,28 +72,28 @@ void [
 // ---------------------------------------------------------------------------
 
 // 1. Missing required param
-// @ts-expect-error STUDENT_TEST requires { sessionCode: string }
-buildRoute('STUDENT_TEST');
+// @ts-expect-error STUDENT_TEST_RESULTS requires { sessionCode: string }
+buildRoute('STUDENT_TEST_RESULTS');
 
 // 2. Undefined params on parameterized route
-// @ts-expect-error STUDENT_TEST rejects undefined params
-buildRoute('STUDENT_TEST', undefined);
+// @ts-expect-error STUDENT_TEST_RESULTS rejects undefined params
+buildRoute('STUDENT_TEST_RESULTS', undefined);
 
 // 3. Undefined params + 3rd options arg (proves R does NOT widen to RouteName)
-// @ts-expect-error STUDENT_TEST rejects undefined params even with options arg
-buildRoute('STUDENT_TEST', undefined, { hash: 'x' });
+// @ts-expect-error STUDENT_TEST_RESULTS rejects undefined params even with options arg
+buildRoute('STUDENT_TEST_RESULTS', undefined, { hash: 'x' });
 
 // 4. Wrong param key
-// @ts-expect-error STUDENT_TEST rejects wrong param key classId
-buildRoute('STUDENT_TEST', { classId: 'c1' });
+// @ts-expect-error STUDENT_TEST_RESULTS rejects wrong param key classId
+buildRoute('STUDENT_TEST_RESULTS', { classId: 'c1' });
 
 // 5. Wrong param key + 3rd options arg
-// @ts-expect-error STUDENT_TEST rejects wrong param key even with options arg
-buildRoute('STUDENT_TEST', { classId: 'c1' }, { strict: true });
+// @ts-expect-error STUDENT_TEST_RESULTS rejects wrong param key even with options arg
+buildRoute('STUDENT_TEST_RESULTS', { classId: 'c1' }, { strict: true });
 
 // 6. Undefined param value
-// @ts-expect-error STUDENT_TEST rejects undefined sessionCode value
-buildRoute('STUDENT_TEST', { sessionCode: undefined });
+// @ts-expect-error STUDENT_TEST_RESULTS rejects undefined sessionCode value
+buildRoute('STUDENT_TEST_RESULTS', { sessionCode: undefined });
 
 // 7. Extra param on paramless route
 // @ts-expect-error LOGIN rejects extra unknownParam

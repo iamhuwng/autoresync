@@ -2664,7 +2664,7 @@ var __overhaul = (() => {
         db.read(`${path2}/students/${studentId}/status`)
       ]);
       const hasTerm = status === "completed" && Boolean(await db.read(`${path2}/term`, true));
-      const classOpen = status === "active" || status === "completed" && hasTerm;
+      const classOpen = status === "active" || (status === "completed" && hasTerm);
       if (classOwner !== owner || !classOpen || member !== "active") return deny();
     } else if (["students", "group"].includes(String(target?.type))) {
       if (!Array.isArray(target?.studentIds) || !target.studentIds.includes(studentId)) return deny();
@@ -3396,38 +3396,7 @@ var __overhaul = (() => {
     const { studentId, testId, submittedAt, visibility, context } = base;
     const encodedResultId = encodeURIComponent(resultId);
     const resultBase = `test_results/${encodedResultId}`;
-    if (visibility?.ownershipResolved === true && visibility.visibilityOwnerTeacherId === actorUid && (visibility.sourceType === "session" || visibility.sourceType === "class")) {
-      if (visibility.sourceType === "session") {
-        const sessionCode2 = await db.read(`${resultBase}/sessionCode`);
-        if (typeof sessionCode2 !== "string" || !SAFE_ID_PATTERN.test(sessionCode2) || typeof testId !== "string" || !SAFE_ID_PATTERN.test(testId) || visibility.contextType !== "class_session" || visibility.sourceId !== sessionCode2 || visibility.sessionCode !== sessionCode2) {
-          return false;
-        }
-        const sessionBase = `game_sessions/${encodeURIComponent(sessionCode2)}`;
-        const [
-          createdByUserId,
-          createdBy,
-          linkedClassId,
-          sessionClassId,
-          sessionCourseId,
-          sessionTestId,
-          lastTestId,
-          playerRow,
-          studentRow
-        ] = await Promise.all([
-          db.read(`${sessionBase}/createdByUserId`),
-          db.read(`${sessionBase}/createdBy`),
-          db.read(`${sessionBase}/linkedClassId`),
-          db.read(`${sessionBase}/classId`),
-          db.read(`${sessionBase}/courseId`),
-          db.read(`${sessionBase}/testId`),
-          db.read(`${sessionBase}/lastTestId`),
-          db.read(`${sessionBase}/players/${encodeURIComponent(studentId)}`, true),
-          db.read(`${sessionBase}/students/${encodeURIComponent(studentId)}`, true)
-        ]);
-        const sourceOwner = typeof createdByUserId === "string" ? createdByUserId : createdBy;
-        const expectedClassId = linkedClassId ?? sessionClassId ?? null;
-        return sourceOwner === actorUid && (sessionTestId === testId || lastTestId === testId) && (visibility.classId ?? null) === expectedClassId && (visibility.courseId ?? null) === (sessionCourseId ?? null) && Boolean(playerRow || studentRow);
-      }
+    if (visibility?.ownershipResolved === true && visibility.visibilityOwnerTeacherId === actorUid && visibility.sourceType === "class") {
       const classId = visibility.classId;
       if (typeof classId !== "string" || !CLASS_ID.test(classId) || visibility.sourceId !== classId) {
         return false;
@@ -3444,7 +3413,7 @@ var __overhaul = (() => {
         db.read(`${classBase}/students/${encodeURIComponent(studentId)}/status`)
       ]);
       const hasTerm = classStatus === "completed" && Boolean(await db.read(`${classBase}/term`));
-      return classOwner === actorUid && (classStatus === "active" || classStatus === "completed" && hasTerm) && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
+      return classOwner === actorUid && (classStatus === "active" || (classStatus === "completed" && hasTerm)) && memberStatus === "active" && (visibility.courseId ?? null) === (classCourseId ?? null);
     }
     const [
       authorityRaw,
@@ -4213,20 +4182,6 @@ async function authority(store, source, actor, capture) {
   if (context.type === "solo-practice") {
     if (capture || context.selectedTeacherId !== actor || source.sourceActorUid !== student) return deny3();
     await classAccess(store, context.classId, student, actor);
-  } else if (context.type === "live-session") {
-    if (!ID3.test(String(context.sessionCode))) return deny3();
-    const session = await store.rtdb(`game_sessions/${context.sessionCode}`);
-    if (!session || (session.createdByUserId || session.createdBy) !== actor || context.assigningTeacherId !== actor || !session.players?.[student] || !(session.testId === source.testMeta.testId || session.students?.[student]?.assignedTestId === source.testMeta.testId || Object.values(session.activeTests ?? {}).some((test) => test.testId === source.testMeta.testId && test.assignedStudents?.includes(student)))) return deny3();
-    if (capture) {
-      const frozen = session.students?.[student]?.writing;
-      if (!frozen || frozen.resultId !== source.id || frozen.submittedAt !== source.submittedAt) return deny3();
-      if (frozen.pendingSubmission) {
-        if (!same(frozen.pendingSubmission, source)) return deny3();
-      } else {
-        const result = await store.rtdb(`test_results/${source.id}`);
-        if (frozen.submitted !== true || result?.resultId !== source.id || result.studentId !== student || result.sessionCode !== context.sessionCode || result.testId !== source.testMeta.testId || result.createdAt !== source.submittedAt || result.writingData?.submissionId !== source.id) return deny3();
-      }
-    }
   } else if (context.type === "homework") {
     if (!ID3.test(String(context.homeworkId)) || context.assigningTeacherId !== actor) return deny3();
     const assignment = await store.read("homework_assignments", context.homeworkId, ["id", "createdBy", "materialId", "materialSkill", "target"]);
@@ -4801,7 +4756,7 @@ var init_notification_firestore_bridge = __esm({
             return json(request, 503, "delivery_unknown");
           }
         }
-        if (!input || Object.keys(input).sort().join(",") !== "eventId,kind" || !["writing-submitted-student", "writing-submitted-teacher", "writing-session-submitted", "writing-graded"].includes(String(input.kind)) || typeof input.eventId !== "string" || !ID4.test(input.eventId)) {
+        if (!input || Object.keys(input).sort().join(",") !== "eventId,kind" || !["writing-submitted-student", "writing-submitted-teacher", "writing-graded"].includes(String(input.kind)) || typeof input.eventId !== "string" || !ID4.test(input.eventId)) {
           return json(request, 400, "invalid_event");
         }
         const eventId = input.eventId;
@@ -4821,7 +4776,7 @@ var init_notification_firestore_bridge = __esm({
             documentUrl(
               "writing_notification_intents",
               eventId,
-              ["eventId", "kind", "authorityRecordId", "occurrenceId", "actorUid", "occurredAt", "auditVersion", "sessionCode"]
+              ["eventId", "kind", "authorityRecordId", "occurrenceId", "actorUid", "occurredAt", "auditVersion"]
             ),
             { headers: { Authorization: auth } }
           );
@@ -4834,9 +4789,8 @@ var init_notification_firestore_bridge = __esm({
           const sourceId = proof.authorityRecordId;
           const actor = proof.actorUid;
           const grade = input.kind === "writing-graded";
-          const session = input.kind === "writing-session-submitted";
-          const expectedEventId = grade ? `writing-${String(sourceId)}-graded-${String(proof.auditVersion)}` : session ? `writing-${String(sourceId)}-session-ended-${String(proof.occurredAt)}` : `writing-${String(sourceId)}-submitted-${input.kind === "writing-submitted-teacher" ? "teacher" : "student"}`;
-          if (proof.kind !== input.kind || proof.eventId !== eventId || proof.occurrenceId !== eventId || typeof sourceId !== "string" || !ID4.test(sourceId) || typeof actor !== "string" || !ID4.test(actor) || eventId !== expectedEventId || !Number.isSafeInteger(proof.occurredAt) || grade && (!Number.isSafeInteger(proof.auditVersion) || Number(proof.auditVersion) < 1) || session && (typeof proof.sessionCode !== "string" || !ID4.test(proof.sessionCode)))
+          const expectedEventId = grade ? `writing-${String(sourceId)}-graded-${String(proof.auditVersion)}` : `writing-${String(sourceId)}-submitted-${input.kind === "writing-submitted-teacher" ? "teacher" : "student"}`;
+          if (proof.kind !== input.kind || proof.eventId !== eventId || proof.occurrenceId !== eventId || typeof sourceId !== "string" || !ID4.test(sourceId) || typeof actor !== "string" || !ID4.test(actor) || eventId !== expectedEventId || !Number.isSafeInteger(proof.occurredAt) || grade && (!Number.isSafeInteger(proof.auditVersion) || Number(proof.auditVersion) < 1))
             return json(request, 403, "proof_invalid");
           if (!productionWriting && actor !== env.NOTIFICATION_BRIDGE_QA_ACTOR) return json(request, 403, "qa_actor_denied");
           if (!env.NOTIFICATION_RATE_LIMITER?.limit) return json(request, 503, "limiter_missing");
@@ -4850,10 +4804,9 @@ var init_notification_firestore_bridge = __esm({
             "context.selectedTeacherId",
             "context.classId",
             "testMeta.testTitle",
-            ...grade ? ["publishedGrading.teacherId", "publishedGrading.auditVersion", "publishedGrading.gradedAt", "auditTrail"] : [],
-            ...session ? ["context.sessionCode", "context.assigningTeacherId", "testMeta.testId"] : []
+            ...grade ? ["publishedGrading.teacherId", "publishedGrading.auditVersion", "publishedGrading.gradedAt", "auditTrail"] : []
           ];
-          const sourceAuth = grade || session ? `Bearer ${await token(env, fetcher, request.headers.get("CF-Ray"))}` : auth;
+          const sourceAuth = grade ? `Bearer ${await token(env, fetcher, request.headers.get("CF-Ray"))}` : auth;
           const sourceResponse = await fetcher(documentUrl("writing_submissions", sourceId, sourceMask2), { headers: { Authorization: sourceAuth } });
           if (sourceResponse.status === 401 || sourceResponse.status === 403 || sourceResponse.status === 404) return json(request, 403, "source_denied");
           if (!sourceResponse.ok) throw Error("source_read");
@@ -4865,14 +4818,13 @@ var init_notification_firestore_bridge = __esm({
           const auditTrail = Array.isArray(source.auditTrail) ? source.auditTrail.map(row2).filter(Boolean) : [];
           if (source.id !== sourceId || typeof source.studentId !== "string" || !ID4.test(source.studentId))
             return json(request, 403, "source_invalid");
-          if (!grade && !session && (source.studentId !== actor || source.submittedAt !== proof.occurredAt || context?.type !== "solo-practice")) return json(request, 403, "source_invalid");
+          if (!grade && (source.studentId !== actor || source.submittedAt !== proof.occurredAt || context?.type !== "solo-practice")) return json(request, 403, "source_invalid");
           if (grade && (published?.teacherId !== actor || published.auditVersion !== proof.auditVersion || published.gradedAt !== proof.occurredAt || !auditTrail.some((audit) => audit?.version === proof.auditVersion && audit.gradedAt === proof.occurredAt && audit.teacherId === actor && ["published", "regraded"].includes(String(audit.action))))) return json(request, 403, "grade_invalid");
-          if (session && (context?.type !== "live-session" || context.sessionCode !== proof.sessionCode || context.assigningTeacherId !== actor || source.sourceActorUid !== source.studentId && source.sourceActorUid !== actor || typeof source.submittedAt !== "number" || source.submittedAt > Number(proof.occurredAt))) return json(request, 403, "session_source_invalid");
           const teacher = input.kind === "writing-submitted-teacher" ? context?.selectedTeacherId : void 0;
           const classId = input.kind === "writing-submitted-teacher" ? context?.classId : void 0;
           if (input.kind === "writing-submitted-teacher" && (typeof teacher !== "string" || !ID4.test(teacher) || typeof classId !== "string" || !ID4.test(classId)))
             return json(request, 403, "audience_invalid");
-          const accessToken = sourceAuth.startsWith("Bearer ") && (grade || session) ? sourceAuth.slice(7) : await token(env, fetcher, request.headers.get("CF-Ray"));
+          const accessToken = sourceAuth.startsWith("Bearer ") && grade ? sourceAuth.slice(7) : await token(env, fetcher, request.headers.get("CF-Ray"));
           const base = env.FIREBASE_DB_URL.replace(/\/$/u, "");
           const read = /* @__PURE__ */ __name(async (path) => {
             const response10 = await fetcher(`${base}/${path}.json`, { headers: { Authorization: `Bearer ${accessToken}` } });
@@ -4924,40 +4876,6 @@ var init_notification_firestore_bridge = __esm({
           if (resultId !== sourceId || indexedResultId !== sourceId || studentId !== source.studentId || indexedStudentId !== source.studentId || submittedAt !== source.submittedAt || indexedSubmittedAt !== source.submittedAt || skill !== "writing" || writingId !== sourceId)
             return json(request, 403, "result_invalid");
           if (grade && (projection[8] !== actor || projection[9] !== proof.occurredAt || projection[10] !== actor || projection[11] !== proof.occurredAt)) return json(request, 403, "grade_projection_invalid");
-          if (session) {
-            const encodedSession = encodeURIComponent(String(proof.sessionCode));
-            const encodedStudent = encodeURIComponent(source.studentId);
-            const sessionPaths = [
-              `game_sessions/${encodedSession}/status`,
-              `game_sessions/${encodedSession}/createdByUserId`,
-              `game_sessions/${encodedSession}/createdBy`,
-              `game_sessions/${encodedSession}/lastTestCompletedAt`,
-              `game_sessions/${encodedSession}/lastTestId`,
-              `game_sessions/${encodedSession}/players/${encodedStudent}/lastTestSessionCode`,
-              `game_sessions/${encodedSession}/players/${encodedStudent}/lastTestId`,
-              `game_sessions/${encodedSession}/players/${encodedStudent}/lastTestEndedAt`,
-              `game_sessions/${encodedSession}/players/${encodedStudent}/latestResultId`,
-              `game_sessions/${encodedSession}/students/${encodedStudent}/writing/submitted`,
-              `game_sessions/${encodedSession}/students/${encodedStudent}/writing/resultId`,
-              `users/${encodeURIComponent(actor)}/role`
-            ];
-            const [
-              status,
-              ownerUser,
-              owner,
-              endedAt,
-              endedTest,
-              playerSession,
-              playerTest,
-              playerEndedAt,
-              latestResultId,
-              writingSubmitted,
-              writingResultId,
-              actorRole
-            ] = await readLimited(sessionPaths);
-            if (status !== "waiting" || (ownerUser || owner) !== actor || endedAt !== proof.occurredAt || endedTest !== row2(source.testMeta)?.testId || playerSession !== proof.sessionCode || playerTest !== endedTest || playerEndedAt !== proof.occurredAt || latestResultId !== sourceId || writingSubmitted !== true || writingResultId !== sourceId || actorRole !== "teacher")
-              return json(request, 403, "session_occurrence_invalid");
-          }
           if (typeof teacher === "string" && typeof classId === "string") {
             const [owner, status, member] = await Promise.all([
               read(`classes/${encodeURIComponent(classId)}/createdBy`),
@@ -4978,14 +4896,6 @@ var init_notification_firestore_bridge = __esm({
             type: "success",
             title: "Writing graded",
             message: "Your teacher graded your writing submission. Open your Academic Record to view it.",
-            link: buildRoute("STUDENT_ACADEMIC_RECORD"),
-            read: false,
-            createdAt: proof.occurredAt
-          } : session ? {
-            id: eventId,
-            type: "info",
-            title: "Writing session ended",
-            message: "Your teacher ended the Writing session. Your saved essay is ready for review.",
             link: buildRoute("STUDENT_ACADEMIC_RECORD"),
             read: false,
             createdAt: proof.occurredAt
@@ -12057,323 +11967,6 @@ var retryDueThcsNotificationsForEnv = /* @__PURE__ */ __name2((env, now = Date.n
   repository: repositoryForEnv(env),
   now
 }), "retryDueThcsNotificationsForEnv");
-var required17 = /* @__PURE__ */ __name2((env, name) => {
-  const value = env[name];
-  if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${name.toLowerCase()}`);
-  return value.trim();
-}, "required");
-var FirebaseSessionNotificationActionStorage = class {
-  static {
-    __name(this, "FirebaseSessionNotificationActionStorage");
-  }
-  static {
-    __name2(this, "FirebaseSessionNotificationActionStorage");
-  }
-  admin;
-  constructor(env, fetchImpl = globalThis.fetch) {
-    this.admin = new FirebaseRtdbRestClient({ env: {
-      FIREBASE_DB_URL: required17(env, "FIREBASE_DB_URL"),
-      FIREBASE_PROJECT_ID: required17(env, "FIREBASE_PROJECT_ID"),
-      GOOGLE_SA_KEY: required17(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
-    }, fetchImpl });
-  }
-  read(path) {
-    return this.admin.readValue(path);
-  }
-  async updateIntent(intent) {
-    const path = `session_notification_intents/${intent.eventId}`;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const current = await this.admin.readWithEtag(path);
-      if (!current.data || current.data.eventId !== intent.eventId || current.data.sessionCode !== intent.sessionCode || current.data.actorUid !== intent.actorUid) {
-        throw new Error("session_notification_intent_identity_changed");
-      }
-      if (current.data.state === "done" || current.data.state === "failed") return;
-      if (await this.admin.writeIfMatch(path, intent, current.etag)) return;
-    }
-    throw new Error("session_notification_intent_cas_failed");
-  }
-  async dueIntents(now, limit = 3) {
-    const rows = await this.admin.readValue("session_notification_intents", { orderBy: "dueAt", limitToFirst: limit });
-    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return [];
-    return Object.values(rows).filter((row9) => row9?.dueAt <= now && ["initial_due", "initial_processing", "retry_due", "retrying"].includes(row9.state));
-  }
-  async claimInitial(eventId, now) {
-    const path = `session_notification_intents/${eventId}`;
-    const current = await this.admin.readWithEtag(path);
-    const row9 = current.data;
-    if (!row9 || row9.eventId !== eventId || row9.attempts !== 1 || !["initial_due", "initial_processing"].includes(row9.state) || row9.dueAt > now) return null;
-    const claimed = { ...row9, state: "initial_processing", dueAt: now + 6e4 };
-    return await this.admin.writeIfMatch(path, claimed, current.etag) ? claimed : null;
-  }
-  async claimRetry(eventId, now) {
-    const path = `session_notification_intents/${eventId}`;
-    const current = await this.admin.readWithEtag(path);
-    const row9 = current.data;
-    if (!row9 || row9.eventId !== eventId || !["retry_due", "retrying"].includes(row9.state) || row9.attempts < 1 || row9.attempts > 2 || row9.dueAt > now) return null;
-    const claimed = { ...row9, state: "retrying", attempts: 2, dueAt: now + 6e4 };
-    return await this.admin.writeIfMatch(path, claimed, current.etag) ? claimed : null;
-  }
-  async reportFailure(event, failedRecipientCount, now) {
-    const correlationId = notificationCorrelationId("session-notification", event.eventId);
-    emitNotificationStructuredLog({
-      category: "notification_failure",
-      family: "session-notification",
-      correlationId,
-      action: event.kind || "session_notification",
-      outcome: "failed",
-      errorCode: "delivery_failed",
-      at: now,
-      details: {
-        feature: "sessions",
-        kind: event.kind,
-        failedRecipientCount
-      }
-    });
-  }
-};
-var ID14 = /^[A-Za-z0-9_-]{1,128}$/u;
-var EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/iu;
-var ACTION_PATH6 = "/session-notifications/action";
-var ALLOWED_ORIGINS7 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
-var SESSION_INTENT_DONE_DUE_AT = 864e13;
-var SESSION_NOTIFICATION_RECIPIENTS_PER_PASS = 10;
-var record15 = /* @__PURE__ */ __name2((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "record");
-var sessionRosterMatches = /* @__PURE__ */ __name2((event, classValue) => {
-  const classRecord = record15(classValue);
-  const students = record15(classRecord?.students) ?? {};
-  const recipients = record15(event.recipients) ?? {};
-  return classRecord?.createdBy === event.actorUid && Object.keys(students).length === event.recipientCount && Object.keys(recipients).length === event.recipientCount && Object.keys(students).every((id) => recipients[id] === true);
-}, "sessionRosterMatches");
-var hash327 = /* @__PURE__ */ __name2((value, seed) => {
-  let result = (2166136261 ^ seed) >>> 0;
-  for (let index = 0; index < value.length; index += 1) result = Math.imul(result ^ value.charCodeAt(index), 16777619) >>> 0;
-  return result;
-}, "hash32");
-var sessionNotificationId = /* @__PURE__ */ __name2((key) => {
-  const hex = [0, 1, 2, 3].map((seed) => hash327(`${key}:${seed}`, seed).toString(16).padStart(8, "0")).join("");
-  const versioned = `${hex.slice(0, 12)}5${hex.slice(13, 16)}8${hex.slice(17)}`;
-  return `${versioned.slice(0, 8)}-${versioned.slice(8, 12)}-${versioned.slice(12, 16)}-${versioned.slice(16, 20)}-${versioned.slice(20)}`;
-}, "sessionNotificationId");
-var sessionNotificationFor = /* @__PURE__ */ __name2((event) => {
-  switch (event.kind) {
-    case "session-opened":
-      return {
-        type: "info",
-        title: "New Session Available",
-        message: `${event.className} has a new test session ready. Join with code ${event.sessionCode}.`,
-        link: buildRoute2("STUDENT_WAITING", { gameSessionId: event.sessionCode })
-      };
-    case "test-started":
-      return {
-        type: "info",
-        title: "Test Started",
-        message: `"${event.testName}" has started in your class. Join now if you haven't already.`,
-        link: buildRoute2("STUDENT_WAITING", { gameSessionId: event.sessionCode })
-      };
-    case "test-ended":
-      return {
-        type: "success",
-        title: "Test Completed",
-        message: `"${event.testName}" session has ended. View your results.`,
-        link: buildRoute2("STUDENT_ACADEMIC_RECORD")
-      };
-  }
-}, "sessionNotificationFor");
-var deliverSessionIntentBatch = /* @__PURE__ */ __name2(async (intent, repository, now) => {
-  const event = intent.event;
-  const notice = sessionNotificationFor(event);
-  const recipients = Object.keys(event.recipients ?? {});
-  const initial = intent.attempts === 1;
-  const candidates = initial ? recipients.slice(intent.initialCursor, intent.initialCursor + SESSION_NOTIFICATION_RECIPIENTS_PER_PASS) : intent.retryRecipientIds.slice(intent.retryCursor, intent.retryCursor + SESSION_NOTIFICATION_RECIPIENTS_PER_PASS);
-  const firstFailures = [...intent.retryRecipientIds];
-  const finalFailures = [...intent.finalFailedRecipientIds];
-  for (const recipientId of candidates) {
-    let failed2 = false;
-    try {
-      const result = await repository.create({
-        operationId: sessionNotificationId(`${event.eventId}:${recipientId}`),
-        recipientId,
-        notification: notice,
-        now: event.occurredAt
-      });
-      failed2 = result.status === "idempotency-conflict";
-    } catch {
-      failed2 = true;
-    }
-    if (failed2) (initial ? firstFailures : finalFailures).push(recipientId);
-  }
-  if (initial) {
-    const initialCursor = intent.initialCursor + candidates.length;
-    const complete2 = initialCursor >= recipients.length;
-    const retryRecipientIds = [...new Set(firstFailures)];
-    const state2 = !complete2 ? "initial_due" : retryRecipientIds.length ? "retry_due" : "done";
-    return {
-      ...intent,
-      initialCursor,
-      retryRecipientIds,
-      state: state2,
-      dueAt: state2 === "initial_due" ? now : state2 === "retry_due" ? intent.occurredAt + 36e5 : SESSION_INTENT_DONE_DUE_AT
-    };
-  }
-  const retryCursor = intent.retryCursor + candidates.length;
-  const complete = retryCursor >= intent.retryRecipientIds.length;
-  const state = complete ? finalFailures.length ? "failed" : "done" : "retrying";
-  return {
-    ...intent,
-    retryCursor,
-    finalFailedRecipientIds: [...new Set(finalFailures)],
-    state,
-    dueAt: complete ? SESSION_INTENT_DONE_DUE_AT : now
-  };
-}, "deliverSessionIntentBatch");
-var parseSessionNotificationAction = /* @__PURE__ */ __name2(async (request) => {
-  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) throw new Error("content_type_required");
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > 1024) throw new Error("session_notification_body_too_large");
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error("session_notification_invalid_json");
-  }
-  const value = record15(parsed);
-  if (!value || Object.keys(value).sort().join(",") !== "actionType,eventId,schemaVersion" || value.schemaVersion !== 1 || value.actionType !== "deliver-session-notification" || typeof value.eventId !== "string" || !EVENT_ID.test(value.eventId) || request.headers.get("Idempotency-Key") !== value.eventId) throw new Error("session_notification_invalid");
-  return { eventId: value.eventId };
-}, "parseSessionNotificationAction");
-var performSessionNotificationAction = /* @__PURE__ */ __name2(async (input) => {
-  const { eventId, actorUid, storage } = input;
-  const queue = record15(await storage.read(`session_notification_intents/${eventId}`));
-  if (!queue || queue.eventId !== eventId || queue.actorUid !== actorUid || typeof queue.sessionCode !== "string") {
-    return { status: 403, body: { code: "session_notification_forbidden" } };
-  }
-  const session = record15(await storage.read(`game_sessions/${queue.sessionCode}`));
-  const events = record15(session?.notificationEvents);
-  const savedEvent = record15(events?.[eventId]);
-  const event = record15(queue.event);
-  const recipients = record15(event?.recipients) ?? {};
-  const savedRecipients = record15(savedEvent?.recipients) ?? {};
-  const sameSnapshot = Boolean(savedEvent && event && ["eventId", "kind", "sessionCode", "actorUid", "classId", "className", "testId", "testName", "occurredAt", "recipientCount"].every((key) => (savedEvent[key] ?? null) === (event[key] ?? null)) && Object.keys(recipients).sort().join(",") === Object.keys(savedRecipients).sort().join(","));
-  if (!event || !sameSnapshot || event.eventId !== eventId || event.actorUid !== actorUid || event.sessionCode !== queue.sessionCode || event.classId !== queue.classId || event.occurredAt !== queue.occurredAt || event.recipientCount !== queue.recipientCount || Object.keys(recipients).length !== queue.recipientCount || !["session-opened", "test-started", "test-ended"].includes(event.kind) || Object.keys(recipients).some((id) => !ID14.test(id))) {
-    return { status: 409, body: { code: "session_notification_event_invalid" } };
-  }
-  if (!queue.rosterVerifiedAt && !sessionRosterMatches(
-    event,
-    await storage.read(`classes/${event.classId}`)
-  )) {
-    return { status: 409, body: { code: "session_notification_roster_invalid" } };
-  }
-  if (queue.state === "done") return { status: 200, body: { status: "replayed", eventId, notificationStatus: "delivered" } };
-  const claimed = await storage.claimInitial(eventId, Date.now());
-  if (!claimed) return { status: 200, body: { status: "committed", eventId, notificationStatus: "in_progress" } };
-  const progress = await deliverSessionIntentBatch(claimed, input.repository, Date.now());
-  await storage.updateIntent({ ...progress, rosterVerifiedAt: queue.rosterVerifiedAt ?? Date.now() });
-  return { status: 200, body: {
-    status: "committed",
-    eventId,
-    notificationStatus: progress.state === "done" ? "delivered" : progress.state === "failed" ? "failed" : "in_progress"
-  } };
-}, "performSessionNotificationAction");
-var required18 = /* @__PURE__ */ __name2((env, name) => {
-  const value = env[name];
-  if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${name.toLowerCase()}`);
-  return value.trim();
-}, "required");
-var response6 = /* @__PURE__ */ __name2((request, body, status) => {
-  const headers2 = new Headers({
-    "Cache-Control": "no-store",
-    "Content-Type": "application/json; charset=utf-8",
-    Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
-  });
-  const origin = request.headers.get("Origin");
-  if (origin && ALLOWED_ORIGINS7.has(origin)) {
-    headers2.set("Access-Control-Allow-Origin", origin);
-    headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
-  }
-  return new Response(JSON.stringify(body), { status, headers: headers2 });
-}, "response");
-var createSessionNotificationActionWorker = /* @__PURE__ */ __name2((options = {}) => {
-  const verifier = options.firebaseVerifier ?? createFirebaseVerifier2();
-  const storageFactory = options.storageFactory ?? ((env) => new FirebaseSessionNotificationActionStorage(env));
-  const repositoryFactory = options.repositoryFactory ?? ((env) => new FirebaseRestNotificationCommandRepository({
-    env: {
-      FIREBASE_DB_URL: required18(env, "FIREBASE_DB_URL"),
-      FIREBASE_PROJECT_ID: required18(env, "FIREBASE_PROJECT_ID"),
-      NOTIFICATION_COMMAND_SERVICE_IDENTITY: required18(env, "NOTIFICATION_COMMAND_SERVICE_IDENTITY"),
-      NOTIFICATION_COMMAND_GOOGLE_SA_KEY: required18(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
-    }
-  }));
-  return {
-    async fetch(request, env) {
-      const url = new URL(request.url);
-      if (url.pathname !== ACTION_PATH6 || url.search || url.hash) return response6(request, { code: "session_notification_not_found" }, 404);
-      const origin = request.headers.get("Origin");
-      if (origin && !ALLOWED_ORIGINS7.has(origin)) return response6(request, { code: "cors_origin_denied" }, 403);
-      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: response6(request, {}, 200).headers });
-      if (request.method !== "POST") return response6(request, { code: "method_not_allowed" }, 405);
-      const auth = await verifier.verifyAuthorizationHeader(request.headers.get("Authorization"), env);
-      if (!auth.valid || typeof auth.uid !== "string" || !auth.uid) return response6(request, { code: "session_notification_unauthenticated" }, 401);
-      const limiter = env.NOTIFICATION_RATE_LIMITER;
-      if (!limiter || typeof limiter.limit !== "function") return response6(request, { code: "notification_command_unavailable" }, 503);
-      if (!(await limiter.limit({ key: `session-notification:${auth.uid}` })).success) return response6(request, { code: "rate_limited" }, 429);
-      try {
-        const command = await parseSessionNotificationAction(request);
-        const result = await performSessionNotificationAction({
-          ...command,
-          actorUid: auth.uid,
-          storage: storageFactory(env),
-          repository: repositoryFactory(env)
-        });
-        return response6(request, result.body, result.status);
-      } catch (error) {
-        if (error instanceof Error && (error.message === "content_type_required" || error.message.startsWith("session_notification_"))) {
-          return response6(request, { code: error.message }, 400);
-        }
-        return response6(request, { code: "session_notification_failed" }, 500);
-      }
-    }
-  };
-}, "createSessionNotificationActionWorker");
-var DONE_DUE_AT7 = 864e13;
-var record16 = /* @__PURE__ */ __name2((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "record");
-var eventFor = /* @__PURE__ */ __name2(async (queue, read) => {
-  const session = record16(await read(`game_sessions/${queue.sessionCode}`));
-  const saved = record16(record16(session?.notificationEvents)?.[queue.eventId]);
-  const event = record16(queue.event);
-  if (!event || !saved) return null;
-  const sameSnapshot = ["eventId", "kind", "sessionCode", "actorUid", "classId", "className", "testId", "testName", "occurredAt", "recipientCount"].every((key) => (event[key] ?? null) === (saved[key] ?? null));
-  const recipients = record16(event.recipients) ?? {};
-  const savedRecipients = record16(saved.recipients) ?? {};
-  const matchesSavedEvent = sameSnapshot && Object.keys(recipients).sort().join(",") === Object.keys(savedRecipients).sort().join(",") && event.eventId === queue.eventId && event.actorUid === queue.actorUid && event.sessionCode === queue.sessionCode && event.classId === queue.classId && event.occurredAt === queue.occurredAt && event.recipientCount === queue.recipientCount && Object.keys(recipients).length === queue.recipientCount ? event : null;
-  if (!matchesSavedEvent) return null;
-  return queue.rosterVerifiedAt || sessionRosterMatches(
-    matchesSavedEvent,
-    await read(`classes/${matchesSavedEvent.classId}`)
-  ) ? matchesSavedEvent : null;
-}, "eventFor");
-var retryDueSessionNotifications = /* @__PURE__ */ __name2(async (env, now = Date.now(), dependencies = {}) => {
-  const storage = dependencies.storage ?? new FirebaseSessionNotificationActionStorage(env);
-  const repository = dependencies.repository ?? new FirebaseRestNotificationCommandRepository({ env });
-  const read = /* @__PURE__ */ __name2((path) => storage.read(path), "read");
-  for (const due of await storage.dueIntents(now, 1)) {
-    const initial = due.state === "initial_due" || due.state === "initial_processing";
-    const claimed = initial ? await storage.claimInitial(due.eventId, now) : await storage.claimRetry(due.eventId, now);
-    if (!claimed) continue;
-    let event;
-    try {
-      event = await eventFor(claimed, read);
-    } catch {
-      break;
-    }
-    if (!event) {
-      await storage.updateIntent({ ...claimed, state: "failed", dueAt: DONE_DUE_AT7 });
-      continue;
-    }
-    const progress = await deliverSessionIntentBatch({ ...claimed, event }, repository, now);
-    await storage.updateIntent({ ...progress, rosterVerifiedAt: claimed.rosterVerifiedAt ?? now });
-    if (progress.state === "failed") await storage.reportFailure(event, progress.finalFailedRecipientIds.length, now);
-  }
-}, "retryDueSessionNotifications");
 var ID15 = /^[A-Za-z0-9_-]{1,128}$/u;
 var record17 = /* @__PURE__ */ __name2((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "record");
 var readWritingGradeNotificationAction = /* @__PURE__ */ __name2(async (request) => {
@@ -12409,12 +12002,7 @@ var gradeSourceAuthorized = /* @__PURE__ */ __name2(async (intent, source, stora
   const context = record17(source.context);
   const studentId = typeof source.studentId === "string" ? source.studentId : "";
   if (!ID15.test(studentId)) return false;
-  if (context?.type === "live-session") {
-    const sessionCode = typeof context.sessionCode === "string" ? context.sessionCode : "";
-    const assigningTeacherId = typeof context.assigningTeacherId === "string" ? context.assigningTeacherId : "";
-    if (!ID15.test(sessionCode) || !ID15.test(assigningTeacherId) || !await storage.readSessionSubmissionProof(sessionCode, studentId, intent.authorityRecordId, assigningTeacherId)) return false;
-    return intent.actorUid === assigningTeacherId || storage.readTeacherLink(intent.actorUid, studentId);
-  }
+  if (context?.type !== "homework" && context?.type !== "solo-practice") return false;
   return storage.readTeacherLink(intent.actorUid, studentId);
 }, "gradeSourceAuthorized");
 var deliverWritingGradeNotification = /* @__PURE__ */ __name2(async (input) => {
@@ -12428,7 +12016,7 @@ var deliverWritingGradeNotification = /* @__PURE__ */ __name2(async (input) => {
   const sourceRecord = record17(source);
   const sourceContext = record17(sourceRecord?.context);
   if (!await gradeSourceAuthorized(intent, sourceRecord, input.storage)) return "forbidden";
-  if (intent.kind === "writing-submitted-student" && sourceContext?.type === "live-session" && (typeof sourceContext.sessionCode !== "string" || typeof sourceRecord?.studentId !== "string" || !await input.storage.readSessionSubmissionProof(sourceContext.sessionCode, sourceRecord.studentId, input.submissionId, intent.actorUid))) {
+  if (intent.kind === "writing-submitted-student" && sourceContext?.type !== "homework" && sourceContext?.type !== "solo-practice") {
     return "forbidden";
   }
   const teacherLink = intent.kind === "writing-submitted-teacher" && typeof sourceContext?.selectedTeacherId === "string" && typeof sourceRecord?.studentId === "string" ? await input.storage.readTeacherLink(sourceContext.selectedTeacherId, sourceRecord.studentId) : false;
@@ -12460,7 +12048,7 @@ var retryDueWritingGradeNotifications = /* @__PURE__ */ __name2(async (input) =>
         await input.reportFailure(intent, now);
         continue;
       }
-      if (intent.kind === "writing-submitted-student" && sourceContext2?.type === "live-session" && (typeof sourceContext2.sessionCode !== "string" || typeof sourceRecord2?.studentId !== "string" || !await input.storage.readSessionSubmissionProof(sourceContext2.sessionCode, sourceRecord2.studentId, intent.authorityRecordId, intent.actorUid))) {
+      if (intent.kind === "writing-submitted-student" && sourceContext2?.type !== "homework" && sourceContext2?.type !== "solo-practice") {
         await input.storage.updateIntent(failed(intent));
         await input.reportFailure(intent, now);
         continue;
@@ -12486,12 +12074,12 @@ var retryDueWritingGradeNotifications = /* @__PURE__ */ __name2(async (input) =>
     const sourceRecord = record17(source);
     const sourceContext = record17(sourceRecord?.context);
     const sourceAuthorized = await gradeSourceAuthorized(claimed, sourceRecord, input.storage);
-    const sessionProof = claimed.kind === "writing-submitted-student" && sourceContext?.type === "live-session" ? typeof sourceContext.sessionCode === "string" && typeof sourceRecord?.studentId === "string" && await input.storage.readSessionSubmissionProof(sourceContext.sessionCode, sourceRecord.studentId, claimed.authorityRecordId, claimed.actorUid) : true;
+    const contextSupported = claimed.kind === "writing-submitted-student" ? sourceContext?.type === "homework" || sourceContext?.type === "solo-practice" : true;
     const teacherId = String(record17(sourceRecord?.context)?.selectedTeacherId ?? "");
     const teacherLink = claimed.kind === "writing-submitted-teacher" && typeof sourceRecord?.studentId === "string" ? await input.storage.readTeacherLink(teacherId, sourceRecord.studentId) : false;
     const notification = writingGradeNotification(claimed, source, teacherLink);
     let delivered = false;
-    if (notification && sessionProof && sourceAuthorized) {
+    if (notification && contextSupported && sourceAuthorized) {
       try {
         const result = await input.repository.create({
           operationId: claimed.eventId,
@@ -12697,16 +12285,6 @@ var FirebaseWritingGradeNotificationStorage = class {
   async readInbox(path) {
     return this.rtdb.readValue(path);
   }
-  async readSessionSubmissionProof(sessionCode, studentId, resultId, actorUid) {
-    if (!ID16.test(sessionCode) || !ID16.test(studentId) || !ID16.test(resultId) || !ID16.test(actorUid)) return false;
-    const session = await this.rtdb.readValue(`game_sessions/${sessionCode}`);
-    if (!session || typeof session !== "object" || Array.isArray(session)) return false;
-    const row9 = session;
-    const students = row9.students && typeof row9.students === "object" && !Array.isArray(row9.students) ? row9.students : {};
-    const student = students[studentId] && typeof students[studentId] === "object" && !Array.isArray(students[studentId]) ? students[studentId] : {};
-    const writing = student.writing && typeof student.writing === "object" && !Array.isArray(student.writing) ? student.writing : {};
-    return writing.submitted === true && writing.resultId === resultId && (actorUid === studentId || row9.createdByUserId === actorUid);
-  }
   async reportFailure(intent, now) {
     const correlationId = notificationCorrelationId("writing-notification", intent.eventId);
     emitNotificationStructuredLog({
@@ -12887,10 +12465,7 @@ var resolveAuthority2 = /* @__PURE__ */ __name2(async (resultId, actorUid, stora
   if (intent.actorRole === "student") {
     if (actor.role !== "student" || result.studentId !== actorUid) return null;
   } else {
-    if (actor.role !== "teacher" || result.context && row6(result.context)?.type !== "class_session" || row6(row6(result.context)?.configApplied)?.source !== "teacher_override" || result.teacherId !== actorUid || typeof result.sessionCode !== "string" || !ID17.test(result.sessionCode)) return null;
-    const session = row6(await storage.readSession(result.sessionCode));
-    const owner = session?.createdByUserId ?? session?.createdBy ?? session?.teacherId;
-    if (owner !== actorUid) return null;
+    return null;
   }
   return { result, intent };
 }, "resolveAuthority");
@@ -12998,9 +12573,6 @@ var FirebaseTestCompleteNotificationStorage = class {
   }
   readUser(id) {
     return this.admin.readValue(`users/${id}`);
-  }
-  readSession(code) {
-    return this.admin.readValue(`game_sessions/${code}`);
   }
   async saveIntent(resultId, intent) {
     const path = `test_results/${resultId}/testCompleteNotificationIntent`;
@@ -13133,360 +12705,18 @@ var retryDueTestCompleteNotificationsForEnv = /* @__PURE__ */ __name2(async (env
     now
   });
 }, "retryDueTestCompleteNotificationsForEnv");
-var ID18 = /^[A-Za-z0-9_-]{1,128}$/u;
-var UUID7 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-var RETRY_DELAY_MS12 = 60 * 60 * 1e3;
-var DONE_DUE_AT9 = 864e13;
-var row8 = /* @__PURE__ */ __name2((value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, "row");
-var parseManualGradeCommand = /* @__PURE__ */ __name2(async (request) => {
-  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
-    throw new Error("grade_notification_content_type_required");
-  }
-  const text2 = await request.text();
-  if (new TextEncoder().encode(text2).byteLength > 2048) throw new Error("grade_notification_body_too_large");
-  let value;
-  try {
-    value = JSON.parse(text2);
-  } catch {
-    throw new Error("grade_notification_invalid_json");
-  }
-  const command = row8(value);
-  const expected = "actionType,eventId,feedback,pointsEarned,questionNumber,schemaVersion,sessionCode,studentId";
-  if (!command || Object.keys(command).sort().join(",") !== expected || command.schemaVersion !== 1 || command.actionType !== "manual-question-grade" || typeof command.eventId !== "string" || !UUID7.test(command.eventId) || typeof command.sessionCode !== "string" || !ID18.test(command.sessionCode) || typeof command.studentId !== "string" || !ID18.test(command.studentId) || !Number.isSafeInteger(command.questionNumber) || Number(command.questionNumber) < 1 || Number(command.questionNumber) > 500 || typeof command.pointsEarned !== "number" || !Number.isFinite(command.pointsEarned) || command.pointsEarned < 0 || command.pointsEarned > 100 || typeof command.feedback !== "string" || command.feedback.length > 2e3 || request.headers.get("Idempotency-Key") !== command.eventId) {
-    throw new Error("grade_notification_invalid");
-  }
-  return command;
-}, "parseManualGradeCommand");
-var intentMatchesCommand = /* @__PURE__ */ __name2((intent, command, actorUid) => intent.eventId === command.eventId && intent.sessionCode === command.sessionCode && intent.studentId === command.studentId && intent.actorUid === actorUid && intent.questionNumber === command.questionNumber && intent.pointsEarned === command.pointsEarned, "intentMatchesCommand");
-var resolveAuthority3 = /* @__PURE__ */ __name2(async (command, actorUid, storage) => {
-  const [sessionValue, actorValue, studentValue] = await Promise.all([
-    storage.readSession(command.sessionCode),
-    storage.readUser(actorUid),
-    storage.readUser(command.studentId)
-  ]);
-  const session = row8(sessionValue);
-  const actor = row8(actorValue);
-  const student = row8(studentValue);
-  if (!session || !actor || actor.role !== "teacher" || session.createdByUserId !== actorUid && session.createdBy !== actorUid || student?.role !== "student" || typeof session.testId !== "string" || !ID18.test(session.testId)) return null;
-  const results = row8(session.results);
-  const studentResult = row8(results?.[command.studentId]);
-  const questionResults = row8(studentResult?.questionResults);
-  const question = row8(questionResults?.[String(command.questionNumber)]);
-  if (!studentResult || !question || typeof question.studentAnswer !== "string" || !Number.isFinite(question.pointsMax) || Number(command.pointsEarned) > Number(question.pointsMax)) return null;
-  const test = row8(await storage.readTest(session.testId));
-  if (!test || test.testType !== "THCS-THPT") return null;
-  const testTitle = typeof test.title === "string" && test.title.trim() ? test.title.trim() : typeof row8(test.metadata)?.title === "string" && String(row8(test.metadata)?.title).trim() ? String(row8(test.metadata)?.title).trim() : session.testId;
-  return { session, question, testTitle: testTitle.slice(0, 160) };
-}, "resolveAuthority");
-var notificationFor2 = /* @__PURE__ */ __name2((intent) => ({
-  type: "success",
-  title: "Grade Updated",
-  message: `Your answer for Q${intent.questionNumber} in "${intent.testTitle}" has been graded: ${intent.pointsEarned} points.`
-}), "notificationFor");
-var deliver4 = /* @__PURE__ */ __name2(async (intent, repository, now) => {
-  try {
-    const result = await repository.create({
-      operationId: intent.eventId,
-      recipientId: intent.studentId,
-      notification: notificationFor2(intent),
-      now: intent.occurredAt
-    });
-    return result.status === "idempotency-conflict" ? "retry_due" : "done";
-  } catch {
-    return "retry_due";
-  }
-}, "deliver");
-var performManualGradeAction = /* @__PURE__ */ __name2(async (input) => {
-  const { command, actorUid, storage } = input;
-  const existing = await storage.readIntent(command.eventId);
-  if (existing) {
-    if (!intentMatchesCommand(existing, command, actorUid)) return { status: 409, body: { code: "grade_notification_event_conflict" } };
-    return { status: 200, body: { status: "replayed", eventId: command.eventId, notificationStatus: existing.state } };
-  }
-  const authority2 = await resolveAuthority3(command, actorUid, storage);
-  if (!authority2) return { status: 403, body: { code: "grade_notification_authority_invalid" } };
-  const now = input.now ?? Date.now;
-  const occurredAt = now();
-  const questionResult = {
-    ...authority2.question,
-    pointsEarned: command.pointsEarned,
-    isCorrect: command.pointsEarned > 0,
-    writingResult: {
-      ...row8(authority2.question.writingResult),
-      teacherScore: command.pointsEarned,
-      teacherFeedback: command.feedback || null,
-      gradingTier: "teacher-graded"
-    }
-  };
-  const intent = {
-    schemaVersion: 1,
-    eventId: command.eventId,
-    kind: "individual-question-graded",
-    sessionCode: command.sessionCode,
-    studentId: command.studentId,
-    actorUid,
-    testTitle: authority2.testTitle,
-    questionNumber: command.questionNumber,
-    pointsEarned: command.pointsEarned,
-    occurredAt,
-    dueAt: occurredAt + RETRY_DELAY_MS12,
-    attempts: 1,
-    state: "sending"
-  };
-  try {
-    await storage.commitManualGrade({ command, intent, questionResult });
-  } catch {
-    const committed = await storage.readIntent(command.eventId);
-    if (!committed || !intentMatchesCommand(committed, command, actorUid)) {
-      return { status: 409, body: { code: "grade_notification_commit_failed" } };
-    }
-  }
-  const delivery = await deliver4(intent, input.repository, occurredAt);
-  const finalIntent = delivery === "done" ? { ...intent, state: "done", dueAt: DONE_DUE_AT9 } : { ...intent, state: "retry_due", dueAt: occurredAt + RETRY_DELAY_MS12 };
-  await storage.updateIntent(finalIntent);
-  return { status: 200, body: {
-    status: "committed",
-    eventId: command.eventId,
-    notificationStatus: delivery === "done" ? "delivered" : "retry_due"
-  } };
-}, "performManualGradeAction");
-var retryDueGradeNotifications = /* @__PURE__ */ __name2(async (input) => {
-  const now = input.now ?? Date.now;
-  for (const due of await input.storage.dueIntents(now(), 2)) {
-    if (!(due.attempts === 0 && ["pending", "sending"].includes(due.state) || due.attempts === 1 && due.state === "retry_due" || due.attempts === 2 && due.state === "retrying")) continue;
-    const claimed = await input.storage.claimRetry(due.eventId, now());
-    if (!claimed) continue;
-    const delivery = await deliver4(claimed, input.repository, now());
-    if (delivery === "done") {
-      await input.storage.updateIntent({ ...claimed, state: "done", dueAt: DONE_DUE_AT9 });
-    } else {
-      const failed2 = { ...claimed, state: "failed", dueAt: DONE_DUE_AT9 };
-      await input.storage.reportFailure(failed2, now());
-      await input.storage.updateIntent(failed2);
-    }
-  }
-}, "retryDueGradeNotifications");
-var OAUTH_URL = "https://oauth2.googleapis.com/token";
-var required23 = /* @__PURE__ */ __name2((env, name) => {
-  const value = env[name];
-  if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${name.toLowerCase()}`);
-  return value.trim();
-}, "required");
-var FirebaseGradeNotificationStorage = class {
-  static {
-    __name(this, "FirebaseGradeNotificationStorage");
-  }
-  constructor(env, fetchImpl = globalThis.fetch) {
-    this.env = env;
-    this.fetchImpl = fetchImpl;
-    this.databaseUrl = required23(env, "FIREBASE_DB_URL").replace(/\/$/u, "");
-    this.admin = new FirebaseRtdbRestClient({ env: {
-      FIREBASE_DB_URL: this.databaseUrl,
-      FIREBASE_PROJECT_ID: required23(env, "FIREBASE_PROJECT_ID"),
-      GOOGLE_SA_KEY: required23(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
-    }, fetchImpl });
-  }
-  env;
-  fetchImpl;
-  static {
-    __name2(this, "FirebaseGradeNotificationStorage");
-  }
-  admin;
-  databaseUrl;
-  readSession(sessionCode) {
-    return this.admin.readValue(`game_sessions/${sessionCode}`);
-  }
-  readTest(testId) {
-    return this.admin.readValue(`tests/${testId}`);
-  }
-  readUser(userId) {
-    return this.admin.readValue(`users/${userId}`);
-  }
-  readIntent(eventId) {
-    return this.admin.readValue(`grade_notification_intents/${eventId}`);
-  }
-  async adminToken() {
-    const key = JSON.parse(required23(this.env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY"));
-    const identity = required23(this.env, "NOTIFICATION_COMMAND_SERVICE_IDENTITY");
-    if (key.client_email !== identity || !key.private_key) throw new Error("grade_notification_service_identity_invalid");
-    const privateKey = await importPKCS82(key.private_key, "RS256");
-    const issuedAt = Math.floor(Date.now() / 1e3);
-    const assertion = await new SignJWT2({
-      iss: identity,
-      sub: identity,
-      aud: OAUTH_URL,
-      iat: issuedAt,
-      exp: issuedAt + 3600,
-      scope: [
-        "https://www.googleapis.com/auth/firebase.database",
-        "https://www.googleapis.com/auth/userinfo.email"
-      ].join(" ")
-    }).setProtectedHeader({ alg: "RS256" }).sign(privateKey);
-    const response10 = await this.fetchImpl(OAUTH_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${assertion}`
-    });
-    if (!response10.ok) throw new Error(`grade_notification_token_failed:${response10.status}`);
-    const body = await response10.json();
-    if (typeof body.access_token !== "string" || !body.access_token) throw new Error("grade_notification_token_invalid");
-    return body.access_token;
-  }
-  async commitManualGrade(input) {
-    const { command, intent, questionResult } = input;
-    const gradePath = `game_sessions/${command.sessionCode}/results/${command.studentId}/questionResults/${command.questionNumber}`;
-    const payload = {
-      [gradePath]: questionResult,
-      [`grade_notification_intents/${command.eventId}`]: intent
-    };
-    const response10 = await this.fetchImpl(`${this.databaseUrl}/.json`, {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${await this.adminToken()}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (!response10.ok) throw new Error(`grade_notification_commit_failed:${response10.status}`);
-  }
-  async updateIntent(intent) {
-    const path = `grade_notification_intents/${intent.eventId}`;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const current = await this.admin.readWithEtag(path);
-      const old = current.data;
-      if (!old || old.eventId !== intent.eventId || old.kind !== intent.kind || old.sessionCode !== intent.sessionCode || old.studentId !== intent.studentId || old.actorUid !== intent.actorUid || old.questionNumber !== intent.questionNumber || old.pointsEarned !== intent.pointsEarned || old.testTitle !== intent.testTitle || old.occurredAt !== intent.occurredAt) throw new Error("grade_notification_intent_identity_changed");
-      if (old.state === "done" || old.state === "failed") return;
-      if (await this.admin.writeIfMatch(path, intent, current.etag)) return;
-    }
-    throw new Error("grade_notification_intent_cas_failed");
-  }
-  async dueIntents(now, limit) {
-    const values = await this.admin.readValue("grade_notification_intents", {
-      orderBy: "dueAt",
-      startAt: 0,
-      limitToFirst: Math.min(2, Math.max(1, limit))
-    });
-    if (!values || typeof values !== "object" || Array.isArray(values)) return [];
-    return Object.values(values).filter((intent) => intent?.kind === "individual-question-graded" && Number.isSafeInteger(intent.dueAt) && intent.dueAt <= now && (intent.attempts === 0 && ["pending", "sending"].includes(intent.state) || intent.attempts === 1 && ["retry_due"].includes(intent.state) || intent.attempts === 2 && ["retrying"].includes(intent.state)));
-  }
-  async claimRetry(eventId, now) {
-    const path = `grade_notification_intents/${eventId}`;
-    const current = await this.admin.readWithEtag(path);
-    const intent = current.data;
-    if (!intent || intent.eventId !== eventId || intent.kind !== "individual-question-graded" || intent.dueAt > now) return null;
-    if (intent.attempts === 0 && ["pending", "sending"].includes(intent.state)) {
-      const claimed2 = { ...intent, state: "sending", dueAt: now + 6e4 };
-      return await this.admin.writeIfMatch(path, claimed2, current.etag) ? claimed2 : null;
-    }
-    if (intent.attempts === 2 && intent.state === "retrying") {
-      const claimed2 = { ...intent, dueAt: now + 6e4 };
-      return await this.admin.writeIfMatch(path, claimed2, current.etag) ? claimed2 : null;
-    }
-    if (intent.attempts !== 1 || intent.state !== "retry_due") return null;
-    const claimed = { ...intent, attempts: 2, state: "retrying", dueAt: now + 6e4 };
-    return await this.admin.writeIfMatch(path, claimed, current.etag) ? claimed : null;
-  }
-  async reportFailure(intent, now) {
-    const correlationId = notificationCorrelationId("manual-grade", intent.eventId);
-    emitNotificationStructuredLog({
-      category: "notification_failure",
-      family: "manual-grade",
-      correlationId,
-      action: "manual_grade_notification",
-      outcome: "failed",
-      errorCode: "delivery_failed_after_retry",
-      at: now,
-      details: {
-        feature: "thcs-grading",
-        failedRecipientCount: 1,
-        ...Number.isSafeInteger(intent.questionNumber) ? { questionNumber: intent.questionNumber } : {}
-      }
-    });
-  }
-};
-var ACTION_PATH9 = "/grading-notifications/manual";
-var ALLOWED_ORIGINS10 = /* @__PURE__ */ new Set(["https://kahut1.web.app", "https://hocthem.net", "http://localhost:5173", "http://localhost:5174"]);
-var required24 = /* @__PURE__ */ __name2((env, key) => {
-  const value = env[key];
-  if (typeof value !== "string" || !value.trim()) throw new Error(`missing_${key.toLowerCase()}`);
-  return value.trim();
-}, "required");
-var response9 = /* @__PURE__ */ __name2((request, body, status) => {
-  const headers2 = new Headers({
-    "Cache-Control": "no-store",
-    "Content-Type": "application/json; charset=utf-8",
-    Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
-  });
-  const origin = request.headers.get("Origin");
-  if (origin && ALLOWED_ORIGINS10.has(origin)) {
-    headers2.set("Access-Control-Allow-Origin", origin);
-    headers2.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-    headers2.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-Id");
-  }
-  return new Response(JSON.stringify(body), { status, headers: headers2 });
-}, "response");
-var repositoryForEnv4 = /* @__PURE__ */ __name2((env) => new FirebaseRestNotificationCommandRepository({
-  env: {
-    FIREBASE_DB_URL: required24(env, "FIREBASE_DB_URL"),
-    FIREBASE_PROJECT_ID: required24(env, "FIREBASE_PROJECT_ID"),
-    NOTIFICATION_COMMAND_SERVICE_IDENTITY: required24(env, "NOTIFICATION_COMMAND_SERVICE_IDENTITY"),
-    NOTIFICATION_COMMAND_GOOGLE_SA_KEY: required24(env, "NOTIFICATION_COMMAND_GOOGLE_SA_KEY")
-  }
-}), "repositoryForEnv");
-var createGradeNotificationWorker = /* @__PURE__ */ __name2((options = {}) => {
-  const verifier = options.firebaseVerifier ?? createFirebaseVerifier2();
-  const repositoryFactory = options.repositoryFactory ?? repositoryForEnv4;
-  const storageFactory = options.storageFactory ?? ((env) => new FirebaseGradeNotificationStorage(env));
-  const now = options.now ?? Date.now;
-  return {
-    async fetch(request, env) {
-      const url = new URL(request.url);
-      if (url.pathname !== ACTION_PATH9 || url.search || url.hash) return response9(request, { code: "grade_notification_not_found" }, 404);
-      const origin = request.headers.get("Origin");
-      if (origin && !ALLOWED_ORIGINS10.has(origin)) return response9(request, { code: "cors_origin_denied" }, 403);
-      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: response9(request, {}, 200).headers });
-      if (request.method !== "POST") return response9(request, { code: "method_not_allowed" }, 405);
-      const auth = await verifier.verifyAuthorizationHeader(request.headers.get("Authorization"), env);
-      if (!auth.valid || typeof auth.uid !== "string" || !auth.uid) return response9(request, { code: "grade_notification_unauthenticated" }, 401);
-      const limiter = env.NOTIFICATION_RATE_LIMITER;
-      if (!limiter || typeof limiter.limit !== "function") return response9(request, { code: "notification_command_unavailable" }, 503);
-      if (!(await limiter.limit({ key: `manual-grade:${auth.uid}` })).success) return response9(request, { code: "rate_limited" }, 429);
-      try {
-        const command = await parseManualGradeCommand(request);
-        const result = await performManualGradeAction({
-          command,
-          actorUid: auth.uid,
-          storage: storageFactory(env),
-          repository: repositoryFactory(env),
-          now
-        });
-        return response9(request, result.body, result.status);
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith("grade_notification_")) {
-          return response9(request, { code: error.message }, 400);
-        }
-        return response9(request, { code: "grade_notification_failed" }, 500);
-      }
-    }
-  };
-}, "createGradeNotificationWorker");
-var retryDueGradeNotificationsForEnv = /* @__PURE__ */ __name2((env, now = Date.now) => retryDueGradeNotifications({
-  storage: new FirebaseGradeNotificationStorage(env),
-  repository: repositoryForEnv4(env),
-  now
-}), "retryDueGradeNotificationsForEnv");
 var worker = createHomeworkSubmissionNotificationWorker();
 var resultReviewWorker = createResultReviewNotificationWorker();
 var feedbackWorker = createFeedbackNotificationWorker();
 var courseAnnouncementWorker = createCourseAnnouncementNotificationWorker();
 var homeworkResetWorker = createHomeworkResetNotificationWorker();
 var thcsWorker = createThcsNotificationWorker();
-var sessionWorker = createSessionNotificationActionWorker();
 var writingWorker = createWritingNotificationWorker();
 var testCompleteWorker = createTestCompleteNotificationWorker();
-var gradeWorker = createGradeNotificationWorker();
 var retryRepository = /* @__PURE__ */ __name2((env) => new FirebaseRestNotificationCommandRepository({ env }), "retryRepository");
 var bulkRetryFamilies = [
   retryDueCourseAnnouncementNotifications,
-  retryDueThcsNotificationsForEnv,
-  retryDueSessionNotifications
+  retryDueThcsNotificationsForEnv
 ];
 var smallRetryFamilies = [
   retryDueClassNotifications,
@@ -13507,8 +12737,7 @@ var smallRetryFamilies = [
   ),
   retryDueHomeworkResetNotifications,
   retryDueWritingNotificationsForEnv,
-  retryDueTestCompleteNotificationsForEnv,
-  retryDueGradeNotificationsForEnv
+  retryDueTestCompleteNotificationsForEnv
 ];
 var firstBatchRetryFamilies = [
   retryDueClassNotifications,
@@ -13528,10 +12757,8 @@ var notificationActionPaths = /* @__PURE__ */ new Set([
   "/course-announcements/actions",
   "/homework-reset-notifications/actions",
   "/thcs-notifications/actions",
-  "/session-notifications/action",
   "/writing-notifications/actions",
-  "/test-complete-notifications/actions",
-  "/grading-notifications/manual"
+  "/test-complete-notifications/actions"
 ]);
 var firstBatchActionPaths = /* @__PURE__ */ new Set([
   "/book-notifications/commands",
@@ -13562,7 +12789,7 @@ var gatedActionResponse = /* @__PURE__ */ __name2((request) => {
 var notification_command_worker_default = {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (!["/book-notifications/commands", "/session-notifications/action", "/writing-notifications/actions", "/grading-notifications/manual"].includes(path)) {
+    if (!["/book-notifications/commands", "/writing-notifications/actions"].includes(path)) {
       return new Response(null, { status: 404 });
     }
     if (request.method !== "OPTIONS" && notificationActionPaths.has(path)) {
@@ -13586,17 +12813,11 @@ var notification_command_worker_default = {
     if (path === "/thcs-notifications/actions") {
       return thcsWorker.fetch(request, env);
     }
-    if (path === "/session-notifications/action") {
-      return sessionWorker.fetch(request, env);
-    }
     if (path === "/writing-notifications/actions") {
       return writingWorker.fetch(request, env);
     }
     if (path === "/test-complete-notifications/actions") {
       return testCompleteWorker.fetch(request, env);
-    }
-    if (path === "/grading-notifications/manual") {
-      return gradeWorker.fetch(request, env);
     }
     return worker.fetch(request, env);
   },

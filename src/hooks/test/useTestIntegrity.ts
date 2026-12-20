@@ -7,7 +7,6 @@
  *   - Detects tab switches (visibilitychange + blur/focus)
  *   - Applies grace period logic (first 2 switches free + <5s grace)
  *   - Buffers events in memory + sessionStorage for crash recovery
- *   - Batches RTDB writes every 5 minutes (session context only)
  *   - Manages student warning escalation (toast -> escalated -> final)
  *   - Triggers auto-submit when threshold is reached
  *   - Tracks time-per-question for post-analysis
@@ -27,7 +26,6 @@ import { EMPTY_INTEGRITY_REPORT } from '../../types/integrity.types';
 import { computeRiskLevel } from '../../utils/antiCheatPresets';
 import {
   summarizeAntiCheatConfig,
-  summarizeError,
   summarizeIntegrityEvent,
   summarizeIntegritySnapshot,
   trackAntiCheatAction,
@@ -35,7 +33,7 @@ import {
 
 export interface UseTestIntegrityOptions {
   config: AntiCheatConfig | null;
-  context: 'session' | 'homework' | 'solo';
+  context: 'homework' | 'solo';
   surface: string;
   sessionCode?: string;
   studentId: string;
@@ -151,13 +149,11 @@ export function useTestIntegrity(
   const switchCountRef = useRef(0);
   const hiddenAtRef = useRef<number | null>(null);
   const blurAtRef = useRef<number | null>(null);
-  const intervalIdRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const forceSubmittedRef = useRef(false);
   const forceSubmittedByRef = useRef<'system' | 'teacher' | null>(null);
   const currentQuestionRef = useRef<{ index: number; startedAt: number } | null>(
     null,
   );
-  const immediateWritePendingRef = useRef(false);
   const initTrackingKeyRef = useRef<string | null>(null);
   const autoSubmitTrackedRef = useRef(false);
   const lastTrackedWarningRef = useRef<'none' | 'toast' | 'escalated' | 'final'>(
@@ -234,55 +230,6 @@ export function useTestIntegrity(
     trackTelemetry,
   ]);
 
-  const immediateWriteToRTDB = useCallback(async () => {
-    if (disabled || context !== 'session' || !sessionCode) return;
-    if (immediateWritePendingRef.current) return;
-    immediateWritePendingRef.current = true;
-
-    try {
-      const { ref: dbRef, update: dbUpdate } = await import('firebase/database');
-      // @ts-ignore - firebase.js is a JS file without type declarations
-      const { database } = await import('../../services/firebase');
-
-      const report = buildReport(
-        eventsRef.current,
-        forceSubmittedRef.current,
-        forceSubmittedByRef.current,
-      );
-      const { events: _events, ...reportWithoutEvents } = report;
-
-      await dbUpdate(
-        dbRef(
-          database,
-          `game_sessions/${sessionCode}/players/${studentId}/integrity`,
-        ),
-        reportWithoutEvents,
-      );
-
-      trackTelemetry('persistIntegritySnapshot', {
-        stage: 'immediate',
-        status: 'success',
-        ...summarizeIntegritySnapshot(report),
-      });
-    } catch (error) {
-      const report = buildReport(
-        eventsRef.current,
-        forceSubmittedRef.current,
-        forceSubmittedByRef.current,
-      );
-
-      trackTelemetry('persistIntegritySnapshot', {
-        stage: 'immediate',
-        status: 'failed',
-        ...summarizeIntegritySnapshot(report),
-        ...summarizeError(error),
-      });
-      console.error('[Integrity] Immediate write failed:', error);
-    } finally {
-      immediateWritePendingRef.current = false;
-    }
-  }, [context, disabled, sessionCode, studentId, trackTelemetry]);
-
   const applyGracePeriod = useCallback(
     (durationMs: number): { withinGrace: boolean; counted: boolean } => {
       switchCountRef.current++;
@@ -328,7 +275,6 @@ export function useTestIntegrity(
           violationCount: violationCountRef.current,
           totalEvents: eventsRef.current.length,
         });
-        immediateWriteToRTDB();
       } else if (
         event.type === 'page_reload' ||
         event.type === 'fullscreen_unavailable' ||
@@ -352,7 +298,7 @@ export function useTestIntegrity(
 
       evaluateWarning(violationCountRef.current);
     },
-    [disabled, evaluateWarning, immediateWriteToRTDB, testId, trackTelemetry],
+    [disabled, evaluateWarning, testId, trackTelemetry],
   );
 
   useEffect(() => {
@@ -533,62 +479,6 @@ export function useTestIntegrity(
     return () => window.removeEventListener('resize', resizeHandler);
   }, [addEvent, config?.detectKeyboardShortcuts, disabled]);
 
-  useEffect(() => {
-    if (disabled || context !== 'session' || !sessionCode) return;
-
-    const writeBatchToRTDB = async () => {
-      try {
-        const { ref, update } = await import('firebase/database');
-        // @ts-ignore - firebase.js is a JS file without type declarations
-        const { database } = await import('../../services/firebase');
-
-        const report = buildReport(
-          eventsRef.current,
-          forceSubmittedRef.current,
-          forceSubmittedByRef.current,
-        );
-        const { events: _events, ...reportWithoutEvents } = report;
-
-        await update(
-          ref(
-            database,
-            `game_sessions/${sessionCode}/players/${studentId}/integrity`,
-          ),
-          reportWithoutEvents,
-        );
-
-        trackTelemetry('persistIntegritySnapshot', {
-          stage: 'batch',
-          status: 'success',
-          ...summarizeIntegritySnapshot(report),
-        });
-      } catch (error) {
-        const report = buildReport(
-          eventsRef.current,
-          forceSubmittedRef.current,
-          forceSubmittedByRef.current,
-        );
-
-        trackTelemetry('persistIntegritySnapshot', {
-          stage: 'batch',
-          status: 'failed',
-          ...summarizeIntegritySnapshot(report),
-          ...summarizeError(error),
-        });
-        console.error('[Integrity] Batched write failed:', error);
-      }
-    };
-
-    intervalIdRef.current = setInterval(writeBatchToRTDB, 300_000);
-
-    return () => {
-      if (intervalIdRef.current !== null) {
-        clearInterval(intervalIdRef.current);
-        intervalIdRef.current = null;
-      }
-    };
-  }, [context, disabled, sessionCode, studentId, trackTelemetry]);
-
   const flushEvents = useCallback(
     async (reason = 'manual') => {
       if (disabled) return;
@@ -599,44 +489,12 @@ export function useTestIntegrity(
         forceSubmittedByRef.current,
       );
 
-      if (context === 'session' && sessionCode) {
-        try {
-          const { ref, update } = await import('firebase/database');
-          // @ts-ignore - firebase.js is a JS file without type declarations
-          const { database } = await import('../../services/firebase');
-
-          await update(
-            ref(
-              database,
-              `game_sessions/${sessionCode}/players/${studentId}/integrity`,
-            ),
-            report,
-          );
-
-          trackTelemetry('flushIntegrityLogs', {
-            status: 'success',
-            trigger: reason,
-            persistenceTarget: 'rtdb',
-            ...summarizeIntegritySnapshot(report),
-          });
-        } catch (error) {
-          trackTelemetry('flushIntegrityLogs', {
-            status: 'failed',
-            trigger: reason,
-            persistenceTarget: 'rtdb',
-            ...summarizeIntegritySnapshot(report),
-            ...summarizeError(error),
-          });
-          console.error('[Integrity] Final flush failed:', error);
-        }
-      } else {
-        trackTelemetry('flushIntegrityLogs', {
-          status: 'success',
-          trigger: reason,
-          persistenceTarget: 'local',
-          ...summarizeIntegritySnapshot(report),
-        });
-      }
+      trackTelemetry('flushIntegrityLogs', {
+        status: 'success',
+        trigger: reason,
+        persistenceTarget: 'local',
+        ...summarizeIntegritySnapshot(report),
+      });
 
       try {
         sessionStorage.removeItem(`integrity_events_${testId}`);
@@ -645,7 +503,7 @@ export function useTestIntegrity(
         // Ignore sessionStorage issues.
       }
     },
-    [context, disabled, sessionCode, studentId, testId, trackTelemetry],
+    [disabled, testId, trackTelemetry],
   );
 
   useEffect(() => {

@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppLifecycle } from '@/core/platform/hooks/useAppLifecycle';
 import { storage } from '@/core/platform/storage';
 import type { SavedMobileState, SoloProgressScopeContext, SoloSessionProgress } from '../../types/practice.types';
-import type { AutoSaveStatus } from '../useTestAutoSave';
+export interface AutoSaveStatus {
+    status: 'idle' | 'saving' | 'saved' | 'error';
+    lastSaved: number | null;
+    error: string | null;
+}
 import { buildSoloProgressStorageKey, removeSoloProgress } from '../../services/soloProgress.service';
 import { stripAnswerKeys } from '../../utils/answerKeyHelper';
 

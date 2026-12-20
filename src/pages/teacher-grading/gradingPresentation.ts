@@ -9,7 +9,7 @@ import type { TeacherOriginState } from '../../components/teacher-ui';
 
 export type GradingTab = 'writing' | 'thcs';
 export type WritingQueueScope = 'pending' | 'graded';
-export type WritingSourceKey = 'homework' | 'live-session' | 'solo-practice';
+export type WritingSourceKey = 'homework' | 'solo-practice';
 export type WritingQueueStatusKey = 'pending' | 'draft' | 'conflict';
 export type WritingSignalKey = 'paste' | 'late' | 'imported';
 export type WritingSortOption = 'newest' | 'oldest';
@@ -103,8 +103,6 @@ export function getWritingSourceLabel(type?: string): string {
     switch (type) {
         case 'homework':
             return 'Homework';
-        case 'live-session':
-            return 'Live session';
         case 'solo-practice':
             return 'Solo practice';
         default:
@@ -117,9 +115,6 @@ export function getWritingSourceSubtitle(submission: WritingSubmission): string 
     if (!ctx) return '';
     if (ctx.className) return ctx.className;
     if (ctx.courseName) return ctx.courseName;
-    if (ctx.type === 'live-session' && ctx.sessionCode) {
-        return `Session #${ctx.sessionCode}`;
-    }
     if (ctx.externalImport) {
         return 'Imported script';
     }
@@ -387,7 +382,7 @@ export function computeGradingMetrics(
     };
 }
 
-const VALID_SOURCES = new Set<WritingSourceKey>(['homework', 'live-session', 'solo-practice']);
+const VALID_SOURCES = new Set<WritingSourceKey>(['homework', 'solo-practice']);
 const VALID_STATUSES = new Set<WritingQueueStatusKey>(['pending', 'draft', 'conflict']);
 const VALID_SIGNALS = new Set<WritingSignalKey>(['paste', 'late', 'imported']);
 

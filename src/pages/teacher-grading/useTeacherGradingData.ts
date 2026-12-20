@@ -5,14 +5,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
-import { get, ref } from 'firebase/database';
-import { database, firestore } from '../../services/firebase';
 import { getPendingSubmissions, getRecentlyGradedSubmissions } from '../../services/writingSubmissionService';
 import type { WritingSubmission } from '../../types/ielts-writing.types';
 import type { GradingTestCardData } from '../../components/thcs-grading/GradingTestCard';
-
-const THCS_LOAD_CONCURRENCY = 6;
 
 function isPermissionDeniedError(error: unknown, errorText?: string): boolean {
     const code =
@@ -33,107 +28,6 @@ function isPermissionDeniedError(error: unknown, errorText?: string): boolean {
         combined.includes('unauthenticated') ||
         combined.includes('missing or insufficient permissions')
     );
-}
-
-interface RawGameSessionDoc {
-    readonly id: string;
-    readonly testId?: string;
-    readonly sessionCode?: string;
-    readonly players?: Record<string, unknown>;
-    readonly deadline?: number;
-}
-
-interface RawQuestionResult {
-    readonly writingResult?: {
-        readonly gradingTier?: string;
-    };
-}
-
-interface RawStudentResult {
-    readonly questionResults?: Record<string, RawQuestionResult>;
-}
-
-async function resolveThcsCard(sessionDoc: RawGameSessionDoc): Promise<GradingTestCardData | null> {
-    if (!sessionDoc.testId) return null;
-
-    const testTypeSnap = await get(ref(database, `tests/${sessionDoc.testId}/testType`));
-    if (!testTypeSnap.exists() || testTypeSnap.val() !== 'THCS-THPT') {
-        return null;
-    }
-
-    const sessionCode = sessionDoc.sessionCode || sessionDoc.id;
-    const [titleSnap, resultsSnap] = await Promise.all([
-        get(ref(database, `tests/${sessionDoc.testId}/title`)),
-        get(ref(database, `game_sessions/${sessionCode}/results`)),
-    ]);
-
-    const testTitle = titleSnap.exists() ? String(titleSnap.val()) : 'Untitled Test';
-    const results = (resultsSnap.exists() ? resultsSnap.val() : {}) as Record<string, RawStudentResult | null>;
-
-    const totalStudents = sessionDoc.players ? Object.keys(sessionDoc.players).length : 0;
-    let submittedStudents = 0;
-    let totalWritingQuestions = 0;
-    let gradedWritingQuestions = 0;
-    let pendingWritingQuestions = 0;
-
-    for (const studentId of Object.keys(results)) {
-        const studentResult = results[studentId];
-        if (!studentResult) continue;
-        submittedStudents += 1;
-
-        const qResults = studentResult.questionResults || {};
-        for (const qr of Object.values(qResults)) {
-            if (qr?.writingResult) {
-                totalWritingQuestions += 1;
-                const tier = qr.writingResult.gradingTier;
-                if (tier === 'teacher-graded' || tier === 'auto-correct' || tier === 'ai-correct') {
-                    gradedWritingQuestions += 1;
-                } else {
-                    pendingWritingQuestions += 1;
-                }
-            }
-        }
-    }
-
-    if (totalWritingQuestions === 0) {
-        return null;
-    }
-
-    return {
-        testId: sessionDoc.testId,
-        testTitle,
-        sessionCode,
-        totalStudents,
-        submittedStudents,
-        totalWritingQuestions,
-        gradedWritingQuestions,
-        pendingWritingQuestions,
-        deadline: sessionDoc.deadline || undefined,
-    };
-}
-
-async function mapWithConcurrency<T, R>(
-    items: readonly T[],
-    concurrency: number,
-    worker: (item: T) => Promise<R>
-): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-
-    const runWorker = async () => {
-        while (cursor < items.length) {
-            const index = cursor;
-            cursor += 1;
-            results[index] = await worker(items[index]);
-        }
-    };
-
-    const workers = Array.from(
-        { length: Math.min(concurrency, items.length) },
-        () => runWorker()
-    );
-    await Promise.all(workers);
-    return results;
 }
 
 export interface UseTeacherGradingDataResult {
@@ -269,76 +163,11 @@ export function useTeacherGradingData(teacherId?: string): UseTeacherGradingData
     }, [teacherId]);
 
     const reloadThcs = useCallback(async () => {
-        const requestId = ++thcsReqIdRef.current;
-
-        if (!teacherId) {
-            setThcsCards([]);
-            setThcsError(null);
-            setThcsLoading(false);
-            return;
-        }
-
-        setThcsLoading(true);
+        ++thcsReqIdRef.current;
+        setThcsCards([]);
         setThcsError(null);
-
-        try {
-            const sessionsRef = collection(firestore, 'game_sessions');
-            const q = query(sessionsRef, where('teacherId', '==', teacherId));
-            const snapshot = await getDocs(q);
-
-            if (!mountedRef.current || requestId !== thcsReqIdRef.current) {
-                return;
-            }
-
-            const rawSessions: RawGameSessionDoc[] = snapshot.docs.map((doc) => {
-                const data = doc.data() as Omit<RawGameSessionDoc, 'id'>;
-                return {
-                    id: doc.id,
-                    testId: data.testId,
-                    sessionCode: data.sessionCode,
-                    players: data.players,
-                    deadline: data.deadline,
-                };
-            });
-
-            const resolved = await mapWithConcurrency(
-                rawSessions,
-                THCS_LOAD_CONCURRENCY,
-                resolveThcsCard
-            );
-
-            if (!mountedRef.current || requestId !== thcsReqIdRef.current) {
-                return;
-            }
-
-            const cards = resolved.filter((card): card is GradingTestCardData => card !== null);
-
-            // Sort by deadline (approaching first), then by pending count descending
-            cards.sort((a, b) => {
-                if (a.deadline && b.deadline) return a.deadline - b.deadline;
-                if (a.deadline) return -1;
-                if (b.deadline) return 1;
-                return b.pendingWritingQuestions - a.pendingWritingQuestions;
-            });
-
-            setThcsCards(cards);
-            setThcsError(null);
-        } catch (err) {
-            if (!mountedRef.current || requestId !== thcsReqIdRef.current) {
-                return;
-            }
-            console.error('Error loading THCS grading data:', err);
-            const errMsg = err instanceof Error ? err.message : 'Failed to load THCS grading data.';
-            if (isPermissionDeniedError(err, errMsg)) {
-                setThcsCards([]);
-            }
-            setThcsError(errMsg);
-        } finally {
-            if (mountedRef.current && requestId === thcsReqIdRef.current) {
-                setThcsLoading(false);
-            }
-        }
-    }, [teacherId]);
+        setThcsLoading(false);
+    }, []);
 
     useEffect(() => {
         setRecentGradedSubmissions([]);

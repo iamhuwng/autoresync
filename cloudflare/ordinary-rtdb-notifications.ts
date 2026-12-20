@@ -250,44 +250,10 @@ async function verifyTeacherResultAuthority(
   const encodedResultId = encodeURIComponent(resultId);
   const resultBase = `test_results/${encodedResultId}`;
 
-  // Branch 1 & 2: resolved session or class ownership
+  // Branch 1: resolved class ownership (course_material or solo_practice via active class roster)
   if (visibility?.ownershipResolved === true
     && visibility.visibilityOwnerTeacherId === actorUid
-    && (visibility.sourceType === 'session' || visibility.sourceType === 'class')) {
-    if (visibility.sourceType === 'session') {
-      const sessionCode = await db.read(`${resultBase}/sessionCode`);
-      if (typeof sessionCode !== 'string' || !ID.test(sessionCode)
-        || typeof testId !== 'string' || !ID.test(testId)
-        || visibility.contextType !== 'class_session'
-        || visibility.sourceId !== sessionCode
-        || visibility.sessionCode !== sessionCode) {
-        return false;
-      }
-      const sessionBase = `game_sessions/${encodeURIComponent(sessionCode)}`;
-      const [
-        createdByUserId, createdBy, linkedClassId, sessionClassId,
-        sessionCourseId, sessionTestId, lastTestId, playerRow, studentRow,
-      ] = await Promise.all([
-        db.read(`${sessionBase}/createdByUserId`),
-        db.read(`${sessionBase}/createdBy`),
-        db.read(`${sessionBase}/linkedClassId`),
-        db.read(`${sessionBase}/classId`),
-        db.read(`${sessionBase}/courseId`),
-        db.read(`${sessionBase}/testId`),
-        db.read(`${sessionBase}/lastTestId`),
-        db.read(`${sessionBase}/players/${encodeURIComponent(studentId)}`, true),
-        db.read(`${sessionBase}/students/${encodeURIComponent(studentId)}`, true),
-      ]);
-      const sourceOwner = typeof createdByUserId === 'string' ? createdByUserId : createdBy;
-      const expectedClassId = linkedClassId ?? sessionClassId ?? null;
-      return sourceOwner === actorUid
-        && (sessionTestId === testId || lastTestId === testId)
-        && (visibility.classId ?? null) === expectedClassId
-        && (visibility.courseId ?? null) === (sessionCourseId ?? null)
-        && Boolean(playerRow || studentRow);
-    }
-
-    // Branch 2: course_material or solo_practice via active class roster
+    && visibility.sourceType === 'class') {
     const classId = visibility.classId;
     if (typeof classId !== 'string' || !CLASS_ID.test(classId) || visibility.sourceId !== classId) {
       return false;

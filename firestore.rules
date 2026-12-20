@@ -473,17 +473,11 @@ service cloud.firestore {
     }
 
     match /sessions/{sessionId} {
-      // Sessions need broad read (students joining) and write (teachers creating, students updating)
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      allow read, write: if false;
     }
 
     match /results/{resultId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null
-        && resource.data.userId == request.auth.uid;
-      allow delete: if false;  // Results are permanent academic records
+      allow read, write: if false;
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -798,10 +792,9 @@ service cloud.firestore {
       allow read, update, delete: if false;  // Only Firebase Extension processes these
     }
 
-    // Game sessions (Firestore mirror of RTDB)
+    // Retired Game sessions (locked during R9 retirement)
     match /game_sessions/{sessionId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      allow read, write: if false;
     }
     // PRD-0027: THCS-THPT Draft Collection
     // Owner-only: teacher can only CRUD their own drafts.
@@ -922,7 +915,10 @@ service cloud.firestore {
     }
     match /writing_submissions/{submissionId} {
       allow read: if request.auth != null;
-      allow create: if request.auth != null;
+      allow create: if request.auth != null
+        && (!('context' in request.resource.data)
+            || !(request.resource.data.context is map)
+            || request.resource.data.context.get('type', '') != 'live-session');
       allow update: if request.auth != null
         && (resource.data.studentId == request.auth.uid
             || resource.data.context.assigningTeacherId == request.auth.uid

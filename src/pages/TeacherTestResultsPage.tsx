@@ -25,7 +25,7 @@ import { saveQuestionFeedback, saveOverallFeedback } from '../services/feedbackS
 import WritingTestResultsSection from '../components/writing-results/WritingTestResultsSection';
 import { IntegrityBadge } from '../components/test/IntegrityBadge';
 import { IntegrityDetailPanel } from '../components/test/IntegrityDetailPanel';
-import { computeRiskLevel, normalizeIntegrityReport } from '../utils/integrityUtils';
+import { computeRiskLevel } from '../utils/integrityUtils';
 import type { IntegrityReport } from '../types/integrity.types';
 import type { QuestionResult } from '../types/results.types';
 import { reportingService } from '../services/reportingService';
@@ -280,34 +280,6 @@ export const TeacherTestResultsPage: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const sessionSnapshot = await get(ref(database, `game_sessions/${sessionCode}`));
-      if (!sessionSnapshot.exists()) {
-        setError('Session not found');
-        setLoading(false);
-        return;
-      }
-
-      const nextSession = sessionSnapshot.val();
-      setSession(nextSession);
-
-      const nextIntegrityMap: Record<string, IntegrityReport> = {};
-      if (nextSession.players) {
-        Object.entries(nextSession.players).forEach(([playerId, playerData]: [string, any]) => {
-          const normalized = normalizeIntegrityReport(playerData?.integrity);
-          if (normalized) {
-            nextIntegrityMap[playerId] = normalized;
-          }
-        });
-      }
-      setIntegrityMap(nextIntegrityMap);
-
-      const targetTestId = nextSession.testId || nextSession.lastTestId;
-      if (!targetTestId) {
-        setError('Test data not found for this session');
-        setLoading(false);
-        return;
-      }
-
       const canonicalResults = await getSessionResults(sessionCode) as CanonicalTeacherResult[];
       const classified = canonicalResults.map((result) => ({
         result,
@@ -326,19 +298,42 @@ export const TeacherTestResultsPage: React.FC = () => {
         .map(({ result }) => result);
       const visible = visibleRecords.map((result) => mapResult(result));
       const firstVisibleRecord = visibleRecords[0];
+
+      if (!firstVisibleRecord) {
+        setSession({
+          sessionCode,
+          status: 'completed',
+          createdAt: Date.now(),
+          players: {},
+        });
+        setIntegrityMap({});
+        setError('Results not found');
+        setLoading(false);
+        return;
+      }
+
+      const targetTestId = firstVisibleRecord.testId;
+      setSession({
+        sessionCode,
+        testId: targetTestId,
+        status: 'completed',
+        createdAt: firstVisibleRecord.createdAt || firstVisibleRecord.submittedAt || Date.now(),
+        players: {},
+      });
+      setIntegrityMap({});
+
       const allVisibleResultsHaveRemovedSource =
         visibleRecords.length > 0 && visibleRecords.every((result) => result.sourceMaterialRemoved === true);
 
-      if (allVisibleResultsHaveRemovedSource && firstVisibleRecord) {
+      if (allVisibleResultsHaveRemovedSource || !targetTestId) {
         setTestData(buildRemovedSourceTestData(firstVisibleRecord));
       } else {
         const testSnapshot = await get(ref(database, `tests/${targetTestId}`));
         if (!testSnapshot.exists()) {
-          setError('Test content not found');
-          setLoading(false);
-          return;
+          setTestData(buildRemovedSourceTestData(firstVisibleRecord));
+        } else {
+          setTestData(testSnapshot.val());
         }
-        setTestData(testSnapshot.val());
       }
 
       setStudentResults(visible);

@@ -17,9 +17,7 @@
 
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import './AudioPlayer.css';
-import { useAudioSync } from '../../../hooks/audio';
-import { SyncIndicator } from '../../../components/test/SyncIndicator';
-import type { MasterAudioState, AudioMode, AudioPlayerMode, HeadphoneRequest } from '../../../types/audio.types';
+import type { AudioPlayerMode } from '../../../types/audio.types';
 import { listeningDiagnostics } from '../../../utils/listeningDiagnostics';
 import { ListeningAudioReplacementNotice } from '../../../features/assessment/listening/runtime/ListeningAudioReplacementNotice';
 import { useFeatureTracking } from '../../../hooks/useFeatureTracking';
@@ -91,21 +89,9 @@ interface AudioPlayerProps {
   /** Callback when seek is consumed */
   onSeekConsumed?: () => void;
 
-  // ============================================================
-  // PRD-0018: Unified Audio Architecture Props
-  // ============================================================
-
-  /** Player mode: 'session' for test sessions, 'solo' for solo practice */
+  /** Player mode: solo/homework local control */
   playerMode?: AudioPlayerMode;
-  /** Audio mode for session: 'online' (synced) or 'offline' (muted) */
-  audioMode?: AudioMode;
-  /** Master audio state from teacher (for online sync) */
-  masterAudioState?: MasterAudioState | null;
-  /** Headphone permission request state (for offline mode) */
-  headphoneRequest?: HeadphoneRequest | null;
-  /** Callback when student requests headphone permission */
-  onRequestHeadphones?: () => void;
-  /** Optional live/private delivery refresh handoff. Inert for current public traffic. */
+  /** Optional private delivery refresh handoff. */
   authorizedDelivery?: AuthorizedDeliveryConfig;
 }
 
@@ -224,12 +210,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onVolumeChange,
   seekPosition,
   onSeekConsumed,
-  // PRD-0018: Unified Audio Props
-  playerMode = 'session',
-  audioMode,
-  masterAudioState,
-  headphoneRequest,
-  onRequestHeadphones,
+  playerMode = 'solo',
   authorizedDelivery,
 }) => {
   const { trackAction } = useFeatureTracking(FEATURE_IDS.testTaking);
@@ -286,101 +267,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [refreshWarning, setRefreshWarning] = useState<string | null>(null);
   const [audioReplaced, setAudioReplaced] = useState(false);
 
-  // ============================================================
-  // PRD-0018: Unified Audio Mode Logic
-  // ============================================================
-
-  // Determine effective audio mode
   const isSoloMode = playerMode === 'solo';
-  const isOnlineMode = !isSoloMode && audioMode === 'online';
-  const isOfflineMode = !isSoloMode && audioMode === 'offline';
-
-  // Headphone permission status for offline mode
-  const hasHeadphonePermission = headphoneRequest?.status === 'approved';
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const isHeadphoneRequestPending = headphoneRequest?.status === 'pending';
-
-  // In offline mode without headphone permission, audio should be muted
-  const shouldMute = isOfflineMode && !hasHeadphonePermission;
-
-  // Effective volume (mute if offline without permission) - used in volume effect
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const effectiveVolume = shouldMute ? 0 : volume;
-
-  // Use audio sync hook for online mode drift correction
-  const {
-    isSyncing,
-    isTeacherDisconnected,
-  } = useAudioSync({
-    audioRef: audioRef as React.RefObject<HTMLAudioElement>,
-    masterState: masterAudioState || null,
-    isOnlineMode: isOnlineMode && !!masterAudioState,
-  });
-
-  // ============================================================
-  // PRD-0018 Task 5.4 & 5.5: Offline Mode Progress Bar Sync
-  // ============================================================
-  // In offline mode without headphone permission, sync progress bar
-  // to teacher's position without playing audio
-
-  useEffect(() => {
-    // Only run in offline mode without headphone permission AND with master state
-    if (!isOfflineMode || hasHeadphonePermission || !masterAudioState) {
-      return;
-    }
-
-    // Calculate expected position based on master state
-    const calculateDisplayPosition = (): number => {
-      if (!masterAudioState.isPlaying) {
-        return masterAudioState.position;
-      }
-
-      const now = Date.now();
-      const elapsedMs = now - masterAudioState.timestamp;
-      const elapsedSeconds = elapsedMs / 1000;
-
-      // Expected position = master position + (elapsed time * speed)
-      return masterAudioState.position + (elapsedSeconds * masterAudioState.speed);
-    };
-
-    // Initial sync on join (Task 5.4: handle late-joining)
-    const initialPosition = calculateDisplayPosition();
-    setCurrentTime(initialPosition);
-    listeningDiagnostics.log(`📍 [OfflineSync] Late join: synced to position ${initialPosition.toFixed(1)}s`);
-
-    // Smooth progress bar updates every 100ms (Task 5.5)
-    const updateInterval = setInterval(() => {
-      const displayPosition = calculateDisplayPosition();
-      setCurrentTime(displayPosition);
-    }, 100);
-
-    return () => {
-      clearInterval(updateInterval);
-    };
-  }, [isOfflineMode, hasHeadphonePermission, masterAudioState?.section, masterAudioState?.isPlaying, masterAudioState?.timestamp, masterAudioState?.speed]);
-
-  // In offline mode without permission, hide most controls
-  const hideControlsForOffline = isOfflineMode && !hasHeadphonePermission;
-
-  // In online mode, teacher controls playback - disable student controls
-  // Only volume control should remain available for student comfort
-  const teacherControlledOnline = isOnlineMode && !!masterAudioState;
-
-  // ============================================================
-  // PRD-0018: Effective isPlaying for Online Sync Mode
-  // ============================================================
-  // When in online mode with masterAudioState, the teacher controls playback.
-  // The student's audio should follow masterAudioState.isPlaying, not local state.
-  // This ensures auto-play when teacher starts and auto-pause when teacher pauses.
-  const effectiveIsPlaying = (isOnlineMode && masterAudioState)
-    ? masterAudioState.isPlaying
-    : isPlaying;
-
-  // ============================================================
-  // PRD-0018 Task 7.1-7.3: Solo Mode Control Visibility
-  // ============================================================
-  // In solo mode: Enable ALL controls by default (PRACTICE_MODE)
-  // Unless audioControls prop is provided (for homework with restrictions)
+  const effectiveVolume = volume;
+  const effectiveIsPlaying = isPlaying;
 
   const soloModeDefaults = {
     allowPause: true,
@@ -390,39 +279,25 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     showSkipSection: true,
   };
 
-  // Override control visibility based on mode
-  // Priority: online teacher control > offline hiding > audioControls prop > solo defaults
-  // In online mode (teacher-controlled): disable all playback controls except volume
-  const effectiveAllowPause = (teacherControlledOnline || hideControlsForOffline)
-    ? false
-    : (isSoloMode && !audioControls)
-      ? soloModeDefaults.allowPause
-      : allowPause;
+  const effectiveAllowPause = (isSoloMode && !audioControls)
+    ? soloModeDefaults.allowPause
+    : allowPause;
 
-  const effectiveAllowRewind = (teacherControlledOnline || hideControlsForOffline)
-    ? false
-    : (isSoloMode && !audioControls)
-      ? soloModeDefaults.allowRewind
-      : allowRewind;
+  const effectiveAllowRewind = (isSoloMode && !audioControls)
+    ? soloModeDefaults.allowRewind
+    : allowRewind;
 
-  const effectiveAllowSpeedControl = (teacherControlledOnline || hideControlsForOffline)
-    ? false
-    : (isSoloMode && !audioControls)
-      ? soloModeDefaults.allowSpeedControl
-      : allowSpeedControl;
+  const effectiveAllowSpeedControl = (isSoloMode && !audioControls)
+    ? soloModeDefaults.allowSpeedControl
+    : allowSpeedControl;
 
-  // Volume control: allow in online mode (student comfort) but not in offline without headphones
-  const effectiveShowVolumeControl = hideControlsForOffline
-    ? false
-    : (isSoloMode && !audioControls)
-      ? soloModeDefaults.showVolumeControl
-      : showVolumeControl;
+  const effectiveShowVolumeControl = (isSoloMode && !audioControls)
+    ? soloModeDefaults.showVolumeControl
+    : showVolumeControl;
 
-  const effectiveShowSkipSection = (teacherControlledOnline || hideControlsForOffline)
-    ? false
-    : (isSoloMode && !audioControls)
-      ? soloModeDefaults.showSkipSection
-      : showSkipSection;
+  const effectiveShowSkipSection = (isSoloMode && !audioControls)
+    ? soloModeDefaults.showSkipSection
+    : showSkipSection;
 
   const clearPlaybackDiagnostics = useCallback(() => {
     if (playbackDiagnosticTimeoutRef.current) {
@@ -473,7 +348,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       listeningDiagnostics.warn('[AudioPlayer] Playback did not advance after play request', {
         reason: pending.reason,
         playerMode,
-        audioMode: audioMode ?? null,
         sectionNumber,
         readyState: currentAudio.readyState,
         networkState: currentAudio.networkState,
@@ -483,7 +357,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         src: getSafeAudioElementSource(currentAudio),
       });
     }, 1500);
-  }, [audioMode, clearPlaybackDiagnostics, playerMode, sectionNumber]);
+  }, [clearPlaybackDiagnostics, playerMode, sectionNumber]);
 
   const markPlaybackProgress = useCallback((eventName: 'timeupdate' | 'playing') => {
     const audio = audioRef.current;
@@ -512,7 +386,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   useEffect(() => {
     listeningDiagnostics.info('[AudioPlayer] Control state resolved', {
       playerMode,
-      audioMode: audioMode ?? null,
       sectionNumber,
       minimal,
       mobileLayout,
@@ -521,24 +394,17 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       effectiveAllowSpeedControl,
       effectiveShowVolumeControl,
       effectiveShowSkipSection,
-      hideControlsForOffline,
-      teacherControlledOnline,
-      shouldMute,
     });
   }, [
-    audioMode,
     effectiveAllowPause,
     effectiveAllowRewind,
     effectiveAllowSpeedControl,
     effectiveShowSkipSection,
     effectiveShowVolumeControl,
-    hideControlsForOffline,
     minimal,
     mobileLayout,
     playerMode,
     sectionNumber,
-    shouldMute,
-    teacherControlledOnline,
   ]);
 
   // Process audio URL on mount or URL change
@@ -673,7 +539,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       try {
         const result = normalizeRefreshResult(await refreshSource({
           sectionNumber,
-          masterRevision: typeof masterAudioState?.revision === 'number' ? masterAudioState.revision : null,
+          masterRevision: null,
           expiresAt: activeMeta.expiresAt,
         }));
 
@@ -693,18 +559,16 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
         if (result.audioReplaced) setAudioReplaced(true);
         const audio = audioRef.current;
-        const position = masterAudioState?.section === sectionNumber
-          ? masterAudioState.position
-          : audio?.currentTime ?? refreshPositionTick ?? 0;
-        const speed = masterAudioState?.speed ?? playbackSpeed;
-        const shouldPlay = masterAudioState?.isPlaying ?? effectiveIsPlaying;
+        const position = audio?.currentTime ?? refreshPositionTick ?? 0;
+        const speed = playbackSpeed;
+        const shouldPlay = effectiveIsPlaying;
 
         pendingSourceHandoffRef.current = {
           url: result.url,
           position,
           speed,
           shouldPlay,
-          revision: typeof masterAudioState?.revision === 'number' ? masterAudioState.revision : null,
+          revision: null,
         };
 
         setAuthorizedSourceMeta({
@@ -729,7 +593,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         setSafeRefreshWarning(null);
         listeningDiagnostics.info('[AudioPlayer] Authorized source refresh ready', {
           sectionNumber,
-          masterRevision: typeof masterAudioState?.revision === 'number' ? masterAudioState.revision : null,
+          masterRevision: null,
           replacement: sanitizeAudioUrlForDiagnostics(result.url),
         });
       } catch (error) {
@@ -773,7 +637,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     clearRefreshRetry,
     refreshPositionTick,
     effectiveIsPlaying,
-    masterAudioState,
     playbackSpeed,
     sectionNumber,
     setSafeRefreshWarning,
@@ -971,7 +834,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         reason,
         sectionNumber,
         playerMode,
-        audioMode: audioMode ?? null,
         readyState: audio.readyState,
         networkState: audio.networkState,
         paused: audio.paused,
@@ -990,7 +852,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           reason,
           sectionNumber,
           playerMode,
-          audioMode: audioMode ?? null,
           readyState: audio.readyState,
           networkState: audio.networkState,
           paused: audio.paused,
@@ -1005,7 +866,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         reason,
         sectionNumber,
         playerMode,
-        audioMode: audioMode ?? null,
         readyState: audio.readyState,
         networkState: audio.networkState,
         paused: audio.paused,
@@ -1023,8 +883,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
       if (
         revertOnFailure
-        && !isOnlineMode
-        && !isOfflineMode
         && effectiveAllowPause
         && effectiveIsPlaying
       ) {
@@ -1032,13 +890,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       }
     }
   }, [
-    audioMode,
     audioSource,
     clearPlaybackDiagnostics,
     effectiveAllowPause,
     effectiveIsPlaying,
-    isOfflineMode,
-    isOnlineMode,
     onError,
     onPlayPause,
     playerMode,
@@ -1118,12 +973,12 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     }
   }, [effectiveVolume]);
 
-  // Update playback speed (never override teacher-controlled session speed)
+  // Update playback speed
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || typeof masterAudioState?.speed === 'number') return;
+    if (!audio) return;
     audio.playbackRate = effectiveAllowSpeedControl ? playbackSpeed : 1;
-  }, [playbackSpeed, effectiveAllowSpeedControl, audioSource?.url, masterAudioState?.speed]);
+  }, [playbackSpeed, effectiveAllowSpeedControl, audioSource?.url]);
 
   // Reset state and reload audio when URL or section changes
   useLayoutEffect(() => {
@@ -1351,7 +1206,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   // One media node and control tree across desktop, tablet and phone widths.
   if (minimal) {
     const replayRemaining = maxReplays - replaysUsed;
-    const showReplayControl = !teacherControlledOnline && !hideControlsForOffline && allowReplay && replayRemaining > 0 && currentTime >= duration && duration > 0;
+    const showReplayControl = allowReplay && replayRemaining > 0 && currentTime >= duration && duration > 0;
     const showNextControl = effectiveShowSkipSection && onSkipSection;
 
     return (
@@ -1469,16 +1324,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             </details>
           )}
         </div>
-        {isOnlineMode && (isSyncing || isTeacherDisconnected) && <SyncIndicator isSyncing={isSyncing} isTeacherDisconnected={isTeacherDisconnected} />}
-        {isOfflineMode && !hasHeadphonePermission && onRequestHeadphones && (
-          <div className="audio-player__classroom" role="status" aria-live="polite">
-            <span>Audio is muted in classroom mode</span>
-            <button type="button" onClick={() => {
-              trackAction('requestListeningHeadphones', { sectionNumber });
-              onRequestHeadphones();
-            }} disabled={isHeadphoneRequestPending}>{isHeadphoneRequestPending ? 'Pending...' : 'Request Headphones'}</button>
-          </div>
-        )}
         {renderRefreshWarning()}
       </div>
     );

@@ -6,12 +6,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   generateTestId,
-  getTestFromFirebase,
   getStudentSafeTestFromFirebase,
-  getAllTestsFromFirebase,
-  deleteTestFromFirebase,
   buildStudentSafeTestData,
-  cacheSessionStudentSafeTestData,
   persistIELTSCanonicalQuestionGroupsToFirebase,
 } from './testStorage';
 
@@ -292,84 +288,6 @@ describe('testStorage', () => {
         },
       );
       expect(result.data?.questionGroups?.[0]?.blanks[0]).not.toHaveProperty('acceptedAnswers');
-    });
-  });
-
-  describe('cacheSessionStudentSafeTestData', () => {
-    beforeEach(async () => {
-      vi.clearAllMocks();
-      const { ref } = await import('firebase/database');
-      (ref as any).mockImplementation((_db: unknown, path?: string) => (path ? { path } : { path: '/' }));
-    });
-
-    it('caches Reading V2 live sessions from the published student-safe projection instead of the legacy builder', async () => {
-      const { get, update } = await import('firebase/database');
-      const readingV2Test = {
-        id: 'material-v2',
-        materialId: 'material-v2',
-        deliveryEngine: 'reading-v2',
-        publishedSnapshotVersionId: 'snapshot-v2',
-      };
-      const metadata = {
-        materialId: 'material-v2',
-        ownerId: 'teacher-1',
-        deliveryEngine: 'reading-v2',
-        productLabel: 'Reading V2',
-        title: 'Reading V2 Live Material',
-        materialKind: 'full-test',
-        durationMinutes: 60,
-        difficulty: 'intermediate',
-        visibility: 'private',
-        publishedSnapshotVersionId: 'snapshot-v2',
-        updatedAt: '2026-04-29T00:00:00.000Z',
-        relationshipSurfaces: ['teacher-lobby'],
-      };
-      const studentSafeProjection = {
-        deliveryEngine: 'reading-v2',
-        plane: 'projection',
-        schemaVersion: 1,
-        ownerId: 'teacher-1',
-        projectionKind: 'student-safe',
-        projectionId: 'student-safe:material-v2:snapshot-v2',
-        sourceSnapshotVersionId: 'snapshot-v2',
-        sourceDocumentId: 'document-v2',
-        materialId: 'material-v2',
-        generatedAt: '2026-04-29T00:00:00.000Z',
-        runtimeContract: 'student-runtime',
-        content: {
-          title: 'Reading V2 Live Material',
-          materialId: 'material-v2',
-          sections: [],
-          stimuli: [],
-          anchors: [],
-          taskGroups: [],
-          optionSets: [],
-        },
-      };
-
-      (get as any)
-        .mockResolvedValueOnce({ exists: () => true, val: () => readingV2Test })
-        .mockResolvedValueOnce({ exists: () => true, val: () => metadata })
-        .mockResolvedValueOnce({ exists: () => true, val: () => studentSafeProjection });
-      (update as any).mockResolvedValueOnce(undefined);
-
-      const result = await cacheSessionStudentSafeTestData('LIVE123', 'material-v2');
-
-      expect(result.success).toBe(true);
-      expect(update).toHaveBeenCalledWith(
-        { path: '/' },
-        expect.objectContaining({
-          'reading_v2/projections/session_test_payloads/LIVE123:snapshot-v2': expect.objectContaining({
-            projectionKind: 'session-safe',
-            projectionId: 'session-safe:LIVE123:snapshot-v2',
-            runtimeContract: 'live-session',
-          }),
-          'game_sessions/LIVE123/readingV2': expect.objectContaining({
-            materialId: 'material-v2',
-            publishedSnapshotVersionId: 'snapshot-v2',
-          }),
-        }),
-      );
     });
   });
 

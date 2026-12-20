@@ -1432,7 +1432,7 @@ async function handle(request: Request, env: TeacherScheduleWorkerEnv): Promise<
       }
     }
 
-    // Single atomic root patch() committing full classes/{classCode}, game_sessions/{classCode}, and committed receipt
+    // Single atomic root patch() committing full classes/{classCode} and committed receipt
     const responseBody = {
       classId: reservedClassCode,
       classCode: reservedClassCode,
@@ -1486,21 +1486,8 @@ async function handle(request: Request, env: TeacherScheduleWorkerEnv): Promise<
       },
     };
 
-    const legacySessionRecord = {
-      sessionCode: reservedClassCode,
-      status: 'waiting',
-      mode: 'class',
-      createdByUserId: ownerUid,
-      createdBy: ownerUid,
-      teacherId: ownerUid,
-      createdAt: now,
-      players: {},
-      classId: reservedClassCode,
-    };
-
     await patchRoot(db, {
       [`classes/${reservedClassCode}`]: fullClassRecord,
-      [`game_sessions/${reservedClassCode}`]: legacySessionRecord,
       [receiptPath]: committedReceipt,
     });
 
@@ -2122,7 +2109,7 @@ async function handle(request: Request, env: TeacherScheduleWorkerEnv): Promise<
       for (const sid of getAllClassStudentIdsForCleanup(cls)) {
         patchUpdates[`student_classes/${sid}/${classId}`] = null;
       }
-      // Deliberately leave game_sessions/{classId} untouched
+      // Class delete commits canonical classes/{classId} only
       await patchRoot(db, patchUpdates);
       return json(responseBody, 200);
     }

@@ -1,27 +1,11 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAudioSync } from '../../../hooks/audio';
 import { AudioPlayer } from './AudioPlayer';
 vi.mock('../../../services/firebase', () => ({ database: {} }));
 const trackAction = vi.hoisted(() => vi.fn());
 vi.mock('../../../hooks/useFeatureTracking', () => ({ useFeatureTracking: () => ({ trackAction }) }));
 vi.mock('firebase/database', () => ({ ref: vi.fn((_db, path) => ({ path })), onValue: vi.fn(() => vi.fn()) }));
-
-vi.mock('../../../hooks/audio', () => ({
-  useAudioSync: vi.fn(() => ({
-    isSyncing: false,
-    isTeacherDisconnected: false,
-  })),
-}));
-
-vi.mock('../../../components/test/SyncIndicator', () => ({
-  SyncIndicator: ({ isTeacherDisconnected, isSyncing }: { isTeacherDisconnected?: boolean; isSyncing?: boolean }) => (
-    <div role="status" aria-live="polite">
-      {isTeacherDisconnected ? 'Teacher connection lost, continuing...' : isSyncing ? 'Syncing...' : ''}
-    </div>
-  ),
-}));
 
 describe('AudioPlayer', () => {
   const playMock = vi.fn();
@@ -43,10 +27,6 @@ describe('AudioPlayer', () => {
     pauseMock.mockReset();
     loadMock.mockReset();
     trackAction.mockClear();
-    vi.mocked(useAudioSync).mockReturnValue({
-      isSyncing: false,
-      isTeacherDisconnected: false,
-    });
     pausedValue = true;
     readyStateValue = 2;
     playMock.mockImplementation(async () => {
@@ -351,8 +331,7 @@ describe('AudioPlayer', () => {
         onTimeUpdate={() => {}}
         onSectionComplete={() => {}}
         onError={onError}
-        playerMode="session"
-        audioMode="online"
+        playerMode="solo"
       />,
     );
 
@@ -397,7 +376,7 @@ describe('AudioPlayer', () => {
     expect(playMock).not.toHaveBeenCalled();
   });
 
-  it('keeps the old authorized URL active until the refreshed source is ready and preserves teacher authority', async () => {
+  it('keeps the old authorized URL active until the refreshed source is ready and preserves playback state', async () => {
     const onPlayPause = vi.fn();
     let prepareReplacement!: () => void;
     const prepareReplacementSource = vi.fn(() => new Promise<void>((resolve) => {
@@ -415,24 +394,12 @@ describe('AudioPlayer', () => {
         sectionNumber={1}
         isPlaying
         volume={0.75}
-        playbackSpeed={1}
+        playbackSpeed={1.25}
         onPlayPause={onPlayPause}
         onTimeUpdate={() => {}}
         onSectionComplete={() => {}}
         onError={() => {}}
-        playerMode="session"
-        audioMode="online"
-        masterAudioState={{
-          schemaVersion: 2,
-          revision: 7,
-          section: 1,
-          position: 42,
-          isPlaying: true,
-          speed: 1.25,
-          timestamp: Date.now(),
-          lastAction: 'play',
-          lastActionTimestamp: Date.now(),
-        }}
+        playerMode="solo"
         authorizedDelivery={{
           expiresAt: Date.now() + 9 * 60 * 1000,
           refreshAfter: Date.now(),
@@ -448,6 +415,7 @@ describe('AudioPlayer', () => {
       expect(element?.getAttribute('src')).toContain('OLDSECRET');
       return element as HTMLAudioElement;
     });
+    audio.currentTime = 42;
 
     await waitFor(() => {
       expect(refreshSource).toHaveBeenCalledTimes(1);
@@ -481,19 +449,7 @@ describe('AudioPlayer', () => {
         onTimeUpdate={() => {}}
         onSectionComplete={() => {}}
         onError={() => {}}
-        playerMode="session"
-        audioMode="online"
-        masterAudioState={{
-          schemaVersion: 2,
-          revision: 11,
-          section: 1,
-          position: 18,
-          isPlaying: true,
-          speed: 1,
-          timestamp: Date.now(),
-          lastAction: 'play',
-          lastActionTimestamp: Date.now(),
-        }}
+        playerMode="solo"
         authorizedDelivery={{
           expiresAt: Date.now() + 90 * 1000,
           refreshAfter: Date.now(),
@@ -545,19 +501,7 @@ describe('AudioPlayer', () => {
         onTimeUpdate={() => {}}
         onSectionComplete={() => {}}
         onError={() => {}}
-        playerMode="session"
-        audioMode="online"
-        masterAudioState={{
-          schemaVersion: 2,
-          revision: 3,
-          section: 1,
-          position: 12,
-          isPlaying: false,
-          speed: 1,
-          timestamp: Date.now(),
-          lastAction: 'pause',
-          lastActionTimestamp: Date.now(),
-        }}
+        playerMode="solo"
         authorizedDelivery={{
           expiresAt: Date.now() + 90 * 1000,
           refreshAfter: Date.now(),
@@ -592,7 +536,7 @@ describe('AudioPlayer', () => {
     warnSpy.mockRestore();
   });
 
-  it('exposes live loading, error, sync, and refresh-warning semantics with reachable named controls', async () => {
+  it('exposes loading, error, and refresh-warning semantics with reachable named controls', async () => {
     const retiredAudioUrl = `https://${['drive', 'google', 'com'].join('.')}/file/d/audio/view`;
 
     const { rerender } = render(
@@ -614,11 +558,6 @@ describe('AudioPlayer', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/no longer supported/i);
 
-    vi.mocked(useAudioSync).mockReturnValue({
-      isSyncing: false,
-      isTeacherDisconnected: true,
-    });
-
     rerender(
       <AudioPlayer
         audioUrl="https://cdn.example.com/audio.mp3"
@@ -631,26 +570,13 @@ describe('AudioPlayer', () => {
         onSectionComplete={() => {}}
         onError={() => {}}
         onSkipSection={() => {}}
-        onRequestHeadphones={() => {}}
-        playerMode="session"
-        audioMode="online"
-        masterAudioState={{
-          schemaVersion: 2,
-          revision: 1,
-          section: 1,
-          position: 0,
-          isPlaying: false,
-          speed: 1,
-          timestamp: Date.now(),
-          lastAction: 'pause',
-          lastActionTimestamp: Date.now(),
-        }}
+        playerMode="solo"
         audioControls={{
-          showPlayPause: true,
+          showPlayPause: false,
           showProgressBar: true,
-          showSeekControl: true,
-          showSpeedControl: true,
-          showSkipSection: true,
+          showSeekControl: false,
+          showSpeedControl: false,
+          showSkipSection: false,
           showVolumeControl: true,
         }}
         authorizedDelivery={{
@@ -664,7 +590,6 @@ describe('AudioPlayer', () => {
       />,
     );
 
-    expect(screen.getByText(/teacher connection lost/i)).toBeTruthy();
     expect(screen.getByLabelText('Audio progress')).toBeTruthy();
     expect(screen.getByTitle('Volume')).toBeTruthy();
     expect(screen.getByLabelText('Audio progress')).toBeDisabled();

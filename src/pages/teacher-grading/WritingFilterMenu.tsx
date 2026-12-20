@@ -26,7 +26,6 @@ interface FilterOption<T extends string> {
 
 const SOURCE_OPTIONS: readonly FilterOption<WritingSourceKey>[] = [
     { value: 'homework', label: 'Homework' },
-    { value: 'live-session', label: 'Live session' },
     { value: 'solo-practice', label: 'Solo practice' },
 ];
 
@@ -50,7 +49,6 @@ const GROUP_LABELS: Record<FilterGroupKey, string> = {
 
 const VALUE_LABELS: Record<string, string> = {
     homework: 'Homework',
-    'live-session': 'Live session',
     'solo-practice': 'Solo practice',
     pending: 'Pending',
     draft: 'Draft saved',

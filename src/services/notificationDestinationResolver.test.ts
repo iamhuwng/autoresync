@@ -278,10 +278,10 @@ describe('notification destination resolver', () => {
         }));
     });
 
-    it('requires the authenticated student to be a session player for legacy results', async () => {
+    it('requires the authenticated student to own a saved result row for legacy results', async () => {
         mockGet.mockResolvedValueOnce({
             exists: () => true,
-            val: () => ({ players: { 'student-1': { submittedAt: 1 } } }),
+            val: () => ({ 'res-1': { studentId: 'student-1' } }),
         });
 
         await expect(resolveNotificationDestination(
@@ -298,7 +298,7 @@ describe('notification destination resolver', () => {
 
         mockGet.mockResolvedValueOnce({
             exists: () => true,
-            val: () => ({ players: { 'other-student': { submittedAt: 1 } } }),
+            val: () => ({ 'res-2': { studentId: 'other-student' } }),
         });
 
         await expect(resolveNotificationDestination(
@@ -320,7 +320,7 @@ describe('notification destination resolver', () => {
         )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
     });
 
-    it('fails closed as stale-destination for retired live-session destinations without reading RTDB', async () => {
+    it('fails closed as invalid-link for retired live-session destinations without reading RTDB', async () => {
         const readCurrentState = vi.fn().mockResolvedValue({
             exists: true,
             authorized: true,
@@ -337,27 +337,27 @@ describe('notification destination resolver', () => {
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/student-wait/LIVE123' }),
             { ...studentContext, readCurrentState },
-        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
 
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/student-test/LIVE123' }),
             { ...studentContext, readCurrentState },
-        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
 
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/teacher-wait/LIVE123' }),
             teacherContext,
-        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
 
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/teacher-test/LIVE123' }),
             teacherContext,
-        )).resolves.toEqual({ status: 'blocked', reason: 'stale-destination' });
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
 
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/teacher-test/LIVE123' }),
             { ...studentContext, readCurrentState },
-        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
 
         expect(readCurrentState).not.toHaveBeenCalled();
         expect(mockRef).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@
  *      Retired Reading V1 and incomplete IELTS metadata fail closed.
  *
  * Key design decisions:
- * - ZERO dependency on game_sessions or sessionService
+ * - Self-contained solo and homework practice runner
  * - All state is local / localStorage-backed
  * - Settings cascade: material > module > course > defaults
  */

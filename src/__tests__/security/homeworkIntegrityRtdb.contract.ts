@@ -124,20 +124,18 @@ export function registerHomeworkRtdbContracts(getEnvironment: () => RulesTestEnv
             }
         });
 
-        it('preserves self-owned solo and live Writing creates', async () => {
+        it('preserves self-owned solo Writing creates', async () => {
             const db = await fixture(getEnvironment());
-            for (const type of ['self_study', 'class_session']) {
-                const id = `integrity-writing-${type}`;
-                const row = resultRow(id, 'Writing', 'writing', type);
-                await assertSucceeds(db.ref(`test_results/${id}`).set(row));
-                expect((await assertSucceeds(db.ref(`test_results/${id}`).get())).val()).toEqual(row);
-            }
+            const id = 'integrity-writing-self_study';
+            const row = resultRow(id, 'Writing', 'writing', 'self_study');
+            await assertSucceeds(db.ref(`test_results/${id}`).set(row));
+            expect((await assertSucceeds(db.ref(`test_results/${id}`).get())).val()).toEqual(row);
         });
 
-        it('guards Reading V2 homework projections and preserves solo and live attempts and results', async () => {
+        it('guards Reading V2 homework projections and preserves solo attempts and results', async () => {
             const env = getEnvironment();
             const db = await fixture(env);
-            for (const mode of ['homework', 'solo-practice', 'live-session']) {
+            for (const mode of ['homework', 'solo-practice']) {
                 const id = `integrity-reading-${mode}`;
                 const context = { mode };
                 const rows = {

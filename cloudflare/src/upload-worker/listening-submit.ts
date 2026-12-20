@@ -18,12 +18,11 @@ import {
   getFirebaseServiceAccountAccessToken,
   type FirebaseRtdbQuery,
 } from './listening-authoring/rtdb.ts';
-import { buildListeningStudentSafeDocument } from './listening-authoring/published-material.ts';
 import { readListeningCourseAccess } from './listening-course-access.ts';
 import { externalAudioDraftsEnabled } from './external-audio/draft-assets.ts';
 
 type Data = Record<string, any>;
-type Mode = 'homework' | 'self_study' | 'course_material' | 'live';
+type Mode = 'homework' | 'self_study' | 'course_material';
 type Answer = StudentAnswer['answer'];
 
 export interface ListeningSubmitRequest {
@@ -37,20 +36,9 @@ export interface ListeningSubmitRequest {
   courseId?: string;
   courseAttemptHandle?: string;
   moduleId?: string;
-  sessionCode?: string;
-  assignmentId?: string;
-  studentId?: string;
   timeElapsed?: number;
   integrity?: Data;
   attemptsNullified?: boolean;
-}
-
-export interface ListeningLivePin {
-  testId: string;
-  versionId: string;
-  startTime: number;
-  runId: string;
-  operationId: string;
 }
 
 export interface ListeningSubmitRepository {
@@ -79,7 +67,6 @@ const profileAllowed = (profile: unknown): profile is Data => record(profile)
   && ['student', 'teacher', 'super_admin'].includes(profile.role)
   && profile.disabled !== true && profile.forceReauth !== true
   && !['blocked', 'inactive', 'suspended'].includes(profile.status);
-const owner = (session: Data): string => session.createdByUserId || session.createdBy || session.teacherId || '';
 const hash = async (value: string): Promise<string> => Array.from(new Uint8Array(
   await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)),
 ), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -97,27 +84,23 @@ async function body(request: Request): Promise<Data> {
 
 function parseRequest(value: Data): ListeningSubmitRequest {
   const allowed = ['mode', 'testId', 'versionId', 'operationId', 'answers', 'homeworkId', 'submissionId', 'courseId',
-    'moduleId', 'sessionCode', 'assignmentId', 'studentId', 'timeElapsed', 'integrity', 'attemptsNullified', 'courseAttemptHandle'];
+    'moduleId', 'timeElapsed', 'integrity', 'attemptsNullified', 'courseAttemptHandle'];
   if (Object.keys(value).some(field => !allowed.includes(field))) fail('listening_browser_authority', 400);
-  if (!['homework', 'self_study', 'course_material', 'live'].includes(value.mode)) fail('listening_mode_invalid', 400);
+  if (!['homework', 'self_study', 'course_material'].includes(value.mode)) fail('listening_mode_invalid', 400);
   for (const field of ['testId', 'versionId', 'operationId']) key(value[field], field);
-  for (const field of ['homeworkId', 'submissionId', 'courseId', 'moduleId', 'sessionCode', 'assignmentId', 'studentId']) {
+  for (const field of ['homeworkId', 'submissionId', 'courseId', 'moduleId']) {
     if (value[field] !== undefined) key(value[field], field);
   }
-  if (value.assignmentId && value.mode !== 'live') fail('listening_scope_invalid', 400);
   if (value.courseAttemptHandle !== undefined && (value.mode !== 'course_material' || typeof value.courseAttemptHandle !== 'string')) {
     fail('listening_scope_invalid', 400);
   }
   if (value.mode === 'homework') {
     key(value.homeworkId, 'homeworkId'); key(value.submissionId, 'submissionId');
-    if (value.courseId || value.moduleId || value.sessionCode || value.studentId) fail('listening_scope_invalid', 400);
+    if (value.courseId || value.moduleId) fail('listening_scope_invalid', 400);
   } else if (value.mode === 'course_material') {
     key(value.courseId, 'courseId'); key(value.moduleId, 'moduleId');
-    if (value.homeworkId || value.submissionId || value.sessionCode || value.studentId) fail('listening_scope_invalid', 400);
-  } else if (value.mode === 'live') {
-    key(value.sessionCode, 'sessionCode');
-    if (value.homeworkId || value.submissionId || value.courseId || value.moduleId) fail('listening_scope_invalid', 400);
-  } else if (value.homeworkId || value.submissionId || value.courseId || value.moduleId || value.sessionCode || value.studentId) {
+    if (value.homeworkId || value.submissionId) fail('listening_scope_invalid', 400);
+  } else if (value.homeworkId || value.submissionId || value.courseId || value.moduleId) {
     fail('listening_scope_invalid', 400);
   }
   if (value.timeElapsed !== undefined && (typeof value.timeElapsed !== 'number' || !Number.isFinite(value.timeElapsed)
@@ -162,23 +145,6 @@ async function assertWritable(repository: ListeningSubmitRepository, uid: string
   return profile;
 }
 
-async function liveSession(repository: ListeningSubmitRepository, request: ListeningSubmitRequest, uid: string, profile: Data, now: number) {
-  const session = await repository.read(`game_sessions/${request.sessionCode}`);
-  if (!record(session) || session.testId !== request.testId || session.status !== 'in-progress'
-    || typeof session.expiresAt !== 'number' || session.expiresAt <= now) fail('listening_session_inactive');
-  const pin = session.listeningTestPin;
-  if (!record(pin) || pin.testId !== request.testId || pin.versionId !== request.versionId
-    || typeof pin.runId !== 'string' || typeof pin.startTime !== 'number') fail('listening_session_version_mismatch');
-  const studentId = request.studentId ?? uid;
-  const teacher = owner(session) === uid && ['teacher', 'super_admin'].includes(profile.role);
-  if (request.studentId && !teacher) fail('listening_teacher_required');
-  if (record(session.bannedPlayers) && Object.prototype.hasOwnProperty.call(session.bannedPlayers, studentId)) fail('listening_student_banned');
-  const player = record(session.players) ? session.players[studentId] : undefined;
-  if (!record(player)) fail('listening_participant_required');
-  if (!teacher && (studentId !== uid || profile.role !== 'student')) fail('listening_student_required');
-  return { session, pin, studentId, player, teacher };
-}
-
 async function courseContext(repository: ListeningSubmitRepository, request: ListeningSubmitRequest, studentId: string, now: number, versionOwnerId: string) {
   const access = await readListeningCourseAccess(repository.read, request, studentId, versionOwnerId, now);
   if (!access) fail('listening_course_not_authorized');
@@ -196,23 +162,23 @@ async function courseContext(repository: ListeningSubmitRepository, request: Lis
 function buildResult(input: {
   request: ListeningSubmitRequest; resultId: string; studentId: string; studentName: string;
   version: ListeningPublishedVersionRecord; answers: Record<number, StudentAnswer>; now: number;
-  homework?: Data; course?: Data; session?: Data; pin?: Data; teacherSubmit?: boolean;
+  homework?: Data; course?: Data;
 }): Data {
   const { request, version, now, studentId, resultId } = input;
   const document = version.document;
   const marked = markTest([...document.questions] as any, input.answers);
-  const elapsed = input.session ? Math.max(0, Math.floor((now - Number(input.session.startTime)) / 1000)) : request.timeElapsed ?? 0;
-  const sessionCode = request.mode === 'live' ? request.sessionCode! : request.mode === 'homework'
+  const elapsed = request.timeElapsed ?? 0;
+  const sessionCode = request.mode === 'homework'
     ? `homework_practice_${request.submissionId}` : request.operationId;
-  const classId = input.session?.linkedClassId ?? input.session?.classId ?? null;
-  const courseId = input.session?.courseId ?? request.courseId ?? null;
-  const moduleId = input.session?.moduleId ?? request.moduleId ?? null;
-  const teacherId = input.homework?.createdBy ?? input.course?.ownerId ?? (input.session ? owner(input.session) : null);
-  const contextType = request.mode === 'live' ? 'class_session' : request.mode;
-  const sourceType = request.mode === 'live' ? 'class' : request.mode === 'homework' ? 'homework' : request.mode === 'course_material' ? 'course' : 'library';
-  const sourceId = request.homeworkId ?? request.sessionCode ?? request.courseId ?? request.testId;
+  const classId = null;
+  const courseId = request.courseId ?? null;
+  const moduleId = request.moduleId ?? null;
+  const teacherId = input.homework?.createdBy ?? input.course?.ownerId ?? null;
+  const contextType = request.mode;
+  const sourceType = request.mode === 'homework' ? 'homework' : request.mode === 'course_material' ? 'course' : 'library';
+  const sourceId = request.homeworkId ?? request.courseId ?? request.testId;
   const sourceName = input.homework?.title ?? input.course?.name ?? document.title;
-  const hasExternalAudio = request.mode !== 'live' && document.audioSections.some(section => section.externalAudio);
+  const hasExternalAudio = document.audioSections.some(section => section.externalAudio);
   const passageResults = deriveIeltsPassageResults(document.questions.map(question => ({
     questionNumber: question.number, sectionId: String(question.sectionNumber), sectionName: `Part ${question.sectionNumber}`,
   })), marked.questionResults);
@@ -220,8 +186,7 @@ function buildResult(input: {
     resultId, sessionCode, testId: request.testId, studentId, studentName: input.studentName,
     deliveryEngine: 'listening', materialVersionId: request.versionId,
     listeningContext: { mode: request.mode, versionId: request.versionId, homeworkId: request.homeworkId,
-      submissionId: request.submissionId, courseId: request.courseId, moduleId: request.moduleId,
-      sessionCode: request.sessionCode, runId: input.pin?.runId, assignmentId: request.assignmentId },
+      submissionId: request.submissionId, courseId: request.courseId, moduleId: request.moduleId },
     submissionOperationId: resultId,
     totalScore: marked.totalScore, maxScore: marked.maxScore, percentage: marked.percentage,
     bandScore: calculateIELTSListeningBandScore(marked.summary.correct, document.questions.length),
@@ -237,21 +202,19 @@ function buildResult(input: {
     listeningResultReviewAudio: !hasExternalAudio && document.audioSections[0] ? { audioUrl: document.audioSections[0].audioUrl,
       assetId: document.audioSections[0].assetId, versionId: version.versionId } : undefined,
     context: { type: contextType, source: { type: sourceType, id: sourceId, name: sourceName,
-      submissionId: request.submissionId, sessionCode: request.sessionCode, classId: classId ?? undefined, courseId: courseId ?? undefined },
-      sessionCode: request.sessionCode, classId: classId ?? undefined, courseId: courseId ?? undefined,
-      assignment: request.homeworkId ? { homeworkId: request.homeworkId, attemptNumber: 1 }
-        : request.assignmentId ? { assignmentId: request.assignmentId } : undefined,
+      submissionId: request.submissionId, courseId: courseId ?? undefined },
+      courseId: courseId ?? undefined,
+      assignment: request.homeworkId ? { homeworkId: request.homeworkId, attemptNumber: 1 } : undefined,
       configApplied: { timerMinutes: document.duration, feedbackTiming: 'after_completion', source: input.homework ? 'teacher_override' : 'material_default' } },
     visibility: { contextType: request.mode === 'self_study' ? 'solo_practice' : contextType,
-      sourceType: request.mode === 'live' ? 'session' : request.mode === 'self_study' ? 'solo_practice' : sourceType,
+      sourceType: request.mode === 'self_study' ? 'solo_practice' : sourceType,
       sourceId, sourceNameSnapshot: sourceName, visibilityOwnerTeacherId: teacherId, ownershipResolved: true, unresolvedReason: null,
-      ownerResolutionSource: input.homework ? 'homework.createdBy' : input.course ? 'course.ownerId' : input.session
-        ? input.session.createdByUserId ? 'session.createdByUserId' : 'session.createdBy' : 'solo_practice',
-      homeworkId: request.homeworkId ?? null, sessionCode: request.sessionCode ?? null, courseId, classId, assignmentId: request.assignmentId ?? null },
+      ownerResolutionSource: input.homework ? 'homework.createdBy' : input.course ? 'course.ownerId' : 'solo_practice',
+      homeworkId: request.homeworkId ?? null, sessionCode: null, courseId, classId, assignmentId: null },
     ieltsData: passageResults.length ? { passageResults } : undefined,
     feedbackGenerationMeta: { kind: 'ielts-listening', lastAttemptAt: null, lastTriggerSource: null, lastOutcome: null, lastError: null },
     listeningIntegrity: request.mode === 'homework' ? undefined : request.integrity,
-    submittedBy: input.teacherSubmit ? 'teacher-end' : 'student',
+    submittedBy: 'student',
   });
 }
 
@@ -282,31 +245,12 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
   const now = input.now();
   const profile = await assertWritable(repository, input.uid);
   const version = await versionFor(repository, request.testId, request.versionId);
-  const live = request.mode === 'live' ? await liveSession(repository, request, input.uid, profile, now) : undefined;
-  const studentId = live?.studentId ?? input.uid;
-  if (!live && profile.role !== 'student') fail('listening_student_required');
+  const studentId = input.uid;
+  if (profile.role !== 'student') fail('listening_student_required');
   const resultId = `listening_result_${await hash(JSON.stringify([request.mode, studentId, request.testId, request.versionId,
     request.homeworkId ?? '', request.submissionId ?? '', request.courseId ?? '', request.moduleId ?? '',
-    request.sessionCode ?? '', live?.pin.runId ?? (request.mode === 'homework' ? '' : request.operationId)]))}`;
+    '', request.mode === 'homework' ? '' : request.operationId]))}`;
   const prior = await repository.readWithEtag(`test_results/${resultId}`);
-  let assignmentProgress: Data | undefined;
-  let assignmentProgressPath: string | undefined;
-  if (live) {
-    request.assignmentId ??= prior.data?.listeningContext?.assignmentId;
-    if (request.assignmentId) {
-      const classId = key(live.session.linkedClassId ?? live.session.classId, 'classId');
-      const classroom = await repository.read(`classes/${classId}`);
-      const assignment = classroom?.assignments?.[request.assignmentId];
-      const membership = classroom?.students?.[studentId];
-      const classOpen = record(classroom) && (classroom.status === 'active'
-        || (classroom.status === 'completed' && Boolean(classroom.term)));
-      if (!record(classroom) || !classOpen || classroom.createdBy !== owner(live.session)
-        || !record(membership) || membership.status !== 'active' || !record(assignment)
-        || ![request.testId, request.sessionCode].includes(assignment.testId)) fail('listening_assignment_not_authorized');
-      assignmentProgressPath = `classes/${classId}/students/${studentId}/assignments/${request.assignmentId}`;
-      assignmentProgress = record(membership.assignments?.[request.assignmentId]) ? membership.assignments[request.assignmentId] : {};
-    }
-  }
   const homework = request.mode === 'homework' ? await authorizeListeningHomework({
     env: { ...input.env, readDatabaseValue: path => repository.read(path) },
     scope: { testId: request.testId, versionId: request.versionId, studentId, mode: 'homework', homeworkId: request.homeworkId, submissionId: request.submissionId },
@@ -332,12 +276,10 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
   }
   if ((request.mode === 'self_study' && (version.document.isPublic !== true || version.archive.state !== 'active'))
     || (request.mode === 'course_material' && version.archive.state !== 'active')) fail('listening_version_not_public');
-  const studentProfile = live?.teacher ? await repository.read(`users/${studentId}`) : profile;
-  if (!profileAllowed(studentProfile) || studentProfile.role !== 'student') fail('listening_student_required');
-  const answers = answersFor(live?.teacher ? live.player.answers ?? {} : request.answers ?? {}, version.document.questions, !!live?.teacher);
+  const answers = answersFor(request.answers ?? {}, version.document.questions, false);
   const proposed = buildResult({ request, resultId, studentId,
-    studentName: studentProfile.displayName || studentProfile.name || live?.player.name || live?.player.playerName || 'Student',
-    version, answers, now, homework: homework?.homework, course: course?.course, session: live?.session, pin: live?.pin, teacherSubmit: live?.teacher });
+    studentName: profile.displayName || profile.name || 'Student',
+    version, answers, now, homework: homework?.homework, course: course?.course });
   let result = prior.data;
   if (!result) {
     result = await repository.createIfUnchanged(`test_results/${resultId}`, proposed, prior.etag)
@@ -352,13 +294,6 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
   }
   if (homework) await repository.completeHomework({ request, result, homework: homework.homework });
   const updates = indexUpdates(result);
-  if (assignmentProgressPath && assignmentProgress) {
-    const progress = { testAssignmentId: request.assignmentId, attemptNumber: assignmentProgress.attemptNumber || 1,
-      status: assignmentProgress.status === 'graded' ? 'graded' : 'submitted', submittedAt: result.submittedAt,
-      resultId: result.resultId, score: result.totalScore, maxScore: result.maxScore, percentage: result.percentage,
-      bandScore: result.bandScore, timeSpent: result.timeElapsed };
-    for (const [field, value] of Object.entries(progress)) updates[`${assignmentProgressPath}/${field}`] = value;
-  }
   if (homework) updates[`result_notification_authority/${resultId}`] = {
     schemaVersion: 4, materialType: 'test', testSkill: 'Listening', contextType: 'homework', resultId, studentId,
     testId: request.testId, versionId: request.versionId, ownerTeacherId: result.teacherId,
@@ -373,26 +308,6 @@ async function submit(input: Input, repository: ListeningSubmitRepository) {
   await repository.update(clean(updates));
   if (homework && request.submissionId && repository.markHomeworkProjectionComplete) {
     await repository.markHomeworkProjectionComplete(request.submissionId);
-  }
-  if (live) {
-    const totals = { answers: Object.fromEntries(result.questionResults.map((question: Data) => [String(question.questionNumber),
-      { answer: question.studentAnswer, timestamp: result.submittedAt }])),
-      submittedAt: result.submittedAt, timeSpent: result.timeElapsed, correctCount: result.correct,
-      totalQuestions: result.totalQuestions, percentage: result.percentage, bandScore: result.bandScore,
-      score: result.totalScore, maxScore: result.maxScore, isSubmitted: true, hasCompletedTest: true,
-      completedAt: result.submittedAt, submittedBy: result.submittedBy, resultId, latestResultId: resultId, lastResultPersistedAt: result.submittedAt,
-      ...(result.listeningIntegrity ? { integrity: result.listeningIntegrity } : {}) };
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const snapshot = await repository.readWithEtag(`game_sessions/${request.sessionCode}`);
-      const current = snapshot.data;
-      if (!record(current) || current.status !== 'in-progress' || current.listeningTestPin?.runId !== live.pin.runId
-        || current.expiresAt <= input.now() || !record(current.players?.[studentId])
-        || Object.prototype.hasOwnProperty.call(current.bannedPlayers ?? {}, studentId)) fail('listening_session_changed', 409);
-      if (await repository.createIfUnchanged(`game_sessions/${request.sessionCode}`, { ...current, players: {
-        ...current.players, [studentId]: { ...current.players[studentId], ...totals },
-      } }, snapshot.etag)) break;
-      if (attempt === 2) fail('listening_session_changed', 409);
-    }
   }
   return responseFor(result);
 }
@@ -473,54 +388,6 @@ async function startHomework(input: Input, repository: ListeningSubmitRepository
     if (existing || await repository.createHomeworkAttempt(submission, homework)) return { submission };
   }
   return fail('listening_homework_changed', 409);
-}
-
-async function pinLive(input: Input, repository: ListeningSubmitRepository): Promise<ListeningLivePin> {
-  const request = await body(input.request);
-  if (Object.keys(request).some(field => !['sessionCode', 'testId', 'versionId', 'operationId'].includes(field))) fail('listening_browser_authority', 400);
-  for (const field of ['sessionCode', 'testId', 'versionId', 'operationId']) key(request[field], field);
-  const profile = await assertWritable(repository, input.uid);
-  if (!['teacher', 'super_admin'].includes(profile.role)) fail('listening_teacher_required');
-  const version = await versionFor(repository, request.testId, request.versionId);
-  const current = await repository.read(`tests/${request.testId}`);
-  if (!record(current) || readListeningAuthoritativeVersionId(current) !== request.versionId || version.archive.state !== 'active'
-    || (version.ownerId !== input.uid && version.document.isPublic !== true)) fail('listening_version_not_authorized');
-  const safe = { ...buildListeningStudentSafeDocument(version.document), id: version.testId, ownerId: version.ownerId,
-    createdBy: version.publishedBy, createdAt: version.publishedAt, updatedAt: version.publishedAt,
-    isPublished: true, versionId: version.versionId, publishedSnapshotVersionId: version.versionId };
-  const project = async (pin: ListeningLivePin) => {
-    const path = `session_test_payloads/${request.sessionCode}`;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const payload = await repository.readWithEtag(path);
-      const session = await repository.read(`game_sessions/${request.sessionCode}`);
-      if (!record(session) || session.testId !== request.testId || session.listeningTestPin?.runId !== pin.runId
-        || !['waiting', 'in-progress'].includes(session.status) || session.expiresAt <= input.now()) fail('listening_session_changed', 409);
-      if (await repository.createIfUnchanged(path, { testId: request.testId, generatedAt: input.now(), testData: safe }, payload.etag)) return;
-    }
-    fail('listening_session_changed', 409);
-  };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const snapshot = await repository.readWithEtag(`game_sessions/${request.sessionCode}`);
-    const session = snapshot.data;
-    if (!record(session) || owner(session) !== input.uid || session.testId !== request.testId
-      || !['waiting', 'in-progress'].includes(session.status) || typeof session.expiresAt !== 'number'
-      || session.expiresAt <= input.now()) fail('listening_session_not_authorized');
-    const existing = session.listeningTestPin;
-    if (record(existing)) {
-      if (existing.testId !== request.testId || existing.versionId !== request.versionId) fail('listening_session_version_mismatch', 409);
-      if (typeof existing.runId !== 'string' || !Number.isFinite(existing.startTime)) fail('listening_pin_invalid', 409);
-      await project(existing as ListeningLivePin);
-      return existing as ListeningLivePin;
-    }
-    if (session.status !== 'waiting' || session.startTime) fail('listening_session_already_started', 409);
-    const pin = { testId: request.testId, versionId: request.versionId, startTime: input.now(),
-      runId: await hash(`${request.sessionCode}|${request.operationId}`), operationId: request.operationId };
-    if (await repository.createIfUnchanged(`game_sessions/${request.sessionCode}`, { ...session, listeningTestPin: pin }, snapshot.etag)) {
-      await project(pin);
-      return pin;
-    }
-  }
-  return fail('listening_session_changed', 409);
 }
 
 type FirestoreDocument = { data: Data; updateTime: string };
@@ -696,7 +563,7 @@ function defaultRepository(env: ListeningDeliveryWorkerEnv): ListeningSubmitRepo
 export const createListeningSubmitWorkerHandlers = (options: {
   repository?: (env: ListeningDeliveryWorkerEnv) => ListeningSubmitRepository;
 } = {}) => {
-  const handle = async (input: Input, operation: typeof submit | typeof pinLive | typeof startHomework) => {
+  const handle = async (input: Input, operation: typeof submit | typeof startHomework) => {
     try {
       return { body: await operation(input, (options.repository ?? defaultRepository)(input.env)),
         init: { headers: { 'Cache-Control': 'private, no-store' } } };
@@ -706,6 +573,6 @@ export const createListeningSubmitWorkerHandlers = (options: {
       return { body: { code: safe.code, message: safe.code }, init: { status: safe.statusCode, headers: { 'Cache-Control': 'private, no-store' } } };
     }
   };
-  return { submit: (input: Input) => handle(input, submit), livePin: (input: Input) => handle(input, pinLive),
+  return { submit: (input: Input) => handle(input, submit),
     homeworkStart: (input: Input) => handle(input, startHomework) };
 };

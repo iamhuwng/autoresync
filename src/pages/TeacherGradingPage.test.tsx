@@ -379,78 +379,20 @@ describe('TeacherGradingPage overhaul', () => {
         expect(screen.getByText('Solo Student')).toBeTruthy();
     });
 
-    it('retires no-op THCS By Test / By Question toggle, keeps THCS Grading unlocked (T-Q36), and supports in-place Retry', async () => {
-        const user = userEvent.setup();
+    it('renders THCS grading tab cleanly without querying retired game_sessions', async () => {
         mockUseLocation.mockReturnValue({
             pathname: '/teacher/grading',
             state: { tab: 'thcs' },
         });
-        mockGetDocs.mockRejectedValueOnce(new Error('Temporary Firestore outage'));
 
         render(<TeacherGradingPage />);
 
-        // Error state shows in-place Retry button
-        expect(await screen.findByText('Could not load THCS grading queue')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'By Test' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'By Question' })).toBeNull();
-
-        // Retry resolves THCS tests cleanly without reloading window
-        setupThcsMocks([
-            {
-                id: 'doc-1',
-                testId: 'thcs-test-1',
-                sessionCode: 'THCS88',
-                testTitle: 'Grade 9 Midterm Writing',
-                deadline: Date.UTC(2026, 11, 13, 13, 0, 0),
-                results: {
-                    stu1: {
-                        questionResults: {
-                            q1: { writingResult: { gradingTier: 'pending-review' } },
-                            q2: { writingResult: { gradingTier: 'teacher-graded' } },
-                        },
-                    },
-                },
-            },
-            {
-                id: 'doc-2',
-                testId: 'thcs-test-2',
-                sessionCode: 'THCS91',
-                testTitle: 'Grade 8 Completed Quiz',
-                results: {
-                    stu1: {
-                        questionResults: {
-                            q1: { writingResult: { gradingTier: 'teacher-graded' } },
-                        },
-                    },
-                },
-            },
-        ]);
-
-        await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-        expect(await screen.findByText('Grade 9 Midterm Writing')).toBeTruthy();
-        expect(screen.getByText('Grade 8 Completed Quiz')).toBeTruthy();
-
-        // Needs review segmented control filters out completed test
-        await user.click(screen.getByRole('button', { name: 'Needs review' }));
-        expect(screen.getByText('Grade 9 Midterm Writing')).toBeTruthy();
-        expect(screen.queryByText('Grade 8 Completed Quiz')).toBeNull();
-
-        // Unlocked THCS grading opens via TEACHER_TEST_RESULTS
-        await user.click(screen.getByRole('button', { name: 'Open grading' }));
-        expect(mockTrackAction).toHaveBeenCalledWith('openThcsGrading', { sessionCode: 'THCS88' });
-        expect(mockNavigateTo).toHaveBeenCalledWith(
-            'TEACHER_TEST_RESULTS',
-            { sessionCode: 'THCS88' },
-            expect.objectContaining({
-                state: expect.objectContaining({
-                    teacherOrigin: expect.objectContaining({
-                        originRoute: 'TEACHER_GRADING',
-                        originLabel: 'Grading',
-                    }),
-                }),
-            })
-        );
+        await waitFor(() => {
+            expect(mockGetDocs).not.toHaveBeenCalled();
+            expect(mockRtdbGet).not.toHaveBeenCalled();
+        });
     });
 
     it('ignores stale out-of-order Writing fetches on manual refresh', async () => {

@@ -92,20 +92,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         },
     },
 
-    // Activity Group (parent: TEACHER_MATERIALS)
-    SESSIONS: {
-        parent: 'TEACHER_MATERIALS',
-        label: 'Sessions',
-    },
-
-    TEACHER_TEST_MONITOR: {
-        parent: 'SESSIONS',
-        label: 'Test Monitor',
-        labelResolver: async (params) => {
-            return `Monitor: ${params.sessionCode || 'Session'}`;
-        },
-    },
-
     TEACHER_RESULTS_DASHBOARD: {
         label: 'Results',
     },
@@ -115,14 +101,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         label: 'Test Results',
         labelResolver: async (params) => {
             return `Results: ${params.sessionCode || 'Session'}`;
-        },
-    },
-
-    TEACHER_LOBBY: {
-        parent: 'SESSIONS',
-        label: 'Active Session',
-        labelResolver: async (params) => {
-            return `Session: ${params.sessionCode || 'Active'}`;
         },
     },
 
@@ -144,11 +122,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
     ADMIN_MATERIALS: {
         parent: 'ADMIN_OVERVIEW',
         label: 'Materials',
-    },
-
-    ADMIN_SESSIONS: {
-        parent: 'ADMIN_OVERVIEW',
-        label: 'Sessions',
     },
 
     ADMIN_COURSES: {

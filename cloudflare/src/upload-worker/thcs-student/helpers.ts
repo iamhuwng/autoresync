@@ -123,34 +123,6 @@ export async function verifyTestInCourse(
   return testIds.every((id) => linkedMaterialIds.has(id));
 }
 
-export async function authorizeLiveThcsSession(
-  client: FirebaseAdminRestClient,
-  sessionCode: string,
-  testId: string,
-  uid: string,
-  now: number,
-): Promise<JsonRecord> {
-  const sessionRaw = await client.readRtdb<JsonRecord>(`game_sessions/${sessionCode}`);
-  const session = asRecord(sessionRaw);
-  if (!sessionRaw || !['waiting', 'in-progress'].includes(String(session.status))) {
-    throw new HomeworkIntegrityError('live_session_not_active', 403);
-  }
-  if (typeof session.expiresAt === 'number' && session.expiresAt <= now) {
-    throw new HomeworkIntegrityError('live_session_expired', 403);
-  }
-  if (typeof session.testId === 'string' && session.testId !== testId) {
-    throw new HomeworkIntegrityError('live_session_test_mismatch', 403);
-  }
-  const players = asRecord(session.players);
-  if (Object.keys(players).length > 0 && !players[uid] && session.hostId !== uid) {
-    // Allow waiting-room join before player node is materialized only if session is waiting
-    if (session.status !== 'waiting') {
-      throw new HomeworkIntegrityError('live_session_forbidden', 403);
-    }
-  }
-  return session;
-}
-
 export function sanitizeThcsAnswers(
   rawAnswers: unknown,
   sections: readonly THCSSection[],

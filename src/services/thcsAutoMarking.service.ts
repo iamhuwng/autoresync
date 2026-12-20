@@ -4,9 +4,9 @@
  *
  * 📌 Phase 3 forward reference (PRD §4.3.6 v1.4):
  * This function accepts sections and studentAnswers as INPUT PARAMETERS — it does NOT
- * hardcode any RTDB paths internally. In Phase 3, homework answers will be stored at
- * homework_submissions/{homeworkId}/{studentId}/ (NOT under game_sessions/).
- * Because the grading function is path-agnostic, it can be reused for both session
+ * hardcode any RTDB paths internally. Homework answers are stored at
+ * homework_submissions/{homeworkId}/{studentId}/.
+ * Because the grading function is path-agnostic, it is reused across solo, course,
  * and homework grading without refactoring.
  */
 

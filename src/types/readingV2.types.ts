@@ -610,8 +610,7 @@ export interface ReadingV2AttemptContext {
     | 'solo-practice'
     | 'homework'
     | 'course-material'
-    | 'public-library'
-    | 'live-session';
+    | 'public-library';
   readonly sessionCode?: string;
   readonly homeworkId?: string;
   readonly courseId?: string;

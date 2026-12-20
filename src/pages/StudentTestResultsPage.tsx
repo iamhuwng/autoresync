@@ -14,28 +14,23 @@
 
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import { ref, get, onValue } from 'firebase/database';
 // @ts-ignore
-import { auth, database } from '../services/firebase';
+import { auth } from '../services/firebase';
 import { Card, CardBody, toast } from '../components/modern';
 import { Button } from '../components/modern';
 import {
-  markTest,
   calculateBandScore,
   generatePerformanceFeedback,
   TestMarkingResult,
   Question,
-  StudentAnswer,
 } from '../services/autoMarking.service';
 import { generateCertificatePDF, isPDFGenerationAvailable } from '../utils/pdfCertificate';
 import { TestResultRecord, getStudentSessionResult, getTestResult } from '../services/testResults.service';
 import { WritingSpeakingPlaceholder } from '../components/test/WritingSpeakingPlaceholder';
-import { sessionService } from '../services/sessionService';
 import { getCourseAverage } from '../services/resultsService';
 import { FeedbackDisplay } from '../components/feedback/FeedbackDisplay';
-import { getSubmissionsBySession } from '../services/writingSubmissionService';
+import { getSubmission } from '../services/writingSubmissionService';
 import type { WritingSubmission } from '../types/ielts-writing.types';
-import { deriveSessionReleaseState, getReleaseVisibility } from '../types/releaseState.types';
 import { FEATURE_IDS } from '../config/featureRegistry';
 import { useFeatureTracking } from '../hooks/useFeatureTracking';
 import { useAppNavigate } from '../hooks/useAppNavigate';
@@ -162,16 +157,29 @@ export const StudentTestResultsPage: React.FC = () => {
   const applyPermanentResult = async (
     permanentResult: TestResultRecord,
     studentId: string,
-    activeSessionCode: string
   ) => {
     console.log('[Results] Found permanent result record');
     setPermanentResultRecord(permanentResult);
+
+    if (permanentResult.courseId) {
+      getCourseAverage(permanentResult.courseId, permanentResult.testId).then(setCourseAverage);
+    }
+
+    setSession({
+      sessionCode: permanentResult.sessionCode || sessionCode || '',
+      testId: permanentResult.testId,
+      status: 'completed',
+      createdAt: permanentResult.createdAt || permanentResult.submittedAt || Date.now(),
+      players: {},
+      courseId: permanentResult.courseId,
+      courseName: permanentResult.courseName,
+    });
 
     setTestData({
       title: permanentResult.testTitle || 'Test',
       type: permanentResult.testType || 'reading',
       skill: permanentResult.testSkill || 'Reading',
-      questions: permanentResult.questionResults.map(qr => ({
+      questions: (permanentResult.questionResults || []).map(qr => ({
         number: qr.questionNumber,
         type: qr.questionType,
         answer: qr.correctAnswer,
@@ -181,15 +189,13 @@ export const StudentTestResultsPage: React.FC = () => {
 
     const uid = auth.currentUser?.uid;
     if (uid && uid === studentId && (permanentResult.testSkill || '').toLowerCase() === 'writing') {
-      console.log('[Results] Writing test detected \u2014 fetching writing submission');
+      console.log('[Results] Writing test detected — fetching writing submission');
       try {
-        const subResult = await getSubmissionsBySession(activeSessionCode, uid);
-        if (subResult.success && subResult.data) {
-          const mySubmission = subResult.data.find(
-            s => s.studentId === studentId
-          );
-          if (mySubmission) {
-            setWritingSubmission(mySubmission);
+        const submissionId = (permanentResult as any).writingData?.submissionId || permanentResult.resultId;
+        if (submissionId) {
+          const subResult = await getSubmission(submissionId);
+          if (subResult.success && subResult.data) {
+            setWritingSubmission(subResult.data);
             setLoading(false);
             return;
           }
@@ -204,7 +210,7 @@ export const StudentTestResultsPage: React.FC = () => {
       totalScore: permanentResult.totalScore,
       maxScore: permanentResult.maxScore,
       percentage: permanentResult.percentage,
-      questionResults: permanentResult.questionResults.map(qr => ({
+      questionResults: (permanentResult.questionResults || []).map(qr => ({
         questionId: String(qr.questionNumber),
         questionNumber: qr.questionNumber,
         questionType: qr.questionType as any,
@@ -234,34 +240,11 @@ export const StudentTestResultsPage: React.FC = () => {
   };
 
   /**
-   * Keep the live session snapshot fresh so release-state changes update
-   * while the page stays open.
+   * Load saved results
    */
   useEffect(() => {
     if (!sessionCode) {
-      return;
-    }
-
-    const sessionRef = ref(database, `game_sessions/${sessionCode}`);
-    const unsubscribe = onValue(
-      sessionRef,
-      (snapshot) => {
-        setSession(snapshot.exists() ? snapshot.val() : null);
-      },
-      (listenerError) => {
-        console.warn('[Results] Live session listener failed:', listenerError);
-      },
-    );
-
-    return () => unsubscribe();
-  }, [sessionCode]);
-
-  /**
-   * Load session and calculate results
-   */
-  useEffect(() => {
-    if (!sessionCode) {
-      setError('No session code provided');
+      setError('No result key provided');
       setLoading(false);
       return;
     }
@@ -274,42 +257,33 @@ export const StudentTestResultsPage: React.FC = () => {
 
       if (isLegacyStudentResultLink) {
         try {
-          const legacySessionRef = ref(database, `game_sessions/${sessionCode}`);
-          const legacySessionSnap = await get(legacySessionRef);
-
-          if (cancelled) {
+          const directResult = await getTestResult(sessionCode);
+          if (!cancelled && directResult) {
+            try {
+              const routeHandle = await mintResultHandleOrFail(
+                directResult.resultId || sessionCode,
+                { signal: mintController.signal },
+              );
+              if (!cancelled) {
+                navigateTo('RESULT_DETAIL', { resultId: routeHandle }, { replace: true });
+              }
+            } catch (mintError) {
+              if (!cancelled) {
+                const message = formatResultHandleMintError(mintError);
+                toast.error(message);
+                setError(message);
+                setLoading(false);
+              }
+            }
             return;
           }
-
-          if (!legacySessionSnap.exists()) {
-            const directResult = await getTestResult(sessionCode);
-            if (!cancelled && directResult) {
-              try {
-                const routeHandle = await mintResultHandleOrFail(
-                  directResult.resultId || sessionCode,
-                  { signal: mintController.signal },
-                );
-                if (!cancelled) {
-                  navigateTo('RESULT_DETAIL', { resultId: routeHandle }, { replace: true });
-                }
-              } catch (mintError) {
-                if (!cancelled) {
-                  const message = formatResultHandleMintError(mintError);
-                  toast.error(message);
-                  setError(message);
-                  setLoading(false);
-                }
-              }
-              return;
-            }
-          }
         } catch (legacyLookupError) {
-          console.warn('[Results] Legacy result link lookup failed, falling back to session loading:', legacyLookupError);
+          console.warn('[Results] Legacy result link lookup failed, falling back to saved result loading:', legacyLookupError);
         }
       }
 
       if (!cancelled) {
-        loadResults();
+        await loadResults();
         isPDFGenerationAvailable().then((available) => {
           if (!cancelled) {
             setPdfAvailable(available);
@@ -318,7 +292,7 @@ export const StudentTestResultsPage: React.FC = () => {
       }
     };
 
-    startLoad();
+    void startLoad();
 
     return () => {
       cancelled = true;
@@ -326,194 +300,28 @@ export const StudentTestResultsPage: React.FC = () => {
     };
   }, [sessionCode, location.pathname, navigateTo]);
 
-  const loadResults = async (retryCount = 0) => {
+  const loadResults = async () => {
     try {
-      console.log(`[Results] Loading results for session: ${sessionCode} (attempt ${retryCount + 1})`);
-
-      // Load session
-      const sessionRef = ref(database, `game_sessions/${sessionCode}`);
-      const sessionSnap = await get(sessionRef);
-
-      if (!sessionSnap.exists()) {
-        setError('Session not found');
-        setLoading(false);
-        return;
-      }
-
-      const sessionData = sessionSnap.val();
-      setSession(sessionData);
-
-      // Fetch course average if available
-      if (sessionData.courseId) {
-        getCourseAverage(sessionData.courseId, sessionData.testId || sessionData.quizId).then(setCourseAverage);
-      }
-
-      // Identify Student ID FIRST (needed for permanent result lookup)
-      let studentId: string | undefined = sessionService.getPlayerId() || undefined;
-
-      if (!sessionData.players) {
-        setError('No players found in session');
-        setLoading(false);
-        return;
-      }
-
-      const playerIds = Object.keys(sessionData.players);
-      if (playerIds.length === 0) {
-        setError('No players found in session');
-        setLoading(false);
-        return;
-      }
-
-      if (!studentId || !sessionData.players[studentId]) {
-        studentId = playerIds[0];
-      }
-
+      const studentId = auth.currentUser?.uid;
       if (!studentId) {
-        setError('Invalid student ID');
+        setError('Please sign in to view your results.');
         setLoading(false);
         return;
       }
 
-      console.log(`[Results] Looking up permanent result for student: ${studentId}`);
-
-      // ---------------------------------------------------------
-      // ATTEMPT 1: Fetch Permanent Result (Enhanced System)
-      // PRIMARY path - works even when teacher has already cleared
-      // testId from the session (teacher-end scenario)
-      // ---------------------------------------------------------
-      try {
-        const permanentResult = await getStudentSessionResult(studentId, sessionCode!);
-
-        if (permanentResult) {
-          await applyPermanentResult(permanentResult, studentId, sessionCode!);
-          return;
-        } else {
-          console.log('[Results] No permanent result found yet');
-
-          const latestResultId = sessionData.players?.[studentId]?.latestResultId;
-          if (latestResultId) {
-            console.log(`[Results] Falling back to player latestResultId pointer: ${latestResultId}`);
-            const directResult = await getTestResult(latestResultId);
-
-            if (
-              directResult
-              && directResult.studentId === studentId
-              && directResult.sessionCode === sessionCode
-            ) {
-              await applyPermanentResult(directResult, studentId, sessionCode!);
-              return;
-            }
-          }
-        }
-      } catch (permErr) {
-        console.warn('[Results] Error fetching permanent result:', permErr);
-      }
-
-      // ---------------------------------------------------------
-      // ATTEMPT 2: Load test data from Firebase and calculate
-      // Requires testId to still exist in the session
-      // ---------------------------------------------------------
-      const testId = sessionData.testId;
-      if (!testId) {
-        // testId was cleared by teacher ending the test
-        // The permanent result may not be written yet (race condition)
-        // Retry up to 5 times with increasing delay
-        const MAX_RETRIES = 5;
-        if (retryCount < MAX_RETRIES) {
-          const delay = (retryCount + 1) * 1500; // 1.5s, 3s, 4.5s, 6s, 7.5s
-          console.log(`[Results] testId cleared, no permanent result yet. Retrying in ${delay}ms (attempt ${retryCount + 2}/${MAX_RETRIES + 1})...`);
-          setTimeout(() => loadResults(retryCount + 1), delay);
-          return;
-        }
-
-        console.warn('[Results] testId cleared and no permanent result found after all retries');
-        setError('Test results are still being processed. Please try refreshing the page.');
-        setLoading(false);
+      const permanentResult = await getStudentSessionResult(studentId, sessionCode!);
+      if (permanentResult) {
+        await applyPermanentResult(permanentResult, studentId);
         return;
       }
 
-      const testRef = ref(database, `tests/${testId}`);
-      const testSnap = await get(testRef);
-
-      if (!testSnap.exists()) {
-        setError('Test not found');
-        setLoading(false);
+      const directResult = await getTestResult(sessionCode!);
+      if (directResult && (directResult.studentId === studentId || (directResult as any).userId === studentId)) {
+        await applyPermanentResult(directResult, studentId);
         return;
       }
 
-      const test = testSnap.val();
-      setTestData(test);
-
-
-      // ---------------------------------------------------------
-      // ATTEMPT 2: Fallback to Calculation (Legacy/Migration)
-      // ---------------------------------------------------------
-      console.log('⚠️ No permanent result found, recalculating from raw answers...');
-      const studentData = sessionData.players[studentId];
-
-      if (!studentData || !studentData.answers || Object.keys(studentData.answers).length === 0) {
-        // ATTEMPT 3: Use pre-calculated scores from session player data
-        // This handles the case where submission succeeded but permanent save failed
-        if (studentData && studentData.submittedAt && studentData.percentage !== undefined) {
-          console.log('📊 Using pre-calculated scores from session player data');
-          const totalQ = studentData.totalQuestions || test.questions.length;
-          const correct = studentData.correctCount || 0;
-          const pct = studentData.percentage || 0;
-          const fallbackResult: TestMarkingResult = {
-            totalScore: correct,
-            maxScore: totalQ,
-            percentage: pct,
-            questionResults: test.questions.map((q: any, idx: number) => ({
-              questionId: String(q.id || q.number || idx + 1),
-              questionNumber: q.number || idx + 1,
-              questionType: q.type || 'unknown',
-              studentAnswer: '',
-              correctAnswer: q.answer || '',
-              isCorrect: false,
-              score: 0,
-              maxScore: 1,
-              feedback: 'Answer details not available',
-              partialCredit: false,
-            })),
-            summary: {
-              correct,
-              incorrect: totalQ - correct,
-              partialCredit: 0,
-              totalQuestions: totalQ,
-            },
-            completedAt: studentData.submittedAt,
-            correct,
-            incorrect: totalQ - correct,
-            partialCredit: 0,
-            totalQuestions: totalQ,
-          } as TestMarkingResult;
-
-          setResults(fallbackResult);
-          setLoading(false);
-          return;
-        }
-
-        setError('No answers found. Your test may still be processing. Please try refreshing the page.');
-        setLoading(false);
-        return;
-      }
-
-      // Convert answers to format expected by marking service
-      const studentAnswers: Record<number, StudentAnswer> = {};
-      Object.entries(studentData.answers).forEach(([qNum, answer]: [string, any]) => {
-        studentAnswers[parseInt(qNum)] = {
-          questionId: `q${qNum}`,
-          questionNumber: parseInt(qNum),
-          answer: answer.answer !== undefined ? answer.answer : answer,
-          timeSpent: answer.timeSpent,
-          timestamp: answer.timestamp,
-        };
-      });
-
-      // Mark the test
-      const markingResult = markTest(test.questions, studentAnswers);
-      setResults(markingResult);
-
+      setError('Result not found');
       setLoading(false);
     } catch (err) {
       console.error('Error loading results:', err);
@@ -600,18 +408,19 @@ export const StudentTestResultsPage: React.FC = () => {
     );
   }
 
-  const effectiveReleaseState = deriveSessionReleaseState(session);
-  const visibility = getReleaseVisibility(effectiveReleaseState);
-  const canRevealWritingPublishedData = effectiveReleaseState === 'feedback-released';
-  const writingReleaseNotice = writingSubmission && effectiveReleaseState !== 'feedback-released'
-    ? {
-        tone: effectiveReleaseState === 'locked-review' ? 'warning' as const : 'info' as const,
-        title: effectiveReleaseState === 'locked-review' ? 'Detailed review is still locked' : 'Feedback is not released yet',
-        body: effectiveReleaseState === 'locked-review'
-          ? 'This session result is still governed by the live-session release state. Writing feedback will appear here after the teacher publishes and releases it.'
-          : 'The teacher has released result access, but detailed Writing feedback is still pending release.',
-      }
-    : null;
+  const visibility = {
+    showStudentAnswer: true,
+    showScoreSummary: true,
+    showCounts: true,
+    showCorrectAnswers: true,
+    showQuestionScoring: true,
+    showAIFeedback: true,
+    showTeacherFeedback: true,
+    showQuestionText: true,
+    showFeedbackControls: true,
+  };
+  const canRevealWritingPublishedData = true;
+  const writingReleaseNotice = null;
 
   // PRD-0030 Task 6.1.1: Writing test — render WritingResultView
   if (writingSubmission && (testData.skill || '').toLowerCase() === 'writing') {
@@ -782,50 +591,6 @@ export const StudentTestResultsPage: React.FC = () => {
             {testData.type} - {testData.skill}
           </div>
         </div>
-
-        {/* PRD-0040 Task 4.4: Release-state governance banner */}
-        {effectiveReleaseState === 'locked-review' && (
-          <div
-            className="student-results-release-banner"
-            style={{
-            padding: '1rem 1.5rem',
-            ...insetPanelStyle,
-            display: 'flex',
-            flexDirection: isMobile ? 'column' : 'row',
-            alignItems: isMobile ? 'flex-start' : 'center',
-            gap: '0.75rem',
-            marginBottom: '1.5rem',
-            }}
-          >
-            <span style={{ fontSize: '1.25rem' }}>🔒</span>
-            <div>
-              <div style={microLabelStyle}>Release Status</div>
-              <div style={{ fontWeight: 700, color: studentTokens.textPrimary, fontSize: '0.9375rem', marginTop: '0.35rem' }}>Detailed Review Locked</div>
-              <div style={{ fontSize: '0.8125rem', color: studentTokens.textBody, marginTop: '0.25rem' }}>Your teacher will release answers and feedback when ready.</div>
-            </div>
-          </div>
-        )}
-        {effectiveReleaseState === 'review-released' && (
-          <div
-            className="student-results-release-banner"
-            style={{
-            padding: '1rem 1.5rem',
-            ...insetPanelStyle,
-            display: 'flex',
-            flexDirection: isMobile ? 'column' : 'row',
-            alignItems: isMobile ? 'flex-start' : 'center',
-            gap: '0.75rem',
-            marginBottom: '1.5rem',
-            }}
-          >
-            <span style={{ fontSize: '1.25rem' }}>📋</span>
-            <div>
-              <div style={microLabelStyle}>Release Status</div>
-              <div style={{ fontWeight: 700, color: studentTokens.accent, fontSize: '0.9375rem', marginTop: '0.35rem' }}>Answers Released</div>
-              <div style={{ fontSize: '0.8125rem', color: studentTokens.textBody, marginTop: '0.25rem' }}>Correct answers are now available. Detailed feedback will follow.</div>
-            </div>
-          </div>
-        )}
 
         {sourceMaterialRemoved && (
           <div

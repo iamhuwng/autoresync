@@ -64,20 +64,6 @@ describe('readingV2LaunchIntegration.service', () => {
         projectionKind: 'student-safe',
       });
     });
-
-    expect(
-      buildReadingV2LaunchReadPlan({
-        surface: 'live-session',
-        materialId: 'material-1',
-        snapshotVersionId: 'snapshot-1',
-        sessionCode: 'LIVE123',
-      }),
-    ).toEqual({
-      surface: 'live-session',
-      metadataPath: 'reading_v2/material_metadata/material-1',
-      projectionPath: 'reading_v2/projections/session_test_payloads/LIVE123:snapshot-1',
-      projectionKind: 'session-safe',
-    });
   });
 
   it('keeps legacy materials on the existing launch path', () => {
@@ -227,30 +213,7 @@ describe('readingV2LaunchIntegration.service', () => {
     }
   });
 
-  it('routes live-session launches only from session-safe projections when rollout is public', () => {
-    const decision = resolveReadingV2LaunchDecision({
-      surface: 'live-session',
-      metadata: readingV2Metadata,
-      projection: READING_V2_PROJECTION_FIXTURES.sessionSafe,
-      rolloutMode: 'public',
-    });
-
-    expect(decision.status).toBe('runtime');
-    if (decision.status === 'runtime') {
-      expect(decision.projection.projectionKind).toBe('session-safe');
-    }
-  });
-
-  it('routes teacher-preview live sessions without opening unrelated solo launch', () => {
-    const liveDecision = resolveReadingV2LaunchDecision({
-      surface: 'live-session',
-      metadata: readingV2Metadata,
-      projection: READING_V2_PROJECTION_FIXTURES.sessionSafe,
-      rolloutMode: 'teacher-preview',
-    });
-
-    expect(liveDecision.status).toBe('runtime');
-
+  it('keeps solo launch closed during teacher-preview rollout', () => {
     expect(
       isReadingV2LaunchSurfaceEnabled({
         surface: 'solo-practice',

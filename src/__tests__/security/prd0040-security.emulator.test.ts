@@ -46,8 +46,8 @@ async function seedSecurityFixtures() {
       studentId: 'student-1',
       studentName: 'Student One',
       context: {
-        type: 'live-session',
-        sessionCode: 'SESSION-1',
+        type: 'homework',
+        homeworkId: 'homework-1',
         assigningTeacherId: 'teacher-1',
         selectedTeacherId: 'teacher-1',
       },
@@ -194,18 +194,20 @@ describe('PRD-0040 security emulator checks', () => {
     await assertFails(student.firestore().doc('writing_grading_ai_cache/submission-1').get());
   });
 
-  it('rejects unauthenticated guest-results reads but allows unauthenticated guest-results writes', async () => {
-    const { unauthenticated } = await makeContexts();
-    const guestRef = unauthenticated.database().ref('guest_results/guest-1');
-    const guestChildRef = unauthenticated.database().ref('guest_results/guest-1/result-2');
+  it('rejects all guest-results reads and writes because guest_results is retired', async () => {
+    const { unauthenticated, student, teacher } = await makeContexts();
+    for (const ctx of [unauthenticated, student, teacher]) {
+      const guestRef = ctx.database().ref('guest_results/guest-1');
+      const guestChildRef = ctx.database().ref('guest_results/guest-1/result-2');
 
-    await assertFails(guestRef.once('value'));
-    await assertSucceeds(guestChildRef.set({
-      resultId: 'guest-result-2',
-      guestName: 'guest-1',
-      submittedAt: Date.now(),
-      totalScore: 77,
-    }));
+      await assertFails(guestRef.once('value'));
+      await assertFails(guestChildRef.set({
+        resultId: 'guest-result-2',
+        guestName: 'guest-1',
+        submittedAt: Date.now(),
+        totalScore: 77,
+      }));
+    }
   });
 
   it('rejects unrelated authenticated users updating writing submissions without ownership markers', async () => {

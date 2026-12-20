@@ -37,9 +37,9 @@ describe('routeSecurity', () => {
     expect(resolvePostLoginRedirectTarget('/teacher/materials', 'teacher')).toBe('/teacher/materials');
   });
 
-  it('permits retired live-session notice routes for students only without requiring a live handshake', () => {
-    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBe('/student-test/ABC123');
-    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBe('/student-wait/ABC123');
+  it('rejects retired live-session routes for all roles', () => {
+    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBeNull();
+    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'super_admin')).toBeNull();
   });

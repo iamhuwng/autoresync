@@ -128,9 +128,6 @@ export type RiskLevel = 'low' | 'medium' | 'high';
 /**
  * Full integrity report stored per student per test (FR-41).
  *
- * For sessions: written to RTDB at
- *   game_sessions/{sessionCode}/players/{playerId}/integrity/
- *
  * For homework: a summarized version (HomeworkIntegrity) is written
  *   to the Firestore HomeworkSubmission document.
  */

@@ -242,22 +242,6 @@ export const createTeacherRoutes = (
     ),
   },
   {
-    path: '/teacher-lobby/:sessionCode',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
-      'testCreation',
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
-    path: '/sessions',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
-      'sessions',
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
     path: ROUTES.TEACHER_RESULTS_DASHBOARD,
     element: asTeacherPage(<TeacherResultsDashboard />, 'results', ['teacher', 'super_admin']),
   },
@@ -266,48 +250,8 @@ export const createTeacherRoutes = (
     element: asTeacherPage(<TestBuilderRouter />, 'testCreation'),
   },
   {
-    path: '/teacher-wait/:gameSessionId',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />,
-      undefined,
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
-    path: '/teacher-quiz/:gameSessionId',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />,
-      undefined,
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
-    path: '/teacher-test/:sessionCode',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="live-session" />,
-      'liveSessions',
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
     path: '/teacher-test-results/:sessionCode',
     element: asTeacherPage(<TeacherTestResultsPage />, 'results', ['teacher', 'super_admin']),
-  },
-  {
-    path: '/teacher-feedback/:gameSessionId',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />,
-      undefined,
-      ['teacher', 'super_admin'],
-    ),
-  },
-  {
-    path: '/teacher-results/:gameSessionId',
-    element: asTeacherPage(
-      <RetiredMaterialNoticePage audience="teacher" retiredFeature="quiz" />,
-      undefined,
-      ['teacher', 'super_admin'],
-    ),
   },
   {
     path: ROUTES.MATERIAL_UNAVAILABLE,

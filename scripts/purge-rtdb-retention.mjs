@@ -29,7 +29,6 @@ const ALLOWED_SYNTHETIC_ROOT_PREFIXES = Object.freeze([
   'reading_v2/attempts/',
 ]);
 const FORBIDDEN_SYNTHETIC_ROOT_PREFIXES = Object.freeze([
-  'game_sessions/',
   'teacher_result_keys/',
   'test_results_by_course/',
   'test_results_by_class/',

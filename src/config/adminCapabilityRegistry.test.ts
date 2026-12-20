@@ -14,8 +14,8 @@ describe('admin capability registry', () => {
     expect(resolveAdminWorkspaceFromPath('/admin/classes')).toBe('academics');
   });
 
-  it('contains eight canonical workspaces in four groups', () => {
+  it('contains seven canonical workspaces in four groups', () => {
     expect(ADMIN_NAV_GROUPS).toHaveLength(4);
-    expect(ADMIN_NAV_GROUPS.flatMap((group) => group.items)).toHaveLength(8);
+    expect(ADMIN_NAV_GROUPS.flatMap((group) => group.items)).toHaveLength(7);
   });
 });

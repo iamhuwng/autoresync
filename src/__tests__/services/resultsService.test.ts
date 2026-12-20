@@ -13,9 +13,8 @@ import {
   filterResultsByClass,
   filterResultsByTest,
 } from '../../services/resultsService';
-import { createSession, SessionMode } from '../../services/sessionManager';
 import { database } from '../../services/firebase';
-import { ref, set, get, remove } from 'firebase/database';
+import { ref, set, remove } from 'firebase/database';
 
 const {
   mockDatabaseStore,
@@ -140,54 +139,6 @@ vi.mock('firebase/database', () => ({
 vi.mock('../../services/testResults.service', () => {
   const listStoredResults = () => Object.values(mockDatabaseStore.test_results || {}) as any[];
 
-  const listSessionPlayerResults = (teacherId?: string) => {
-    const sessions = mockDatabaseStore.game_sessions || {};
-    const records: any[] = [];
-
-    Object.entries(sessions).forEach(([sessionCode, sessionData]) => {
-      const session = sessionData as any;
-      if (!session || typeof session !== 'object') return;
-      if (teacherId && session.teacherId !== teacherId) return;
-
-      Object.entries(session.players || session.students || {}).forEach(([studentId, playerData]) => {
-        const player = playerData as any;
-        if (!player || typeof player !== 'object' || player.score === undefined) return;
-
-        records.push({
-          resultId: `${sessionCode}-${studentId}`,
-          sessionCode,
-          testId: session.testId,
-          studentId,
-          studentName: player.name,
-          totalScore: player.score || 0,
-          maxScore: player.totalQuestions || 0,
-          percentage: player.percentage || 0,
-          bandScore: player.bandScore,
-          questionResults: [],
-          correct: player.correctAnswers || 0,
-          incorrect: 0,
-          partialCredit: 0,
-          totalQuestions: player.totalQuestions || 0,
-          submittedAt: player.completedAt || player.lastActivity || session.createdAt || Date.now(),
-          timeElapsed: player.timeSpent || 0,
-          testDuration: 0,
-          createdAt: session.createdAt || Date.now(),
-          testTitle: session.testTitle,
-          testType: session.mode === 'quiz' ? 'quiz' : 'test',
-          testSkill: session.testSkill,
-          classId: session.classId,
-          className: session.className,
-          isGuest: !!player.isGuest,
-          visibility: {
-            visibilityOwnerTeacherId: session.teacherId,
-          },
-        });
-      });
-    });
-
-    return records;
-  };
-
   return {
     getSessionResults: vi.fn(async (sessionCode: string) =>
       listStoredResults().filter((result) => result.sessionCode === sessionCode)
@@ -195,14 +146,13 @@ vi.mock('../../services/testResults.service', () => {
     getStudentResults: vi.fn(async (studentId: string) =>
       listStoredResults().filter((result) => result.studentId === studentId)
     ),
-    getTeacherResults: vi.fn(async (teacherId?: string) => [
-      ...listStoredResults().filter((result) =>
+    getTeacherResults: vi.fn(async (teacherId?: string) =>
+      listStoredResults().filter((result) =>
         !teacherId
         || result.teacherId === teacherId
         || result.visibility?.visibilityOwnerTeacherId === teacherId
-      ),
-      ...listSessionPlayerResults(teacherId),
-    ]),
+      )
+    ),
   };
 });
 
@@ -215,23 +165,6 @@ const TEST_STUDENT_UID_2 = 'student-results-test-012';
 // Cleanup helper
 const cleanupTestData = async () => {
   try {
-    const sessionsRef = ref(database, 'game_sessions');
-    const snapshot = await get(sessionsRef);
-    
-    if (snapshot.exists()) {
-      const sessions = snapshot.val();
-      for (const [sessionCode, sessionData] of Object.entries(sessions)) {
-        if (
-          sessionData.teacherId === TEST_TEACHER_UID ||
-          sessionData.teacherId === TEST_TEACHER_UID_2 ||
-          sessionData.createdBy === TEST_TEACHER_UID ||
-          sessionData.createdBy === TEST_TEACHER_UID_2
-        ) {
-          await remove(ref(database, `game_sessions/${sessionCode}`));
-        }
-      }
-    }
-
     await remove(ref(database, 'test_results'));
     await remove(ref(database, 'test_results_by_session'));
     await remove(ref(database, 'test_results_by_student'));
@@ -242,60 +175,53 @@ const cleanupTestData = async () => {
 };
 
 describe('Results Service - Teacher Access Control', () => {
-  let teacherASessionCode: string;
-  let teacherBSessionCode: string;
+  const teacherASessionCode = 'HW-SESSION-A';
+  const teacherBSessionCode = 'HW-SESSION-B';
 
   beforeEach(async () => {
     resetMockDatabase();
     await cleanupTestData();
 
-    // Create sessions for two different teachers
-    const sessionA = await createSession({
-      mode: SessionMode.TEST,
-      settings: { allowAnonymous: true },
-    });
-    teacherASessionCode = sessionA.sessionCode!;
-
-    // Set teacher ID manually
-    const sessionARef = ref(database, `game_sessions/${teacherASessionCode}`);
-    const sessionAData = (await get(sessionARef)).val();
-    await set(sessionARef, {
-      ...sessionAData,
-      teacherId: TEST_TEACHER_UID,
-      testTitle: 'Teacher A Quiz',
-    });
-
-    const sessionB = await createSession({
-      mode: SessionMode.TEST,
-      settings: { allowAnonymous: true },
-    });
-    teacherBSessionCode = sessionB.sessionCode!;
-
-    const sessionBRef = ref(database, `game_sessions/${teacherBSessionCode}`);
-    const sessionBData = (await get(sessionBRef)).val();
-    await set(sessionBRef, {
-      ...sessionBData,
-      teacherId: TEST_TEACHER_UID_2,
-      testTitle: 'Teacher B Test',
-    });
-
-    // Add some student results
-    await set(ref(database, `game_sessions/${teacherASessionCode}/players/player1`), {
-      name: 'Student 1',
-      score: 80,
+    await set(ref(database, 'test_results/res-a1'), {
+      resultId: 'res-a1',
+      sessionCode: teacherASessionCode,
+      testId: 'test-a',
+      studentId: 'player1',
+      studentName: 'Student 1',
+      totalScore: 80,
+      maxScore: 100,
       percentage: 80,
       totalQuestions: 10,
-      correctAnswers: 8,
-      completedAt: Date.now(),
+      correct: 8,
+      incorrect: 2,
+      partialCredit: 0,
+      submittedAt: Date.now(),
+      createdAt: Date.now(),
+      testTitle: 'Teacher A Test',
+      testType: 'test',
+      teacherId: TEST_TEACHER_UID,
+      visibility: { visibilityOwnerTeacherId: TEST_TEACHER_UID },
     });
 
-    await set(ref(database, `game_sessions/${teacherBSessionCode}/players/player2`), {
-      name: 'Student 2',
-      score: 90,
+    await set(ref(database, 'test_results/res-b1'), {
+      resultId: 'res-b1',
+      sessionCode: teacherBSessionCode,
+      testId: 'test-b',
+      studentId: 'player2',
+      studentName: 'Student 2',
+      totalScore: 90,
+      maxScore: 100,
       percentage: 90,
       totalQuestions: 10,
-      correctAnswers: 9,
-      completedAt: Date.now(),
+      correct: 9,
+      incorrect: 1,
+      partialCredit: 0,
+      submittedAt: Date.now(),
+      createdAt: Date.now(),
+      testTitle: 'Teacher B Test',
+      testType: 'test',
+      teacherId: TEST_TEACHER_UID_2,
+      visibility: { visibilityOwnerTeacherId: TEST_TEACHER_UID_2 },
     });
   });
 
@@ -310,12 +236,10 @@ describe('Results Service - Teacher Access Control', () => {
     expect(teacherAResults.length).toBeGreaterThanOrEqual(1);
     expect(teacherBResults.length).toBeGreaterThanOrEqual(1);
 
-    // Teacher A should only see their sessions
     const teacherASessionCodes = teacherAResults.map(r => r.sessionCode);
     expect(teacherASessionCodes).toContain(teacherASessionCode);
     expect(teacherASessionCodes).not.toContain(teacherBSessionCode);
 
-    // Teacher B should only see their sessions
     const teacherBSessionCodes = teacherBResults.map(r => r.sessionCode);
     expect(teacherBSessionCodes).toContain(teacherBSessionCode);
     expect(teacherBSessionCodes).not.toContain(teacherASessionCode);
@@ -338,7 +262,7 @@ describe('Results Service - Teacher Access Control', () => {
     expect(session?.lowestScore).toBe(80);
   });
 
-  it('reads distinct keyed sessions and keeps canonical results when session metadata is denied', async () => {
+  it('keeps canonical results without reading retired game_sessions', async () => {
     await set(ref(database, 'test_results/foreign-result'), {
       resultId: 'foreign-result',
       sessionCode: teacherBSessionCode,
@@ -352,71 +276,21 @@ describe('Results Service - Teacher Access Control', () => {
       visibility: { visibilityOwnerTeacherId: TEST_TEACHER_UID },
     });
 
-    const denyBroadAndForeignSession = async (refObj: { __path: string }) => {
-      if (refObj.__path === 'game_sessions' || refObj.__path === `game_sessions/${teacherBSessionCode}`) {
-        throw new Error('PERMISSION_DENIED');
-      }
-      const parts = refObj.__path.split('/').filter(Boolean);
-      let value: any = mockDatabaseStore;
-      for (const part of parts) value = value?.[part];
-      return { exists: () => value !== undefined && value !== null, val: () => value };
-    };
-
     mockGet.mockClear();
-    await mockGet.withImplementation(denyBroadAndForeignSession, async () => {
-      const results = await getTeacherResults(TEST_TEACHER_UID);
+    const results = await getTeacherResults(TEST_TEACHER_UID);
 
-      expect(results.map((result) => result.sessionCode)).toContain(teacherASessionCode);
-      expect(results.find((result) => result.sessionCode === teacherBSessionCode)?.testTitle).toBe('Canonical Title');
-      expect(mockGet.mock.calls.map(([refObj]) => refObj.__path).filter((path) => path.startsWith('game_sessions')))
-        .toEqual(expect.arrayContaining([`game_sessions/${teacherASessionCode}`, `game_sessions/${teacherBSessionCode}`]));
-      expect(mockGet.mock.calls.map(([refObj]) => refObj.__path)).not.toContain('game_sessions');
-    });
+    expect(results.map((result) => result.sessionCode)).toContain(teacherASessionCode);
+    expect(results.find((result) => result.sessionCode === teacherBSessionCode)?.testTitle).toBe('Canonical Title');
+    expect(mockGet.mock.calls.map(([refObj]) => refObj.__path).filter((path) => path.startsWith('game_sessions'))).toEqual([]);
   });
 });
 
 describe('Results Service - Student Access Control', () => {
-  let sessionCode: string;
+  const sessionCode = 'HW-STUDENT-ACCESS';
 
   beforeEach(async () => {
     resetMockDatabase();
     await cleanupTestData();
-
-    // Create a session
-    const session = await createSession({
-      mode: SessionMode.TEST,
-      settings: { allowAnonymous: true },
-    });
-    sessionCode = session.sessionCode!;
-
-    const sessionRef = ref(database, `game_sessions/${sessionCode}`);
-    const sessionData = (await get(sessionRef)).val();
-    await set(sessionRef, {
-      ...sessionData,
-      teacherId: TEST_TEACHER_UID,
-      testTitle: 'Test Quiz',
-    });
-
-    // Add results for two students
-    await set(ref(database, `game_sessions/${sessionCode}/players/player1`), {
-      name: 'Student 1',
-      uid: TEST_STUDENT_UID,
-      score: 85,
-      percentage: 85,
-      totalQuestions: 10,
-      correctAnswers: 8.5,
-      completedAt: Date.now(),
-    });
-
-    await set(ref(database, `game_sessions/${sessionCode}/players/player2`), {
-      name: 'Student 2',
-      uid: TEST_STUDENT_UID_2,
-      score: 75,
-      percentage: 75,
-      totalQuestions: 10,
-      correctAnswers: 7.5,
-      completedAt: Date.now(),
-    });
 
     const student1SubmittedAt = Date.now();
     const student2SubmittedAt = student1SubmittedAt + 1;
@@ -530,20 +404,7 @@ describe('Results Service - Student Access Control', () => {
   });
 
   it('should not include guest results in student history', async () => {
-    // Add a guest player
-    await set(ref(database, `game_sessions/${sessionCode}/players/guest1`), {
-      name: 'Guest Player',
-      isGuest: true,
-      score: 95,
-      percentage: 95,
-      totalQuestions: 10,
-      correctAnswers: 9.5,
-      completedAt: Date.now(),
-    });
-
     const student1History = await getStudentHistory(TEST_STUDENT_UID);
-
-    // Should not include guest results
     expect(student1History.every(r => r.userId === TEST_STUDENT_UID)).toBe(true);
   });
 });
@@ -714,54 +575,38 @@ describe('Results Service - Filtering', () => {
 });
 
 describe('Results Service - Session Results', () => {
-  let sessionCode: string;
+  const sessionCode = 'HW-SESSION-STATS';
 
   beforeEach(async () => {
     resetMockDatabase();
     await cleanupTestData();
 
-    const session = await createSession({
-      mode: SessionMode.TEST,
-      settings: { allowAnonymous: true },
-    });
-    sessionCode = session.sessionCode!;
-
-    const sessionRef = ref(database, `game_sessions/${sessionCode}`);
-    const sessionData = (await get(sessionRef)).val();
-    await set(sessionRef, {
-      ...sessionData,
-      teacherId: TEST_TEACHER_UID,
-      testTitle: 'Test Quiz',
-      createdAt: Date.now(),
-    });
-
-    // Add multiple student results
-    await set(ref(database, `game_sessions/${sessionCode}/players/player1`), {
-      name: 'Student A',
-      score: 100,
-      percentage: 100,
-      totalQuestions: 10,
-      correctAnswers: 10,
-      completedAt: Date.now(),
-    });
-
-    await set(ref(database, `game_sessions/${sessionCode}/players/player2`), {
-      name: 'Student B',
-      score: 60,
-      percentage: 60,
-      totalQuestions: 10,
-      correctAnswers: 6,
-      completedAt: Date.now(),
-    });
-
-    await set(ref(database, `game_sessions/${sessionCode}/players/player3`), {
-      name: 'Student C',
-      score: 80,
-      percentage: 80,
-      totalQuestions: 10,
-      correctAnswers: 8,
-      completedAt: Date.now(),
-    });
+    const now = Date.now();
+    for (const [id, name, score] of [
+      ['r1', 'Student A', 100],
+      ['r2', 'Student B', 60],
+      ['r3', 'Student C', 80],
+    ] as const) {
+      await set(ref(database, `test_results/${id}`), {
+        resultId: id,
+        sessionCode,
+        testId: 'test-stats',
+        studentId: `student-${id}`,
+        studentName: name,
+        totalScore: score,
+        maxScore: 100,
+        percentage: score,
+        totalQuestions: 10,
+        correct: score / 10,
+        incorrect: 10 - score / 10,
+        partialCredit: 0,
+        submittedAt: now,
+        createdAt: now,
+        testTitle: 'Homework Test',
+        testType: 'test',
+        teacherId: TEST_TEACHER_UID,
+      });
+    }
   });
 
   afterEach(async () => {

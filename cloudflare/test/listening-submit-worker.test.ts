@@ -83,7 +83,7 @@ function fixture() {
     FIREBASE_PROJECT_ID: 'demo-luyentap-local', FIREBASE_DATABASE_EMULATOR_URL: 'http://localhost:9000',
     EXTERNAL_AUDIO_ENVIRONMENT: 'local', EXTERNAL_AUDIO_ROUTES_ENABLED: 'enabled', EXTERNAL_AUDIO_DRAFTS_ENABLED: 'enabled',
     LISTENING_DELIVERY_SECRET: 'fixture-listening-course-attempt' };
-  const call = (data: unknown, uid = 'student-1', route: 'submit' | 'livePin' | 'homeworkStart' = 'submit') => handlers[route]({
+  const call = (data: unknown, uid = 'student-1', route: 'submit' | 'homeworkStart' = 'submit') => handlers[route]({
     uid, env, now: () => currentTime, request: new Request('https://worker.example/listening-delivery/submit', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token', Origin: 'http://localhost:5174' }, body: JSON.stringify(data),
     }),
@@ -431,129 +431,9 @@ describe('Listening trusted submission', () => {
     },
   );
 
-  it('keeps a live player unsubmitted when index persistence fails and repairs the same result on retry', async () => {
+  it('rejects retired live submission mode and sessionCode fields cleanly', async () => {
     const f = fixture();
-    await f.call({ sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' }, 'teacher-1', 'livePin');
-    f.values['game_sessions/ROOM01'].status = 'in-progress';
-    f.values['game_sessions/ROOM01'].startTime = now;
-    vi.mocked(f.repository.update).mockRejectedValueOnce(new Error('index unavailable'));
-    const request = { ...f.solo, mode: 'live', sessionCode: 'ROOM01', studentId: 'student-1' };
-    expect((await f.call(request, 'teacher-1')).init?.status).toBe(503);
-    expect(f.values['game_sessions/ROOM01'].players['student-1'].isSubmitted).toBeUndefined();
-    const firstResult = Object.entries(f.values).find(([path]) => path.startsWith('test_results/'))![1];
-    expect((await f.call(request, 'teacher-1')).body).toMatchObject({ resultId: firstResult.resultId, percentage: 100 });
-    expect(f.values['test_results_by_student/student-1/' + firstResult.resultId]).toMatchObject({ percentage: 100 });
-    expect(f.values['game_sessions/ROOM01'].players['student-1']).toMatchObject({ isSubmitted: true, resultId: firstResult.resultId });
-  });
-
-  it.each(['test-1', 'ROOM01'])('links a validated class assignment for %s using the saved result on retry', async testId => {
-    const f = fixture();
-    f.values['game_sessions/ROOM01'].classId = 'class-1';
-    f.values['classes/class-1'] = { createdBy: 'teacher-1', status: 'active', assignments: { 'assignment-1': { testId } },
-      students: { 'student-1': { status: 'active', assignments: { 'assignment-1': { status: 'graded', attemptNumber: 2, startedAt: now - 1000 } } } } };
-    await f.call({ sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' }, 'teacher-1', 'livePin');
-    f.values['game_sessions/ROOM01'].status = 'in-progress';
-    f.values['game_sessions/ROOM01'].startTime = now - 1000;
-    vi.mocked(f.repository.update).mockRejectedValueOnce(new Error('projection unavailable'));
-    const request = { ...f.solo, mode: 'live', sessionCode: 'ROOM01', assignmentId: 'assignment-1' };
-    expect((await f.call(request)).init?.status).toBe(503);
-    const retry = await f.call({ ...request, assignmentId: undefined, answers: { '1': 'changed' } });
-    const resultId = (retry.body as any).resultId;
-    expect(retry.body).toMatchObject({ percentage: 100 });
-    expect(f.values[`test_results/${resultId}`]).toMatchObject({
-      context: { assignment: { assignmentId: 'assignment-1' } }, visibility: { assignmentId: 'assignment-1' },
-    });
-    expect(f.repository.update).toHaveBeenLastCalledWith(expect.objectContaining({
-      'classes/class-1/students/student-1/assignments/assignment-1/resultId': resultId,
-      'classes/class-1/students/student-1/assignments/assignment-1/status': 'graded',
-      'classes/class-1/students/student-1/assignments/assignment-1/attemptNumber': 2,
-      'classes/class-1/students/student-1/assignments/assignment-1/score': 2,
-      'classes/class-1/students/student-1/assignments/assignment-1/timeSpent': 1,
-    }));
-    expect(f.repository.createIfUnchanged).toHaveBeenCalledTimes(4);
-  });
-
-  it.each(['other-test', 'removed-student', 'other-teacher', 'other-class'])(
-    'rejects a live assignment hint for %s before saving a result', async failure => {
-      const f = fixture();
-      f.values['game_sessions/ROOM01'].classId = 'class-1';
-      f.values['classes/class-1'] = { createdBy: 'teacher-1', status: 'active', assignments: { 'assignment-1': { testId: 'test-1' } },
-        students: { 'student-1': { status: 'active' } } };
-      if (failure === 'other-test') f.values['classes/class-1'].assignments['assignment-1'].testId = 'test-2';
-      if (failure === 'removed-student') f.values['classes/class-1'].students['student-1'].status = 'removed';
-      if (failure === 'other-teacher') f.values['classes/class-1'].createdBy = 'teacher-2';
-      if (failure === 'other-class') f.values['game_sessions/ROOM01'].classId = 'class-2';
-      await f.call({ sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' }, 'teacher-1', 'livePin');
-      f.values['game_sessions/ROOM01'].status = 'in-progress';
-      const writes = vi.mocked(f.repository.createIfUnchanged).mock.calls.length;
-      expect((await f.call({ ...f.solo, mode: 'live', sessionCode: 'ROOM01', assignmentId: 'assignment-1' })).init?.status).toBe(403);
-      expect(f.repository.createIfUnchanged).toHaveBeenCalledTimes(writes);
-    },
-  );
-
-  it('prepares a protected safe live pin, and teacher End grades stored answers rather than supplied answers', async () => {
-    const f = fixture();
-    const pinRequest = { sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' };
-    expect((await f.call(pinRequest, 'student-1', 'livePin')).init?.status).toBe(403);
-    const pin = await f.call(pinRequest, 'teacher-1', 'livePin');
-    expect(pin.body).toMatchObject({ testId: 'test-1', versionId: 'version-1', startTime: now });
-    expect(f.values['session_test_payloads/ROOM01'].testData.questions[0]).not.toHaveProperty('answer');
-    expect(f.values['session_test_payloads/ROOM01'].testData.metadata).not.toHaveProperty('transcript');
-    const session = f.values['game_sessions/ROOM01']; session.status = 'in-progress'; session.startTime = now;
-    const request = { ...f.solo, mode: 'live', sessionCode: 'ROOM01', studentId: 'student-1', answers: { '1': 'forged' } };
-    const result = await f.call(request, 'teacher-1');
-    expect(result.body).toMatchObject({ correctAnswers: 2, percentage: 100 });
-    expect(f.values['game_sessions/ROOM01'].players['student-1']).toMatchObject({
-      resultId: (result.body as any).resultId, latestResultId: (result.body as any).resultId,
-      answers: { '1': { answer: 'alpha' }, '2': { answer: ['A', 'B'] } },
-    });
-    expect((await f.call(request, 'student-2')).init?.status).toBe(403);
-    f.values['game_sessions/ROOM01'].status = 'completed';
-    expect((await f.call(request, 'teacher-1')).init?.status).toBe(403);
-  });
-
-  it('publishes live payloads only after winning the session pin, and repairs a failed projection', async () => {
-    const f = fixture();
-    const request = { sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' };
-    const original = vi.mocked(f.repository.createIfUnchanged).getMockImplementation()!;
-    vi.mocked(f.repository.createIfUnchanged).mockResolvedValueOnce(false).mockImplementationOnce(original)
-      .mockRejectedValueOnce(new Error('projection unavailable'));
-    expect((await f.call(request, 'teacher-1', 'livePin')).init?.status).toBe(503);
-    expect(f.repository.createIfUnchanged).toHaveBeenCalledTimes(3);
-    const pinned = clone(f.values['game_sessions/ROOM01'].listeningTestPin);
-    expect((await f.call(request, 'teacher-1', 'livePin')).body).toEqual(pinned);
-    expect(f.repository.createIfUnchanged).toHaveBeenCalledTimes(4);
-    expect(f.values['session_test_payloads/ROOM01'].testData.versionId).toBe('version-1');
-    expect(f.values['student_safe_tests/test-1']).toBeUndefined();
-  });
-
-  it('cannot write a late completion into a session whose pin changed during submission', async () => {
-    const f = fixture();
-    await f.call({ sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' }, 'teacher-1', 'livePin');
-    f.values['game_sessions/ROOM01'].status = 'in-progress';
-    f.values['game_sessions/ROOM01'].startTime = now;
-    const create = f.repository.createIfUnchanged;
-    const original = vi.mocked(create).getMockImplementation()!;
-    vi.mocked(create).mockImplementation(async (path, value, etag) => {
-      if (path === 'game_sessions/ROOM01') {
-        f.values[path].listeningTestPin.runId = 'replacement-run';
-        return false;
-      }
-      return original(path, value, etag);
-    });
-    expect((await f.call({ ...f.solo, mode: 'live', sessionCode: 'ROOM01' })).init?.status).toBe(409);
-    expect(f.values['game_sessions/ROOM01'].players['student-1'].isSubmitted).toBeUndefined();
-  });
-
-  it('does not repair an old session payload after its pin has changed', async () => {
-    const f = fixture();
-    const original = vi.mocked(f.repository.readWithEtag).getMockImplementation()!;
-    vi.mocked(f.repository.readWithEtag).mockImplementation(async path => {
-      const snapshot = await original(path);
-      if (path === 'session_test_payloads/ROOM01') f.values['game_sessions/ROOM01'].listeningTestPin.runId = 'replacement-run';
-      return snapshot;
-    });
-    expect((await f.call({ sessionCode: 'ROOM01', testId: 'test-1', versionId: 'version-1', operationId: 'start-1' }, 'teacher-1', 'livePin')).init?.status).toBe(409);
-    expect(f.values['session_test_payloads/ROOM01']).toBeUndefined();
+    expect((await f.call({ ...f.solo, mode: 'live' })).init?.status).toBe(400);
+    expect((await f.call({ ...f.solo, sessionCode: 'ROOM01' })).init?.status).toBe(400);
   });
 });

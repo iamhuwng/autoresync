@@ -411,10 +411,9 @@ function recalculateThcsGradingResult(
  * Grade pending writing questions in memory BEFORE persisting a solo/homework
  * THCS result to `test_results/{resultId}`.
  *
- * Unlike live sessions (`game_sessions/{sessionCode}/results/...`), solo practice
- * and homework results are saved once to `test_results/{resultId}` where scores and
- * `questionResults` are immutable to student clients after creation. Grading before
- * `saveTestResult` ensures accurate scores, AI feedback, and zero RTDB write denials.
+ * Solo practice and homework results are saved once to `test_results/{resultId}`
+ * where scores and `questionResults` are immutable to student clients after creation.
+ * Grading before `saveTestResult` ensures accurate scores, AI feedback, and zero RTDB write denials.
  */
 export async function gradePendingWritingResultsInMemory(
     gradingResult: THCSGradingResult,
@@ -482,122 +481,4 @@ export async function gradePendingWritingResultsInMemory(
     }
 
     return recalculateThcsGradingResult(gradingResult, sections, updatedQuestionResults);
-}
-
-// ═══════════════════════════════════════════════════════════════
-// Exported entry point (called fire-and-forget after submission)
-// ═══════════════════════════════════════════════════════════════
-
-/**
- * Process all pending writing questions after test submission.
- * Runs on the student's client — NOT a Cloud Function.
- * If the student closes the browser, remaining 'pending' questions
- * go to teacher manual grading via Task 7.0.
- */
-export async function gradeWritingQuestions(
-    gradingResult: THCSGradingResult,
-    sections: THCSSection[],
-    sessionCode: string,
-    studentId: string,
-    resultId = sessionCode,
-): Promise<void> {
-    if (
-        !isTrustedNotificationIdentifier(sessionCode)
-        || !isTrustedNotificationIdentifier(studentId)
-        || !isTrustedNotificationIdentifier(resultId)
-        || gradingResult.studentId !== studentId
-    ) return;
-
-    // Build question lookup
-    const questionMap = new Map(
-        sections.flatMap(s => s.questions).map(q => [q.questionNumber, q])
-    );
-
-    // Find all pending writing questions
-    const pendingEntries = Object.entries(gradingResult.questionResults)
-        .filter(([, qr]) => qr.writingResult?.gradingTier === 'pending');
-
-    if (pendingEntries.length === 0) return;
-
-    console.info(`[WritingGrading] Processing ${pendingEntries.length} writing question(s)...`);
-
-    const updatedQuestionResults: Record<number, QuestionResult> = {
-        ...gradingResult.questionResults,
-    };
-    let mutated = false;
-
-    for (const [qNumStr, qr] of pendingEntries) {
-        const qNum = Number(qNumStr);
-        if (!Number.isInteger(qNum)) continue;
-        const question = questionMap.get(qNum);
-        if (!question) continue;
-
-        // Skip if autoGradeWriting is not enabled
-        if (question.autoGradeWriting !== true) {
-            console.info(`[WritingGrading] Q${qNum}: autoGradeWriting disabled, leaving as pending`);
-            continue;
-        }
-
-        try {
-            const studentAnswer = typeof qr.studentAnswer === 'string' ? qr.studentAnswer : '';
-            const modelAnswers = question.modelAnswers || [];
-            const result = await gradeOneWritingAnswer(
-                studentAnswer,
-                modelAnswers,
-                question.originalSentence || question.questionText,
-                true,
-                question.type as 'sentence-rewrite' | 'sentence-rewrite-keyword',
-                question.sentenceStarter,
-                question.keyword,
-            );
-
-            // Omit undefined fields (e.g. aiFeedback on Tier 1) so Firebase RTDB update() never throws.
-            const writingResult = buildSanitizedWritingResult(studentAnswer, modelAnswers, result);
-
-            // Compute points based on grading tier
-            let pointsEarned = 0;
-            if (result.gradingTier === 'auto-correct' || result.gradingTier === 'ai-correct') {
-                pointsEarned = qr.pointsMax; // Full marks
-            }
-
-            // Write updated result to RTDB
-            const updatePath = `game_sessions/${sessionCode}/results/${studentId}/questionResults/${qNum}`;
-            await update(ref(database, updatePath), {
-                writingResult,
-                pointsEarned,
-                isCorrect: pointsEarned > 0,
-            });
-
-            updatedQuestionResults[qNum] = {
-                ...qr,
-                writingResult,
-                pointsEarned,
-                isCorrect: pointsEarned > 0,
-            };
-            mutated = true;
-
-            console.info(`[WritingGrading] Q${qNum}: graded as ${result.gradingTier} (score: ${result.aiScore})`);
-
-            // Fire-and-forget: preserve the legacy 10-second batching window without raw RTDB writes.
-            queueGradeUpdatedNotification(studentId, resultId, qNum, pointsEarned);
-        } catch (err) {
-            console.warn(`[WritingGrading] Q${qNum}: grading failed`, err);
-            // Leave as 'pending' — teacher will grade manually
-        }
-    }
-
-    if (mutated) {
-        const recalculated = recalculateThcsGradingResult(gradingResult, sections, updatedQuestionResults);
-        try {
-            await update(ref(database, `game_sessions/${sessionCode}/results/${studentId}`), {
-                totalPoints: recalculated.totalPoints,
-                maxPoints: recalculated.maxPoints,
-                scaledScore: recalculated.scaledScore,
-                sectionResults: recalculated.sectionResults,
-                gradingStatus: recalculated.gradingStatus,
-            });
-        } catch (err) {
-            console.warn('[WritingGrading] Failed to update recalculated session totals:', err);
-        }
-    }
 }

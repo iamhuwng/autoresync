@@ -18,7 +18,6 @@ import { ref, onValue } from 'firebase/database';
 import { database } from '../../services/firebase';
 import { getTestResult, TestResultRecord } from '../../services/testResults.service';
 import type { FormativeFeedback } from '../../types/thcs-test.types';
-import { deriveSessionReleaseState, getReleaseVisibility, type ReviewReleaseState } from '../../types/releaseState.types';
 import { isEligibleForSavedResultFeedback, useFeedbackAutoTrigger } from '../../hooks/useFeedbackAutoTrigger';
 import { useScreenSize } from '@/core/platform';
 import { useTestAttempts } from '../../hooks/useTestAttempts';
@@ -132,73 +131,6 @@ function getSubtitle(result: TestResultRecord): string {
   return `${section} • ${date} • ${time}`;
 }
 
-function isSessionGovernedSavedResult(result: TestResultRecord): boolean {
-  return result.context?.type === 'class_session' && Boolean(result.sessionCode);
-}
-
-function sessionStillGovernsSavedResult(
-  session: Record<string, any> | null | undefined,
-  result: TestResultRecord,
-): boolean {
-  if (!session) {
-    return false;
-  }
-
-  const status = String(session.status || '').toLowerCase();
-  const currentTestId = typeof session.testId === 'string' ? session.testId : null;
-  if (!currentTestId || currentTestId !== result.testId) {
-    return false;
-  }
-
-  return (
-    status === 'in-progress'
-    || status === 'paused'
-    || status === 'active'
-    || status === 'completed'
-    || status === 'ended'
-  );
-}
-
-function sanitizeResultForReleaseState(
-  result: TestResultRecord,
-  releaseState: ReviewReleaseState,
-): TestResultRecord {
-  if (releaseState === 'feedback-released') {
-    return result;
-  }
-
-  return {
-    ...result,
-    questionResults: (result.questionResults || []).map((question) => ({
-      ...question,
-      correctAnswer: releaseState === 'locked-review' ? '' : question.correctAnswer,
-      feedback: '',
-      teacherFeedback: undefined,
-    })),
-    formativeFeedback: undefined,
-    overallFeedback: undefined,
-    feedbackUpdatedAt: undefined,
-    feedbackUpdatedBy: undefined,
-    hasFeedback: undefined,
-  };
-}
-
-interface SavedResultReleaseGate {
-  sessionCode: string | null;
-  resolved: boolean;
-  isGoverned: boolean;
-  releaseState: ReviewReleaseState;
-}
-
-const DEFAULT_SAVED_RESULT_RELEASE_GATE: SavedResultReleaseGate = {
-  sessionCode: null,
-  resolved: true,
-  isGoverned: false,
-  releaseState: 'feedback-released',
-};
-
-
-
 /* ─── Component ──────────────────────────────────────────────────────────── */
 
 export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
@@ -221,9 +153,6 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
   const [highlightedQuestionNumber, setHighlightedQuestionNumber] = useState<number | null>(null);
   // ── FR-035: Access-lost state (Task 3.3) ────────────────────────────────
   const [accessLost, setAccessLost] = useState<AccessLostState>(ACCESS_LOST_INITIAL);
-  const [savedResultReleaseGate, setSavedResultReleaseGate] = useState<SavedResultReleaseGate>(
-    DEFAULT_SAVED_RESULT_RELEASE_GATE,
-  );
   const [writingSubmission, setWritingSubmission] = useState<WritingSubmission | null>(null);
   const [writingSubmissionLoading, setWritingSubmissionLoading] = useState(false);
 
@@ -284,69 +213,28 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     ),
     [homeworkReleaseReady, isHomeworkLoadedResult, lockedResultIds, presentation, releasedResultIds, result],
   );
-  const isPotentiallyGovernedSavedResult = useMemo(
-    () => (result ? isSessionGovernedSavedResult(result) : false),
-    [result],
-  );
-  const releaseGateResolved = !isPotentiallyGovernedSavedResult
-    || (
-      savedResultReleaseGate.resolved
-      && savedResultReleaseGate.sessionCode === result?.sessionCode
-    );
-  const effectiveSavedResultReleaseState: ReviewReleaseState = isPotentiallyGovernedSavedResult
-    ? (
-      releaseGateResolved
-        ? (savedResultReleaseGate.isGoverned ? savedResultReleaseGate.releaseState : 'feedback-released')
-        : 'locked-review'
-    )
-    : 'feedback-released';
-  const releaseVisibility = useMemo(
-    () => getReleaseVisibility(effectiveSavedResultReleaseState),
-    [effectiveSavedResultReleaseState],
-  );
   const visibleResult = useMemo(
     () => {
       if (!result) {
         return null;
       }
 
-      const releaseSanitized = sanitizeResultForReleaseState(result, effectiveSavedResultReleaseState);
-      if (!isReadingV2SavedResult(releaseSanitized)) {
-        return releaseSanitized;
+      if (!isReadingV2SavedResult(result)) {
+        return result;
       }
 
-      return sanitizeReadingV2ResultForReleasePolicy(releaseSanitized, {
-        showScore: releaseVisibility.showScoreSummary,
-        showCorrectAnswers: releaseVisibility.showCorrectAnswers,
-        showExplanations: releaseVisibility.showAIFeedback,
-        showFeedback: releaseVisibility.showFeedbackControls,
+      return sanitizeReadingV2ResultForReleasePolicy(result, {
+        showScore: true,
+        showCorrectAnswers: true,
+        showExplanations: true,
+        showFeedback: true,
       });
     },
-    [
-      result,
-      effectiveSavedResultReleaseState,
-      releaseVisibility.showAIFeedback,
-      releaseVisibility.showCorrectAnswers,
-      releaseVisibility.showFeedbackControls,
-      releaseVisibility.showScoreSummary,
-    ],
+    [result],
   );
-  const feedbackAutoTriggerEnabled = !isHomeworkResultBlocked
-    && (
-      !isPotentiallyGovernedSavedResult
-      || (releaseGateResolved && effectiveSavedResultReleaseState === 'feedback-released')
-    );
+  const feedbackAutoTriggerEnabled = !isHomeworkResultBlocked;
   const isEligibleForAIFeedback = isEligibleForSavedResultFeedback(result);
-  const availableTabs = useMemo(() => {
-    const tabs: ResultSlidePanelTab[] = [TABS[0]];
-    if (releaseVisibility.showCorrectAnswers) {
-      tabs.push(TABS[1]);
-    }
-    if (releaseVisibility.showAIFeedback) {
-      tabs.push(TABS[2]);
-    }
-    return tabs;
-  }, [releaseVisibility.showAIFeedback, releaseVisibility.showCorrectAnswers]);
+  const availableTabs: readonly ResultSlidePanelTab[] = TABS;
 
   // ── Centralized feedback auto-trigger (PRD-0040 Task 3.6) ───────────────
   const {
@@ -370,57 +258,9 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     setError(null);
     setHighlightedQuestionNumber(null);
     setAccessLost(ACCESS_LOST_INITIAL);
-    setSavedResultReleaseGate(DEFAULT_SAVED_RESULT_RELEASE_GATE);
     setWritingSubmission(null);
     setWritingSubmissionLoading(false);
   }, [resultId]);
-
-  useEffect(() => {
-    if (!result || !isSessionGovernedSavedResult(result)) {
-      setSavedResultReleaseGate(DEFAULT_SAVED_RESULT_RELEASE_GATE);
-      return;
-    }
-
-    const governedSessionCode = result.sessionCode;
-    setSavedResultReleaseGate({
-      sessionCode: governedSessionCode,
-      resolved: false,
-      isGoverned: true,
-      releaseState: 'locked-review',
-    });
-
-    const sessionRef = ref(database, `game_sessions/${governedSessionCode}`);
-    const unsubscribe = onValue(
-      sessionRef,
-      (snapshot) => {
-        const sessionData = snapshot.exists() ? snapshot.val() : null;
-        const stillGoverned = sessionStillGovernsSavedResult(sessionData, result);
-        setSavedResultReleaseGate({
-          sessionCode: governedSessionCode,
-          resolved: true,
-          isGoverned: stillGoverned,
-          releaseState: stillGoverned ? deriveSessionReleaseState(sessionData) : 'feedback-released',
-        });
-      },
-      (sessionError) => {
-        console.warn('[ResultSlidePanel] Could not load saved-result release state. Falling back to locked review.', sessionError);
-        setSavedResultReleaseGate({
-          sessionCode: governedSessionCode,
-          resolved: true,
-          isGoverned: true,
-          releaseState: 'locked-review',
-        });
-      },
-    );
-
-    return () => unsubscribe();
-  }, [result?.context?.type, result?.sessionCode]);
-
-  useEffect(() => {
-    if (!availableTabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab('overview');
-    }
-  }, [activeTab, availableTabs]);
 
   const handleClose = useCallback(() => {
     if (closingRef.current) {
@@ -723,24 +563,21 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
   const tabSections: SharedSavedResultCoreSections = useMemo(() => {
     switch (activeTab) {
       case 'overview':
-        return { scoreSummary: true, answerMap: true, sectionBreakdown: releaseVisibility.showQuestionScoring, questionReview: false, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
+        return { scoreSummary: true, answerMap: true, sectionBreakdown: true, questionReview: false, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
       case 'review':
-        return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: releaseVisibility.showCorrectAnswers, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
+        return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: true, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
       case 'feedback':
-        return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: false, feedbackDisplay: releaseVisibility.showAIFeedback, teacherFeedback: false, writingPlaceholder: false };
+        return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: false, feedbackDisplay: true, teacherFeedback: false, writingPlaceholder: false };
       default:
         return { scoreSummary: false, answerMap: false, sectionBreakdown: false, questionReview: false, feedbackDisplay: false, teacherFeedback: false, writingPlaceholder: false };
     }
-  }, [activeTab, releaseVisibility.showAIFeedback, releaseVisibility.showCorrectAnswers, releaseVisibility.showQuestionScoring]);
+  }, [activeTab]);
 
   // ── Question navigation: pill click → switch to review tab + highlight ──
   const handleCoreNavigateToQuestion = useCallback((questionNumber: number) => {
-    if (!releaseVisibility.showCorrectAnswers) {
-      return;
-    }
     setActiveTab('review');
     setHighlightedQuestionNumber(questionNumber);
-  }, [releaseVisibility.showCorrectAnswers]);
+  }, []);
 
   // ── Feedback retry handler for core ──────────────────────────────────────
   const handleFeedbackRetry = useCallback(() => {
@@ -806,44 +643,6 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     }
 
     const renderedResult = visibleResult || result;
-    const releaseNotice = savedResultReleaseGate.isGoverned && effectiveSavedResultReleaseState !== 'feedback-released' ? (
-      <div
-        style={{
-          marginBottom: '1rem',
-          padding: '0.875rem 1rem',
-          borderRadius: '0.875rem',
-          border: effectiveSavedResultReleaseState === 'locked-review'
-            ? '1px solid rgba(245, 158, 11, 0.22)'
-            : '1px solid rgba(59, 130, 246, 0.18)',
-          background: effectiveSavedResultReleaseState === 'locked-review'
-            ? 'rgba(255, 251, 235, 0.92)'
-            : 'rgba(239, 246, 255, 0.92)',
-        }}
-        data-testid={`rsp-release-notice-${effectiveSavedResultReleaseState}`}
-      >
-        <div
-          style={{
-            fontSize: '0.875rem',
-            fontWeight: 700,
-            color: effectiveSavedResultReleaseState === 'locked-review' ? '#92400e' : '#1d4ed8',
-            marginBottom: '0.25rem',
-          }}
-        >
-          {effectiveSavedResultReleaseState === 'locked-review' ? 'Detailed review is still locked' : 'Answers released, feedback still pending'}
-        </div>
-        <div
-          style={{
-            fontSize: '0.8rem',
-            color: effectiveSavedResultReleaseState === 'locked-review' ? '#b45309' : '#3b82f6',
-            lineHeight: 1.5,
-          }}
-        >
-          {effectiveSavedResultReleaseState === 'locked-review'
-            ? 'This saved result is still governed by the live-session release state. You can see your score and answer map, but not the released answer review yet.'
-            : 'Your teacher has released answer review for this live-session result. AI and teacher feedback will appear here once the session reaches feedback release.'}
-        </div>
-      </div>
-    ) : null;
 
     if (isWritingResult) {
       if (writingSubmissionLoading && !writingSubmission) {
@@ -879,41 +678,32 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
             submission={writingSubmission}
             variant="panel"
             forceWidePanelLayout={!isMobile}
-            canRevealPublishedData={effectiveSavedResultReleaseState === 'feedback-released'}
-            releaseNotice={releaseNotice ? {
-              title: effectiveSavedResultReleaseState === 'locked-review' ? 'Detailed review is still locked' : 'Feedback is not released yet',
-              body: effectiveSavedResultReleaseState === 'locked-review'
-                ? 'This saved result is still governed by the live-session release state. Writing feedback will appear here after the teacher publishes and releases it.'
-                : 'Your teacher has released answer review for this live-session result. Writing feedback will appear here once the session reaches feedback release.',
-              tone: effectiveSavedResultReleaseState === 'locked-review' ? 'warning' : 'info',
-            } : null}
+            canRevealPublishedData={true}
+            releaseNotice={null}
           />
         </Suspense>
       );
     }
 
     return (
-      <>
-        {releaseNotice}
-        <SharedSavedResultCore
-          result={renderedResult}
-          variant="slide-panel"
-          sections={tabSections}
-          feedbackState={{
-            formativeFeedback: renderedResult.formativeFeedback as FormativeFeedback | null | undefined,
-            feedbackLoading: feedbackAutoTriggerEnabled && formativeFeedbackLoading && !renderedResult.formativeFeedback,
-            feedbackError: releaseVisibility.showFeedbackControls ? feedbackError : null,
-            needsUpgrade: releaseVisibility.showFeedbackControls ? storedFeedbackNeedsUpgrade : false,
-            isEligibleForAIFeedback: releaseVisibility.showFeedbackControls && isEligibleForAIFeedback,
-            onRetryFeedback: releaseVisibility.showFeedbackControls ? handleFeedbackRetry : undefined,
-          }}
-          onNavigateToQuestion={handleCoreNavigateToQuestion}
-          highlightedQuestionNumber={highlightedQuestionNumber}
-          onHighlightComplete={() => setHighlightedQuestionNumber(null)}
-          canNavigateToReview={availableTabs.some((tab) => tab.id === 'review')}
-          reviewVariant="student"
-        />
-      </>
+      <SharedSavedResultCore
+        result={renderedResult}
+        variant="slide-panel"
+        sections={tabSections}
+        feedbackState={{
+          formativeFeedback: renderedResult.formativeFeedback as FormativeFeedback | null | undefined,
+          feedbackLoading: feedbackAutoTriggerEnabled && formativeFeedbackLoading && !renderedResult.formativeFeedback,
+          feedbackError,
+          needsUpgrade: storedFeedbackNeedsUpgrade,
+          isEligibleForAIFeedback,
+          onRetryFeedback: handleFeedbackRetry,
+        }}
+        onNavigateToQuestion={handleCoreNavigateToQuestion}
+        highlightedQuestionNumber={highlightedQuestionNumber}
+        onHighlightComplete={() => setHighlightedQuestionNumber(null)}
+        canNavigateToReview={true}
+        reviewVariant="student"
+      />
     );
   };
 
@@ -939,8 +729,7 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
       : (typeof effective.bandScore === 'number' && Number.isFinite(effective.bandScore) ? effective.bandScore : null);
     const isPending = isWritingResult
       ? (
-        effectiveSavedResultReleaseState !== 'feedback-released'
-        || effective.markingStatus === 'pending-review'
+        effective.markingStatus === 'pending-review'
         || (!isWritingGraded && !(resolvedWritingBand !== null && resolvedWritingBand > 0))
         || resolvedWritingBand === null
       )
@@ -969,7 +758,6 @@ export const ResultSlidePanel: React.FC<ResultSlidePanelProps> = ({
     return null;
   }, [
     accessLost.isAccessLost,
-    effectiveSavedResultReleaseState,
     isHomeworkResultBlocked,
     isWritingResult,
     loading,

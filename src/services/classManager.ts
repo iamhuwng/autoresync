@@ -33,7 +33,6 @@ import { notifyCommittedEvent } from './notificationProducerClient';
 // ============================================================================
 
 const CLASSES_REF = 'classes';
-const GAME_SESSIONS_REF = 'game_sessions'; // For backward compatibility
 const STUDENT_CLASSES_REF = 'student_classes';
 
 interface StudentClassMembershipRow {
@@ -408,33 +407,6 @@ export async function createClass(request: CreateClassRequest, ownerId?: string)
     const classRef = ref(database, `${CLASSES_REF}/${classCode}`);
     await set(classRef, newClass);
 
-    // Also save to game_sessions for backward compatibility
-    const legacyRef = ref(database, `${GAME_SESSIONS_REF}/${classCode}`);
-    await set(legacyRef, {
-      sessionCode: classCode,
-      status: 'waiting',
-      mode: 'class',
-      ...(ownerId ? {
-        createdByUserId: ownerId,
-        createdBy: ownerId,
-        teacherId: ownerId,
-      } : {}),
-      createdAt: now,
-      players: {},
-      // Link to class
-      classId: classCode,
-    });
-
-    // Assign initial test if provided
-    if (request.initialTestId && request.initialTestType) {
-      await assignTestToClass({
-        classId: classCode,
-        testId: request.initialTestId,
-        testType: request.initialTestType,
-        testTitle: 'Initial Assignment',
-      });
-    }
-
     return { success: true, classId: classCode, classCode };
   } catch (error) {
     console.error('Error creating class:', error);
@@ -723,11 +695,6 @@ export async function updateClassStatus(classId: string, status: ClassStatus): P
       updatedAt: Date.now(),
     });
 
-    // Update legacy session too
-    const legacyRef = ref(database, `${GAME_SESSIONS_REF}/${classId}`);
-    const legacyStatus = status === 'active' ? 'waiting' : status === 'archived' ? 'completed' : 'waiting';
-    await update(legacyRef, { status: legacyStatus });
-
     return true;
   } catch (error) {
     console.error('Error updating class status:', error);
@@ -770,118 +737,9 @@ export async function deleteClass(classId: string): Promise<boolean> {
       }
     }
 
-    // Do not update class-backed game_sessions here; old shadow rows may be ownerless and trigger RTDB permission warnings.
     return true;
   } catch (error) {
     console.error('Error deleting class:', error);
-    return false;
-  }
-}
-
-// ============================================================================
-// TEST ASSIGNMENT OPERATIONS
-// ============================================================================
-
-/**
- * Assign a test to a class
- */
-export async function assignTestToClass(request: AssignTestRequest): Promise<{ success: boolean; assignmentId?: string; error?: string }> {
-  try {
-    if ((request as { testType?: string }).testType !== 'test') {
-      throw new Error('Retired Quiz assignments are not supported');
-    }
-
-    const assignmentId = generateId();
-    const now = Date.now();
-
-    const assignment: TestAssignment = {
-      id: assignmentId,
-      testId: request.testId,
-      testTitle: request.testTitle,
-      testType: request.testType,
-      status: 'available',
-      availableFrom: request.availableFrom,
-      deadline: request.deadline,
-      timeLimit: request.timeLimit,
-      maxAttempts: request.maxAttempts ?? 1,
-      showAnswers: request.showAnswers ?? true,
-      showScores: request.showScores ?? true,
-      assignedAt: now,
-      assignedBy: 'admin-teacher', // TODO: Get from auth
-      stats: {
-        totalStudents: 0,
-        started: 0,
-        submitted: 0,
-        graded: 0,
-      },
-    };
-
-    // Add assignment to class
-    const assignmentRef = ref(database, `${CLASSES_REF}/${request.classId}/assignments/${assignmentId}`);
-    await set(assignmentRef, assignment);
-
-    // Update class stats
-    const classRef = ref(database, `${CLASSES_REF}/${request.classId}`);
-    const classSnapshot = await get(classRef);
-
-    if (classSnapshot.exists()) {
-      const classData = classSnapshot.val() as ClassSession;
-      await update(classRef, {
-        'stats/totalAssignments': (classData.stats?.totalAssignments || 0) + 1,
-        updatedAt: now,
-      });
-    }
-
-    // Update legacy session with testId for backward compatibility
-    const legacyRef = ref(database, `${GAME_SESSIONS_REF}/${request.classId}`);
-    await update(legacyRef, {
-      testId: request.testId,
-    });
-
-    return { success: true, assignmentId };
-  } catch (error) {
-    console.error('Error assigning test to class:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
-  }
-}
-
-/**
- * Update assignment status
- */
-export async function updateAssignmentStatus(
-  classId: string,
-  assignmentId: string,
-  status: TestAssignmentStatus
-): Promise<boolean> {
-  try {
-    const assignmentRef = ref(database, `${CLASSES_REF}/${classId}/assignments/${assignmentId}`);
-    await update(assignmentRef, {
-      status,
-      ...(status === 'in_progress' ? { startedAt: Date.now() } : {}),
-      ...(status === 'completed' || status === 'graded' ? { completedAt: Date.now() } : {}),
-    });
-
-    return true;
-  } catch (error) {
-    console.error('Error updating assignment status:', error);
-    return false;
-  }
-}
-
-/**
- * Set active assignment for real-time monitoring
- */
-export async function setActiveAssignment(classId: string, assignmentId: string | null): Promise<boolean> {
-  try {
-    const classRef = ref(database, `${CLASSES_REF}/${classId}`);
-    await update(classRef, {
-      activeAssignmentId: assignmentId,
-      updatedAt: Date.now(),
-    });
-
-    return true;
-  } catch (error) {
-    console.error('Error setting active assignment:', error);
     return false;
   }
 }
@@ -912,110 +770,6 @@ export async function updateModuleProgress(
 // ============================================================================
 // STUDENT OPERATIONS
 // ============================================================================
-
-/**
- * Add a student to a class (for guest/anonymous students)
- */
-export async function addStudent(
-  classId: string,
-  studentName: string,
-  studentEmail?: string
-): Promise<{ success: boolean; studentId?: string; error?: string }> {
-  return withClassCapacityLock(classId, async () => {
-    try {
-      const studentId = generateId();
-      let committedAt = 0;
-
-      for (let attempt = 0; attempt < MAX_CAPACITY_CAS_ATTEMPTS; attempt += 1) {
-        const loaded = await readClassWithPersistedStats(classId);
-        const now = Date.now();
-        const student: ClassStudent = {
-          id: studentId,
-          name: studentName,
-          email: studentEmail,
-          joinedAt: now,
-          lastActiveAt: now,
-          isOnline: true,
-          assignments: {},
-        };
-
-        if (loaded) {
-          const { classData, persistedTotalStudents } = loaded;
-          const inactiveError = getInactiveClassEnrollmentError(classData, now);
-          if (inactiveError) {
-            return { success: false, error: inactiveError };
-          }
-          const activeStudentCount = Object.values(classData.students || {}).filter(
-            isSeatConsumingStudent
-          ).length;
-          const persistedStatsTotal = persistedTotalStudents ?? 0;
-          const seatBaseline = resolveSeatBaseline(persistedTotalStudents, activeStudentCount);
-          const maxStudents = Number(classData.settings?.maxStudents);
-          if (
-            Number.isFinite(maxStudents) &&
-            maxStudents > 0 &&
-            Math.max(activeStudentCount, persistedStatsTotal) >= maxStudents
-          ) {
-            return { success: false, error: 'Class is full' };
-          }
-
-          const canWriteStats = await canCurrentActorWriteClassStats(classData.createdBy);
-          const patch: Record<string, unknown> = {
-            [`${CLASSES_REF}/${classId}/students/${studentId}`]: student,
-          };
-          if (canWriteStats) {
-            patch[`${CLASSES_REF}/${classId}/stats/totalStudents`] = seatBaseline + 1;
-            patch[`${CLASSES_REF}/${classId}/stats/activeStudents`] = activeStudentCount + 1;
-            patch[`${CLASSES_REF}/${classId}/stats/lastSeatStudentId`] = studentId;
-            patch[`${CLASSES_REF}/${classId}/updatedAt`] = now;
-          }
-
-          try {
-            await update(ref(database), patch);
-            committedAt = now;
-            break;
-          } catch (writeError) {
-            if (isPermissionDeniedError(writeError) && attempt + 1 < MAX_CAPACITY_CAS_ATTEMPTS) {
-              continue;
-            }
-            throw writeError;
-          }
-        }
-
-        const studentRef = ref(database, `${CLASSES_REF}/${classId}/students/${studentId}`);
-        await set(studentRef, student);
-        committedAt = now;
-        break;
-      }
-
-      if (!committedAt) {
-        // Capacity CAS attempts exhausted without a committed write.
-        return { success: false, error: 'Failed to add student to class' };
-      }
-
-      // Also add to legacy session for backward compatibility
-      const legacyRef = ref(database, `${GAME_SESSIONS_REF}/${classId}/players/${studentId}`);
-      await set(legacyRef, {
-        name: studentName,
-        score: 0,
-        joinedAt: committedAt || Date.now(),
-      });
-
-      // Auto-enroll in class courses
-      try {
-        const { autoEnrollStudentInClassCourses } = await import('./enrollmentManager');
-        await autoEnrollStudentInClassCourses(classId, studentId);
-      } catch (e) {
-        console.warn('Failed to auto-enroll student in class courses:', e);
-      }
-
-      return { success: true, studentId };
-    } catch (error) {
-      console.error('Error adding student:', error);
-      return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
-    }
-  });
-}
 
 const classCapacityLocks = new Map<string, Promise<unknown>>();
 
@@ -1440,11 +1194,6 @@ export async function rejectClassStudent(
     } catch (cleanupError) {
       console.warn(`[ClassManager] Failed to clean up class-based enrollments for rejected student ${studentId}:`, cleanupError);
     }
-    try {
-      await set(ref(database, `${GAME_SESSIONS_REF}/${classCode}/players/${studentId}`), null);
-    } catch (cleanupError) {
-      console.warn(`[ClassManager] Failed to clean up legacy session player for ${studentId}:`, cleanupError);
-    }
 
     return { success: true };
   } catch (error) {
@@ -1464,132 +1213,6 @@ export async function getStudentClasses(studentUid: string): Promise<ClassSummar
   } catch (error) {
     console.error('Error getting student classes:', error);
     return [];
-  }
-}
-
-/**
- * Update student's online status
- */
-export async function updateStudentOnlineStatus(
-  classId: string,
-  studentId: string,
-  isOnline: boolean
-): Promise<boolean> {
-  try {
-    const studentRef = ref(database, `${CLASSES_REF}/${classId}/students/${studentId}`);
-    await update(studentRef, {
-      isOnline,
-      lastActiveAt: Date.now(),
-    });
-
-    return true;
-  } catch (error) {
-    console.error('Error updating student status:', error);
-    return false;
-  }
-}
-
-/**
- * Start a test for a student
- */
-export async function startStudentTest(
-  classId: string,
-  studentId: string,
-  assignmentId: string
-): Promise<boolean> {
-  try {
-    const now = Date.now();
-
-    // Get existing assignment progress or create new
-    const progressRef = ref(database, `${CLASSES_REF}/${classId}/students/${studentId}/assignments/${assignmentId}`);
-    const progressSnapshot = await get(progressRef);
-
-    let attemptNumber = 1;
-    if (progressSnapshot.exists()) {
-      const existing = progressSnapshot.val() as StudentAssignment;
-      attemptNumber = (existing.attemptNumber || 0) + 1;
-    }
-
-    const progress: StudentAssignment = {
-      testAssignmentId: assignmentId,
-      status: 'in_progress',
-      attemptNumber,
-      startedAt: now,
-    };
-
-    await set(progressRef, progress);
-
-    // Update assignment stats
-    const assignmentRef = ref(database, `${CLASSES_REF}/${classId}/assignments/${assignmentId}`);
-    const assignmentSnapshot = await get(assignmentRef);
-
-    if (assignmentSnapshot.exists()) {
-      const assignment = assignmentSnapshot.val() as TestAssignment;
-      await update(assignmentRef, {
-        'stats/started': (assignment.stats?.started || 0) + 1,
-        status: 'in_progress',
-        startedAt: assignment.startedAt || now,
-      });
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Error starting student test:', error);
-    return false;
-  }
-}
-
-/**
- * Submit student answers
- */
-export async function submitStudentAnswers(
-  classId: string,
-  studentId: string,
-  assignmentId: string,
-  answers: Record<string, any>,
-  score?: number,
-  maxScore?: number
-): Promise<boolean> {
-  try {
-    const now = Date.now();
-
-    const progressRef = ref(database, `${CLASSES_REF}/${classId}/students/${studentId}/assignments/${assignmentId}`);
-    const progressSnapshot = await get(progressRef);
-
-    if (!progressSnapshot.exists()) {
-      return false;
-    }
-
-    const existing = progressSnapshot.val() as StudentAssignment;
-    const timeSpent = existing.startedAt ? Math.floor((now - existing.startedAt) / 1000) : 0;
-
-    await update(progressRef, {
-      status: 'submitted',
-      submittedAt: now,
-      timeSpent,
-      answers,
-      ...(score !== undefined ? { score } : {}),
-      ...(maxScore !== undefined ? { maxScore } : {}),
-      ...(score !== undefined && maxScore !== undefined ? {
-        percentage: Math.round((score / maxScore) * 100),
-      } : {}),
-    });
-
-    // Update assignment stats
-    const assignmentRef = ref(database, `${CLASSES_REF}/${classId}/assignments/${assignmentId}`);
-    const assignmentSnapshot = await get(assignmentRef);
-
-    if (assignmentSnapshot.exists()) {
-      const assignment = assignmentSnapshot.val() as TestAssignment;
-      await update(assignmentRef, {
-        'stats/submitted': (assignment.stats?.submitted || 0) + 1,
-      });
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Error submitting student answers:', error);
-    return false;
   }
 }
 
@@ -1741,28 +1364,6 @@ export function subscribeToStudentClasses(
   return () => off(membershipRef, 'value', listener);
 }
 
-/**
- * Subscribe to active sessions for a class
- * NEW: Allows students to see live game sessions linked to this class.
- * Triggers callback with map of sessionCode -> sessionInfo
- */
-export function subscribeToActiveSessions(
-  classId: string,
-  callback: (sessions: Record<string, { mode: string, status: string, createdAt: number }>) => void
-): () => void {
-  const sessionsRef = ref(database, `${CLASSES_REF}/${classId}/activeSessions`);
-
-  const listener = onValue(sessionsRef, (snapshot) => {
-    callback(snapshot.exists() ? snapshot.val() : {});
-  });
-
-  return () => off(sessionsRef, 'value', listener);
-}
-
-// ============================================================================
-// EXPORTS
-// ============================================================================
-
 export const classManager = {
   // Class operations
   createClass,
@@ -1772,19 +1373,12 @@ export const classManager = {
   deleteClass,
 
   // Assignment operations
-  assignTestToClass,
-  updateAssignmentStatus,
-  setActiveAssignment,
   updateModuleProgress,
 
   // Student operations
-  addStudent,
   enrollStudent,
   removeStudentFromClass,
   getStudentClasses,
-  updateStudentOnlineStatus,
-  startStudentTest,
-  submitStudentAnswers,
 
   // Statistics
   getClassStatistics,
@@ -1793,7 +1387,6 @@ export const classManager = {
   subscribeToClass,
   subscribeToStudents,
   subscribeToStudentClasses,
-  subscribeToActiveSessions,
 };
 
 export default classManager;

@@ -681,8 +681,7 @@ async function resolveTarget(
 }
 
 async function loadTestRecord(env: WorkerEnv, accessToken: string, contentId: string): Promise<Record<string, any> | null> {
-    return await readRtdb<Record<string, any>>(env, accessToken, 'tests/' + contentId) ??
-        await readRtdb<Record<string, any>>(env, accessToken, 'quizzes/' + contentId);
+    return await readRtdb<Record<string, any>>(env, accessToken, 'tests/' + contentId);
 }
 
 function skillForKind(kind: HomeworkContentKind): 'reading' | 'listening' | 'writing' | 'speaking' {

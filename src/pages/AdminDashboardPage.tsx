@@ -4,12 +4,10 @@ import { get, ref } from 'firebase/database';
 import {
     IconActivityHeartbeat,
     IconArrowRight,
-    IconBroadcast,
     IconCheck,
     IconClipboardCheck,
     IconDatabase,
     IconEye,
-    IconPlayerStop,
     IconRefresh,
     IconShieldExclamation,
     IconX,
@@ -43,8 +41,6 @@ import {
     getPendingTypeRequests,
     rejectCourseType,
 } from '../services/courseTypeService';
-// @ts-ignore - sessionManager.js does not declare TypeScript types
-import { endSession } from '../services/sessionManager.js';
 import { database } from '../services/firebase';
 import type { AssignmentRequest } from '../types/assignment.types';
 import type { AuditLogEntry } from '../types/security.types';
@@ -57,8 +53,7 @@ type QueueCategory =
     | 'student_request'
     | 'course_type'
     | 'deletion'
-    | 'visibility'
-    | 'session';
+    | 'visibility';
 
 interface ActionQueueItem {
     id: string;
@@ -79,12 +74,9 @@ interface DashboardCounts {
     courseTypeRequests: number;
     pendingDeletions: number;
     unresolvedVisibility: number;
-    activeSessions: number;
-    expiredUnclosedSessions: number;
 }
 
 const ICT_TIMEZONE = 'Asia/Ho_Chi_Minh';
-const SESSION_STALE_THRESHOLD_MS = 6 * 60 * 60 * 1000;
 
 const QUEUE_FILTERS: ReadonlyArray<{ id: QueueCategory; label: string }> = [
     { id: 'all', label: 'All' },
@@ -93,7 +85,6 @@ const QUEUE_FILTERS: ReadonlyArray<{ id: QueueCategory; label: string }> = [
     { id: 'course_type', label: 'Course Types' },
     { id: 'deletion', label: 'Deletions' },
     { id: 'visibility', label: 'Visibility' },
-    { id: 'session', label: 'Sessions' },
 ];
 
 function formatIctTimestamp(value: number | string | undefined | null): string {
@@ -142,27 +133,6 @@ function normalizeTimestampMs(value: unknown): number {
     return 0;
 }
 
-function isSessionExpiredUnclosed(session: Record<string, unknown>, now: number): boolean {
-    const status = String(session.status ?? '').toLowerCase();
-    if (status === 'completed' || status === 'ended' || status === 'closed' || status === 'archived') {
-        return false;
-    }
-    const expiresAt = normalizeTimestampMs(session.expiresAt);
-    if (expiresAt > 0 && expiresAt < now) {
-        return true;
-    }
-    const lastActivity =
-        normalizeTimestampMs(session.updatedAt) ||
-        normalizeTimestampMs(session.startedAt) ||
-        normalizeTimestampMs(session.createdAt);
-    return lastActivity > 0 && now - lastActivity > SESSION_STALE_THRESHOLD_MS;
-}
-
-function isSessionLive(session: Record<string, unknown>): boolean {
-    const status = String(session.status ?? '').toLowerCase();
-    return status === 'active' || status === 'waiting' || status === 'in-progress' || status === 'in_progress';
-}
-
 export const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
     const adminShell = useOptionalAdminShell();
@@ -184,8 +154,6 @@ export const AdminDashboardPage: React.FC = () => {
         courseTypeRequests: 0,
         pendingDeletions: 0,
         unresolvedVisibility: 0,
-        activeSessions: 0,
-        expiredUnclosedSessions: 0,
     });
 
     const pipelineHealth = adminShell?.pipelineHealth ?? {
@@ -203,7 +171,6 @@ export const AdminDashboardPage: React.FC = () => {
             'Public book reviews',
             'Unresolved result visibility',
             'Scheduled deletions',
-            'Live game sessions',
             'Recent audit activity',
         ];
 
@@ -213,7 +180,6 @@ export const AdminDashboardPage: React.FC = () => {
             get(ref(database, 'material_catalog/book_indexes/by_visibility/public-library-pending-review')),
             get(ref(database, 'reports/result_visibility/unresolved')),
             get(ref(database, 'deleted_users')),
-            get(ref(database, 'game_sessions')),
             getRecentAuditLogs(8),
         ]);
 
@@ -225,8 +191,6 @@ export const AdminDashboardPage: React.FC = () => {
             courseTypeRequests: 0,
             pendingDeletions: 0,
             unresolvedVisibility: 0,
-            activeSessions: 0,
-            expiredUnclosedSessions: 0,
         };
 
         // 0: Student assignment requests
@@ -380,48 +344,11 @@ export const AdminDashboardPage: React.FC = () => {
             nextFailed.push(sourceLabels[4]);
         }
 
-        // 5: Game sessions (active + expired-unclosed)
+        // 5: Recent audit logs
         if (settled[5].status === 'fulfilled') {
-            const snap = settled[5].value;
-            const raw = snap.exists() ? (snap.val() as Record<string, Record<string, unknown>>) : {};
-            Object.entries(raw || {}).forEach(([sessionId, session]) => {
-                if (!session || typeof session !== 'object') return;
-                const expiredUnclosed = isSessionExpiredUnclosed(session, now);
-                const live = isSessionLive(session);
-                if (expiredUnclosed) {
-                    nextCounts.expiredUnclosedSessions += 1;
-                    const code = String(session.sessionCode ?? session.code ?? sessionId);
-                    const ts = normalizeTimestampMs(session.updatedAt ?? session.createdAt);
-                    nextQueue.push({
-                        id: `session:${sessionId}`,
-                        category: 'session',
-                        title: `Session ${code}`,
-                        subtitle: 'Expired unclosed session requires closure',
-                        timestamp: ts,
-                        statusLabel: 'Expired unclosed',
-                        statusTone: 'warning',
-                        targetRoute: ROUTES.ADMIN_SESSIONS,
-                        rawId: sessionId,
-                        metadata: {
-                            'Session ID': sessionId,
-                            Code: code,
-                            Status: String(session.status ?? 'unknown'),
-                            'Last Activity (ICT)': formatIctTimestamp(ts),
-                        },
-                    });
-                } else if (live) {
-                    nextCounts.activeSessions += 1;
-                }
-            });
+            setAuditEntries(settled[5].value);
         } else {
             nextFailed.push(sourceLabels[5]);
-        }
-
-        // 6: Recent audit logs
-        if (settled[6].status === 'fulfilled') {
-            setAuditEntries(settled[6].value);
-        } else {
-            nextFailed.push(sourceLabels[6]);
             setAuditEntries([]);
         }
 
@@ -436,7 +363,6 @@ export const AdminDashboardPage: React.FC = () => {
             operations: nextQueue.length,
             people: nextCounts.studentRequests + nextCounts.pendingDeletions,
             materials: nextCounts.bookReviews + nextCounts.courseTypeRequests,
-            sessions: nextCounts.activeSessions + nextCounts.expiredUnclosedSessions,
         });
     }, [setShellBadges]);
 
@@ -459,7 +385,6 @@ export const AdminDashboardPage: React.FC = () => {
             course_type: 0,
             deletion: 0,
             visibility: 0,
-            session: 0,
         };
         queueItems.forEach((item) => {
             map[item.category] += 1;
@@ -596,34 +521,9 @@ export const AdminDashboardPage: React.FC = () => {
         }
     };
 
-    const handleCloseExpiredSession = async (item: ActionQueueItem) => {
-        const sessionCode = item.metadata.Code || item.rawId;
-        setTriageBusy(true);
-        try {
-            await endSession(sessionCode);
-            logAuditEvent(
-                {
-                    action: 'STATUS_CHANGE',
-                    target: 'live_session',
-                    targetId: sessionCode,
-                    details: { operation: 'close_expired_session', source: 'operations_hub' },
-                },
-                authContext
-            );
-            toast.success(`Closed expired session ${sessionCode}.`);
-            setSelectedItem(null);
-            await loadDashboard();
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : 'Failed to close session.');
-        } finally {
-            setTriageBusy(false);
-        }
-    };
-
     const pendingReviewsAndRequests =
         counts.bookReviews + counts.studentRequests + counts.courseTypeRequests;
     const integrityAndDeletions = counts.unresolvedVisibility + counts.pendingDeletions;
-    const totalSessionsAttention = counts.activeSessions + counts.expiredUnclosedSessions;
 
     const reviewsTarget =
         counts.bookReviews > 0
@@ -756,62 +656,27 @@ export const AdminDashboardPage: React.FC = () => {
                     <span className="admin-wm-dim">Ownership &amp; grace queue</span>
                 </button>
 
-                <div
+                <button
+                    type="button"
                     className="admin-sheet"
+                    onClick={() => navigate(ROUTES.ADMIN_BACKUP)}
                     style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '8px',
                     }}
                 >
-                    <button
-                        type="button"
-                        onClick={() => navigate(ROUTES.ADMIN_SESSIONS)}
-                        style={{
-                            border: 0,
-                            background: 'transparent',
-                            padding: 0,
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            color: 'inherit',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px',
-                        }}
-                    >
-                        <div className="admin-wm-group admin-wm-group--between">
-                            <span className="admin-wm-muted">Live Sessions &amp; Recovery</span>
-                            <IconBroadcast size={16} stroke={1.8} aria-hidden="true" />
-                        </div>
-                        <div className="admin-wm-group" style={{ gap: '8px' }}>
-                            <strong className="admin-tabular-nums" style={{ fontSize: '1.375rem' }}>
-                                {totalSessionsAttention}
-                            </strong>
-                            <AdminStatusPill
-                                tone={counts.expiredUnclosedSessions > 0 ? 'warning' : 'neutral'}
-                                label={`${counts.activeSessions} live · ${counts.expiredUnclosedSessions} unclosed`}
-                            />
-                        </div>
-                    </button>
                     <div className="admin-wm-group admin-wm-group--between">
-                        <button
-                            type="button"
-                            className="admin-entity-link"
-                            onClick={() => navigate(ROUTES.ADMIN_SESSIONS)}
-                        >
-                            <span>Open Live Sessions</span>
-                            <IconArrowRight size={13} stroke={1.9} aria-hidden="true" />
-                        </button>
-                        <button
-                            type="button"
-                            className="admin-entity-link"
-                            onClick={() => navigate(ROUTES.ADMIN_BACKUP)}
-                        >
-                            <IconDatabase size={13} stroke={1.9} aria-hidden="true" />
-                            <span>Backup</span>
-                        </button>
+                        <span className="admin-wm-muted">Backup &amp; Recovery</span>
+                        <IconDatabase size={16} stroke={1.8} aria-hidden="true" />
                     </div>
-                </div>
+                    <div className="admin-wm-group" style={{ gap: '8px' }}>
+                        <AdminStatusPill tone="neutral" label="Open Backup Workspace" />
+                    </div>
+                    <span className="admin-wm-dim">Snapshots &amp; restore controls</span>
+                </button>
             </section>
 
             {/* Unified Action Queue */}
@@ -915,15 +780,6 @@ export const AdminDashboardPage: React.FC = () => {
                                                             onClick={() => void handleRejectCourseTypeRequest(item)}
                                                         />
                                                     </>
-                                                )}
-                                                {item.category === 'session' && (
-                                                    <AdminRowQuickButton
-                                                        label="Close"
-                                                        tone="danger"
-                                                        icon={<IconPlayerStop size={14} stroke={2} aria-hidden="true" />}
-                                                        disabled={triageBusy}
-                                                        onClick={() => void handleCloseExpiredSession(item)}
-                                                    />
                                                 )}
                                                 {item.category === 'deletion' && (
                                                     <AdminRowQuickButton

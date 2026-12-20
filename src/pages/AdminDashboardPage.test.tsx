@@ -98,7 +98,7 @@ function createShellContext(overrides: Partial<AdminShellContextValue> = {}): Ad
         quickSearchError: null,
         pageTitle: 'Operations',
         setPageTitle: vi.fn(),
-        badges: { operations: 0, people: 0, materials: 0, sessions: 0 },
+        badges: { operations: 0, people: 0, materials: 0 },
         setBadges: vi.fn(),
         pipelineHealth: { state: 'no_telemetry', label: 'No telemetry' },
         refreshShellPulse: vi.fn(async () => {}),
@@ -178,19 +178,6 @@ describe('AdminDashboardPage (Operations Hub)', () => {
                             requestedAt: 1760000400000,
                             scheduledDeletionAt: 1762592400000,
                             status: 'pending',
-                        },
-                    });
-                case 'game_sessions':
-                    return createMockSnapshot({
-                        'sess-live': {
-                            sessionCode: 'LIVE99',
-                            status: 'active',
-                            updatedAt: Date.now() - 60_000,
-                        },
-                        'sess-expired': {
-                            sessionCode: 'STALE1',
-                            status: 'active',
-                            updatedAt: Date.now() - 10 * 60 * 60 * 1000,
                         },
                     });
                 default:
@@ -275,7 +262,6 @@ describe('AdminDashboardPage (Operations Hub)', () => {
                 operations: expect.any(Number),
                 people: expect.any(Number),
                 materials: expect.any(Number),
-                sessions: expect.any(Number),
             })
         );
     });
@@ -291,17 +277,6 @@ describe('AdminDashboardPage (Operations Hub)', () => {
         expect(screen.getByTestId('current-location')).toHaveTextContent(
             '/admin/people?inspect=admin-actor-7'
         );
-    });
-
-    it('navigates Live Sessions to /admin/sessions and never to /sessions', async () => {
-        renderDashboard(createShellContext());
-
-        await screen.findByText('Open Live Sessions');
-        fireEvent.click(screen.getByRole('button', { name: /Open Live Sessions/i }));
-
-        const currentLocation = screen.getByTestId('current-location').textContent;
-        expect(currentLocation).toBe('/admin/sessions');
-        expect(currentLocation).not.toBe('/sessions');
     });
 
     it('approves a student request in one click directly from the Operations Action Queue row without opening the inspector', async () => {

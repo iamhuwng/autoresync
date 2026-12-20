@@ -90,7 +90,6 @@ export function spareDevelopmentEnv(browserConfig, inherited = process.env) {
     VITE_THCS_GEMMA_WORKER_URL: spareAiGatewayWorker,
     VITE_LISTENING_AUTHORING_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_UPLOAD_SESSION_WORKER_URL: spareUploadWorker,
-    VITE_LISTENING_LIVE_DELIVERY_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_SOLO_DELIVERY_WORKER_URL: spareUploadWorker,
     VITE_LISTENING_RESULT_REVIEW_DELIVERY_WORKER_URL: spareUploadWorker,
     VITE_BOOK_SOURCE_CONTROL_WORKER_URL: spareUploadWorker,

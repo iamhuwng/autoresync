@@ -38,16 +38,16 @@ describe('qualified notification public entry', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it('delegates existing excluded routes unchanged and retires ordinary endpoints and cron', async () => {
+  it('delegates existing excluded routes unchanged and retires ordinary endpoints, session-notifications, manual-grade-sessions, and cron', async () => {
     const fetch = vi.spyOn(activeWorker, 'fetch');
-    for (const path of ['/book-notifications/commands', '/session-notifications/action', '/writing-notifications/actions', '/grading-notifications/manual']) {
+    for (const path of ['/book-notifications/commands', '/writing-notifications/actions']) {
       const request = new Request(`https://worker.test${path}`, { method: 'POST' });
       const env = { NOTIFICATION_RETRY_BATCH: 'class-homework' };
       const response = await worker.fetch(request, env);
       expect(fetch).toHaveBeenLastCalledWith(request, env);
       expect(response.status).toBe(path === '/book-notifications/commands' ? 401 : 503);
     }
-    for (const path of ['/class-notifications/actions', '/deadline-notifications/actions', '/notifications/committed', '/writing-product']) {
+    for (const path of ['/session-notifications/action', '/grading-notifications/manual', '/class-notifications/actions', '/deadline-notifications/actions', '/notifications/committed', '/writing-product']) {
       expect((await worker.fetch(new Request(`https://worker.test${path}`, { method: 'POST' }), {})).status).toBe(404);
     }
     expect(worker).not.toHaveProperty('scheduled');
@@ -57,9 +57,7 @@ describe('qualified notification public entry', () => {
   it('allows https://hocthem.net CORS preflight across all active notification routes and rejects untrusted origins', async () => {
     const activePaths = [
       '/book-notifications/commands',
-      '/session-notifications/action',
       '/writing-notifications/actions',
-      '/grading-notifications/manual',
     ];
     for (const path of activePaths) {
       const allowed = await activeWorker.fetch(new Request(`https://worker.test${path}`, {

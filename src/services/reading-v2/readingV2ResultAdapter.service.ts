@@ -552,9 +552,6 @@ const resultContextTypeForAttempt = (
   if (mode === 'homework') {
     return 'homework';
   }
-  if (mode === 'live-session') {
-    return 'class_session';
-  }
   if (mode === 'course-material') {
     return 'course_material';
   }
@@ -566,9 +563,6 @@ const resultSourceTypeForAttempt = (
 ): NonNullable<TestResultRecord['context']>['source']['type'] => {
   if (mode === 'homework') {
     return 'homework';
-  }
-  if (mode === 'live-session') {
-    return 'class';
   }
   if (mode === 'course-material') {
     return 'course';

@@ -49,7 +49,7 @@ test('notification Worker config and smoke probe match the live entrypoint', asy
   assert.equal(config.minify, false);
   assert.equal(config.base_dir, 'notification-release');
   assert.deepEqual(config.rules[0].globs, ['notification-command-active.mjs']);
-  assert.equal(notification.smokeProbe.url, 'https://luyentap-notification-command.iamhuwng.workers.dev/session-notifications/action');
+  assert.equal(notification.smokeProbe.url, 'https://luyentap-notification-command.iamhuwng.workers.dev/book-notifications/commands');
 });
 
 test('qualification config enables spare localhost ports without changing production configs', async () => {

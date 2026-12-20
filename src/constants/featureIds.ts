@@ -15,8 +15,6 @@ export const FEATURE_IDS = {
   antiCheat: 'antiCheat',
   classes: 'classes',
   courses: 'courses',
-  liveSessions: 'liveSessions',
-  sessions: 'sessions',
   grading: 'grading',
   homework: 'homework',
   materials: 'materials',

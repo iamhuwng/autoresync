@@ -9,7 +9,6 @@ import {
 function createDependencies(): ResultOwnershipResolverDependencies {
     return {
         getHomeworkById: vi.fn(async () => null),
-        getSession: vi.fn(async () => null),
         getClass: vi.fn(async () => null),
         getCourse: vi.fn(async () => null),
         getSubmission: vi.fn(async () => ({ success: false })),
@@ -84,119 +83,8 @@ describe('resultOwnershipResolver', () => {
             ownershipResolved: true,
             homeworkId: 'hw-1',
         });
-        expect(dependencies.getSession).not.toHaveBeenCalled();
         expect(dependencies.getClass).not.toHaveBeenCalled();
         expect(dependencies.getCourse).not.toHaveBeenCalled();
-    });
-
-    it('uses createdByUserId as the authoritative session owner', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue({
-            createdByUserId: 'teacher-session',
-            createdBy: 'abcdefghijklmnopqrstuvwxyz12',
-            linkedClassId: 'class-1',
-            courseId: 'course-1',
-            title: 'Session A',
-        });
-
-        const result = await resolveResultOwnership({
-            contextType: 'class_session',
-            sessionCode: 'SESSION-A',
-        }, dependencies);
-
-        expect(result.visibility).toMatchObject({
-            contextType: 'class_session',
-            sourceType: 'session',
-            sourceId: 'SESSION-A',
-            visibilityOwnerTeacherId: 'teacher-session',
-            ownerResolutionSource: 'session.createdByUserId',
-            ownershipResolved: true,
-            classId: 'class-1',
-            courseId: 'course-1',
-        });
-    });
-
-    it('falls back to session.createdBy only for a probable legacy auth uid', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue({
-            createdBy: 'abcdefghijklmnopqrstuvwxyz12',
-            title: 'Legacy Session',
-        });
-
-        const result = await resolveResultOwnership({
-            contextType: 'class_session',
-            sessionCode: 'SESSION-B',
-        }, dependencies);
-
-        expect(result.visibility).toMatchObject({
-            visibilityOwnerTeacherId: 'abcdefghijklmnopqrstuvwxyz12',
-            ownerResolutionSource: 'session.createdBy',
-            ownershipResolved: true,
-        });
-    });
-
-    it('marks session rows unresolved when only the synthetic teacher id exists', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue({
-            createdBy: 'teacher_123',
-            title: 'Broken Session',
-        });
-
-        const result = await resolveResultOwnership({
-            contextType: 'class_session',
-            sessionCode: 'SESSION-C',
-        }, dependencies);
-
-        expect(result.visibility).toMatchObject({
-            contextType: 'class_session',
-            sourceType: 'session',
-            sourceId: 'SESSION-C',
-            ownershipResolved: false,
-            unresolvedReason: 'owner_not_resolved',
-        });
-        expect(result.sourceLookupAttempted).toBe(true);
-        expect(result.strongestKnownSourceClue).toBe('session:SESSION-C');
-    });
-
-    it('falls back to result.teacherId for class-session rows when the session owner cannot be resolved', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue({
-            createdBy: 'teacher_123',
-            title: 'Broken Session',
-        });
-
-        const result = await resolveResultOwnership({
-            contextType: 'class_session',
-            sessionCode: 'SESSION-D',
-            teacherId: 'teacher-session-fallback',
-        }, dependencies);
-
-        expect(result.visibility).toMatchObject({
-            contextType: 'class_session',
-            sourceType: 'session',
-            sourceId: 'SESSION-D',
-            visibilityOwnerTeacherId: 'teacher-session-fallback',
-            ownerResolutionSource: 'result.teacherId',
-            ownershipResolved: true,
-        });
-    });
-
-    it('falls back to result.teacherId when the class-session source cannot be loaded', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue(null);
-
-        const result = await resolveResultOwnership({
-            contextType: 'class_session',
-            sessionCode: 'SESSION-E',
-            result: {
-                teacherId: 'teacher-session-fallback',
-                testTitle: 'Session E',
-            },
-        }, dependencies);
-
-        expect(result.visibility).toMatchObject({
-            contextType: 'class_session',
-            sourceType: 'session',
-            sourceId: 'SESSION-E',
-            visibilityOwnerTeacherId: 'teacher-session-fallback',
-            ownerResolutionSource: 'result.teacherId',
-            ownershipResolved: true,
-        });
     });
 
     it('resolves class-linked course material from class.createdBy', async () => {
@@ -226,30 +114,6 @@ describe('resultOwnershipResolver', () => {
             visibilityOwnerTeacherId: 'teacher-class',
             ownerResolutionSource: 'class.createdBy',
             ownershipResolved: true,
-        });
-    });
-
-    it('bridges class-linked course material through session.linkedClassId when class id is missing', async () => {
-        (dependencies.getSession as ReturnType<typeof vi.fn>).mockResolvedValue({
-            linkedClassId: 'class-2',
-        });
-        (dependencies.getClass as ReturnType<typeof vi.fn>).mockResolvedValue({
-            createdBy: 'teacher-class-2',
-            className: 'Class B',
-        });
-
-        const result = await resolveResultOwnership({
-            contextType: 'course_material',
-            sessionCode: 'SESSION-D',
-        }, dependencies);
-
-        expect(dependencies.getSession).toHaveBeenCalledWith('SESSION-D');
-        expect(dependencies.getClass).toHaveBeenCalledWith('class-2');
-        expect(result.visibility).toMatchObject({
-            sourceType: 'class',
-            sourceId: 'class-2',
-            classId: 'class-2',
-            visibilityOwnerTeacherId: 'teacher-class-2',
         });
     });
 
@@ -309,20 +173,17 @@ describe('resultOwnershipResolver', () => {
         expect(dependencies.getSubmission).toHaveBeenCalledWith('submission-1');
     });
 
-    it('reuses a verified live Writing source while reading current session authority', async () => {
-        const input = { result: { studentId: 'student-1' }, writingSubmissionId: 'writing-1',
-            verifiedWritingSubmission: { id: 'writing-1', studentId: 'student-1',
-                context: { type: 'live-session' as const, sessionCode: 'SESSION-1' } } };
-        vi.mocked(dependencies.getSession).mockResolvedValue({ createdByUserId: 'teacher-current', linkedClassId: 'class-current' });
-        expect((await resolveResultOwnership(input, dependencies)).visibility).toMatchObject({
-            ownershipResolved: true, visibilityOwnerTeacherId: 'teacher-current', classId: 'class-current',
-            ownerResolutionSource: 'session.createdByUserId',
-        });
-        expect(dependencies.getSession).toHaveBeenCalledWith('SESSION-1');
-        expect(dependencies.getSubmission).not.toHaveBeenCalled();
-        vi.mocked(dependencies.getSession).mockResolvedValue(null);
-        expect((await resolveResultOwnership(input, dependencies)).visibility.ownershipResolved).toBe(false);
-        await expect(resolveResultOwnership({ ...input, verifiedWritingSubmission: { ...input.verifiedWritingSubmission, id: 'other' } }, dependencies))
+    it('rejects a verified Writing source whose identity differs from the result', async () => {
+        const input = {
+            result: { studentId: 'student-1' },
+            writingSubmissionId: 'writing-1',
+            verifiedWritingSubmission: {
+                id: 'other',
+                studentId: 'student-1',
+                context: { type: 'homework' as const, homeworkId: 'hw-1' },
+            },
+        };
+        await expect(resolveResultOwnership(input, dependencies))
             .rejects.toThrow('Verified Writing source differs from result identity');
     });
 
@@ -408,7 +269,6 @@ describe('resultOwnershipResolver', () => {
         });
         expect(result.sourceLookupAttempted).toBe(false);
         expect(dependencies.getHomeworkById).not.toHaveBeenCalled();
-        expect(dependencies.getSession).not.toHaveBeenCalled();
     });
 
     it('marks missing authoritative source rows as unresolved deleted-source cases', async () => {

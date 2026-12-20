@@ -13,7 +13,7 @@
 import React from 'react';
 import { AudioPlayer } from './AudioPlayer';
 import type { AuthorizedDeliveryConfig } from './AudioPlayer';
-import type { MasterAudioState, AudioMode, HeadphoneRequest, AudioPlayerMode } from '../../../types/audio.types';
+import type { AudioPlayerMode } from '../../../types/audio.types';
 import './ListeningHeader.css';
 
 /** Audio controls configuration from teacher settings */
@@ -61,18 +61,8 @@ interface ListeningHeaderProps {
     onSeekConsumed?: () => void;
     /** Optional private delivery refresh handoff */
     authorizedDelivery?: AuthorizedDeliveryConfig;
-
-    // PRD-0018: Unified Audio Architecture props
-    /** Player mode: 'session' for live class, 'solo' for self-study */
+    /** Player mode */
     playerMode?: AudioPlayerMode;
-    /** Audio delivery mode: 'online' (sync with teacher) or 'offline' (classroom speaker) */
-    audioMode?: AudioMode | null;
-    /** Master audio state from teacher for sync */
-    masterAudioState?: MasterAudioState | null;
-    /** Current headphone request status */
-    headphoneRequest?: HeadphoneRequest | null;
-    /** Callback to request headphone permission */
-    onRequestHeadphones?: () => void;
 }
 
 export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
@@ -99,12 +89,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
     seekPosition,
     onSeekConsumed,
     authorizedDelivery,
-    // PRD-0018: Unified Audio Architecture
-    playerMode = 'session',
-    audioMode,
-    masterAudioState,
-    headphoneRequest,
-    onRequestHeadphones,
+    playerMode = 'solo',
 }) => {
     return (
         <header
@@ -230,12 +215,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
                             onSeekConsumed={onSeekConsumed}
                             authorizedDelivery={authorizedDelivery}
                             minimal={true}
-                            // PRD-0018: Unified Audio Architecture
                             playerMode={playerMode}
-                            audioMode={audioMode || undefined}
-                            masterAudioState={masterAudioState}
-                            headphoneRequest={headphoneRequest}
-                            onRequestHeadphones={onRequestHeadphones}
                         />
                     </div>
                 ) : hasAudio ? (
