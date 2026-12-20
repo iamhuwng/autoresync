@@ -6,6 +6,7 @@ import { TeacherMetricStrip } from '../components/teacher-ui/TeacherMetricStrip'
 import { TeacherStateBlock } from '../components/teacher-ui/TeacherStateBlock';
 import { useAppNavigate } from '../hooks/useAppNavigate';
 import { useStudentHomework } from '../hooks/useStudentHomework';
+import { useAuth } from '../hooks/useAuth';
 import { buildOriginBackLabel, createTeacherOriginState, readTeacherOriginState } from '../utils/teacherOriginState';
 import './StudentHomeworkProfile.css';
 
@@ -24,8 +25,10 @@ export default function StudentHomeworkProfile() {
     const { studentId } = useParams<{ studentId: string }>();
     const location = useLocation();
     const { navigateTo } = useAppNavigate();
+    const { user } = useAuth();
     const originState = useMemo(() => readTeacherOriginState(location.state), [location.state]);
-    const { groups, loading, error, loadMore, hasMore, summary } = useStudentHomework(studentId ?? '');
+    const teacherId = user?.uid ?? '';
+    const { groups, loading, error, loadMore, hasMore, summary } = useStudentHomework(studentId ?? '', teacherId);
     const [expandedHomework, setExpandedHomework] = useState<Set<string>>(new Set());
 
     const goBack = useCallback(() => {

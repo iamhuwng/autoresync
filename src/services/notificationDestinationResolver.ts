@@ -23,6 +23,7 @@ import {
 } from '../constants/resultHandleCodec';
 import { resolveResultHandle, ResultHandleClientError } from './resultHandleClient';
 import { RESULT_ID_PATTERN, SAFE_ID_PATTERN as SAFE_ID } from './notificationTemplates';
+import { isPermissionDeniedError } from '../utils/rtdbAccessLost';
 
 export type NotificationResolverRole = 'student' | 'teacher' | 'admin';
 
@@ -257,7 +258,13 @@ const defaultStateReader = async (
     let path: string | null = null;
 
     if (request.destination === 'TEACHER_GRADING_DETAIL') {
-        const snapshot = await getDoc(doc(firestore, 'writing_submissions', request.params.submissionId ?? ''));
+        let snapshot;
+        try {
+            snapshot = await getDoc(doc(firestore, 'writing_submissions', request.params.submissionId ?? ''));
+        } catch (error) {
+            if (isPermissionDeniedError(error)) return { exists: false, authorized: false };
+            throw error;
+        }
         if (!snapshot.exists()) return { exists: false, authorized: false };
         const context = snapshot.data().context;
         return { exists: true, authorized: role === 'admin' || context?.assigningTeacherId === request.userId || context?.selectedTeacherId === request.userId };
