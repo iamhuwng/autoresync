@@ -98,7 +98,6 @@ const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
     'TEACHER_GRADING',
     'TEACHER_GRADING_DETAIL',
     'TEACHER_MATERIAL_BOOK',
-    'STUDENT_TEST_RESULTS',
 ];
 
 const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
@@ -113,7 +112,6 @@ const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
     'STUDENT_LIBRARY',
     'STUDENT_ACADEMIC_RECORD',
     'STUDENT_PRACTICE',
-    'STUDENT_TEST_RESULTS',
 ]);
 
 const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
@@ -136,7 +134,7 @@ const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
 const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_OVERVIEW']);
 const INTERNAL_NOTIFICATION_ROUTE_SET = new Set<RouteName>(INTERNAL_NOTIFICATION_ROUTES);
 
-const RESULT_ROUTES = new Set<RouteName>(['STUDENT_TEST_RESULTS']);
+const RESULT_ROUTES = new Set<RouteName>(['RESULT_DETAIL']);
 const STATE_GATED_LEGACY_ROUTES = new Set<RouteName>([
     'STUDENT_COURSE_DETAIL',
     'STUDENT_HOMEWORK_DETAIL',
@@ -177,13 +175,6 @@ const parseLegacyDestination = (
         url = new URL(link, 'https://notification.invalid');
     } catch {
         return null;
-    }
-
-    if (url.pathname === '/student/results') {
-        const sessionCode = metadata?.sessionCode;
-        return typeof sessionCode === 'string' && SAFE_ID.test(sessionCode)
-            ? { destination: 'STUDENT_TEST_RESULTS', params: { sessionCode } }
-            : null;
     }
 
     const announcement = url.pathname.match(/^\/courses\/([^/]+)\/announcements\/([^/]+)$/u);

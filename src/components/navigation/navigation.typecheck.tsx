@@ -120,7 +120,7 @@ export function UseAppNavigateTypecheckCases() {
   // Positive cases
   navigateTo('LOGIN_PAGE');
   navigateTo('LOGIN_PAGE', undefined, { query: { invite: 'ABC123' }, replace: true, state: null });
-  navigateTo('STUDENT_TEST_RESULTS', { sessionCode: 'S1' });
+  navigateTo('RESULT_DETAIL', { resultId: 'R1' });
   navigateTo('TEACHER_SEARCH', undefined, { query: { q: 'grammar', types: ['Materials'] } });
   navigateTo('STUDENT_PRACTICE', { materialId: 'm1' }, { query: { bookSurface: 'homework', homeworkId: 'hw1' } });
   navigateTo(cond ? 'TEACHER_HOMEWORK_DETAIL' : 'STUDENT_HOMEWORK_DETAIL', { homeworkId: 'hw1' });
@@ -133,14 +133,14 @@ export function UseAppNavigateTypecheckCases() {
   goBack(studentReturnUnion);
 
   // Negative cases
-  // @ts-expect-error navigateTo requires sessionCode for STUDENT_TEST_RESULTS
-  navigateTo('STUDENT_TEST_RESULTS');
+  // @ts-expect-error navigateTo requires resultId for RESULT_DETAIL
+  navigateTo('RESULT_DETAIL');
 
   // @ts-expect-error navigateTo requires courseId for single-literal STUDENT_COURSE_DETAIL
   navigateTo('STUDENT_COURSE_DETAIL');
 
   // @ts-expect-error navigateTo rejects wrong param key
-  navigateTo('STUDENT_TEST_RESULTS', { classId: 'c1' });
+  navigateTo('RESULT_DETAIL', { classId: 'c1' });
 
   // @ts-expect-error navigateTo rejects read-only normalizedCode on TEACHER_INVITE
   navigateTo('TEACHER_INVITE', undefined, { query: { normalizedCode: 'ABC123' } });

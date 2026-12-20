@@ -117,14 +117,6 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.testCreation,
     description: 'Teacher materials library and workspace',
   },
-  TEACHER_TEST_RESULTS: {
-    path: '/teacher-test-results/:sessionCode',
-    roleScope: 'teacher',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['teacher', 'super_admin'],
-    featureId: FEATURE_IDS.results,
-    description: 'Teacher test results view',
-  },
   TEACHER_RESULTS_DASHBOARD: {
     path: '/teacher/results',
     roleScope: 'teacher',
@@ -224,14 +216,6 @@ export const ROUTE_MANIFEST = {
     allowedRoles: ['student'],
     featureId: FEATURE_IDS.classes,
     description: 'Student class detail',
-  },
-  STUDENT_TEST_RESULTS: {
-    path: '/student/results/:sessionCode',
-    roleScope: 'student',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['student'],
-    featureId: FEATURE_IDS.results,
-    description: 'Student test results',
   },
   SUBMISSION_COMPLETE: {
     path: '/submission-complete',
@@ -732,15 +716,6 @@ export const LEGACY_REDIRECTS = {
     allowedRoles: ['student'],
     featureId: FEATURE_IDS.testTaking,
     description: 'Legacy solo test redirect to student practice runtime',
-  },
-  STUDENT_LEGACY_TEST_RESULTS: {
-    from: '/student-test-results/:sessionCode',
-    to: 'STUDENT_TEST_RESULTS',
-    roleScope: 'student',
-    accessLevel: 'role-restricted',
-    allowedRoles: ['student'],
-    featureId: FEATURE_IDS.results,
-    description: 'Legacy flat student test results redirect to nested results route',
   },
 } as const satisfies Record<string, LegacyRedirectEntry>;
 

@@ -258,7 +258,7 @@ describe('notification destination resolver', () => {
         )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
     });
 
-    it('canonicalizes the legacy student results producer link with live session state', async () => {
+    it('fails closed as invalid-link for retired student session-results links without reading RTDB', async () => {
         const readCurrentState = vi.fn().mockResolvedValue({ exists: true, authorized: true });
 
         await expect(resolveNotificationDestination(
@@ -267,57 +267,31 @@ describe('notification destination resolver', () => {
                 metadata: { classId: 'class-1', sessionCode: 'SESSION123', testName: 'Reading' },
             }),
             { ...studentContext, readCurrentState },
-        )).resolves.toEqual({
-            status: 'allowed',
-            destination: 'STUDENT_TEST_RESULTS',
-            params: { sessionCode: 'SESSION123' },
-        });
-        expect(readCurrentState).toHaveBeenCalledWith(expect.objectContaining({
-            destination: 'STUDENT_TEST_RESULTS',
-            params: { sessionCode: 'SESSION123' },
-        }));
-    });
-
-    it('requires the authenticated student to own a saved result row for legacy results', async () => {
-        mockGet.mockResolvedValueOnce({
-            exists: () => true,
-            val: () => ({ 'res-1': { studentId: 'student-1' } }),
-        });
-
-        await expect(resolveNotificationDestination(
-            baseNotification({
-                link: '/student/results',
-                metadata: { sessionCode: 'SESSION123' },
-            }),
-            studentContext,
-        )).resolves.toEqual({
-            status: 'allowed',
-            destination: 'STUDENT_TEST_RESULTS',
-            params: { sessionCode: 'SESSION123' },
-        });
-
-        mockGet.mockResolvedValueOnce({
-            exists: () => true,
-            val: () => ({ 'res-2': { studentId: 'other-student' } }),
-        });
-
-        await expect(resolveNotificationDestination(
-            baseNotification({
-                link: '/student/results',
-                metadata: { sessionCode: 'SESSION123' },
-            }),
-            studentContext,
-        )).resolves.toEqual({ status: 'blocked', reason: 'unauthorized' });
-    });
-
-    it('rejects the legacy student results link without a safe session code', async () => {
-        await expect(resolveNotificationDestination(
-            baseNotification({
-                link: '/student/results',
-                metadata: { sessionCode: '../private' },
-            }),
-            studentContext,
         )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({
+                link: '/student/results/SESSION123',
+            }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({
+                link: '/student-test-results/SESSION123',
+            }),
+            { ...studentContext, readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+
+        await expect(resolveNotificationDestination(
+            baseNotification({
+                link: '/teacher-test-results/SESSION123',
+            }),
+            { userId: 'teacher-1', authUserId: 'teacher-1', currentPath: '/teacher/home', role: 'teacher', readCurrentState },
+        )).resolves.toEqual({ status: 'blocked', reason: 'invalid-link' });
+
+        expect(readCurrentState).not.toHaveBeenCalled();
+        expect(mockGet).not.toHaveBeenCalled();
     });
 
     it('fails closed as invalid-link for retired live-session destinations without reading RTDB', async () => {
@@ -576,15 +550,6 @@ describe('notification destination resolver', () => {
         )).resolves.toEqual({ status: 'allowed', destination: 'TEACHER_GRADING', params: {} });
 
         const readCurrentState = vi.fn().mockResolvedValue({ exists: true, authorized: true });
-        await expect(resolveNotificationDestination(
-            baseNotification({ link: '/student-test-results/SESSION123' }),
-            { ...studentContext, readCurrentState },
-        )).resolves.toEqual({
-            status: 'allowed',
-            destination: 'STUDENT_TEST_RESULTS',
-            params: { sessionCode: 'SESSION123' },
-        });
-
         await expect(resolveNotificationDestination(
             baseNotification({ link: '/student/solo-test/mat-9' }),
             { ...studentContext, readCurrentState },

@@ -174,8 +174,8 @@ export interface ClassStudent {
   /** IP address for tracking */
   ipAddress?: string;
 
-  /** Student's assignments - maps testAssignmentId to their progress */
-  assignments: Record<string, StudentAssignment>;
+  /** Retired legacy test assignments map (optional) */
+  assignments?: Record<string, StudentAssignment>;
 }
 
 /**
@@ -277,8 +277,8 @@ export interface ClassSession {
 
   /** Students enrolled in this class */
   students: Record<string, ClassStudent>;
-  /** Test assignments for this class */
-  assignments: Record<string, TestAssignment>;
+  /** Retired legacy test assignments map (optional) */
+  assignments?: Record<string, TestAssignment>;
   /** Module progress for this class - maps moduleId to progress */
   moduleProgress?: Record<string, ModuleProgress>;
 

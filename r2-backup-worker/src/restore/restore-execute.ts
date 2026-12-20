@@ -149,14 +149,12 @@ const RTDB_SKIP_ON_RESTORE = [
     'guest_results',
     'session_test_payloads',
     'session_notification_intents',
-    'results',
 ];
 
 /** Firestore collections excluded from restore so older backups never resurrect retired collections */
 const FIRESTORE_SKIP_ON_RESTORE = [
     'sessions',
     'game_sessions',
-    'results',
 ];
 
 export interface RestoreOptions extends BookMetadataValidationOptions {

@@ -238,10 +238,10 @@ function buildClassSummary(classId: string, cls: ClassSession): ClassSummary {
     status: normalized.status,
     createdAt: normalized.createdAt,
     studentCount: Object.keys(normalized.students).length,
-    activeAssignments: Object.values(normalized.assignments).filter(
+    activeAssignments: Object.values(normalized.assignments || {}).filter(
       (assignment) => ACTIVE_ASSIGNMENT_STATUSES.has(assignment.status)
     ).length,
-    completedAssignments: Object.values(normalized.assignments).filter(
+    completedAssignments: Object.values(normalized.assignments || {}).filter(
       (assignment) => COMPLETED_ASSIGNMENT_STATUSES.has(assignment.status)
     ).length,
     ...(normalized.term !== undefined ? { term: normalized.term } : {}),
@@ -387,7 +387,6 @@ export async function createClass(request: CreateClassRequest, ownerId?: string)
       createdAt: now,
       updatedAt: now,
       students: {},
-      assignments: {},
       settings: {
         allowLateJoin: true,
         requireEmail: false,
@@ -890,7 +889,6 @@ export async function enrollStudent(
           joinedAt: now,
           lastActiveAt: now,
           isOnline: true,
-          assignments: {},
         };
 
         await update(ref(database), {
@@ -972,7 +970,6 @@ export async function enrollStudent(
           joinedAt: now,
           lastActiveAt: now,
           isOnline: true,
-          assignments: {},
         };
 
         try {

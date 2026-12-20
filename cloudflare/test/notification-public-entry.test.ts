@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import activeBundleSource from '../notification-release/notification-command-active.mjs?raw';
+import entryBundleSource from '../notification-release/notification-command-entry.js?raw';
 import worker from '../notification-command-worker.js';
 import activeWorker from '../notification-release/notification-command-entry.js';
 
@@ -89,6 +91,38 @@ describe('qualified notification public entry', () => {
       }), { NOTIFICATION_BRIDGE_OBJECT: { idFromName: vi.fn(), get: vi.fn() } });
       expect(allowed.status, `${path} should allow https://hocthem.net`).toBe(204);
       expect(allowed.headers.get('Access-Control-Allow-Origin'), `${path} ACAO`).toBe('https://hocthem.net');
+    }
+  });
+
+  it('contains zero retired Quiz or Live Session route or RTDB tokens in checked-in notification release bundles', () => {
+    const forbiddenTokens = [
+      'TEACHER_LOBBY',
+      'TEACHER_QUIZ',
+      'STUDENT_QUIZ',
+      'ADMIN_SESSIONS',
+      'TEACHER_TEST_MONITOR',
+      'TEACHER_TEST_RESULTS',
+      'STUDENT_TEST_RESULTS',
+      'STUDENT_TEST',
+      'STUDENT_WAITING',
+      '/teacher-quiz',
+      '/student-quiz',
+      '/teacher-lobby',
+      '/student-test',
+      '/student-wait',
+      '/admin/sessions',
+      'game_sessions',
+      'session_notification_intents',
+      '/session-notifications',
+      '/grading-notifications',
+    ];
+    for (const [label, source] of [
+      ['notification-command-active.mjs', activeBundleSource],
+      ['notification-command-entry.js', entryBundleSource],
+    ] as const) {
+      for (const token of forbiddenTokens) {
+        expect(source.includes(token), `Retired token "${token}" found in ${label}`).toBe(false);
+      }
     }
   });
 });

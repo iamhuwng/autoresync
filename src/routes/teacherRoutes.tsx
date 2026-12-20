@@ -21,7 +21,6 @@ const TeacherSearchPage = lazyWithRetry(() => import('../pages/TeacherSearchPage
 const TeacherSchedulePage = lazyWithRetry(() => import('../pages/TeacherSchedulePage'));
 const TeacherResultsDashboard = lazyWithRetry(() => import('../pages/TeacherResultsDashboard.jsx'));
 const TestBuilderRouter = lazyWithRetry(() => import('../pages/TestBuilderRouter'));
-const TeacherTestResultsPage = lazyWithRetry(() => import('../pages/TeacherTestResultsPage.tsx'));
 const TeacherClassesPage = lazyWithRetry(() => import('../pages/TeacherClassesPage.tsx'));
 const TeacherCoursesPage = lazyWithRetry(() => import('../pages/TeacherCoursesPage.tsx'));
 const TeacherCourseProfilePage = lazyWithRetry(() => import('../pages/TeacherCourseProfilePage.tsx'));
@@ -82,8 +81,6 @@ export async function preloadTeacherRoute(pathname?: string): Promise<void> {
     target = TeacherStudentsPage;
   } else if (normalized === '/create-test') {
     target = TestBuilderRouter;
-  } else if (/^\/teacher-test-results\/[^/]+$/.test(normalized)) {
-    target = TeacherTestResultsPage;
   } else if ((normalized === '/teacher/reading-v2/create'
     || normalized === '/teacher/reading-v2/import'
     || /^\/teacher\/reading-v2\/drafts\/[^/]+$/.test(normalized)
@@ -248,10 +245,6 @@ export const createTeacherRoutes = (
   {
     path: '/create-test',
     element: asTeacherPage(<TestBuilderRouter />, 'testCreation'),
-  },
-  {
-    path: '/teacher-test-results/:sessionCode',
-    element: asTeacherPage(<TeacherTestResultsPage />, 'results', ['teacher', 'super_admin']),
   },
   {
     path: ROUTES.MATERIAL_UNAVAILABLE,

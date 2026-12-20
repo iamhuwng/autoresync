@@ -15,7 +15,6 @@ export const RETIRED_RTDB_ROOTS = Object.freeze([
   'guest_results',
   'session_test_payloads',
   'session_notification_intents',
-  'results',
 ]);
 
 export const RETIRED_CLASS_FIELDS = Object.freeze([
@@ -27,7 +26,6 @@ export const RETIRED_CLASS_FIELDS = Object.freeze([
 export const RETIRED_FIRESTORE_COLLECTIONS = Object.freeze([
   'sessions',
   'game_sessions',
-  'results',
 ]);
 
 const SURVIVING_CONTEXT_TYPES = new Set([
@@ -48,6 +46,8 @@ const RETIRED_CONTEXT_TYPES = new Set([
   'live_session',
   'session',
 ]);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export function parseR9PurgeArgs(argv = []) {
   let project = null;
@@ -96,48 +96,8 @@ export function assertR9PurgeSafety(options) {
   return databaseUrl;
 }
 
-/**
- * Fail-closed classifier for RTDB test_results/{resultId}.
- * Returns { retired: true, reason } ONLY when the record is unambiguously a retired
- * Quiz, Live Session, or Guest result. Surviving Homework, Course, Solo (including
- * UUID solo_practice rows), Book, Reading V2, Listening, Writing, THCS, and any
- * ambiguous records return { retired: false }.
- */
-export function classifyTestResultForR9Purge(resultId, record) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
-    return { retired: false, reason: 'invalid-or-empty' };
-  }
-
-  const contextType = typeof record.context?.type === 'string' ? record.context.type : '';
-  const visibilityContextType = typeof record.visibility?.contextType === 'string' ? record.visibility.contextType : '';
-  const visibilitySourceType = typeof record.visibility?.sourceType === 'string' ? record.visibility.sourceType : '';
-  const testType = typeof record.testType === 'string' ? record.testType.toLowerCase() : '';
-
-  if (record.isGuest === true) {
-    return { retired: true, reason: 'guest-result' };
-  }
-  if (testType === 'quiz') {
-    return { retired: true, reason: 'retired-quiz-testType' };
-  }
-
-  if (SURVIVING_CONTEXT_TYPES.has(contextType) || SURVIVING_CONTEXT_TYPES.has(visibilityContextType)) {
-    return { retired: false, reason: `surviving-context:${contextType || visibilityContextType}` };
-  }
-
-  if (RETIRED_CONTEXT_TYPES.has(contextType)) {
-    return { retired: true, reason: `retired-context:${contextType}` };
-  }
-  if (RETIRED_CONTEXT_TYPES.has(visibilityContextType)) {
-    return { retired: true, reason: `retired-visibility-context:${visibilityContextType}` };
-  }
-  if (visibilitySourceType === 'session') {
-    return { retired: true, reason: 'retired-visibility-source:session' };
-  }
-
-  // Legacy records without explicit context/visibility that carry a short live-session code
-  // (e.g., 6-char uppercase alphanumeric live session code) and have no homework/course/solo markers
-  const sessionCode = typeof record.sessionCode === 'string' ? record.sessionCode : '';
-  const hasSurvivingMarker = Boolean(
+function hasSurvivingResultMarker(record, sessionCode = '') {
+  return Boolean(
     record.homeworkId
     || record.context?.homeworkId
     || record.context?.assignment?.homeworkId
@@ -150,13 +110,97 @@ export function classifyTestResultForR9Purge(resultId, record) {
     || sessionCode.startsWith('homework_practice_')
     || sessionCode.startsWith('course_practice_')
     || sessionCode.startsWith('solo_')
-    || sessionCode === 'reading-v2',
+    || sessionCode === 'reading-v2'
+    || UUID_RE.test(sessionCode),
   );
-  if (!hasSurvivingMarker && /^[A-Z0-9]{6}$/u.test(sessionCode)) {
-    return { retired: true, reason: 'legacy-6char-live-session-code' };
+}
+
+/**
+ * Strictly fail-closed 3-way classifier for RTDB test_results/{resultId}:
+ * - 'retired': unambiguously Quiz, Guest, or Live Session (including legacy records
+ *   whose sessionCode is proven to exist in `existingGameSessionCodes` with zero surviving markers).
+ * - 'surviving': unambiguously Homework, Course, Solo (including UUID solo_practice),
+ *   Book, Reading V2, Listening non-live, Writing non-live, or THCS non-live.
+ * - 'ambiguous': anything else (including any unclassified 6-char code NOT proven in game_sessions).
+ *   Ambiguous rows block --apply with 0 writes.
+ */
+export function classifyTestResultForR9Purge(resultId, record, existingGameSessionCodes = new Set()) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    return { classification: 'ambiguous', retired: false, reason: 'invalid-or-empty' };
   }
 
-  return { retired: false, reason: 'surviving-default' };
+  const contextType = typeof record.context?.type === 'string' ? record.context.type : '';
+  const visibilityContextType = typeof record.visibility?.contextType === 'string' ? record.visibility.contextType : '';
+  const visibilitySourceType = typeof record.visibility?.sourceType === 'string' ? record.visibility.sourceType : '';
+  const testType = typeof record.testType === 'string' ? record.testType.toLowerCase() : '';
+  const sessionCode = typeof record.sessionCode === 'string' ? record.sessionCode : '';
+
+  if (record.isGuest === true) {
+    return { classification: 'retired', retired: true, reason: 'guest-result' };
+  }
+  if (testType === 'quiz') {
+    return { classification: 'retired', retired: true, reason: 'retired-quiz-testType' };
+  }
+
+  if (SURVIVING_CONTEXT_TYPES.has(contextType) || SURVIVING_CONTEXT_TYPES.has(visibilityContextType)) {
+    return {
+      classification: 'surviving',
+      retired: false,
+      reason: `surviving-context:${contextType || visibilityContextType}`,
+    };
+  }
+
+  if (RETIRED_CONTEXT_TYPES.has(contextType)) {
+    return { classification: 'retired', retired: true, reason: `retired-context:${contextType}` };
+  }
+  if (RETIRED_CONTEXT_TYPES.has(visibilityContextType)) {
+    return {
+      classification: 'retired',
+      retired: true,
+      reason: `retired-visibility-context:${visibilityContextType}`,
+    };
+  }
+  if (visibilitySourceType === 'session') {
+    return { classification: 'retired', retired: true, reason: 'retired-visibility-source:session' };
+  }
+
+  if (hasSurvivingResultMarker(record, sessionCode)) {
+    return { classification: 'surviving', retired: false, reason: 'surviving-marker' };
+  }
+
+  if (sessionCode && existingGameSessionCodes.has(sessionCode)) {
+    return { classification: 'retired', retired: true, reason: 'proven-game-session-key' };
+  }
+
+  return {
+    classification: 'ambiguous',
+    retired: false,
+    reason: sessionCode ? `unclassified-session-code:${sessionCode}` : 'unclassified-no-context',
+  };
+}
+
+/**
+ * Fail-closed classifier for generic RTDB `/results/{id}` and Firestore `results/{id}`.
+ * Never deletes a generic `results` entry unless unambiguously proven retired Quiz/Guest/Live Session.
+ */
+export function classifyGenericResultEntry(id, record, existingGameSessionCodes = new Set()) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    return { classification: 'ambiguous', reason: 'invalid-record' };
+  }
+  if (hasSurvivingResultMarker(record, typeof record.sessionCode === 'string' ? record.sessionCode : '')) {
+    return { classification: 'surviving', reason: 'surviving-marker' };
+  }
+  if (record.isGuest === true) {
+    return { classification: 'retired', reason: 'guest-result' };
+  }
+  if (typeof record.quizId === 'string' && record.quizId.trim().length > 0) {
+    return { classification: 'retired', reason: 'legacy-quiz-id' };
+  }
+  const sessionId = typeof record.sessionId === 'string' ? record.sessionId : (typeof record.sessionCode === 'string' ? record.sessionCode : '');
+  if (sessionId && existingGameSessionCodes.has(sessionId)) {
+    return { classification: 'retired', reason: 'proven-game-session-id' };
+  }
+  return { classification: 'ambiguous', reason: 'unclassified-generic-result' };
 }
 
 function createRtdbClient({ databaseUrl, token, fetchImpl, readOnly, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS }) {
@@ -264,15 +308,70 @@ function countShallowKeys(value) {
   return Object.keys(value).length;
 }
 
+function decodeFirestoreFields(fields) {
+  if (!fields || typeof fields !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (!v || typeof v !== 'object') continue;
+    if ('stringValue' in v) out[k] = v.stringValue;
+    else if ('booleanValue' in v) out[k] = v.booleanValue;
+    else if ('integerValue' in v) out[k] = Number(v.integerValue);
+    else if ('doubleValue' in v) out[k] = Number(v.doubleValue);
+    else if ('mapValue' in v) out[k] = decodeFirestoreFields(v.mapValue?.fields);
+  }
+  return out;
+}
+
 function getFirestoreContextType(doc) {
   return doc?.fields?.context?.mapValue?.fields?.type?.stringValue ?? null;
 }
 
-export function planIndexDeletions(indexTrees, retiredResultIds) {
+function isOrphanIndexRowRetired(treeName, parentKey, rowValue, existingGameSessionCodes) {
+  if (treeName === 'test_results_by_session' && existingGameSessionCodes.has(parentKey)) {
+    return true;
+  }
+  if (rowValue && typeof rowValue === 'object' && !Array.isArray(rowValue)) {
+    if (rowValue.isGuest === true) return true;
+    const ctx = typeof rowValue.context?.type === 'string' ? rowValue.context.type : '';
+    const visCtx = typeof rowValue.visibility?.contextType === 'string' ? rowValue.visibility.contextType : '';
+    if (RETIRED_CONTEXT_TYPES.has(ctx) || RETIRED_CONTEXT_TYPES.has(visCtx)) return true;
+    if (typeof rowValue.sessionCode === 'string' && existingGameSessionCodes.has(rowValue.sessionCode)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function planIndexDeletions(indexTrees, {
+  retiredResultIds,
+  survivingResultIds = new Set(),
+  ambiguousResultIds = new Set(),
+  existingGameSessionCodes = new Set(),
+}) {
   const paths = [];
   const countsByIndex = {};
+  const orphanRetiredPaths = [];
+  const orphanAmbiguousPaths = [];
+  let survivingIndexRows = 0;
 
-  // 2-level indexes: {parentKey}/{resultId}
+  const inspectEntry = (treeName, fullPath, parentKey, resultId, rowValue) => {
+    if (retiredResultIds.has(resultId)) {
+      paths.push(fullPath);
+      return true;
+    }
+    if (survivingResultIds.has(resultId) || ambiguousResultIds.has(resultId)) {
+      survivingIndexRows += 1;
+      return false;
+    }
+    if (isOrphanIndexRowRetired(treeName, parentKey, rowValue, existingGameSessionCodes)) {
+      paths.push(fullPath);
+      orphanRetiredPaths.push(fullPath);
+      return true;
+    }
+    orphanAmbiguousPaths.push(fullPath);
+    return false;
+  };
+
   for (const treeName of [
     'test_results_by_student',
     'test_results_by_teacher',
@@ -285,9 +384,8 @@ export function planIndexDeletions(indexTrees, retiredResultIds) {
     if (tree && typeof tree === 'object') {
       for (const [parentKey, rows] of Object.entries(tree)) {
         if (!rows || typeof rows !== 'object') continue;
-        for (const resultId of Object.keys(rows)) {
-          if (retiredResultIds.has(resultId)) {
-            paths.push(`${treeName}/${parentKey}/${resultId}`);
+        for (const [resultId, rowValue] of Object.entries(rows)) {
+          if (inspectEntry(treeName, `${treeName}/${parentKey}/${resultId}`, parentKey, resultId, rowValue)) {
             count += 1;
           }
         }
@@ -296,7 +394,6 @@ export function planIndexDeletions(indexTrees, retiredResultIds) {
     countsByIndex[treeName] = count;
   }
 
-  // 3-level indexes: {scopeId}/{studentId}/{resultId}
   for (const treeName of ['test_results_by_class', 'test_results_by_course']) {
     let count = 0;
     const tree = indexTrees[treeName];
@@ -305,9 +402,8 @@ export function planIndexDeletions(indexTrees, retiredResultIds) {
         if (!students || typeof students !== 'object') continue;
         for (const [studentId, rows] of Object.entries(students)) {
           if (!rows || typeof rows !== 'object') continue;
-          for (const resultId of Object.keys(rows)) {
-            if (retiredResultIds.has(resultId)) {
-              paths.push(`${treeName}/${scopeId}/${studentId}/${resultId}`);
+          for (const [resultId, rowValue] of Object.entries(rows)) {
+            if (inspectEntry(treeName, `${treeName}/${scopeId}/${studentId}/${resultId}`, scopeId, resultId, rowValue)) {
               count += 1;
             }
           }
@@ -317,25 +413,48 @@ export function planIndexDeletions(indexTrees, retiredResultIds) {
     countsByIndex[treeName] = count;
   }
 
-  return { paths, countsByIndex };
+  return {
+    paths,
+    countsByIndex,
+    orphanRetiredPaths,
+    orphanAmbiguousPaths,
+    survivingIndexRows,
+  };
 }
 
 async function inspectProjectState({ rtdb, firestore }) {
-  // 1. Retired RTDB roots
+  // 1. Retired RTDB roots (excluding generic `results`, which is classified separately)
   const rtdbRoots = {};
+  let existingGameSessionCodes = new Set();
   for (const root of RETIRED_RTDB_ROOTS) {
     const shallow = await rtdb.get(`/${root}.json?shallow=true`);
+    const keys = shallow && typeof shallow === 'object' ? Object.keys(shallow) : [];
+    if (root === 'game_sessions') {
+      existingGameSessionCodes = new Set(keys);
+    }
     rtdbRoots[root] = {
       exists: shallow !== null,
-      topLevelKeyCount: countShallowKeys(shallow),
+      topLevelKeyCount: keys.length,
     };
+  }
+
+  // 2. Fail-closed generic RTDB `/results` classification
+  const rtdbGenericRaw = await rtdb.get('/results.json');
+  const rtdbGenericRetiredPaths = [];
+  const rtdbGenericBlockedIds = [];
+  if (rtdbGenericRaw && typeof rtdbGenericRaw === 'object' && !Array.isArray(rtdbGenericRaw)) {
+    for (const [id, record] of Object.entries(rtdbGenericRaw)) {
+      const cls = classifyGenericResultEntry(id, record, existingGameSessionCodes);
+      if (cls.classification === 'retired') rtdbGenericRetiredPaths.push(`results/${id}`);
+      else rtdbGenericBlockedIds.push({ id, classification: cls.classification, reason: cls.reason });
+    }
   }
 
   // Surviving Reading V2 projection guard
   const readingV2Projections = await rtdb.get('/reading_v2/projections/session_test_payloads.json?shallow=true');
   const survivingReadingV2SessionPayloads = countShallowKeys(readingV2Projections);
 
-  // 2. Classes retired fields
+  // 3. Classes retired fields
   const classesShallow = await rtdb.get('/classes.json?shallow=true');
   const classIds = classesShallow && typeof classesShallow === 'object' ? Object.keys(classesShallow) : [];
   const retiredClassFieldPaths = [];
@@ -348,18 +467,25 @@ async function inspectProjectState({ rtdb, firestore }) {
     }
   }
 
-  // 3. Row-classified test_results & indexes
+  // 4. Fail-closed 3-way classification of test_results & all 7 indexes
   const testResults = (await rtdb.get('/test_results.json')) || {};
   const retiredResultIds = new Set();
+  const survivingResultIds = new Set();
+  const ambiguousResultIds = new Set();
+  const ambiguousResults = [];
   const retiredReasons = {};
   const survivingReasons = {};
   for (const [resultId, record] of Object.entries(testResults)) {
-    const classification = classifyTestResultForR9Purge(resultId, record);
-    if (classification.retired) {
+    const cls = classifyTestResultForR9Purge(resultId, record, existingGameSessionCodes);
+    if (cls.classification === 'retired') {
       retiredResultIds.add(resultId);
-      retiredReasons[classification.reason] = (retiredReasons[classification.reason] || 0) + 1;
+      retiredReasons[cls.reason] = (retiredReasons[cls.reason] || 0) + 1;
+    } else if (cls.classification === 'surviving') {
+      survivingResultIds.add(resultId);
+      survivingReasons[cls.reason] = (survivingReasons[cls.reason] || 0) + 1;
     } else {
-      survivingReasons[classification.reason] = (survivingReasons[classification.reason] || 0) + 1;
+      ambiguousResultIds.add(resultId);
+      ambiguousResults.push({ resultId, reason: cls.reason });
     }
   }
 
@@ -376,22 +502,29 @@ async function inspectProjectState({ rtdb, firestore }) {
   for (const name of indexTreeNames) {
     indexTrees[name] = (await rtdb.get(`/${name}.json`)) || {};
   }
-  const indexPlan = planIndexDeletions(indexTrees, retiredResultIds);
+  const indexPlan = planIndexDeletions(indexTrees, {
+    retiredResultIds,
+    survivingResultIds,
+    ambiguousResultIds,
+    existingGameSessionCodes,
+  });
 
-  // Also summarize surviving test_results_by_session top-level keys for audit visibility
-  let survivingSessionIndexRows = 0;
-  for (const rows of Object.values(indexTrees.test_results_by_session || {})) {
-    if (!rows || typeof rows !== 'object') continue;
-    for (const resultId of Object.keys(rows)) {
-      if (!retiredResultIds.has(resultId)) survivingSessionIndexRows += 1;
-    }
-  }
-
-  // 4. Firestore retired collections & writing_submissions
+  // 5. Firestore retired collections + fail-closed generic `results` + `writing_submissions`
   const firestoreRetiredDocs = {};
   for (const col of RETIRED_FIRESTORE_COLLECTIONS) {
     const docs = await firestore.listCollection(col);
     firestoreRetiredDocs[col] = docs.map((d) => d.name);
+  }
+
+  const fsGenericDocs = await firestore.listCollection('results');
+  const fsGenericRetiredDocNames = [];
+  const fsGenericBlockedDocs = [];
+  for (const doc of fsGenericDocs) {
+    const id = doc.name.split('/').pop() || doc.name;
+    const decoded = decodeFirestoreFields(doc.fields);
+    const cls = classifyGenericResultEntry(id, decoded, existingGameSessionCodes);
+    if (cls.classification === 'retired') fsGenericRetiredDocNames.push(doc.name);
+    else fsGenericBlockedDocs.push({ name: doc.name, classification: cls.classification, reason: cls.reason });
   }
 
   const writingDocs = await firestore.listCollection('writing_submissions');
@@ -410,24 +543,39 @@ async function inspectProjectState({ rtdb, firestore }) {
   return {
     rtdb: {
       roots: rtdbRoots,
+      genericResults: {
+        empty: rtdbGenericRaw === null,
+        retiredPaths: rtdbGenericRetiredPaths,
+        blockedEntries: rtdbGenericBlockedIds,
+      },
       survivingReadingV2SessionPayloads,
       totalClassesScanned: classIds.length,
       retiredClassFieldPaths,
       testResultsTotal: Object.keys(testResults).length,
       retiredResultIds: [...retiredResultIds],
       retiredResultCount: retiredResultIds.size,
-      survivingResultCount: Object.keys(testResults).length - retiredResultIds.size,
+      survivingResultCount: survivingResultIds.size,
+      ambiguousResultCount: ambiguousResultIds.size,
+      ambiguousResults,
       retiredReasons,
       survivingReasons,
       retiredIndexPaths: indexPlan.paths,
       retiredIndexCounts: indexPlan.countsByIndex,
-      survivingSessionIndexRows,
+      orphanRetiredIndexCount: indexPlan.orphanRetiredPaths.length,
+      orphanAmbiguousIndexCount: indexPlan.orphanAmbiguousPaths.length,
+      orphanAmbiguousIndexSample: indexPlan.orphanAmbiguousPaths.slice(0, 20),
+      survivingIndexRows: indexPlan.survivingIndexRows,
     },
     firestore: {
       retiredCollectionDocNames: firestoreRetiredDocs,
       retiredCollectionCounts: Object.fromEntries(
         Object.entries(firestoreRetiredDocs).map(([col, names]) => [col, names.length]),
       ),
+      genericResults: {
+        empty: fsGenericDocs.length === 0,
+        retiredDocNames: fsGenericRetiredDocNames,
+        blockedDocs: fsGenericBlockedDocs,
+      },
       writingSubmissionsTotal: writingDocs.length,
       retiredWritingDocNames,
       retiredWritingCount: retiredWritingDocNames.length,
@@ -472,7 +620,20 @@ export async function runR9Purge(options, deps = {}) {
     };
   }
 
-  // Apply Phase 4 purges strictly within allowlisted paths
+  // Fail-closed pre-write gate: abort with 0 writes if ANY ambiguous test_results or unclassified generic results exist
+  if (
+    before.rtdb.ambiguousResultCount > 0
+    || before.rtdb.genericResults.blockedEntries.length > 0
+    || before.firestore.genericResults.blockedDocs.length > 0
+  ) {
+    throw new Error(`Refusing R9 purge (fail-closed, 0 writes performed): unclassified records detected: ${JSON.stringify({
+      ambiguousTestResults: before.rtdb.ambiguousResults.slice(0, 20),
+      blockedRtdbGenericResults: before.rtdb.genericResults.blockedEntries.slice(0, 20),
+      blockedFirestoreGenericResults: before.firestore.genericResults.blockedDocs.slice(0, 20),
+    })}`);
+  }
+
+  // Apply Phase 4 purges strictly within allowlisted and proven-retired paths
   const deletedRoots = [];
   for (const root of RETIRED_RTDB_ROOTS) {
     if (before.rtdb.roots[root].exists) {
@@ -481,6 +642,7 @@ export async function runR9Purge(options, deps = {}) {
     }
   }
 
+  const deletedGenericRtdbCount = await applyMultiPathNulls(rtdb, before.rtdb.genericResults.retiredPaths);
   const deletedClassFieldCount = await applyMultiPathNulls(rtdb, before.rtdb.retiredClassFieldPaths);
   const resultAndIndexNullPaths = [
     ...before.rtdb.retiredResultIds.map((id) => `test_results/${id}`),
@@ -494,6 +656,10 @@ export async function runR9Purge(options, deps = {}) {
       await firestore.deleteDocument(docName);
       deletedFirestoreDocs += 1;
     }
+  }
+  for (const docName of before.firestore.genericResults.retiredDocNames) {
+    await firestore.deleteDocument(docName);
+    deletedFirestoreDocs += 1;
   }
   for (const docName of before.firestore.retiredWritingDocNames) {
     await firestore.deleteDocument(docName);
@@ -511,12 +677,17 @@ export async function runR9Purge(options, deps = {}) {
   );
   const readbackOk = (
     residualRetiredRoots.length === 0
+    && after.rtdb.genericResults.retiredPaths.length === 0
+    && after.rtdb.genericResults.blockedEntries.length === 0
     && after.rtdb.retiredClassFieldPaths.length === 0
     && after.rtdb.retiredResultCount === 0
+    && after.rtdb.ambiguousResultCount === 0
     && after.rtdb.retiredIndexPaths.length === 0
     && after.rtdb.survivingReadingV2SessionPayloads === before.rtdb.survivingReadingV2SessionPayloads
     && after.rtdb.survivingResultCount === before.rtdb.survivingResultCount
     && residualFirestoreCols.length === 0
+    && after.firestore.genericResults.retiredDocNames.length === 0
+    && after.firestore.genericResults.blockedDocs.length === 0
     && after.firestore.retiredWritingCount === 0
     && after.firestore.survivingWritingCount === before.firestore.survivingWritingCount
   );
@@ -544,6 +715,7 @@ export async function runR9Purge(options, deps = {}) {
     databaseUrl,
     deleted: {
       rtdbRoots: deletedRoots,
+      rtdbGenericResults: deletedGenericRtdbCount,
       rtdbClassFields: deletedClassFieldCount,
       rtdbResultAndIndexPaths: deletedResultAndIndexPathCount,
       firestoreDocs: deletedFirestoreDocs,
@@ -563,14 +735,16 @@ async function main() {
     console.log(`status: ${summary.status}`);
     console.log(`project: ${summary.project}`);
     console.log(`rtdb retired roots: ${JSON.stringify(summary.before.rtdb.roots)}`);
+    console.log(`rtdb generic /results: empty=${summary.before.rtdb.genericResults.empty}, retired=${summary.before.rtdb.genericResults.retiredPaths.length}, blocked=${summary.before.rtdb.genericResults.blockedEntries.length}`);
     console.log(`rtdb surviving reading_v2/projections/session_test_payloads: ${summary.before.rtdb.survivingReadingV2SessionPayloads}`);
     console.log(`rtdb classes retired fields: ${summary.before.rtdb.retiredClassFieldPaths.length}`);
-    console.log(`rtdb test_results retired=${summary.before.rtdb.retiredResultCount}, surviving=${summary.before.rtdb.survivingResultCount}, retiredReasons=${JSON.stringify(summary.before.rtdb.retiredReasons)}`);
-    console.log(`rtdb retired index counts: ${JSON.stringify(summary.before.rtdb.retiredIndexCounts)}, survivingSessionIndexRows=${summary.before.rtdb.survivingSessionIndexRows}`);
+    console.log(`rtdb test_results retired=${summary.before.rtdb.retiredResultCount}, surviving=${summary.before.rtdb.survivingResultCount}, ambiguous=${summary.before.rtdb.ambiguousResultCount}, retiredReasons=${JSON.stringify(summary.before.rtdb.retiredReasons)}`);
+    console.log(`rtdb retired index counts: ${JSON.stringify(summary.before.rtdb.retiredIndexCounts)}, orphanRetired=${summary.before.rtdb.orphanRetiredIndexCount}, orphanAmbiguous=${summary.before.rtdb.orphanAmbiguousIndexCount}`);
     console.log(`firestore retired collections: ${JSON.stringify(summary.before.firestore.retiredCollectionCounts)}`);
+    console.log(`firestore generic results: empty=${summary.before.firestore.genericResults.empty}, retired=${summary.before.firestore.genericResults.retiredDocNames.length}, blocked=${summary.before.firestore.genericResults.blockedDocs.length}`);
     console.log(`firestore writing_submissions retired(live-session)=${summary.before.firestore.retiredWritingCount}, surviving=${summary.before.firestore.survivingWritingCount}, survivingByType=${JSON.stringify(summary.before.firestore.survivingWritingByType)}`);
     if (summary.after) {
-      console.log(`post-purge readback: VERIFIED (survivingResults=${summary.after.rtdb.survivingResultCount}, survivingReadingV2=${summary.after.rtdb.survivingReadingV2SessionPayloads}, survivingWriting=${summary.after.firestore.survivingWritingCount})`);
+      console.log(`post-purge readback: VERIFIED (survivingResults=${summary.after.rtdb.survivingResultCount}, survivingReadingV2=${summary.after.rtdb.survivingReadingV2SessionPayloads}, survivingWriting=${summary.after.firestore.survivingWritingCount}, orphanAmbiguousIndexes=${summary.after.rtdb.orphanAmbiguousIndexCount})`);
     }
   }
 }

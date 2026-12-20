@@ -84,7 +84,7 @@ describe('useAppNavigate', () => {
 
     try {
       const { result } = renderHook(() => useAppNavigate(), { wrapper });
-      const dynRoute: RouteName = 'STUDENT_TEST_RESULTS';
+      const dynRoute: RouteName = 'RESULT_DETAIL';
       const badRoute = 'NO_SUCH_ROUTE' as RouteName;
 
       expect(result.current.navigateTo(dynRoute, {})).toEqual({

@@ -422,7 +422,7 @@ describe('route manifest bidirectional parity', () => {
     }
 
     const legacyEntries = Object.entries(LEGACY_REDIRECTS);
-    expect(legacyEntries).toHaveLength(12);
+    expect(legacyEntries).toHaveLength(11);
 
     for (const [name, entry] of legacyEntries) {
       // Mounted in real route tree & excluded from canonical ROUTES

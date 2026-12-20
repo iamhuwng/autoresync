@@ -375,8 +375,8 @@ export function TeacherGradingPage(): React.ReactElement {
         (sessionCode: string) => {
             trackAction('openThcsGrading', { sessionCode });
             navigateTo(
-                'TEACHER_TEST_RESULTS',
-                { sessionCode },
+                'TEACHER_RESULTS_DASHBOARD',
+                undefined,
                 {
                     state: buildCurrentOriginState(),
                 }

@@ -913,13 +913,21 @@ service cloud.firestore {
             && source.context.selectedTeacherId is string
             && source.context.classId is string);
     }
+    function isLiveSessionWritingSubmission(data) {
+      return data is map
+        && 'context' in data
+        && data.context is map
+        && data.context.get('type', '') == 'live-session';
+    }
     match /writing_submissions/{submissionId} {
-      allow read: if request.auth != null;
+      allow get: if request.auth != null
+        && (resource == null || !isLiveSessionWritingSubmission(resource.data));
+      allow list: if request.auth != null;
       allow create: if request.auth != null
-        && (!('context' in request.resource.data)
-            || !(request.resource.data.context is map)
-            || request.resource.data.context.get('type', '') != 'live-session');
+        && !isLiveSessionWritingSubmission(request.resource.data);
       allow update: if request.auth != null
+        && !isLiveSessionWritingSubmission(resource.data)
+        && !isLiveSessionWritingSubmission(request.resource.data)
         && (resource.data.studentId == request.auth.uid
             || resource.data.context.assigningTeacherId == request.auth.uid
             || resource.data.context.selectedTeacherId == request.auth.uid

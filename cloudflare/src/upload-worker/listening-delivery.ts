@@ -6,11 +6,9 @@ import {
   type ListeningAssetDeliveryDependencies,
   type ListeningDeliveryAssetGraph,
   type ListeningDeliveryIssuedUrl,
-  type ListeningDeliveryLiveScope,
   type ListeningDeliveryRefreshedUrl,
   type ListeningDeliveryRangeProbeRequest,
   type ListeningDeliveryRangeProbeResult,
-  type ListeningDeliveryRetainedLiveSession,
   type ListeningDeliveryRetainedResult,
   type ListeningDeliveryRetainedSoloAccess,
   type ListeningDeliveryRetainedVersion,
@@ -243,7 +241,7 @@ const requireString = (
 
 const requireDatabaseKey = (
   body: Record<string, unknown>,
-  field: 'assetId' | 'versionId' | 'testId' | 'sessionCode' | 'resultId' | 'homeworkId' | 'submissionId' | 'courseId' | 'moduleId' | 'operationId',
+  field: 'assetId' | 'versionId' | 'testId' | 'resultId' | 'homeworkId' | 'submissionId' | 'courseId' | 'moduleId' | 'operationId',
 ): string => {
   const value = requireString(body, field);
   if (value.length > 256 || /[.#$\[\]\/\u0000-\u001f\u007f]/.test(value)) {
@@ -382,24 +380,6 @@ const normalizeRetainedSoloAccess = (value: unknown): readonly ListeningDelivery
     };
   });
 
-const normalizeRetainedLiveSessions = (value: unknown): readonly ListeningDeliveryRetainedLiveSession[] =>
-  normalizeArray(value, (entry) => {
-    const sessionCode = typeof entry.sessionCode === 'string' ? entry.sessionCode : '';
-    const testId = typeof entry.testId === 'string' ? entry.testId : '';
-    const versionId = typeof entry.versionId === 'string' ? entry.versionId : '';
-    const studentUserIds = normalizeStringArray(entry.studentUserIds) ?? [];
-    if (!sessionCode || !testId || !versionId || studentUserIds.length === 0) return null;
-    return {
-      sessionCode,
-      testId,
-      versionId,
-      active: entry.active === true,
-      studentUserIds,
-      classIds: normalizeStringArray(entry.classIds),
-      sectionNumbers: normalizeNumberArray(entry.sectionNumbers),
-    };
-  });
-
 const normalizeAssetGraph = (
   requestedAssetId: string,
   record: Record<string, unknown>,
@@ -433,7 +413,6 @@ const normalizeAssetGraph = (
     retainedVersions: normalizeRetainedVersions(record.retainedVersions),
     retainedResults: normalizeRetainedResults(record.retainedResults),
     retainedSoloAccess: normalizeRetainedSoloAccess(record.retainedSoloAccess),
-    retainedLiveSessions: normalizeRetainedLiveSessions(record.retainedLiveSessions),
   };
 };
 
@@ -777,7 +756,6 @@ async function authorizeListeningResult(env: WorkerEnv, scope: { resultId: strin
 const createDeliveryDependencies = (
   env: WorkerEnv,
   requestUrl?: string,
-  liveAuthorization?: ListeningDeliveryRetainedLiveSession,
   soloScope?: ListeningDeliverySoloScope,
   authorization: string | null = null,
   now = Date.now(),
@@ -811,9 +789,7 @@ const createDeliveryDependencies = (
           retainedResults: [{ resultId, versionId: String(version.versionId), active: true, viewerUserIds: [uid] }] };
       }
       if (graph && soloScope) graph = await enrichSoloGraph(env, graph, soloScope, authorization, now);
-      return graph && liveAuthorization
-        ? { ...graph, retainedLiveSessions: [liveAuthorization] }
-        : graph;
+      return graph;
     },
   },
   signer: {
@@ -906,7 +882,7 @@ const createWorkerBoundIssuer = (
     const resultAuthorization = input.resultScope ? await authorizeListeningResult(env, input.resultScope, input.assetId, input.context.callerUserId, authorization) : undefined;
     const delivery = await issueListeningAssetDeliveryUrl(
       input,
-      createDeliveryDependencies(env, requestUrl, undefined, input.soloScope, authorization, input.now, resultAuthorization),
+      createDeliveryDependencies(env, requestUrl, input.soloScope, authorization, input.now, resultAuthorization),
     );
     const version = input.resultScope ? await readWorkerDatabaseValue(env, `listening_authoring/versions/${input.resultScope.versionId}`) : null;
     return { ...delivery, ...(isRecord(version) ? await readListeningAudioReplacementWarning(path => readWorkerDatabaseValue(env, path), version) : {}) };
@@ -919,7 +895,7 @@ const createWorkerBoundIssuer = (
     const resultAuthorization = input.resultScope ? await authorizeListeningResult(env, input.resultScope, input.previous.assetId, input.context.callerUserId, authorization) : undefined;
     const delivery = await refreshListeningAssetDeliveryUrl(
       input,
-      createDeliveryDependencies(env, requestUrl, undefined, input.soloScope, authorization, input.now, resultAuthorization),
+      createDeliveryDependencies(env, requestUrl, input.soloScope, authorization, input.now, resultAuthorization),
     );
     const version = input.resultScope ? await readWorkerDatabaseValue(env, `listening_authoring/versions/${input.resultScope.versionId}`) : null;
     return { ...delivery, ...(isRecord(version) ? await readListeningAudioReplacementWarning(path => readWorkerDatabaseValue(env, path), version) : {}) };

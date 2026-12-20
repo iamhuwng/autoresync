@@ -13,8 +13,7 @@ describe('Route Constants', () => {
       expect(ROUTES.LOGIN_PAGE).toBe('/login');
       expect(ROUTES.TEACHER_HOME).toBe('/teacher/home');
       expect(ROUTES.TEACHER_MATERIALS).toBe('/teacher/materials');
-      expect(ROUTES.STUDENT_TEST_RESULTS).toBe('/student/results/:sessionCode');
-      expect(ROUTES.TEACHER_TEST_RESULTS).toBe('/teacher-test-results/:sessionCode');
+      expect(ROUTES.TEACHER_CLASS_DETAIL).toBe('/teacher/classes/:classId');
       expect(ROUTES.TEACHER_STUDENT_HISTORY).toBe('/teacher/student/:studentId/history');
       expect(ROUTES.RESULT_DETAIL).toBe('/result/:resultId');
       expect(ROUTES.TEACHER_READING_V2_CREATE).toBe('/teacher/reading-v2/create');
@@ -59,8 +58,8 @@ describe('Route Constants', () => {
       });
 
       it('should build route with single parameter', () => {
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'ABC123' });
-        expect(path).toBe('/student/results/ABC123');
+        const path = buildRoute('RESULT_DETAIL', { resultId: 'ABC123' });
+        expect(path).toBe('/result/ABC123');
       });
 
       it('should build route with teacher class parameter', () => {
@@ -70,16 +69,16 @@ describe('Route Constants', () => {
 
       it('should handle missing optional parameters gracefully', () => {
         // @ts-expect-error Testing runtime behavior when required params are omitted
-        const path = buildRoute('STUDENT_TEST_RESULTS');
-        expect(path).toBe('/student/results/:sessionCode'); // Unchanged template
+        const path = buildRoute('RESULT_DETAIL');
+        expect(path).toBe('/result/:resultId'); // Unchanged template
       });
     });
 
     describe('Parameter Handling', () => {
       it('should replace all parameter placeholders', () => {
-        const path = buildRoute('TEACHER_TEST_RESULTS', { sessionCode: 'TEST123' });
-        expect(path).toContain('TEST123');
-        expect(path).not.toContain(':sessionCode');
+        const path = buildRoute('TEACHER_CLASS_DETAIL', { classId: 'CLASS123' });
+        expect(path).toContain('CLASS123');
+        expect(path).not.toContain(':classId');
       });
 
       it('should handle materialId parameter', () => {
@@ -119,34 +118,34 @@ describe('Route Constants', () => {
 
       it('should ignore undefined parameter values', () => {
         // @ts-expect-error Testing runtime behavior with undefined param value
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: undefined });
-        expect(path).toBe('/student/results/:sessionCode');
+        const path = buildRoute('RESULT_DETAIL', { resultId: undefined });
+        expect(path).toBe('/result/:resultId');
       });
 
       it('should leave empty or whitespace-only parameters unresolved and reject them in strict mode', () => {
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: '' })).toBe('/student/results/:sessionCode');
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: '   ' })).toBe('/student/results/:sessionCode');
-        expect(() => buildRoute('STUDENT_TEST_RESULTS', { sessionCode: '' }, { strict: true })).toThrow(
+        expect(buildRoute('RESULT_DETAIL', { resultId: '' })).toBe('/result/:resultId');
+        expect(buildRoute('RESULT_DETAIL', { resultId: '   ' })).toBe('/result/:resultId');
+        expect(() => buildRoute('RESULT_DETAIL', { resultId: '' }, { strict: true })).toThrow(
           /Missing required route params/i,
         );
       });
 
       it('should handle numeric parameters as strings', () => {
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: '12345' });
-        expect(path).toBe('/student/results/12345');
+        const path = buildRoute('RESULT_DETAIL', { resultId: '12345' });
+        expect(path).toBe('/result/12345');
       });
     });
 
     describe('Edge Cases', () => {
       it('should handle special characters in parameters', () => {
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'ABC-123_XYZ' });
-        expect(path).toBe('/student/results/ABC-123_XYZ');
+        const path = buildRoute('RESULT_DETAIL', { resultId: 'ABC-123_XYZ' });
+        expect(path).toBe('/result/ABC-123_XYZ');
       });
 
       it('should URI-encode spaces, delimiters, and literal percent signs in parameters', () => {
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'TEST CODE' })).toBe('/student/results/TEST%20CODE');
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'a/b?c#d' })).toBe('/student/results/a%2Fb%3Fc%23d');
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'TEST%20CODE' })).toBe('/student/results/TEST%2520CODE');
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'TEST CODE' })).toBe('/result/TEST%20CODE');
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'a/b?c#d' })).toBe('/result/a%2Fb%3Fc%23d');
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'TEST%20CODE' })).toBe('/result/TEST%2520CODE');
         expect(buildRoute('RESULT_DETAIL', { resultId: 'br_YWJjMTIz_-09' })).toBe('/result/br_YWJjMTIz_-09');
         expect(buildRoute('RESULT_DETAIL', { resultId: 'attempt-2026-12-05T10%2E20%2E30Z' })).toBe(
           '/result/attempt-2026-12-05T10%252E20%252E30Z',
@@ -167,8 +166,8 @@ describe('Route Constants', () => {
 
         expect(() => buildRoute('PROFILE', undefined, { hash: 'bad\nhash' })).toThrow(/line breaks/i);
         // @ts-expect-error Testing runtime strict error when required params are omitted
-        expect(() => buildRoute('STUDENT_TEST_RESULTS', undefined, { strict: true })).toThrow(/Missing required route params/i);
-        expect(buildRoute('STUDENT_TEST_RESULTS', { sessionCode: 'OK' }, { strict: true })).toBe('/student/results/OK');
+        expect(() => buildRoute('RESULT_DETAIL', undefined, { strict: true })).toThrow(/Missing required route params/i);
+        expect(buildRoute('RESULT_DETAIL', { resultId: 'OK' }, { strict: true })).toBe('/result/OK');
       });
 
       it('should fail closed on unknown route names when strict mode is enabled', () => {
@@ -189,7 +188,7 @@ describe('Route Constants', () => {
 
       it('should handle very long parameter values', () => {
         const longCode = 'A'.repeat(100);
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode: longCode });
+        const path = buildRoute('RESULT_DETAIL', { resultId: longCode });
         expect(path).toContain(longCode);
       });
 
@@ -206,8 +205,7 @@ describe('Route Constants', () => {
           'LOGIN',
           'TEACHER_HOME',
           'TEACHER_MATERIALS',
-          'STUDENT_TEST_RESULTS',
-          'TEACHER_TEST_RESULTS',
+          'TEACHER_CLASS_DETAIL',
           'TEACHER_STUDENT_HISTORY',
           'RESULT_DETAIL',
           'TEACHER_READING_V2_CREATE',
@@ -223,16 +221,16 @@ describe('Route Constants', () => {
       });
 
       it('should produce valid URL paths', () => {
-        const path = buildRoute('TEACHER_TEST_RESULTS', { sessionCode: 'TEST' });
+        const path = buildRoute('TEACHER_CLASS_DETAIL', { classId: 'CLASS1' });
         expect(path).toMatch(/^\/[A-Za-z0-9_/-]+$/);
       });
     });
 
     describe('Real-World Scenarios', () => {
-      it('should build student test results URL correctly', () => {
-        const sessionCode = 'S7AZXQ';
-        const path = buildRoute('STUDENT_TEST_RESULTS', { sessionCode });
-        expect(path).toBe('/student/results/S7AZXQ');
+      it('should build result detail URL correctly', () => {
+        const resultId = 'res-7azxq';
+        const path = buildRoute('RESULT_DETAIL', { resultId });
+        expect(path).toBe('/result/res-7azxq');
       });
 
       it('should build teacher class detail URL correctly', () => {
@@ -251,8 +249,8 @@ describe('Route Constants', () => {
   describe('extractParams()', () => {
     describe('Basic Extraction', () => {
       it('should extract single parameter from path', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/ABC123');
-        expect(params).toEqual({ sessionCode: 'ABC123' });
+        const params = extractParams('RESULT_DETAIL', '/result/ABC123');
+        expect(params).toEqual({ resultId: 'ABC123' });
       });
 
       it('should extract materialId parameter', () => {
@@ -261,7 +259,7 @@ describe('Route Constants', () => {
       });
 
       it('should return null for non-matching paths', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/wrong-path/ABC123');
+        const params = extractParams('RESULT_DETAIL', '/wrong-path/ABC123');
         expect(params).toBeNull();
       });
 
@@ -273,70 +271,70 @@ describe('Route Constants', () => {
 
     describe('Path Validation', () => {
       it('should reject paths with wrong segment count', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/ABC/extra');
+        const params = extractParams('RESULT_DETAIL', '/result/ABC/extra');
         expect(params).toBeNull();
       });
 
       it('should reject paths with wrong base segments', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/teacher-test-results/ABC123');
+        const params = extractParams('RESULT_DETAIL', '/teacher/classes/ABC123');
         expect(params).toBeNull();
       });
 
       it('should handle trailing slashes', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/ABC123/');
+        const params = extractParams('RESULT_DETAIL', '/result/ABC123/');
         expect(params).toBeNull(); // Extra segment
       });
 
       it('should handle missing leading slash', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', 'student/results/ABC123');
+        const params = extractParams('RESULT_DETAIL', 'result/ABC123');
         expect(params).toBeNull();
       });
     });
 
     describe('Parameter Extraction Accuracy', () => {
       it('should extract exact parameter values', () => {
-        const sessionCode = 'XYZ-789_TEST';
-        const path = `/student/results/${sessionCode}`;
-        const params = extractParams('STUDENT_TEST_RESULTS', path);
-        expect(params?.sessionCode).toBe(sessionCode);
+        const resultId = 'XYZ-789_TEST';
+        const path = `/result/${resultId}`;
+        const params = extractParams('RESULT_DETAIL', path);
+        expect(params?.resultId).toBe(resultId);
       });
 
       it('should preserve special characters', () => {
-        const sessionCode = 'TEST%20CODE';
-        const path = `/student/results/${sessionCode}`;
-        const params = extractParams('STUDENT_TEST_RESULTS', path);
-        expect(params?.sessionCode).toBe(sessionCode);
+        const resultId = 'TEST%20CODE';
+        const path = `/result/${resultId}`;
+        const params = extractParams('RESULT_DETAIL', path);
+        expect(params?.resultId).toBe(resultId);
       });
 
       it('should handle numeric parameter values', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/12345');
-        expect(params?.sessionCode).toBe('12345');
+        const params = extractParams('RESULT_DETAIL', '/result/12345');
+        expect(params?.resultId).toBe('12345');
       });
     });
 
     describe('Edge Cases', () => {
       it('should handle empty parameter segments', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/');
+        const params = extractParams('RESULT_DETAIL', '/result/');
         expect(params).toBeNull(); // Missing required param
       });
 
       it('should handle very long parameter values', () => {
         const longCode = 'A'.repeat(100);
-        const path = `/student/results/${longCode}`;
-        const params = extractParams('STUDENT_TEST_RESULTS', path);
-        expect(params?.sessionCode).toBe(longCode);
+        const path = `/result/${longCode}`;
+        const params = extractParams('RESULT_DETAIL', path);
+        expect(params?.resultId).toBe(longCode);
       });
 
       it('should handle paths with query strings', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/ABC123?foo=bar');
+        const params = extractParams('RESULT_DETAIL', '/result/ABC123?foo=bar');
         expect(params).toBeNull(); // Query string adds extra segment
       });
     });
 
     describe('Real-World Scenarios', () => {
-      it('should extract from actual student test results URL', () => {
-        const params = extractParams('STUDENT_TEST_RESULTS', '/student/results/S7AZXQ');
-        expect(params).toEqual({ sessionCode: 'S7AZXQ' });
+      it('should extract from actual result detail URL', () => {
+        const params = extractParams('RESULT_DETAIL', '/result/res-7azxq');
+        expect(params).toEqual({ resultId: 'res-7azxq' });
       });
 
       it('should extract from teacher class detail URL', () => {
@@ -367,47 +365,47 @@ describe('Route Constants', () => {
       });
 
       it('should match parameterized routes', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/ABC123')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/ABC123')).toBe(true);
         expect(matchesRoute('TEACHER_CLASS_DETAIL', '/teacher/classes/XYZ789')).toBe(true);
       });
 
       it('should not match wrong routes', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/teacher-test-results/ABC123')).toBe(false);
+        expect(matchesRoute('RESULT_DETAIL', '/teacher/classes/ABC123')).toBe(false);
         expect(matchesRoute('LOGIN', '/teacher/home')).toBe(false);
       });
     });
 
     describe('Parameter Matching', () => {
       it('should match regardless of parameter value', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/AAA')).toBe(true);
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/BBB')).toBe(true);
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/123')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/AAA')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/BBB')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/123')).toBe(true);
       });
 
       it('should match with special characters in parameters', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/ABC-123')).toBe(true);
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/TEST_CODE')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/ABC-123')).toBe(true);
+        expect(matchesRoute('RESULT_DETAIL', '/result/TEST_CODE')).toBe(true);
       });
     });
 
     describe('Validation', () => {
       it('should reject paths with extra segments', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results/ABC/extra')).toBe(false);
+        expect(matchesRoute('RESULT_DETAIL', '/result/ABC/extra')).toBe(false);
       });
 
       it('should reject paths with missing segments', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/student/results')).toBe(false);
+        expect(matchesRoute('RESULT_DETAIL', '/result')).toBe(false);
       });
 
       it('should reject completely different paths', () => {
-        expect(matchesRoute('STUDENT_TEST_RESULTS', '/completely/different')).toBe(false);
+        expect(matchesRoute('RESULT_DETAIL', '/completely/different')).toBe(false);
       });
     });
 
     describe('Real-World Usage', () => {
       it('should validate navigation targets', () => {
-        const currentPath = '/student/results/ABC123';
-        expect(matchesRoute('STUDENT_TEST_RESULTS', currentPath)).toBe(true);
+        const currentPath = '/result/ABC123';
+        expect(matchesRoute('RESULT_DETAIL', currentPath)).toBe(true);
         expect(matchesRoute('TEACHER_CLASS_DETAIL', currentPath)).toBe(false);
       });
 
@@ -420,15 +418,15 @@ describe('Route Constants', () => {
 
   describe('Integration Tests', () => {
     it('should maintain consistency between build and extract', () => {
-      const params = { sessionCode: 'TEST123' };
-      const built = buildRoute('STUDENT_TEST_RESULTS', params);
-      const extracted = extractParams('STUDENT_TEST_RESULTS', built);
+      const params = { resultId: 'TEST123' };
+      const built = buildRoute('RESULT_DETAIL', params);
+      const extracted = extractParams('RESULT_DETAIL', built);
       expect(extracted).toEqual(params);
     });
 
     it('should work in round-trip scenarios', () => {
       const routes: Array<{ route: RouteName; params: any }> = [
-        { route: 'STUDENT_TEST_RESULTS', params: { sessionCode: 'ABC' } },
+        { route: 'RESULT_DETAIL', params: { resultId: 'ABC' } },
         { route: 'TEACHER_CLASS_DETAIL', params: { classId: 'XYZ' } },
         { route: 'STUDENT_PRACTICE', params: { materialId: '123' } },
       ];
@@ -441,9 +439,9 @@ describe('Route Constants', () => {
     });
 
     it('should validate built routes', () => {
-      const params = { sessionCode: 'VALID' };
-      const path = buildRoute('STUDENT_TEST_RESULTS', params);
-      expect(matchesRoute('STUDENT_TEST_RESULTS', path)).toBe(true);
+      const params = { resultId: 'VALID' };
+      const path = buildRoute('RESULT_DETAIL', params);
+      expect(matchesRoute('RESULT_DETAIL', path)).toBe(true);
     });
   });
 });

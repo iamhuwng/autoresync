@@ -994,15 +994,12 @@ export class ReportingService {
       const urlParams: Record<string, string> = {};
 
       const paramPatterns: [RegExp, string][] = [
-        [/\/student-test\/([^/]+)/, 'sessionCode'],
         [/\/teacher\/homework\/([^/]+)/, 'homeworkId'],
         [/\/teacher\/courses\/([^/]+)/, 'courseId'],
         [/\/teacher\/thcs-test\/edit\/([^/]+)/, 'draftId'],
         [/\/teacher\/classes\/([^/]+)/, 'classId'],
         [/\/student\/courses\/([^/]+)/, 'courseId'],
         [/\/student\/practice\/([^/]+)/, 'materialId'],
-        [/\/teacher-quiz\/([^/]+)/, 'gameSessionId'],
-        [/\/student-quiz\/([^/]+)/, 'gameSessionId'],
       ];
 
       for (const [pattern, paramName] of paramPatterns) {

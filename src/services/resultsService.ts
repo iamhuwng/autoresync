@@ -559,8 +559,7 @@ export async function getResultsByContext(
         return result.context.type === contextType;
       }
 
-      // Legacy results without context are treated as class_session
-      return contextType === 'class_session';
+      return false;
     });
   } catch (error) {
     console.error('Error getting results by context:', error);
@@ -632,8 +631,7 @@ export function filterResultsByContext(
       return result.context.type === contextType;
     }
 
-    // Legacy results without context are treated as class_session
-    return contextType === 'class_session';
+    return false;
   }) as StudentResult[] | TestResultRecord[];
 }
 

@@ -44,7 +44,6 @@ const RTDB_EXCLUDE = [
     'guest_results',
     'session_test_payloads',
     'session_notification_intents',
-    'results',
 ];
 const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_student_notes', 'teacher_schedules', 'class_attendance'];
 export const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
@@ -56,7 +55,6 @@ const FIRESTORE_EXCLUDE = [
     'homework_start_idempotency',
     'sessions',
     'game_sessions',
-    'results',
 ];
 
 const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {};

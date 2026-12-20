@@ -1471,7 +1471,6 @@ async function handle(request: Request, env: TeacherScheduleWorkerEnv): Promise<
       scheduleRevision: 1,
       ...(input.reusedFromClassId ? { reusedFromClassId: input.reusedFromClassId } : {}),
       students: {},
-      assignments: {},
       settings: {
         allowLateJoin: input.settings?.allowLateJoin ?? true,
         requireEmail: input.settings?.requireEmail ?? false,

@@ -96,14 +96,6 @@ export const BREADCRUMB_HIERARCHY: Record<string, BreadcrumbConfig> = {
         label: 'Results',
     },
 
-    TEACHER_TEST_RESULTS: {
-        parent: 'TEACHER_RESULTS_DASHBOARD',
-        label: 'Test Results',
-        labelResolver: async (params) => {
-            return `Results: ${params.sessionCode || 'Session'}`;
-        },
-    },
-
     CREATE_TEST: {
         parent: 'TEACHER_MATERIALS',
         label: 'Create Test',

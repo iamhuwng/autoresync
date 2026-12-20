@@ -523,8 +523,6 @@ export function buildResultSubtitle(
 
   if (result.context?.type === 'homework') {
     parts.push('Homework');
-  } else if (result.context?.type === 'class_session') {
-    parts.push('Class test');
   }
 
   parts.push(formatShortRecordDate(result.submittedAt));
