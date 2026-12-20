@@ -4,6 +4,7 @@ import { withTrackedRoute } from './routeHelpers';
 import { ROUTES } from '../constants/routes';
 
 const LoginPage = lazyWithRetry(() => import('../pages/LoginPage.jsx'));
+const PrivacyNoticePage = lazyWithRetry(() => import('../pages/PrivacyNoticePage'));
 const AccessDeniedPage = lazyWithRetry(() => import('../pages/AccessDeniedPage'));
 const BlockedUserPage = lazyWithRetry(() => import('../pages/BlockedUserPage'));
 const TeacherInvitePage = lazyWithRetry(() => import('../pages/TeacherInvitePage'));
@@ -34,6 +35,10 @@ export function createPublicRoutes(
     {
       path: ROUTES.LOGIN_PAGE,
       element: <LoginPage />,
+    },
+    {
+      path: ROUTES.PRIVACY_NOTICE,
+      element: <PrivacyNoticePage />,
     },
     {
       path: ROUTES.ACCESS_DENIED,

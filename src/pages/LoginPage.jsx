@@ -799,6 +799,10 @@ const LoginPage = () => {
         </CardBody>
       </Card>
 
+      <a href="/privacy" style={{ position: 'fixed', left: '50%', bottom: '1.25rem', transform: 'translateX(-50%)', color: '#fff', fontSize: '0.8rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+        Privacy Notice
+      </a>
+
       {allowDevQuickLogin && <button
         type="button"
         aria-label={showDevQuickLogin ? 'Hide dev quick login' : 'Show dev quick login'}

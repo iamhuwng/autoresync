@@ -50,6 +50,14 @@ export const ROUTE_MANIFEST = {
     featureId: FEATURE_IDS.authentication,
     description: 'Canonical login route',
   },
+  PRIVACY_NOTICE: {
+    path: '/privacy',
+    roleScope: 'public',
+    accessLevel: 'public',
+    allowedRoles: ['guest', 'student', 'teacher', 'super_admin'],
+    featureId: null,
+    description: 'Privacy Notice',
+  },
   ACCESS_DENIED: {
     path: '/access-denied',
     roleScope: 'public',
