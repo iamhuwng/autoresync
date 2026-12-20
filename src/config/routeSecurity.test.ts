@@ -37,9 +37,9 @@ describe('routeSecurity', () => {
     expect(resolvePostLoginRedirectTarget('/teacher/materials', 'teacher')).toBe('/teacher/materials');
   });
 
-  it('permits retired live-session notice routes for students only without requiring a live handshake', () => {
-    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBe('/student-test/ABC123');
-    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBe('/student-wait/ABC123');
+  it('rejects retired live-session routes for all roles', () => {
+    expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'student')).toBeNull();
+    expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'student')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student-test/ABC123', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student-wait/ABC123', 'super_admin')).toBeNull();
   });
@@ -60,19 +60,16 @@ describe('routeSecurity', () => {
     }
   });
 
-  it('permits newly registered student homework test, solo-test, and student results routes for students only', () => {
+  it('permits student homework test and solo-test routes for students only, and rejects retired session-result routes', () => {
     expect(resolvePostLoginRedirectTarget('/student/homework/hw-42/test', 'student')).toBe(
       '/student/homework/hw-42/test',
     );
     expect(resolvePostLoginRedirectTarget('/student/solo-test/mat-9?bookSurface=public', 'student')).toBe(
       '/student/solo-test/mat-9?bookSurface=public',
     );
-    expect(resolvePostLoginRedirectTarget('/student-test-results/S1', 'student')).toBe(
-      '/student-test-results/S1',
-    );
-    expect(resolvePostLoginRedirectTarget('/student/results/S1', 'student')).toBe(
-      '/student/results/S1',
-    );
+    expect(resolvePostLoginRedirectTarget('/student-test-results/S1', 'student')).toBeNull();
+    expect(resolvePostLoginRedirectTarget('/student/results/S1', 'student')).toBeNull();
+    expect(resolvePostLoginRedirectTarget('/teacher-test-results/S1', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student/homework/hw-42/test', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student/solo-test/mat-9', 'teacher')).toBeNull();
     expect(resolvePostLoginRedirectTarget('/student-test-results/S1', 'teacher')).toBeNull();

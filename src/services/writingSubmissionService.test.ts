@@ -3,8 +3,6 @@ import { get, push, set, update, runTransaction } from 'firebase/database';
 import { auth } from './firebase';
 import { deleteDoc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, where, runTransaction as runFirestoreTransaction } from 'firebase/firestore';
 import {
-    autoSubmitFromRTDB,
-    getSubmissionsBySession,
     createSubmission,
     discardPrivateDraft,
     readCommittedWritingSubmission,
@@ -95,15 +93,6 @@ vi.mock('./resultVisibilityReporting.service', () => ({
 }));
 
 describe('writingSubmissionService', () => {
-    it.each([undefined, 'student-1'])('limits session reads to live Writing with student scope %s', async (uid) => {
-        vi.mocked(getDocs).mockResolvedValueOnce({ forEach: vi.fn() } as unknown as Awaited<ReturnType<typeof getDocs>>);
-        expect(await getSubmissionsBySession('session-1', uid)).toEqual({ success: true, data: [] });
-        expect(where).toHaveBeenCalledWith('context.type', '==', 'live-session');
-        expect(where).toHaveBeenCalledWith('context.sessionCode', '==', 'session-1');
-        if (uid) expect(where).toHaveBeenCalledWith('studentId', '==', uid);
-        else expect(where).toHaveBeenCalledTimes(2);
-    });
-
     beforeEach(() => {
         vi.clearAllMocks();
         mockResolveResultOwnership.mockReset();
@@ -167,8 +156,8 @@ describe('writingSubmissionService', () => {
             studentId: 'student-1',
             studentName: 'Student One',
             context: {
-                type: 'live-session',
-                sessionCode: 'SESSION-1',
+                type: 'homework',
+                homeworkId: 'hw-1',
             },
             testMeta: {
                 testId: 'test-1',
@@ -198,8 +187,7 @@ describe('writingSubmissionService', () => {
         expect(mockResolveResultOwnership).toHaveBeenCalledWith(
             expect.objectContaining({
                 writingSubmissionId: 'result-1',
-                sessionCode: 'SESSION-1',
-                homeworkId: null,
+                homeworkId: 'hw-1',
                 courseId: null,
                 classId: null,
             })
@@ -951,99 +939,6 @@ describe('writingSubmissionService', () => {
         expect(deleteDoc).toHaveBeenCalledWith('writing_grading_drafts/sub-void');
     });
 
-    it('auto-submits writing results through the same canonical materialization path', async () => {
-        (push as any).mockReturnValue({ key: 'result-4' });
-        (get as any).mockImplementation((path: string) => {
-            if (path === 'game_sessions/SESSION-4/students/student-4/writing') {
-                return Promise.resolve({
-                    val: () => ({
-                        submitted: false,
-                        task1: { text: 'Essay text', activeTimeSeconds: 12 },
-                        totalElapsedTime: 90,
-                        pasteAttemptCount: 4,
-                    }),
-                });
-            }
-
-            if (path === 'game_sessions/SESSION-4') {
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => ({
-                        linkedClassId: 'class-4',
-                        courseId: 'course-4',
-                        moduleId: 'module-4',
-                        players: { 'student-4': {} },
-                    }),
-                });
-            }
-
-            return Promise.resolve({ exists: () => false, val: () => null });
-        });
-
-        await autoSubmitFromRTDB(
-            'SESSION-4',
-            'student-4',
-            'Student Four',
-            {
-                id: 'test-4',
-                testType: 'IELTS',
-                skill: 'Writing',
-                metadata: {
-                    title: 'Auto Submit Writing',
-                    duration: 60,
-                    format: 'task1-only',
-                },
-                tasks: [
-                {
-                    taskNumber: 1,
-                    taskType: 'bar-chart',
-                    promptText: 'Prompt',
-                    wordMinimum: 150,
-                    showModelAnswerToStudent: false,
-                },
-                ],
-                createdBy: 'teacher-legacy',
-                ownerId: 'teacher-legacy',
-                isPublic: true,
-                createdAt: 100,
-                updatedAt: 100,
-            } as any
-        );
-
-        const resultUpdates = getUpdatePayload(0);
-        expect(resultUpdates['test_results_by_teacher/teacher-1/result-4']).toEqual(
-            expect.objectContaining({
-                resultId: 'result-4',
-            })
-        );
-        expect(setDoc).toHaveBeenCalledWith(
-            expect.stringContaining('writing_submissions'),
-            expect.objectContaining({
-                id: 'result-4',
-                studentId: 'student-4',
-                pasteAttemptCount: 4,
-                context: expect.objectContaining({
-                    type: 'live-session',
-                    sessionCode: 'SESSION-4',
-                    assigningTeacherId: 'teacher-legacy',
-                    classId: 'class-4',
-                    courseId: 'course-4',
-                    moduleId: 'module-4',
-                }),
-            })
-        );
-        expect(mockCreateTrustedNotification).toHaveBeenCalledWith({
-            producerFamily: 'writing',
-            authorityRecordId: 'result-4',
-            recipientId: 'student-4',
-            operationKey: 'writing-submitted:result-4',
-            type: 'success',
-            title: '\u270D\uFE0F Writing Submitted',
-            message: 'Your class session essay for "Auto Submit Writing" has been submitted. A teacher will review it soon.',
-            link: '/student/academic-record',
-        });
-    });
-
     it('filters pending submissions by assignment metadata instead of grading.teacherId', async () => {
         (getDocs as any).mockResolvedValue({
             forEach: (callback: (docSnap: { data: () => unknown }) => void) => {
@@ -1105,149 +1000,6 @@ describe('writingSubmissionService', () => {
         vi.mocked(getDocs).mockClear();
         expect(await getPendingSubmissions('')).toEqual({ success: true, data: [] });
         expect(getDocs).not.toHaveBeenCalled();
-    });
-
-    it('fails closed for malformed trusted notification identities', async () => {
-        (push as any).mockReturnValue({ key: 'result-malformed' });
-        (get as any).mockImplementation((path: string) => {
-            if (path.includes('/writing')) {
-                return Promise.resolve({ val: () => ({}) });
-            }
-            return Promise.resolve({ exists: () => true, val: () => ({}) });
-        });
-
-        await autoSubmitFromRTDB(
-            'SESSION-MALFORMED',
-            'student/bad',
-            'Student Bad',
-            {
-                id: 'test-malformed',
-                testType: 'IELTS',
-                skill: 'Writing',
-                metadata: { title: 'Malformed Writing', duration: 60, format: 'task1-only' },
-                tasks: [],
-                createdBy: 'teacher-1',
-                ownerId: 'teacher-1',
-            } as any,
-        );
-
-        expect(mockCreateTrustedNotification).not.toHaveBeenCalled();
-    });
-
-    it('rethrows autoSubmitFromRTDB failures and computes elapsed seconds plus format-filtered tasks', async () => {
-        (push as any).mockReturnValue({ key: 'result-elapsed' });
-        const startTime = 1_000_000;
-        const submittedAt = startTime + 180_000;
-        (get as any).mockImplementation((path: string) => {
-            if (path.includes('/writing')) {
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => ({
-                        submittedAt,
-                        task1: { text: 'Task one essay text', activeTimeSeconds: 95 },
-                        task2: { text: 'Should be filtered out' },
-                    }),
-                });
-            }
-            if (path === 'game_sessions/SESSION-ELAPSED') {
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => ({
-                        startTime,
-                        pausedDuration: 30_000,
-                        players: { 'student-elapsed': {} },
-                    }),
-                });
-            }
-            return Promise.resolve({ exists: () => false, val: () => null });
-        });
-
-        await autoSubmitFromRTDB(
-            'SESSION-ELAPSED',
-            'student-elapsed',
-            'Student Elapsed',
-            {
-                id: 'test-elapsed',
-                testType: 'IELTS',
-                skill: 'Writing',
-                metadata: { title: 'Elapsed Writing', duration: 60, format: 'task1-only' },
-                tasks: [
-                    { taskNumber: 1, taskType: 'bar-chart', promptText: 'P1', wordMinimum: 150, showModelAnswerToStudent: false },
-                    { taskNumber: 2, taskType: 'opinion', promptText: 'P2', wordMinimum: 250, showModelAnswerToStudent: false },
-                ],
-                createdBy: 'teacher-1',
-                ownerId: 'teacher-1',
-            } as any,
-        );
-
-        expect(setDoc).toHaveBeenCalledWith(
-            expect.stringContaining('writing_submissions'),
-            expect.objectContaining({
-                totalElapsedTimeSeconds: 150,
-                tasks: [expect.objectContaining({ taskNumber: 1, activeTimeSeconds: 95 })],
-            }),
-        );
-
-        (setDoc as any).mockRejectedValueOnce(new Error('firestore unavailable'));
-        await expect(
-            autoSubmitFromRTDB(
-                'SESSION-ELAPSED',
-                'student-elapsed',
-                'Student Elapsed',
-                {
-                    id: 'test-elapsed',
-                    testType: 'IELTS',
-                    skill: 'Writing',
-                    metadata: { title: 'Elapsed Writing', duration: 60, format: 'task1-only' },
-                    tasks: [{ taskNumber: 1, taskType: 'bar-chart', promptText: 'P1', wordMinimum: 150, showModelAnswerToStudent: false }],
-                    createdBy: 'teacher-1',
-                    ownerId: 'teacher-1',
-                } as any,
-            ),
-        ).rejects.toThrow('firestore unavailable');
-    });
-
-    it('claims a single canonical resultId via RTDB transaction so concurrent auto-submits do not duplicate submissions', async () => {
-        (push as any).mockReturnValue({ key: 'result-losing-race' });
-        (runTransaction as any).mockImplementationOnce(async (_path: string, updater: (current: unknown) => unknown) => {
-            // Simulate concurrent caller having already claimed 'result-winner'
-            const value = updater('result-winner');
-            return { snapshot: { val: () => value } };
-        });
-        let writingGetCalls = 0;
-        (get as any).mockImplementation((path: string) => {
-            if (path.includes('/writing')) {
-                writingGetCalls += 1;
-                return Promise.resolve({
-                    exists: () => true,
-                    val: () => (writingGetCalls === 1
-                        ? { task1: { text: 'Essay' } }
-                        : { submitted: true, reopened: false, resultId: 'result-winner', task1: { text: 'Essay' } }),
-                });
-            }
-            if (path === 'test_results/result-winner') {
-                return Promise.resolve({ exists: () => true, val: () => ({ resultId: 'result-winner' }) });
-            }
-            return Promise.resolve({ exists: () => true, val: () => ({}) });
-        });
-
-        await autoSubmitFromRTDB(
-            'SESSION-RACE',
-            'student-race',
-            'Student Race',
-            {
-                id: 'test-race',
-                testType: 'IELTS',
-                skill: 'Writing',
-                metadata: { title: 'Race Writing', duration: 60, format: 'task1-only' },
-                tasks: [{ taskNumber: 1, taskType: 'bar-chart', promptText: 'P1', wordMinimum: 150, showModelAnswerToStudent: false }],
-                createdBy: 'teacher-1',
-                ownerId: 'teacher-1',
-            } as any,
-        );
-
-        expect(setDoc).not.toHaveBeenCalled();
-        expect(mockCreateTrustedNotification).not.toHaveBeenCalled();
     });
 
     it('blocks publish when a pending comment draft is still open', async () => {

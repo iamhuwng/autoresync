@@ -27,7 +27,7 @@ interface UseSoloTestDataReturn {
 
 /**
  * Loads the pre-sanitized student-safe payload for solo/homework delivery.
- * Unlike useTestData (which subscribes to game_sessions), this is a one-shot load.
+ * One-shot material loader for solo practice and homework.
  * Full grading questions are loaded later by the submission hook only when needed.
  */
 export const useSoloTestData = ({ materialId, initialTestData, studentId, scopeContext, resumeListeningProgress = true }: UseSoloTestDataOptions): UseSoloTestDataReturn => {

@@ -105,17 +105,13 @@ const writingRules = `    function writingTeacher(data) {
         || data.context.get('selectedTeacherId', null) == request.auth.uid;
     }
     function canReadWriting(data) {
-      // The Live exception is intentional while the parked teacher monitor shares this query.
-      return data.studentId == request.auth.uid || data.context.type == 'live-session'
+      return data.studentId == request.auth.uid
         || writingTeacher(data);
     }
     function writingCreate(data) {
       let ctx = data.context;
       return (ctx.type == 'solo-practice' && data.studentId == request.auth.uid
           && !ctx.keys().hasAny(['externalImport', 'homeworkId', 'homeworkSubmissionId']))
-        || (ctx.type == 'live-session' && ctx.sessionCode is string
-          && !ctx.keys().hasAny(['externalImport', 'homeworkId', 'homeworkSubmissionId'])
-          && (data.studentId == request.auth.uid || ctx.assigningTeacherId == request.auth.uid))
         || (ctx.type == 'homework' && ctx.assigningTeacherId == request.auth.uid
           && ctx.externalImport.source == 'external-admin-import'
           && ctx.externalImport.importedByTeacherId == request.auth.uid

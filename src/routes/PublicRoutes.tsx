@@ -4,8 +4,6 @@ import { withTrackedRoute } from './routeHelpers';
 import { ROUTES } from '../constants/routes';
 
 const LoginPage = lazyWithRetry(() => import('../pages/LoginPage.jsx'));
-const GuestJoinPage = lazyWithRetry(() => import('../pages/GuestJoinPage.jsx'));
-const GuestResultsPage = lazyWithRetry(() => import('../pages/GuestResultsPage'));
 const AccessDeniedPage = lazyWithRetry(() => import('../pages/AccessDeniedPage'));
 const BlockedUserPage = lazyWithRetry(() => import('../pages/BlockedUserPage'));
 const TeacherInvitePage = lazyWithRetry(() => import('../pages/TeacherInvitePage'));
@@ -44,14 +42,6 @@ export function createPublicRoutes(
     {
       path: ROUTES.BLOCKED,
       element: <BlockedUserPage />,
-    },
-    {
-      path: ROUTES.GUEST_JOIN,
-      element: <GuestJoinPage />,
-    },
-    {
-      path: ROUTES.GUEST_RESULTS,
-      element: withTrackedRoute(<GuestResultsPage />, 'results'),
     },
     {
       path: ROUTES.TEACHER_INVITE,

@@ -10,8 +10,7 @@ export type ReadingV2SubmitSurface =
   | 'solo-practice'
   | 'homework'
   | 'course-material'
-  | 'public-library'
-  | 'live-session';
+  | 'public-library';
 
 export interface ReadingV2TrustedSubmissionRequest {
   deliveryEngine: typeof READING_V2_ENGINE;
@@ -22,7 +21,6 @@ export interface ReadingV2TrustedSubmissionRequest {
   integrityReport?: Record<string, unknown> | null;
   context?: {
     surface?: ReadingV2SubmitSurface;
-    sessionCode?: string;
     homeworkId?: string;
     attemptId?: string;
     courseId?: string;
@@ -51,7 +49,6 @@ export interface ReadingV2SubmitLoadedRecords {
   reviewProjection: Record<string, any>;
   metadata?: Record<string, any> | null;
   homework?: Record<string, any> | null;
-  session?: Record<string, any> | null;
   studentProfile?: Record<string, any> | null;
 }
 
@@ -167,7 +164,6 @@ export const parseReadingV2TrustedSubmissionRequest = (
     integrityReport: optionalIntegrityReport(body.integrityReport),
     context: isRecord(body.context) ? {
       surface: parseSurface(body.context.surface),
-      sessionCode: optionalString(body.context.sessionCode),
       homeworkId: optionalString(body.context.homeworkId),
       attemptId: optionalString(body.context.attemptId),
       courseId: optionalString(body.context.courseId),
@@ -180,12 +176,14 @@ export const parseReadingV2TrustedSubmissionRequest = (
 };
 
 const parseSurface = (value: unknown): ReadingV2SubmitSurface | undefined => {
+  if (value === 'live-session') {
+    throw new Error('Reading V2 live-session submission surface is unsupported.');
+  }
   if (
     value === 'solo-practice' ||
     value === 'homework' ||
     value === 'course-material' ||
-    value === 'public-library' ||
-    value === 'live-session'
+    value === 'public-library'
   ) {
     return value;
   }
@@ -789,14 +787,12 @@ const modeFromSurface = (surface: ReadingV2SubmitSurface | undefined): string =>
 
 const resultContextTypeForMode = (mode: string): string => {
   if (mode === 'homework') return 'homework';
-  if (mode === 'live-session') return 'class_session';
   if (mode === 'course-material') return 'course_material';
   return 'self_study';
 };
 
 const resultSourceTypeForMode = (mode: string): string => {
   if (mode === 'homework') return 'homework';
-  if (mode === 'live-session') return 'class';
   if (mode === 'course-material') return 'course';
   if (mode === 'public-library') return 'library';
   return 'direct_link';
@@ -804,14 +800,12 @@ const resultSourceTypeForMode = (mode: string): string => {
 
 const visibilityContextTypeForMode = (mode: string): string => {
   if (mode === 'homework') return 'homework';
-  if (mode === 'live-session') return 'class_session';
   if (mode === 'course-material') return 'course_material';
   return 'solo_practice';
 };
 
 const visibilitySourceTypeForMode = (mode: string): string => {
   if (mode === 'homework') return 'homework';
-  if (mode === 'live-session') return 'session';
   if (mode === 'course-material') return 'course';
   return 'solo_practice';
 };
@@ -822,7 +816,6 @@ const resultSourceIdForAttempt = (
   materialId: string,
 ): string =>
   context.homeworkId ??
-  context.sessionCode ??
   context.courseId ??
   materialId;
 
@@ -837,9 +830,7 @@ const buildResultContext = (
     type: resultSourceTypeForMode(mode),
     id: resultSourceIdForAttempt(mode, context, materialId),
     name: context.sourceName ?? testTitle,
-    ...(context.sessionCode !== undefined && { sessionCode: context.sessionCode }),
   },
-  ...(context.sessionCode !== undefined && { sessionCode: context.sessionCode }),
   ...(context.classId !== undefined && { classId: context.classId }),
   ...(context.courseId !== undefined && { courseId: context.courseId }),
   ...((context.assignmentId !== undefined || context.homeworkId !== undefined) && {
@@ -862,15 +853,12 @@ const buildVisibilitySnapshot = (
   materialId: string,
   sourceName: string,
   snapshotOwnerId: string,
-  session?: Record<string, any> | null,
   homework?: Record<string, any> | null,
 ): Record<string, unknown> => {
   const contextType = visibilityContextTypeForMode(mode);
   const isSoloPractice = contextType === 'solo_practice';
-  const sessionOwner = optionalNullableString(session?.createdByUserId)
-    ?? optionalNullableString(session?.createdBy);
   const homeworkOwner = optionalNullableString(homework?.createdBy);
-  const ownerId = isSoloPractice ? null : (mode === 'homework' ? homeworkOwner : sessionOwner ?? snapshotOwnerId);
+  const ownerId = isSoloPractice ? null : (mode === 'homework' ? homeworkOwner : snapshotOwnerId);
   const sourceId = resultSourceIdForAttempt(mode, context, materialId);
 
   return {
@@ -881,15 +869,15 @@ const buildVisibilitySnapshot = (
     visibilityOwnerTeacherId: ownerId,
     ownerResolutionSource: isSoloPractice
       ? 'solo_practice'
-      : (mode === 'homework' ? 'homework.createdBy' : sessionOwner ? 'session.createdByUserId' : 'result.teacherId'),
+      : (mode === 'homework' ? 'homework.createdBy' : 'result.teacherId'),
     ownershipResolved: isSoloPractice || Boolean(ownerId),
     unresolvedReason: isSoloPractice || ownerId ? null : 'owner_not_resolved',
     homeworkId: context.homeworkId ?? null,
-    sessionCode: context.sessionCode ?? null,
-    courseId: context.courseId ?? session?.courseId ?? null,
-    classId: context.classId ?? session?.linkedClassId ?? session?.classId ?? null,
+    sessionCode: null,
+    courseId: context.courseId ?? null,
+    classId: context.classId ?? null,
     assignmentId: context.assignmentId ?? null,
-    currentSourceName: optionalNullableString(session?.title) ?? optionalNullableString(session?.name) ?? sourceName,
+    currentSourceName: sourceName,
   };
 };
 
@@ -1116,7 +1104,6 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
   const runtimeAnswers = answerMapFromRuntime(input.request.answers);
   const attemptContext = {
     mode,
-    sessionCode: context.sessionCode,
     homeworkId: context.homeworkId,
     courseId: context.courseId,
     classId: context.classId,
@@ -1225,12 +1212,11 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     materialId,
     context.sourceName ?? testTitle,
     snapshot.ownerId,
-    input.records.session,
     homework,
   );
   const savedResult = sanitizeRtdbValue({
     resultId: input.identity.resultId,
-    sessionCode: context.sessionCode ?? 'reading-v2',
+    sessionCode: 'reading-v2',
     testId: materialId,
     studentId: input.auth.uid,
     studentName,
@@ -1252,8 +1238,8 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     testType: 'ielts-reading-v2',
     testSkill: 'reading',
     courseId: context.courseId ?? null,
-    classId: context.classId ?? input.records.session?.linkedClassId ?? input.records.session?.classId ?? null,
-    moduleId: context.moduleId ?? input.records.session?.moduleId ?? null,
+    classId: context.classId ?? null,
+    moduleId: context.moduleId ?? null,
     visibility,
     context: buildResultContext(mode, context, materialId, testTitle),
     ...(mode === 'homework' ? {} : { integrityReport: input.request.integrityReport ?? null }),
@@ -1270,7 +1256,7 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
     [storagePaths.attempts(input.identity.attemptId)]: sanitizeRtdbValue({
       ...attempt,
       materialId,
-      sessionCode: context.sessionCode ?? null,
+      sessionCode: null,
     }),
     [storagePaths.results(input.identity.resultId)]: sanitizeRtdbValue({
       ...result,
@@ -1311,27 +1297,6 @@ export const buildReadingV2TrustedSubmissionPlan = (input: {
   if (visibility.ownershipResolved && visibility.contextType !== 'solo_practice' && canonicalClassId) {
     secondaryUpdates[`test_results_by_class/${canonicalClassId}/${input.auth.uid}/${input.identity.resultId}`] =
       sanitizeRtdbValue(buildClassIndexRow(savedResult, canonicalCourseId));
-  }
-
-  if (context.sessionCode) {
-    secondaryUpdates[`game_sessions/${context.sessionCode}/students/${input.auth.uid}/readingV2`] =
-      sanitizeRtdbValue({
-        submitted: true,
-        submittedAt: input.identity.submittedAtMs,
-        resultId: input.identity.resultId,
-        attemptId: input.identity.attemptId,
-      });
-
-    if (input.records.session?.players?.[input.auth.uid]) {
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/submittedAt`] =
-        input.identity.submittedAtMs;
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/isSubmitted`] = true;
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/hasSubmitted`] = true;
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/hasCompletedTest`] = true;
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/submittedBy`] = 'student';
-      secondaryUpdates[`game_sessions/${context.sessionCode}/players/${input.auth.uid}/latestResultId`] =
-        input.identity.resultId;
-    }
   }
 
   return {

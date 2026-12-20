@@ -128,9 +128,9 @@ export const executeRecoveryOperation = executeRecovery;
 /** Known dependency order for RTDB restore (PRD §4.16.3) */
 const RTDB_RESTORE_ORDER = [
     'users', 'teacher_student_done', 'teacher_schedules', 'media_asset_upload_sessions', 'media_assets', 'media_asset_events',
-    'media_asset_metrics', 'media_asset_sweeps', 'listening_authoring', 'thcs_published_versions', 'thcs_result_audio', 'book_activity', 'tests', 'quizzes', 'classes', 'class_attendance', 'teacher_student_notes', 'courses',
+    'media_asset_metrics', 'media_asset_sweeps', 'listening_authoring', 'thcs_published_versions', 'thcs_result_audio', 'book_activity', 'tests', 'classes', 'class_attendance', 'teacher_student_notes', 'courses',
     'course_enrollments', 'class_course_links', 'course_materials', 'course_progress',
-    'test_results', 'game_sessions', 'deleted_users', 'guest_results',
+    'test_results', 'deleted_users',
     'invitations', 'badges', 'course_attendance', 'audit_logs',
     'test_results_by_session', 'test_results_by_student', 'test_results_by_teacher',
     'test_results_by_course', 'test_results_by_class',
@@ -138,8 +138,24 @@ const RTDB_RESTORE_ORDER = [
 
 const RTDB_REQUIRED_SNAPSHOT_NODES = ['listening_authoring', 'book_activity', 'teacher_student_done', 'teacher_student_notes', 'teacher_schedules', 'class_attendance'];
 
-/** Nodes excluded from restore by default (prevent spam) */
-const RTDB_SKIP_ON_RESTORE = ['notifications'];
+/** Nodes excluded from restore by default (prevent spam and never resurrect retired roots) */
+const RTDB_SKIP_ON_RESTORE = [
+    'notifications',
+    'game_sessions',
+    'quizzes',
+    'owner_session_index',
+    'owner_session_migrations',
+    'teacher_sessions',
+    'guest_results',
+    'session_test_payloads',
+    'session_notification_intents',
+];
+
+/** Firestore collections excluded from restore so older backups never resurrect retired collections */
+const FIRESTORE_SKIP_ON_RESTORE = [
+    'sessions',
+    'game_sessions',
+];
 
 export interface RestoreOptions extends BookMetadataValidationOptions {
     scope: string[];
@@ -492,7 +508,8 @@ export async function executeRestore(
 
         // ── Step 6: Restore Firestore ───────────────────────────────
         if (firestoreData) {
-            const firestoreCollections = Object.keys(firestoreData);
+            const firestoreCollections = Object.keys(firestoreData)
+                .filter(c => !FIRESTORE_SKIP_ON_RESTORE.includes(c));
             const firestoreToRestore = scopeIsAll
                 ? firestoreCollections
                 : firestoreCollections.filter(c => options.scope.includes(c));

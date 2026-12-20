@@ -284,9 +284,6 @@ export async function handleReadingV2Submit(
             return errorResponse('Submissions are temporarily paused during system restore.', 503);
         }
         const submittedAt = new Date();
-        const sessionPath = submission.context?.sessionCode
-            ? `game_sessions/${submission.context.sessionCode}`
-            : null;
         const loaderSource: ReadingV2LoaderSource = {
             loadRtdb: <T>(path: string) => loadRtdb<T>(env, accessToken, path),
             loadFirestoreDoc: <T>(path: string) => loadFirestoreDoc<T>(env, accessToken, path),
@@ -306,9 +303,8 @@ export async function handleReadingV2Submit(
                 generatedAt: submittedAt.toISOString(),
             });
 
-        const [records, session, studentProfile, homework] = await Promise.all([
+        const [records, studentProfile, homework] = await Promise.all([
             trustedRecordsPromise,
-            sessionPath ? loadRtdb<Record<string, any>>(env, accessToken, sessionPath) : Promise.resolve(null),
             loadRtdb<Record<string, any>>(env, accessToken, `users/${auth.uid}`),
             homeworkId && !isReadingPassageSetSubmit(submission, materialId)
                 ? loadFirestoreDoc<Record<string, any>>(env, accessToken, `homework_assignments/${homeworkId}`)
@@ -332,7 +328,6 @@ export async function handleReadingV2Submit(
         };
         const loadedRecords: ReadingV2SubmitLoadedRecords = {
             ...records,
-            session,
             studentProfile,
             homework: records.homework ?? (homework ? { ...homework, id: homework.id ?? homeworkId } : null),
         };

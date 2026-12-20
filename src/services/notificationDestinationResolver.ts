@@ -98,11 +98,6 @@ const INTERNAL_NOTIFICATION_ROUTES: readonly RouteName[] = [
     'TEACHER_GRADING',
     'TEACHER_GRADING_DETAIL',
     'TEACHER_MATERIAL_BOOK',
-    'STUDENT_WAITING',
-    'STUDENT_TEST',
-    'STUDENT_TEST_RESULTS',
-    'TEACHER_WAITING',
-    'TEACHER_TEST_MONITOR',
 ];
 
 const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
@@ -117,9 +112,6 @@ const STUDENT_NOTIFICATION_ROUTES = new Set<RouteName>([
     'STUDENT_LIBRARY',
     'STUDENT_ACADEMIC_RECORD',
     'STUDENT_PRACTICE',
-    'STUDENT_WAITING',
-    'STUDENT_TEST',
-    'STUDENT_TEST_RESULTS',
 ]);
 
 const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
@@ -137,21 +129,12 @@ const TEACHER_NOTIFICATION_ROUTES = new Set<RouteName>([
     'TEACHER_GRADING',
     'TEACHER_GRADING_DETAIL',
     'TEACHER_MATERIAL_BOOK',
-    'TEACHER_WAITING',
-    'TEACHER_TEST_MONITOR',
 ]);
 
 const ADMIN_NOTIFICATION_ROUTES = new Set<RouteName>(['ADMIN_OVERVIEW']);
 const INTERNAL_NOTIFICATION_ROUTE_SET = new Set<RouteName>(INTERNAL_NOTIFICATION_ROUTES);
 
-const SESSION_ROUTES = new Set<RouteName>([
-    'STUDENT_WAITING',
-    'STUDENT_TEST',
-    'TEACHER_WAITING',
-    'TEACHER_TEST_MONITOR',
-]);
-
-const RESULT_ROUTES = new Set<RouteName>(['STUDENT_TEST_RESULTS']);
+const RESULT_ROUTES = new Set<RouteName>(['RESULT_DETAIL']);
 const STATE_GATED_LEGACY_ROUTES = new Set<RouteName>([
     'STUDENT_COURSE_DETAIL',
     'STUDENT_HOMEWORK_DETAIL',
@@ -192,13 +175,6 @@ const parseLegacyDestination = (
         url = new URL(link, 'https://notification.invalid');
     } catch {
         return null;
-    }
-
-    if (url.pathname === '/student/results') {
-        const sessionCode = metadata?.sessionCode;
-        return typeof sessionCode === 'string' && SAFE_ID.test(sessionCode)
-            ? { destination: 'STUDENT_TEST_RESULTS', params: { sessionCode } }
-            : null;
     }
 
     const announcement = url.pathname.match(/^\/courses\/([^/]+)\/announcements\/([^/]+)$/u);
@@ -361,8 +337,8 @@ const defaultStateReader = async (
             throw new Error('Notification destination state unavailable');
         }
     } else if (RESULT_ROUTES.has(request.destination)) {
-        const sessionId = request.params.gameSessionId ?? request.params.sessionCode;
-        if (sessionId) path = `game_sessions/${sessionId}`;
+        const sessionId = request.params.sessionCode;
+        if (sessionId) path = `test_results_by_session/${sessionId}`;
     } else if (request.destination === 'TEACHER_COURSE_DETAIL') {
         path = `courses/${request.params.courseId ?? ''}`;
     } else if (
@@ -398,11 +374,10 @@ const defaultStateReader = async (
         }
 
         if (RESULT_ROUTES.has(request.destination) && role === 'student') {
-            const players = value?.players;
-            const authorized = typeof players === 'object'
-                && players !== null
-                && !Array.isArray(players)
-                && Object.prototype.hasOwnProperty.call(players, request.userId);
+            const rows = value && typeof value === 'object' ? Object.values(value) : [];
+            const authorized = rows.some(
+                (entry) => Boolean(entry && typeof entry === 'object' && (entry as Record<string, unknown>).studentId === request.userId),
+            );
             return { exists: true, authorized };
         }
 
@@ -476,10 +451,6 @@ export async function resolveNotificationDestination(
     if (!target) return { status: 'blocked', reason: 'invalid-link' };
     if (!roleCanOpen(target.destination, context.role)) {
         return { status: 'blocked', reason: 'unauthorized' };
-    }
-
-    if (SESSION_ROUTES.has(target.destination)) {
-        return { status: 'blocked', reason: 'stale-destination' };
     }
 
     if (

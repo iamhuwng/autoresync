@@ -10,7 +10,7 @@ import queryOptimizer from '../services/firebaseQueryOptimizer';
 
 export interface AdminQuickSearchResult {
   id: string;
-  kind: 'workspace' | 'action' | 'user' | 'class' | 'course' | 'material' | 'session';
+  kind: 'workspace' | 'action' | 'user' | 'class' | 'course' | 'material';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -22,7 +22,6 @@ export interface AdminShellBadges {
   operations: number;
   people: number;
   materials: number;
-  sessions: number;
 }
 
 export interface AdminShellPipelineHealth {
@@ -61,7 +60,6 @@ const STATIC_RESULTS: AdminQuickSearchResult[] = [
   { id: 'act-book-reviews', kind: 'action', title: 'Public Book Review Queue', subtitle: 'Approve, reject, or return public book submissions', path: `${ROUTES.ADMIN_MATERIALS}?tab=reviews` },
   { id: 'act-taxonomy', kind: 'action', title: 'Taxonomy (Test Types, Course Types, Tags)', subtitle: 'Configure shared academic classifications', path: `${ROUTES.ADMIN_MATERIALS}?tab=taxonomy` },
   { id: 'act-retired', kind: 'action', title: 'Retired & Quarantine Boundary', subtitle: 'Read-only retired material families', path: `${ROUTES.ADMIN_MATERIALS}?tab=retired` },
-  { id: 'ws-sessions', kind: 'workspace', title: 'Live Sessions', subtitle: 'Active, waiting & expired unclosed sessions', path: ROUTES.ADMIN_SESSIONS },
   { id: 'ws-health', kind: 'workspace', title: 'Health & Audit', subtitle: 'Observability, data integrity & service health', path: ROUTES.ADMIN_HEALTH },
   { id: 'act-integrity', kind: 'action', title: 'Unresolved Result Visibility & Reindex', subtitle: 'Inspect and resolve teacher ownership drift', path: `${ROUTES.ADMIN_HEALTH}?tab=integrity` },
   { id: 'act-audit', kind: 'action', title: 'Security Audit Trail (/audit_logs)', subtitle: 'Searchable append-only administrative log', path: `${ROUTES.ADMIN_HEALTH}?tab=audit` },
@@ -126,7 +124,6 @@ export const AdminShellProvider = ({ children }: { children: React.ReactNode }) 
     operations: 0,
     people: 0,
     materials: 0,
-    sessions: 0,
   });
 
   const [reportMode, setReportMode] = useState<string | null>(null);

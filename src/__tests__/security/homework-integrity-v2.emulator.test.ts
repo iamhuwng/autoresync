@@ -264,24 +264,15 @@ describe('Stage 3 candidate Firestore boundaries', () => {
         await assertSucceeds(student.doc('writing_submissions/solo-new').set(solo));
     });
 
-    it('allows the parked Live monitor and student save, and scopes actual student session reads', async () => {
+    it('rejects retired live-session writing submission creates', async () => {
         const teacher = db(teacherId);
         const student = db(studentId);
-        const sessionCode = 'live-session-1';
-        const context = { type: 'live-session', sessionCode, assigningTeacherId: teacherId };
+        const context = { type: 'live-session', sessionCode: 'live-session-1', assigningTeacherId: teacherId };
         const live = { ...writing, context, id: 'live' };
-        await assertSucceeds(student.doc('writing_submissions/live').set(live));
-        await assertSucceeds(teacher.doc('writing_submissions/auto').set({
+        await assertFails(student.doc('writing_submissions/live').set(live));
+        await assertFails(teacher.doc('writing_submissions/auto').set({
             ...live, id: 'auto', studentId: 'peer', submittedAt: 40,
         }));
-        await assertSucceeds(db('peer').doc('writing_submissions/live').get());
-        await assertFails(student.collection('writing_submissions').where('context.sessionCode', '==', sessionCode).get());
-        const { getSubmissionsBySession } = await import('../../services/writingSubmissionService');
-        client.db = teacher;
-        const all = await getSubmissionsBySession(sessionCode);
-        expect(all.data?.map(row => row.id)).toEqual(['auto', 'live']);
-        client.db = student;
-        expect((await getSubmissionsBySession(sessionCode, studentId)).data?.map(row => row.id)).toEqual(['live']);
     });
 
     it.each(reports)('makes %s teacher-readable with a scoped list and no client mutations', async name => {

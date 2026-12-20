@@ -305,9 +305,9 @@ describe('readingV2SubmitCore', () => {
         },
       ],
       context: {
-        surface: 'live-session',
-        sessionCode: 'LIVE123',
-        sourceName: 'Live Reading',
+        surface: 'course-material',
+        courseId: 'course-1',
+        sourceName: 'Course Reading',
       },
       integrityReport: {
         violationCount: 2,
@@ -327,12 +327,6 @@ describe('readingV2SubmitCore', () => {
         snapshot: makeSnapshot(),
         reviewProjection: makeReviewProjection(),
         metadata: { title: 'Trusted Reading Test', durationMinutes: 60 },
-        session: {
-          createdByUserId: 'teacher-session',
-          players: {
-            'student-1': { name: 'Student One' },
-          },
-        },
       },
       identity: {
         resultId: 'result-1',
@@ -364,9 +358,20 @@ describe('readingV2SubmitCore', () => {
       'test_results_by_student/student-1/result-1': expect.objectContaining({
         resultId: 'result-1',
       }),
-      'teacher_result_keys/teacher-session/result-1': true,
-      'game_sessions/LIVE123/players/student-1/hasCompletedTest': true,
+      'teacher_result_keys/teacher-1/result-1': true,
+      'test_results_by_course/course-1/student-1/result-1': expect.objectContaining({
+        resultId: 'result-1',
+      }),
     }));
+    expect(Object.keys(plan.secondaryUpdates).some((k) => k.startsWith('game_sessions/'))).toBe(false);
+    expect(() => parseReadingV2TrustedSubmissionRequest({
+      deliveryEngine: READING_V2_ENGINE,
+      projectionId: 'student-safe:material-1:snapshot-1',
+      sourceSnapshotVersionId: 'snapshot-1',
+      materialId: 'material-1',
+      answers: [],
+      context: { surface: 'live-session' },
+    })).toThrow(/live-session.*unsupported/i);
     expect(plan.savedResult).toEqual(expect.objectContaining({
       integrityReport: expect.objectContaining({
         violationCount: 2,
@@ -534,7 +539,6 @@ describe('readingV2SubmitCore', () => {
         snapshot: makeSnapshot(),
         reviewProjection,
         metadata: { title: 'Trusted multi-anchor table', durationMinutes: 60 },
-        session: null,
       },
       identity: {
         resultId: 'result-multi-anchor-table',
@@ -713,7 +717,6 @@ describe('readingV2SubmitCore', () => {
       records: {
         ...trustedRecords,
         studentProfile: null,
-        session: null,
       },
       identity: {
         resultId: 'result-set-1',
@@ -899,7 +902,6 @@ describe('readingV2SubmitCore', () => {
       records: {
         ...trustedRecords,
         studentProfile: null,
-        session: null,
       },
       identity: {
         resultId: 'result-master-1',

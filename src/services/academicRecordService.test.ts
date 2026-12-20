@@ -318,8 +318,8 @@ describe('AcademicRecordService', () => {
 
             expect(summary.studentId).toBe('student1');
             expect(summary.studentName).toBe('John Doe');
-            expect(summary.totalTests).toBe(2); // result1 and result2 are tests
-            expect(summary.totalQuizzes).toBe(1); // result3 is a quiz
+            expect(summary.totalTests).toBe(2);
+            expect(summary.totalQuizzes).toBe(0);
             expect(summary.averageScore).toBeCloseTo(80, 0); // (80 + 90 + 70) / 3
             expect(summary.bestScore).toBe(90);
             expect(summary.bestTestId).toBe('result2');

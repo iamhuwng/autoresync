@@ -87,7 +87,7 @@ export const ClassCoursesTab: React.FC<ClassCoursesTabProps> = ({
                 <TeacherStateBlock
                     variant="empty"
                     title="No linked courses yet"
-                    detail="Link a course to share modules, reading materials, and practice quizzes with this class."
+                    detail="Link a course to share modules, reading materials, and practice tests with this class."
                     actionLabel={readOnly ? undefined : 'Link Course'}
                     onAction={readOnly ? undefined : onOpenLinkCourse}
                 />

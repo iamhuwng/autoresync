@@ -23,8 +23,7 @@ export type ReadingV2LaunchSurface =
   | 'solo-practice'
   | 'homework'
   | 'course-material'
-  | 'public-library'
-  | 'live-session';
+  | 'public-library';
 
 export type ReadingV2LaunchDecision =
   | {
@@ -181,13 +180,6 @@ export const isReadingV2LaunchSurfaceEnabled = (input: {
     return true;
   }
 
-  if (
-    input.surface === 'live-session' &&
-    (input.rolloutMode ?? READING_V2_ROLLOUT_MODE) === READING_V2_ROLLOUT_MODES.teacherPreview
-  ) {
-    return true;
-  }
-
   if (input.surface === 'homework') {
     return isReadingPassageHomeworkEnabled(
       input.readingPassageHomeworkMode ?? READING_PASSAGE_HOMEWORK_MODE,
@@ -317,22 +309,6 @@ export const buildReadingV2LaunchReadPlan = (input: {
 }): ReadingV2LaunchReadPlan => {
   const snapshotVersionId = input.snapshotVersionId ?? 'current';
 
-  if (input.surface === 'live-session') {
-    if (!input.sessionCode) {
-      throw new Error('Reading V2 live-session launch requires a session code.');
-    }
-
-    return {
-      surface: input.surface,
-      metadataPath: readingV2StoragePaths.materialMetadata(input.materialId),
-      projectionPath: readingV2StoragePaths.sessionSafePayloads(
-        input.sessionCode,
-        snapshotVersionId,
-      ),
-      projectionKind: 'session-safe',
-    };
-  }
-
   return {
     surface: input.surface,
     metadataPath: readingV2StoragePaths.materialMetadata(input.materialId),
@@ -403,8 +379,7 @@ export const resolveReadingV2LaunchDecision = (input: {
   }
 
   const projection = input.projection as ReadingV2DerivedProjection;
-  const expectedProjectionKind =
-    input.surface === 'live-session' ? 'session-safe' : 'student-safe';
+  const expectedProjectionKind = 'student-safe';
 
   if (projection.projectionKind !== expectedProjectionKind) {
     return {

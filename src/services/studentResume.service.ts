@@ -7,7 +7,7 @@ import type { SoloProgressScopeContext } from '../types/practice.types';
 import { buildReadingV2RuntimeDraftKey } from './reading-v2/readingV2RuntimeDraft.service';
 
 const STUDENT_RESUME_KEY = 'student_activity_resume_v1';
-const LIVE_RESUME_TTL_MS = 12 * 60 * 60 * 1000;
+const RECENT_PRACTICE_WINDOW_MS = 12 * 60 * 60 * 1000;
 const PRACTICE_RESUME_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 type PracticeLocationState = {
@@ -39,20 +39,13 @@ interface ResumeBase {
   updatedAt: number;
 }
 
-interface LiveSessionResume extends ResumeBase {
-  kind: 'live_session';
-  playerId: string;
-  playerName: string;
-  sessionCode: string;
-}
-
 interface PracticeResume extends ResumeBase {
   kind: 'practice';
   materialId: string;
   locationState: PracticeLocationState;
 }
 
-type StudentResumeRecord = LiveSessionResume | PracticeResume;
+type StudentResumeRecord = PracticeResume;
 
 export interface ResolvedStudentResume {
   route: RouteName;
@@ -132,29 +125,10 @@ async function readResumeRecord(): Promise<StudentResumeRecord | null> {
 }
 
 function isExpired(record: StudentResumeRecord): boolean {
-  const ttl = record.kind === 'live_session' ? LIVE_RESUME_TTL_MS : PRACTICE_RESUME_TTL_MS;
-  return Date.now() - record.updatedAt > ttl;
+  return Date.now() - record.updatedAt > PRACTICE_RESUME_TTL_MS;
 }
 
 export const studentResumeService = {
-  async saveLiveSessionResume(input: {
-    studentId: string;
-    playerId: string;
-    playerName: string;
-    sessionCode: string;
-  }): Promise<void> {
-    const record: LiveSessionResume = {
-      kind: 'live_session',
-      studentId: input.studentId,
-      playerId: input.playerId,
-      playerName: input.playerName,
-      sessionCode: input.sessionCode,
-      updatedAt: Date.now(),
-    };
-
-    await storage.set(STUDENT_RESUME_KEY, record);
-  },
-
   async savePracticeResume(input: {
     studentId: string;
     materialId: string;
@@ -191,7 +165,7 @@ export const studentResumeService = {
       return null;
     }
 
-    if (record.kind === 'live_session') {
+    if (record.kind !== 'practice') {
       await this.clearResume();
       return null;
     }
@@ -219,7 +193,7 @@ export const studentResumeService = {
       }
 
       const hasProgress = await hasLocalPracticeProgress(record.materialId, studentId, record.locationState);
-      const isRecentPractice = Date.now() - record.updatedAt <= LIVE_RESUME_TTL_MS;
+      const isRecentPractice = Date.now() - record.updatedAt <= RECENT_PRACTICE_WINDOW_MS;
       if (!hasProgress && !isRecentPractice) {
         await this.clearResume();
         return null;

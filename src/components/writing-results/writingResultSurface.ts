@@ -531,8 +531,6 @@ export function formatWritingFormat(format: string) {
 
 export function formatWritingContext(contextType: string) {
     switch (contextType) {
-        case 'live-session':
-            return 'Class Session';
         case 'solo-practice':
             return 'Solo Practice';
         case 'homework':
@@ -574,19 +572,6 @@ function normalizeWritingContext(result: TestResultRecord): WritingSubmission['c
             type: 'homework',
             sessionCode: result.sessionCode || undefined,
             homeworkId: result.context?.assignment?.homeworkId,
-            classId: result.classId ?? undefined,
-            className: result.className ?? undefined,
-            courseId: result.courseId ?? undefined,
-            courseName: result.courseName ?? undefined,
-            moduleId: result.moduleId ?? undefined,
-            moduleName: result.moduleName ?? undefined,
-        };
-    }
-
-    if (contextType === 'class_session') {
-        return {
-            type: 'live-session',
-            sessionCode: result.sessionCode || undefined,
             classId: result.classId ?? undefined,
             className: result.className ?? undefined,
             courseId: result.courseId ?? undefined,

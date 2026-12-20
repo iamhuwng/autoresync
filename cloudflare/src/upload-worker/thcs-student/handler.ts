@@ -15,7 +15,6 @@ import { authorizeHomeworkAssignmentForStudent } from '../homework-integrity/rep
 import { buildHomeworkSealWrites, type InlineSealBatch } from '../homework-integrity/sealHelper.ts';
 import {
   applyBoundedAiWritingGrades,
-  authorizeLiveThcsSession,
   authorizeThcsCourseEnrollment,
   loadThcsTestVersion,
   sanitizeThcsAnswers,
@@ -232,21 +231,6 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         const { test, versionId } = await loadThcsTestVersion(client, testId);
         if (test.isPublic !== true) return jsonRes({ error: 'thcs_test_forbidden' }, 403);
         const shuffleSeed = typeof body.shuffleSeed === 'string' && ID_PATTERN.test(body.shuffleSeed) ? body.shuffleSeed : uid;
-        const shuffled = shuffleTest(test, shuffleSeed);
-        return jsonRes({
-          document: stripThcsAnswerKeys(shuffled),
-          serverShuffled: true,
-          shuffleSeed,
-          ...(versionId ? { versionId } : {}),
-        });
-      }
-
-      if (mode === 'live_session') {
-        const sessionCode = typeof body.sessionCode === 'string' ? body.sessionCode : '';
-        if (!ID_PATTERN.test(sessionCode)) return jsonRes({ error: 'invalid_live_session' }, 400);
-        await authorizeLiveThcsSession(client, sessionCode, testId, uid, now);
-        const { test, versionId } = await loadThcsTestVersion(client, testId);
-        const shuffleSeed = `${sessionCode}_${uid}`;
         const shuffled = shuffleTest(test, shuffleSeed);
         return jsonRes({
           document: stripThcsAnswerKeys(shuffled),
@@ -500,9 +484,8 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         });
       }
 
-      // Non-homework modes: course_material | self_study | live_session
+      // Non-homework modes: course_material | self_study
       let course: JsonRecord | null = null;
-      let sessionCode = '';
       const courseId = typeof body.courseId === 'string' ? body.courseId : '';
       const moduleId = typeof body.moduleId === 'string' ? body.moduleId : '';
       if (mode === 'course_material') {
@@ -511,10 +494,6 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         course = enrolled.course;
         const linked = await verifyTestInCourse(client, courseId, [testId], moduleId || undefined);
         if (!linked) return jsonRes({ error: 'course_material_forbidden' }, 403);
-      } else if (mode === 'live_session') {
-        sessionCode = typeof body.sessionCode === 'string' ? body.sessionCode : '';
-        if (!ID_PATTERN.test(sessionCode)) return jsonRes({ error: 'invalid_live_session' }, 400);
-        await authorizeLiveThcsSession(client, sessionCode, testId, uid, nowTime);
       } else if (mode !== 'self_study') {
         return jsonRes({ error: 'invalid_thcs_mode' }, 400);
       }
@@ -530,11 +509,9 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         return jsonRes({ error: 'thcs_test_forbidden' }, 403);
       }
 
-      const shuffleSeed = mode === 'live_session'
-        ? `${sessionCode}_${uid}`
-        : typeof body.shuffleSeed === 'string' && ID_PATTERN.test(body.shuffleSeed)
-          ? body.shuffleSeed
-          : uid;
+      const shuffleSeed = typeof body.shuffleSeed === 'string' && ID_PATTERN.test(body.shuffleSeed)
+        ? body.shuffleSeed
+        : uid;
       const shuffled = shuffleTest(test, shuffleSeed);
       const answers = sanitizeThcsAnswers(body.answers, shuffled.sections);
       const rawGrading = markThcsTest(testId, uid, shuffled.sections, answers);
@@ -551,13 +528,13 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
       const operationId = typeof body.operationId === 'string' && body.operationId.trim()
         ? body.operationId.trim()
         : crypto.randomUUID();
-      const resultHash = await sha256HexUtf8(JSON.stringify([mode, uid, testId, courseId, sessionCode, operationId]));
+      const resultHash = await sha256HexUtf8(JSON.stringify([mode, uid, testId, courseId, '', operationId]));
       const resultId = `thcs_res_${resultHash.slice(0, 32)}`;
       const studentProfile = asRecord(studentProfileRaw);
       const studentName = typeof studentProfile.displayName === 'string' && studentProfile.displayName.trim()
         ? studentProfile.displayName.trim()
         : 'Student';
-      const resolvedSessionCode = mode === 'live_session' ? sessionCode : resultId;
+      const resolvedSessionCode = resultId;
       const teacherId = mode === 'course_material' ? String(course?.ownerId ?? '') : '';
 
       const summary = {
@@ -572,7 +549,7 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         testSkill: 'Mixed',
         testTitle: shuffled.metadata.title,
       };
-      const contextType = mode === 'live_session' ? 'class_session' : mode;
+      const contextType = mode;
       const rtdbResult: JsonRecord = {
         ...summary,
         testType: 'THCS-THPT',
@@ -596,7 +573,6 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         context: {
           type: contextType,
           ...(courseId ? { courseId, source: { type: 'course', id: courseId, courseId } } : {}),
-          ...(mode === 'live_session' ? { sessionCode, source: { type: 'session', id: sessionCode, sessionCode } } : {}),
           ...(mode === 'self_study' ? { source: { type: 'solo', id: testId } } : {}),
         },
         visibility: mode === 'course_material'
@@ -610,8 +586,8 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
             courseId,
           }
           : {
-            contextType: mode === 'self_study' ? 'solo_practice' : 'class_session',
-            ownershipResolved: mode === 'self_study',
+            contextType: 'solo_practice',
+            ownershipResolved: true,
           },
       };
 
@@ -623,11 +599,6 @@ export function createThcsStudentHandlers(fetchImpl: typeof fetch = globalThis.f
         ...(mode === 'course_material' && courseId ? {
           [`test_results_by_course/${courseId}/${uid}/${resultId}`]: { ...summary, moduleId },
           ...(teacherId ? { [`teacher_result_keys/${teacherId}/${resultId}`]: true } : {}),
-        } : {}),
-        ...(mode === 'live_session' ? {
-          [`game_sessions/${sessionCode}/players/${uid}/submitted`]: true,
-          [`game_sessions/${sessionCode}/players/${uid}/resultId`]: resultId,
-          [`game_sessions/${sessionCode}/players/${uid}/submittedAt`]: nowTime,
         } : {}),
         ...(versionId ? {
           [`thcs_result_audio/${resultId}`]: {

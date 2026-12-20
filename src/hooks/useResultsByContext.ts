@@ -18,7 +18,7 @@ import {
 // TYPES
 // ============================================================================
 
-export type ResultContextType = 'class_session' | 'homework' | 'self_study' | 'all';
+export type ResultContextType = 'homework' | 'self_study' | 'course_material' | 'all';
 
 interface UseResultsByContextOptions {
     /** Teacher ID for access verification */
@@ -50,9 +50,9 @@ interface UseResultsByContextReturn {
     currentContext: ResultContextType;
     /** Results grouped by context */
     resultsByContext: {
-        class_session: StudentResult[];
         homework: StudentResult[];
         self_study: StudentResult[];
+        course_material: StudentResult[];
     };
     /** Statistics */
     stats: {
@@ -141,7 +141,7 @@ export function useResultsByContext({
         }
 
         return allResults.filter(result => {
-            const resultContext = result.context?.type || 'class_session';
+            const resultContext = result.context?.type;
             return resultContext === currentContext;
         });
     }, [allResults, currentContext]);
@@ -151,14 +151,14 @@ export function useResultsByContext({
      */
     const resultsByContext = useMemo(() => {
         const groups = {
-            class_session: [] as StudentResult[],
             homework: [] as StudentResult[],
-            self_study: [] as StudentResult[]
+            self_study: [] as StudentResult[],
+            course_material: [] as StudentResult[]
         };
 
         allResults.forEach(result => {
-            const ctxType = result.context?.type || 'class_session';
-            if (ctxType in groups) {
+            const ctxType = result.context?.type;
+            if (ctxType && ctxType in groups) {
                 groups[ctxType as keyof typeof groups].push(result);
             }
         });
@@ -173,9 +173,9 @@ export function useResultsByContext({
         total: allResults.length,
         byContext: {
             all: allResults.length,
-            class_session: resultsByContext.class_session.length,
             homework: resultsByContext.homework.length,
-            self_study: resultsByContext.self_study.length
+            self_study: resultsByContext.self_study.length,
+            course_material: resultsByContext.course_material.length
         }
     }), [allResults, resultsByContext]);
 

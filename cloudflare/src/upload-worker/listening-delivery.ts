@@ -6,11 +6,9 @@ import {
   type ListeningAssetDeliveryDependencies,
   type ListeningDeliveryAssetGraph,
   type ListeningDeliveryIssuedUrl,
-  type ListeningDeliveryLiveScope,
   type ListeningDeliveryRefreshedUrl,
   type ListeningDeliveryRangeProbeRequest,
   type ListeningDeliveryRangeProbeResult,
-  type ListeningDeliveryRetainedLiveSession,
   type ListeningDeliveryRetainedResult,
   type ListeningDeliveryRetainedSoloAccess,
   type ListeningDeliveryRetainedVersion,
@@ -243,7 +241,7 @@ const requireString = (
 
 const requireDatabaseKey = (
   body: Record<string, unknown>,
-  field: 'assetId' | 'versionId' | 'testId' | 'sessionCode' | 'resultId' | 'homeworkId' | 'submissionId' | 'courseId' | 'moduleId' | 'operationId',
+  field: 'assetId' | 'versionId' | 'testId' | 'resultId' | 'homeworkId' | 'submissionId' | 'courseId' | 'moduleId' | 'operationId',
 ): string => {
   const value = requireString(body, field);
   if (value.length > 256 || /[.#$\[\]\/\u0000-\u001f\u007f]/.test(value)) {
@@ -382,24 +380,6 @@ const normalizeRetainedSoloAccess = (value: unknown): readonly ListeningDelivery
     };
   });
 
-const normalizeRetainedLiveSessions = (value: unknown): readonly ListeningDeliveryRetainedLiveSession[] =>
-  normalizeArray(value, (entry) => {
-    const sessionCode = typeof entry.sessionCode === 'string' ? entry.sessionCode : '';
-    const testId = typeof entry.testId === 'string' ? entry.testId : '';
-    const versionId = typeof entry.versionId === 'string' ? entry.versionId : '';
-    const studentUserIds = normalizeStringArray(entry.studentUserIds) ?? [];
-    if (!sessionCode || !testId || !versionId || studentUserIds.length === 0) return null;
-    return {
-      sessionCode,
-      testId,
-      versionId,
-      active: entry.active === true,
-      studentUserIds,
-      classIds: normalizeStringArray(entry.classIds),
-      sectionNumbers: normalizeNumberArray(entry.sectionNumbers),
-    };
-  });
-
 const normalizeAssetGraph = (
   requestedAssetId: string,
   record: Record<string, unknown>,
@@ -433,7 +413,6 @@ const normalizeAssetGraph = (
     retainedVersions: normalizeRetainedVersions(record.retainedVersions),
     retainedResults: normalizeRetainedResults(record.retainedResults),
     retainedSoloAccess: normalizeRetainedSoloAccess(record.retainedSoloAccess),
-    retainedLiveSessions: normalizeRetainedLiveSessions(record.retainedLiveSessions),
   };
 };
 
@@ -548,92 +527,6 @@ const findAuthoritativeAudioSection = (
   return sections
     .filter(isRecord)
     .find((section) => Number(section.number) === sectionNumber);
-};
-
-const readSessionTeacherUserIds = (sessionValue: Record<string, unknown>): readonly string[] => (
-  [
-    readNestedString(sessionValue, 'createdByUserId'),
-    readNestedString(sessionValue, 'createdBy'),
-    readNestedString(sessionValue, 'teacherId'),
-  ].filter((value, index, values): value is string =>
-    typeof value === 'string' && values.indexOf(value) === index)
-);
-
-const resolveCurrentLiveAuthorization = async (
-  env: WorkerEnv,
-  scope: ListeningDeliveryLiveScope,
-  callerUserId: string,
-  assetId: string,
-): Promise<{
-  readonly scope: ListeningDeliveryLiveScope;
-  readonly retainedSession: ListeningDeliveryRetainedLiveSession;
-}> => {
-  const sessionValue = await readWorkerDatabaseValue(
-    env,
-    `game_sessions/${scope.sessionCode}`,
-  );
-  if (!isRecord(sessionValue) || sessionValue.status !== 'in-progress') {
-    throw new ListeningDeliveryWorkerError('delivery_live_session_inactive', 403);
-  }
-  if (readNestedString(sessionValue, 'testId') !== scope.testId) {
-    throw new ListeningDeliveryWorkerError('delivery_live_scope_mismatch', 403);
-  }
-
-  const players = isRecord(sessionValue.players) ? sessionValue.players : {};
-  const students = isRecord(sessionValue.students) ? sessionValue.students : {};
-  const bannedPlayers = isRecord(sessionValue.bannedPlayers) ? sessionValue.bannedPlayers : {};
-  const teacherUserIds = readSessionTeacherUserIds(sessionValue);
-  const callerIsTeacher = teacherUserIds.includes(callerUserId);
-  const callerIsPlayer = (
-    Object.prototype.hasOwnProperty.call(players, callerUserId)
-    || Object.prototype.hasOwnProperty.call(students, callerUserId)
-  );
-  if (
-    (!callerIsTeacher && !callerIsPlayer)
-    || Object.prototype.hasOwnProperty.call(bannedPlayers, callerUserId)
-  ) {
-    throw new ListeningDeliveryWorkerError('delivery_not_authorized', 403);
-  }
-
-  const pin = isRecord(sessionValue.listeningTestPin) ? sessionValue.listeningTestPin : null;
-  const published = pin ? await readWorkerDatabaseValue(env, `listening_authoring/versions/${scope.versionId}`) : null;
-  const testValue = pin && isRecord(published) && published.testId === scope.testId && published.versionId === scope.versionId
-    && isRecord(published.document) ? { ...published.document, versionId: published.versionId }
-    : pin ? null : await readWorkerDatabaseValue(env, `tests/${scope.testId}`);
-  if (
-    !isRecord(testValue)
-    || (pin && (pin.testId !== scope.testId || pin.versionId !== scope.versionId))
-    || readListeningAuthoritativeVersionId(testValue) !== scope.versionId
-    || scope.sectionNumber === undefined
-  ) {
-    throw new ListeningDeliveryWorkerError('delivery_live_scope_mismatch', 403);
-  }
-  const section = findAuthoritativeAudioSection(testValue, scope.sectionNumber);
-  if (!section || readNestedString(section, 'assetId') !== assetId) {
-    throw new ListeningDeliveryWorkerError('delivery_live_asset_mismatch', 403);
-  }
-
-  const classId = readNestedString(sessionValue, 'classId');
-  const authoritativeScope: ListeningDeliveryLiveScope = {
-    sessionCode: scope.sessionCode,
-    testId: scope.testId,
-    versionId: scope.versionId,
-    studentId: callerUserId,
-    classId,
-    sectionNumber: scope.sectionNumber,
-  };
-  return {
-    scope: authoritativeScope,
-    retainedSession: {
-      sessionCode: scope.sessionCode,
-      testId: scope.testId,
-      versionId: scope.versionId,
-      active: true,
-      studentUserIds: [callerUserId],
-      classIds: classId ? [classId] : undefined,
-      sectionNumbers: [scope.sectionNumber],
-    },
-  };
 };
 
 export const readListeningHomeworkDocument = async (
@@ -863,7 +756,6 @@ async function authorizeListeningResult(env: WorkerEnv, scope: { resultId: strin
 const createDeliveryDependencies = (
   env: WorkerEnv,
   requestUrl?: string,
-  liveAuthorization?: ListeningDeliveryRetainedLiveSession,
   soloScope?: ListeningDeliverySoloScope,
   authorization: string | null = null,
   now = Date.now(),
@@ -897,9 +789,7 @@ const createDeliveryDependencies = (
           retainedResults: [{ resultId, versionId: String(version.versionId), active: true, viewerUserIds: [uid] }] };
       }
       if (graph && soloScope) graph = await enrichSoloGraph(env, graph, soloScope, authorization, now);
-      return graph && liveAuthorization
-        ? { ...graph, retainedLiveSessions: [liveAuthorization] }
-        : graph;
+      return graph;
     },
   },
   signer: {
@@ -986,42 +876,26 @@ const createWorkerBoundIssuer = (
   authorization: string | null = null,
 ): ListeningDeliveryWorkerIssuer => ({
   async issue(input) {
+    if (input.liveScope) {
+      throw new ListeningDeliveryWorkerError('delivery_live_session_retired', 403);
+    }
     const resultAuthorization = input.resultScope ? await authorizeListeningResult(env, input.resultScope, input.assetId, input.context.callerUserId, authorization) : undefined;
-    const liveAuthorization = input.liveScope
-      ? await resolveCurrentLiveAuthorization(
-          env,
-          input.liveScope,
-          input.context.callerUserId,
-          input.assetId,
-        )
-      : undefined;
-    const authorizedInput = liveAuthorization
-      ? { ...input, liveScope: liveAuthorization.scope }
-      : input;
     const delivery = await issueListeningAssetDeliveryUrl(
-      authorizedInput,
-      createDeliveryDependencies(env, requestUrl, liveAuthorization?.retainedSession, input.soloScope, authorization, input.now, resultAuthorization),
+      input,
+      createDeliveryDependencies(env, requestUrl, input.soloScope, authorization, input.now, resultAuthorization),
     );
     const version = input.resultScope ? await readWorkerDatabaseValue(env, `listening_authoring/versions/${input.resultScope.versionId}`) : null;
     return { ...delivery, ...(isRecord(version) ? await readListeningAudioReplacementWarning(path => readWorkerDatabaseValue(env, path), version) : {}) };
   },
   async refresh(input) {
+    if (input.liveScope) {
+      throw new ListeningDeliveryWorkerError('delivery_live_session_retired', 403);
+    }
     await assertSignedPreviousDelivery(env, requestUrl, input);
     const resultAuthorization = input.resultScope ? await authorizeListeningResult(env, input.resultScope, input.previous.assetId, input.context.callerUserId, authorization) : undefined;
-    const liveAuthorization = input.liveScope
-      ? await resolveCurrentLiveAuthorization(
-          env,
-          input.liveScope,
-          input.context.callerUserId,
-          input.previous.assetId,
-        )
-      : undefined;
-    const authorizedInput = liveAuthorization
-      ? { ...input, liveScope: liveAuthorization.scope }
-      : input;
     const delivery = await refreshListeningAssetDeliveryUrl(
-      authorizedInput,
-      createDeliveryDependencies(env, requestUrl, liveAuthorization?.retainedSession, input.soloScope, authorization, input.now, resultAuthorization),
+      input,
+      createDeliveryDependencies(env, requestUrl, input.soloScope, authorization, input.now, resultAuthorization),
     );
     const version = input.resultScope ? await readWorkerDatabaseValue(env, `listening_authoring/versions/${input.resultScope.versionId}`) : null;
     return { ...delivery, ...(isRecord(version) ? await readListeningAudioReplacementWarning(path => readWorkerDatabaseValue(env, path), version) : {}) };
@@ -1726,43 +1600,5 @@ export const createListeningDeliveryWorkerHandlers = (options: {
       }, rawBody);
     });
     return { ...result, init: { ...result.init, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } } };
-  },
-
-  async live(input: {
-    request: Request;
-    env: WorkerEnv;
-    uid: string;
-    now: () => number;
-  }) {
-    return withDeliveryErrors(async () => {
-      const rawBody = await readJsonBody(input.request);
-      if (!isRecord(rawBody)) {
-        throw new ListeningDeliveryWorkerError('invalid_request', 400);
-      }
-      assertNoBrowserAuthority(rawBody);
-      const assetId = requireDatabaseKey(rawBody, 'assetId');
-      const sessionCode = requireDatabaseKey(rawBody, 'sessionCode');
-      const testId = requireDatabaseKey(rawBody, 'testId');
-      const versionId = requireDatabaseKey(rawBody, 'versionId');
-      const sectionNumber = requirePositiveNumber(rawBody, 'sectionNumber');
-      const issuer = options.deliveryIssuer ?? createWorkerBoundIssuer(input.env, input.request.url, input.request.headers.get('Authorization'));
-
-      return issueOrRefresh(issuer, {
-        assetId,
-        context: {
-          runtime: 'trusted-server',
-          callerUserId: input.uid,
-        },
-        now: (options.now ?? input.now)(),
-        liveScope: {
-          sessionCode,
-          testId,
-          versionId,
-          studentId: input.uid,
-          classId: optionalString(rawBody, 'classId'),
-          sectionNumber,
-        },
-      }, rawBody);
-    });
   },
 });

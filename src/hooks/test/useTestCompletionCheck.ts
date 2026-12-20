@@ -9,11 +9,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { buildRoute, ROUTES } from '../../constants/routes';
-import { ref, onValue } from 'firebase/database';
-// @ts-ignore - firebase.js is a JS file
-import { database } from '../../services/firebase';
-import { sessionService } from '../../services/sessionService';
+import { buildRoute } from '../../constants/routes';
 import {
   getAttemptInfo,
   getLatestSubmission,
@@ -23,15 +19,14 @@ import type { HomeworkSubmissionStatus } from '../../types/homework.types';
 import { trackAntiCheatAction } from '../../services/antiCheatReporting';
 
 interface UseTestCompletionCheckOptions {
-  sessionCode: string | undefined;
+  sessionCode?: string | undefined;
   testSkill?: 'Listening' | 'Reading' | 'Writing' | string;
   enabled?: boolean;
   /**
    * PRD-0036 Task 10.3: Mode for the check.
-   * - 'session' (default): checks RTDB session for hasCompletedTest flag
    * - 'homework': validates real submission and attempt state before entry
    */
-  mode?: 'session' | 'homework';
+  mode?: 'homework';
   /** Homework-only: the homework assignment ID (used for redirect) */
   homeworkId?: string;
   /** Homework-only: max allowed attempts override */
@@ -48,8 +43,6 @@ interface UseTestCompletionCheckOptions {
   submissionStatus?: HomeworkSubmissionStatus | null;
   /** Observability surface label for anti-cheat telemetry */
   surface?: string;
-  /** Session-only: called when a live teacher force-submit should trigger client submission */
-  onForceSubmit?: (submittedBy: 'teacher') => Promise<void> | void;
 }
 
 /**
@@ -59,10 +52,8 @@ interface UseTestCompletionCheckOptions {
  * @returns void - Redirects automatically if test is completed
  */
 export const useTestCompletionCheck = ({
-  sessionCode,
-  testSkill = '',
   enabled = true,
-  mode = 'session',
+  mode = 'homework',
   homeworkId,
   maxAttempts,
   currentAttempt,
@@ -71,11 +62,9 @@ export const useTestCompletionCheck = ({
   attemptsNullified,
   submissionStatus,
   surface = 'unknown',
-  onForceSubmit,
 }: UseTestCompletionCheckOptions): void => {
   const navigate = useNavigate();
   const hasCheckedRef = useRef(false);
-  const hasTriggeredForceSubmitRef = useRef(false);
   const hasRedirectedRef = useRef(false);
 
   // PRD-0036 Task 10.3: Homework attempt exhaustion / invalid re-entry check
@@ -204,109 +193,6 @@ export const useTestCompletionCheck = ({
     submissionStatus,
     navigate,
   ]);
-
-  // Session-mode check (original behavior)
-  useEffect(() => {
-    if (mode !== 'session' || !enabled || !sessionCode) return;
-
-    const playerId = sessionService.getPlayerId();
-    if (!playerId) {
-      console.log('[TestCompletionCheck] No player ID found');
-      return;
-    }
-
-    const playerRef = ref(database, `game_sessions/${sessionCode}/players/${playerId}`);
-
-    const redirectToCompletion = (playerData: any) => {
-      if (hasRedirectedRef.current) return;
-      hasRedirectedRef.current = true;
-
-      console.log('⚠️ [PRD-0019] Student has already completed this test. Redirecting...');
-
-      if (typeof window !== 'undefined' && (window as any).showNotification) {
-        (window as any).showNotification({
-          title: 'Test Already Completed',
-          message: 'You have already completed this test.',
-          color: 'yellow',
-        });
-      }
-
-      if (testSkill === 'Writing') {
-        navigate(ROUTES.SUBMISSION_COMPLETE, {
-          replace: true,
-          state: {
-            sessionCode,
-            testId: playerData.testId,
-            studentName: playerData.name || sessionService.getPlayerName(),
-          },
-        });
-      } else {
-        navigate(buildRoute('STUDENT_WAITING', { gameSessionId: sessionCode }), {
-          replace: true,
-          state: { showResults: true, sessionCode, testId: playerData.testId },
-        });
-      }
-    };
-
-    const unsubscribe = onValue(
-      playerRef,
-      async (snapshot) => {
-        if (!snapshot.exists()) return;
-
-        const playerData = snapshot.val();
-        if (playerData.hasCompletedTest !== true) {
-          hasRedirectedRef.current = false;
-          if (playerData.forceSubmittedBy !== 'teacher') {
-            hasTriggeredForceSubmitRef.current = false;
-          }
-          return;
-        }
-
-        const needsLiveTeacherSubmit =
-          playerData.forceSubmittedBy === 'teacher' &&
-          !playerData.submittedAt &&
-          playerData.isSubmitted !== true;
-
-        if (
-          needsLiveTeacherSubmit &&
-          onForceSubmit &&
-          !hasTriggeredForceSubmitRef.current
-        ) {
-          hasTriggeredForceSubmitRef.current = true;
-          trackAntiCheatAction(
-            'handleTeacherForceSubmit',
-            {
-              context: 'session',
-              surface,
-              sessionCode,
-              studentId: playerId,
-              testId: playerData.testId,
-            },
-            {
-              submittedAt: playerData.submittedAt ?? null,
-              hasCompletedTest: playerData.hasCompletedTest === true,
-            },
-          );
-          try {
-            await onForceSubmit('teacher');
-          } catch (error) {
-            hasTriggeredForceSubmitRef.current = false;
-            console.error('[TestCompletionCheck] Teacher force-submit failed:', error);
-          }
-          return;
-        }
-
-        redirectToCompletion(playerData);
-        hasCheckedRef.current = true;
-      },
-      (error) => {
-        console.error('[TestCompletionCheck] Error checking completion:', error);
-        hasCheckedRef.current = true;
-      },
-    );
-
-    return () => unsubscribe();
-  }, [sessionCode, testSkill, enabled, navigate, mode, onForceSubmit]);
 };
 
 export default useTestCompletionCheck;

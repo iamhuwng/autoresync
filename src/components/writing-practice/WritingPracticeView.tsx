@@ -1,20 +1,18 @@
 /**
  * WritingPracticeView — PRD-0030 Phase 7 (Task 7.1)
  *
- * Solo practice writing view for students.
- * Mirrors WritingTestPage's 40/60 layout but uses localStorage auto-save
- * instead of RTDB. Supports teacher submission via SubmitToTeacherModal.
+ * Solo practice and homework writing view for students.
+ * Uses localStorage auto-save and supports teacher submission via SubmitToTeacherModal.
  *
  * Props:
  *   - materialId: test ID from RTDB
  *   - testData: IELTSWritingTest loaded by caller
  *
- * Key differences from live-session WritingTestPage:
- *   - No sessionCode — fully offline/local
- *   - localStorage auto-save (not RTDB)
- *   - SubmitToTeacherModal instead of WritingSubmitModal
- *   - context.type = 'solo-practice' in submission
- *   - Unlimited submissions (one stable ID per pending attempt)
+ * Behavior:
+ *   - localStorage auto-save
+ *   - SubmitToTeacherModal for solo practice
+ *   - context.type = 'solo-practice' or 'homework' in submission
+ *   - Unlimited solo submissions (one stable ID per pending attempt)
  *   - Optional timer from soloConfig
  *   - SoloResumeModal for session recovery (native, NO Mantine)
  *

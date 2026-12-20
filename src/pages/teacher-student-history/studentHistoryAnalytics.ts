@@ -96,7 +96,7 @@ export interface SkillTrajectory {
 }
 
 export interface PracticeMixAndPacing {
-  contextBreakdown: Record<'homework' | 'class_session' | 'course_material' | 'solo_practice' | 'other', { count: number; share: number }>;
+  contextBreakdown: Record<'homework' | 'course_material' | 'solo_practice' | 'other', { count: number; share: number }>;
   timedAttemptCount: number;
   avgDurationSeconds: number | null;
   avgDurationUtilizationPercent: number | null;
@@ -301,7 +301,6 @@ export function formatSkillDisplay(result: Pick<TestResultRecord, 'testSkill' | 
 export function formatContextDisplay(result: Pick<TestResultRecord, 'visibility' | 'context'>): string | null {
   const context = result.visibility?.contextType || result.context?.type;
   if (context === 'homework') return 'Homework';
-  if (context === 'class_session') return 'Class Session';
   if (context === 'course_material') return 'Course';
   if (context === 'solo_practice') return 'Solo Practice';
   return null;
@@ -501,11 +500,11 @@ export function computeSkillTrajectories(analyticsResults: readonly TestResultRe
 
 export function computePracticeMixAndPacing(visibleResults: readonly TestResultRecord[]): PracticeMixAndPacing {
   const contextBreakdown: PracticeMixAndPacing['contextBreakdown'] = {
-    homework:{count:0,share:0}, class_session:{count:0,share:0}, course_material:{count:0,share:0}, solo_practice:{count:0,share:0}, other:{count:0,share:0},
+    homework:{count:0,share:0}, course_material:{count:0,share:0}, solo_practice:{count:0,share:0}, other:{count:0,share:0},
   };
   for (const row of visibleResults) {
     const context = row.visibility?.contextType;
-    const key = context && context !== 'unresolved' ? context : 'other';
+    const key = context && context in contextBreakdown ? context as keyof PracticeMixAndPacing['contextBreakdown'] : 'other';
     contextBreakdown[key].count++;
   }
   for (const bucket of Object.values(contextBreakdown)) {

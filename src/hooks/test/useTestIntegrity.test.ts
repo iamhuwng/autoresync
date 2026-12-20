@@ -103,9 +103,10 @@ const standardConfig: AntiCheatConfig = resolvePreset('standard');
 
 const defaultOptions = {
   config: standardConfig,
-  context: 'session' as const,
-  surface: 'student_test',
-  sessionCode: 'TEST123',
+  context: 'homework' as const,
+  surface: 'homework_runner',
+  homeworkId: 'hw-1',
+  submissionId: 'sub-1',
   studentId: 'student1',
   testId: 'test1',
 };
@@ -156,9 +157,9 @@ describe('useTestIntegrity', () => {
     expect(mockTrackAntiCheatAction).toHaveBeenCalledWith(
       'initializeProtection',
       expect.objectContaining({
-        context: 'session',
-        surface: 'student_test',
-        sessionCode: 'TEST123',
+        context: 'homework',
+        surface: 'homework_runner',
+        homeworkId: 'hw-1',
         studentId: 'student1',
         testId: 'test1',
       }),
@@ -229,8 +230,8 @@ describe('useTestIntegrity', () => {
     expect(mockTrackAntiCheatAction).toHaveBeenCalledWith(
       'recordViolation',
       expect.objectContaining({
-        context: 'session',
-        surface: 'student_test',
+        context: 'homework',
+        surface: 'homework_runner',
       }),
       expect.objectContaining({
         eventType: 'window_blur',
@@ -321,8 +322,8 @@ describe('useTestIntegrity', () => {
     expect(mockTrackAntiCheatAction).toHaveBeenCalledWith(
       'restoreIntegrityState',
       expect.objectContaining({
-        context: 'session',
-        surface: 'student_test',
+        context: 'homework',
+        surface: 'homework_runner',
       }),
       expect.objectContaining({
         recoveredEvents: 1,
@@ -331,7 +332,7 @@ describe('useTestIntegrity', () => {
     );
   });
 
-  it('tracks failed session flush attempts with the supplied trigger metadata', async () => {
+  it('tracks local homework flush attempts with the supplied trigger metadata', async () => {
     const { result } = renderHook(() => useTestIntegrity(defaultOptions));
 
     act(() => {
@@ -344,7 +345,7 @@ describe('useTestIntegrity', () => {
     });
 
     await act(async () => {
-      await result.current.flushEvents('teacher_refresh');
+      await result.current.flushEvents('homework_submit');
     });
 
     const flushCall = mockTrackAntiCheatAction.mock.calls.find(
@@ -354,17 +355,16 @@ describe('useTestIntegrity', () => {
     expect(flushCall).toBeDefined();
     expect(flushCall?.[1]).toEqual(
       expect.objectContaining({
-        context: 'session',
-        surface: 'student_test',
+        context: 'homework',
+        surface: 'homework_runner',
       }),
     );
     expect(flushCall?.[2]).toEqual(
       expect.objectContaining({
-        status: 'failed',
-        trigger: 'teacher_refresh',
-        persistenceTarget: 'rtdb',
+        status: 'success',
+        trigger: 'homework_submit',
+        persistenceTarget: 'local',
         violationCount: 1,
-        errorMessage: expect.any(String),
       }),
     );
     expect(sessionStorageMock.removeItem).toHaveBeenCalledWith(

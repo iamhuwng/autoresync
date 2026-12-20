@@ -359,7 +359,6 @@ export function humanizeSubmissionContext(context?: WritingSubmission['context']
     if (!context) return '';
     if (context.externalImport?.source === 'external-admin-import') return 'Imported Homework';
     if (context.type === 'homework') return 'Homework';
-    if (context.type === 'live-session') return 'Live Session';
     if (context.type === 'solo-practice') return 'Solo Practice';
     return '';
 }

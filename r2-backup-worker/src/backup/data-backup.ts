@@ -34,7 +34,17 @@ import type { BookMetadataBackupInventory } from '../types';
 
 // ─── Constants ─────────────────────────────────────────────────────────
 
-const RTDB_EXCLUDE = ['system_flags'];
+const RTDB_EXCLUDE = [
+    'system_flags',
+    'game_sessions',
+    'quizzes',
+    'owner_session_index',
+    'owner_session_migrations',
+    'teacher_sessions',
+    'guest_results',
+    'session_test_payloads',
+    'session_notification_intents',
+];
 const RTDB_REQUIRED_NODES = ['listening_authoring', 'listening_v2', 'book_activity', 'student_agenda', 'teacher_student_done', 'teacher_student_notes', 'teacher_schedules', 'class_attendance'];
 export const RTDB_SELECTIVE_CHILD_NODES: Readonly<Record<string, readonly string[]>> = {
     reports: ['config', 'result_visibility'],
@@ -43,20 +53,11 @@ const FIRESTORE_EXCLUDE = [
     'parsingCache',
     'homework_integrity_timelines',
     'homework_start_idempotency',
+    'sessions',
+    'game_sessions',
 ];
 
-const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {
-    game_sessions: (data) => {
-        const filtered: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(data)) {
-            const session = value as Record<string, unknown>;
-            if (session.status !== 'in-progress') {
-                filtered[key] = value;
-            }
-        }
-        return filtered;
-    },
-};
+const SPECIAL_HANDLERS: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {};
 
 // ─── Intermediate metadata stored in R2 between steps ──────────────────
 

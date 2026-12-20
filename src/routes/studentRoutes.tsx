@@ -22,7 +22,6 @@ const AcademicRecordPage = lazyWithRetry(() => import('../pages/AcademicRecordPa
 const AcademicRecordHistoryPage = lazyWithRetry(() => import('../pages/AcademicRecordHistoryPage.tsx'));
 const StudentAgendaPage = lazyWithRetry(() => import('../pages/StudentAgendaPage.tsx'));
 const StudentSettingsPage = lazyWithRetry(() => import('../pages/StudentSettingsPage.tsx'));
-const StudentTestResultsPage = lazyWithRetry(() => import('../pages/StudentTestResultsPage.tsx'));
 const StudentPracticePage = lazyWithRetry(() => import('../pages/StudentPracticePage.tsx'));
 const StudentCourseCatalogPage = lazyWithRetry(() => import('../pages/CourseCatalogPage.tsx'));
 const StudentHomeworkDetailPage = lazyWithRetry(() => import('../pages/StudentHomeworkDetailPage.tsx'));
@@ -73,11 +72,6 @@ export async function preloadStudentRoute(pathname?: string): Promise<void> {
     || /^\/student\/solo-test\/[^/]+$/.test(normalized)
   ) {
     target = StudentPracticePage;
-  } else if (
-    /^\/student\/results\/[^/]+$/.test(normalized)
-    || /^\/student-test-results\/[^/]+$/.test(normalized)
-  ) {
-    target = StudentTestResultsPage;
   }
 
   await Promise.resolve(target.preload?.()).catch(() => {});
@@ -178,47 +172,10 @@ export const studentRoutes: RouteObject[] = [
         element: asStudentPage(<StudentSettingsPage />, 'studentSettings'),
       },
       {
-        path: 'results/:sessionCode',
-        element: asStudentPage(<StudentTestResultsPage />, 'results'),
-      },
-      {
         path: '*',
         element: asStudentPage(<Navigate to={ROUTES.STUDENT_DASHBOARD} replace />),
       },
     ],
-  },
-  {
-    path: '/student-wait/:gameSessionId',
-    element: asStudentPage(
-      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
-      'liveSessions',
-    ),
-  },
-  {
-    path: '/student-quiz/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
-  },
-  {
-    path: '/student-test/:sessionCode',
-    element: asStudentPage(
-      <RetiredMaterialNoticePage audience="student" retiredFeature="live-session" />,
-      'testTaking',
-    ),
-  },
-  {
-    path: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS.from,
-    element: asStudentPage(
-      <LegacyRedirectRoute entry={LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS} />,
-      'results',
-    ),
-  },
-  {
-    path: '/student-feedback/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
-  },
-  {
-    path: '/student-results/:gameSessionId',
-    element: asStudentPage(<RetiredMaterialNoticePage audience="student" retiredFeature="quiz" />),
   },
   {
     path: ROUTES.MATERIAL_UNAVAILABLE,

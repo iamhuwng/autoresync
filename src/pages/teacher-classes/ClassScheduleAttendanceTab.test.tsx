@@ -1407,19 +1407,18 @@ describe('ClassScheduleAttendanceTab', () => {
         expect(screen.queryByTestId('csa-cal-context-menu')).toBeNull();
     });
 
-    it('renders ClassTestsTab honest under-construction placeholder with optional Open Materials action', () => {
+    it('renders ClassTestsTab neutral coming-soon placeholder with optional Open Materials action', () => {
         const onAssignNewTest = vi.fn();
         const { rerender } = render(
             <ClassTestsTab
                 assignments={[]}
                 onAssignNewTest={onAssignNewTest}
-                onViewResults={vi.fn()}
             />,
         );
 
-        expect(screen.getByText('Class Tests — Under construction')).toBeTruthy();
+        expect(screen.getByText('Class Tests — Coming soon')).toBeTruthy();
         expect(
-            screen.getByText(/We're redesigning this space for live in-class test runs and class scoreboards/i),
+            screen.getByText(/In-class test tracking is currently unavailable\. Assign take-home work from Homework or manage study materials in Materials\./i),
         ).toBeTruthy();
 
         const openMaterialsBtn = screen.getByRole('button', { name: 'Open Materials' });
@@ -1431,7 +1430,6 @@ describe('ClassScheduleAttendanceTab', () => {
                 assignments={[]}
                 readOnly
                 onAssignNewTest={onAssignNewTest}
-                onViewResults={vi.fn()}
             />,
         );
         expect(screen.queryByRole('button', { name: 'Open Materials' })).toBeNull();

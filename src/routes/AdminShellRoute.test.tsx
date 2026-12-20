@@ -83,10 +83,6 @@ vi.mock('../services/classManager', () => ({
     enrollStudent: vi.fn(async () => ({ success: true })),
 }));
 
-vi.mock('../services/sessionManager.js', () => ({
-    endSession: vi.fn(async () => undefined),
-}));
-
 const MOCK_USER = { uid: 'admin-1', email: 'admin@test.com' };
 const MOCK_PROFILE = { uid: 'admin-1', role: 'super_admin' as const, displayName: 'Super Admin' };
 const MOCK_AUTH_CONTEXT = {
@@ -224,10 +220,6 @@ describe('AdminShellRoute — live shell stability & sidebar navigation', () => 
                             element={<div data-testid="workspace-materials">Materials Workspace</div>}
                         />
                         <Route
-                            path={ROUTES.ADMIN_SESSIONS}
-                            element={<div data-testid="workspace-sessions">Sessions Workspace</div>}
-                        />
-                        <Route
                             path={ROUTES.ADMIN_HEALTH}
                             element={<div data-testid="workspace-health">Health Workspace</div>}
                         />
@@ -277,7 +269,6 @@ describe('AdminShellRoute — live shell stability & sidebar navigation', () => 
         const targets: Array<{ label: RegExp; testId: string }> = [
             { label: /Classes & Courses/i, testId: 'workspace-academics' },
             { label: /Materials & Reviews/i, testId: 'workspace-materials' },
-            { label: /Live Sessions/i, testId: 'workspace-sessions' },
             { label: /Health & Audit/i, testId: 'workspace-health' },
             { label: /Backup & Recovery/i, testId: 'workspace-backup' },
             { label: /Platform Config/i, testId: 'workspace-settings' },

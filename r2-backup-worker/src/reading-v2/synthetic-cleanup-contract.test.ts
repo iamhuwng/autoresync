@@ -10,7 +10,7 @@ import {
 } from '../../../scripts/observability/synthetics.mjs';
 
 const FORBIDDEN_SYNTHETIC_CLEANUP_PREFIX_RE =
-  /^(?:teacher_result_keys|test_results_by_course|test_results_by_class|game_sessions)\//u;
+  /^(?:teacher_result_keys|test_results_by_course|test_results_by_class)\//u;
 
 const makeSnapshot = () => ({
   snapshotVersionId: 'snapshot-synthetic-1',
@@ -231,7 +231,7 @@ describe('Reading V2 solo_practice synthetic cleanup contract', () => {
     }
   });
 
-  it('refuses to clean up a real session-backed buildReadingV2TrustedSubmissionPlan', () => {
+  it('refuses to clean up a real course-backed buildReadingV2TrustedSubmissionPlan', () => {
     const syntheticUid = 'synthetic-student-probe-1';
     const request = parseReadingV2TrustedSubmissionRequest({
       deliveryEngine: READING_V2_ENGINE,
@@ -253,15 +253,14 @@ describe('Reading V2 solo_practice synthetic cleanup contract', () => {
         },
       ],
       context: {
-        surface: 'live-session',
-        sessionCode: 'LIVE123',
+        surface: 'course-material',
         courseId: 'course-1',
         classId: 'class-1',
-        sourceName: 'Live Class Session',
+        sourceName: 'Course Reading Module',
       },
     });
 
-    const sessionPlan = buildReadingV2TrustedSubmissionPlan({
+    const coursePlan = buildReadingV2TrustedSubmissionPlan({
       request,
       auth: {
         uid: syntheticUid,
@@ -271,43 +270,37 @@ describe('Reading V2 solo_practice synthetic cleanup contract', () => {
         snapshot: makeSnapshot(),
         reviewProjection: makeReviewProjection(),
         metadata: { title: 'Synthetic Reading Probe Test', durationMinutes: 20 },
-        session: {
-          createdByUserId: 'teacher-session-owner',
-          players: {
-            [syntheticUid]: { name: 'Synthetic Probe Student' },
-          },
-        },
       },
       identity: {
-        resultId: 'reading-v2-result-live-1',
-        attemptId: 'reading-v2-attempt-live-1',
+        resultId: 'reading-v2-result-course-1',
+        attemptId: 'reading-v2-attempt-course-1',
         submittedAtIso: '2026-05-01T00:10:00.000Z',
         submittedAtMs: 1777594200000,
       },
     });
 
-    const sessionPaths = [sessionPlan.canonicalResultPath, ...Object.keys(sessionPlan.secondaryUpdates)];
-    expect(sessionPaths.some((path) => path.startsWith('teacher_result_keys/'))).toBe(true);
-    expect(sessionPaths.some((path) => path.startsWith('test_results_by_course/'))).toBe(true);
-    expect(sessionPaths.some((path) => path.startsWith('test_results_by_class/'))).toBe(true);
-    expect(sessionPaths.some((path) => path.startsWith('game_sessions/LIVE123/'))).toBe(true);
+    const coursePaths = [coursePlan.canonicalResultPath, ...Object.keys(coursePlan.secondaryUpdates)];
+    expect(coursePaths.some((path) => path.startsWith('teacher_result_keys/'))).toBe(true);
+    expect(coursePaths.some((path) => path.startsWith('test_results_by_course/'))).toBe(true);
+    expect(coursePaths.some((path) => path.startsWith('test_results_by_class/'))).toBe(true);
+    expect(coursePaths.some((path) => path.startsWith('game_sessions/'))).toBe(false);
 
     expect(() =>
       buildSoloPracticeCleanupPatch({
-        resultId: sessionPlan.resultId,
-        attemptId: sessionPlan.attemptId,
+        resultId: coursePlan.resultId,
+        attemptId: coursePlan.attemptId,
         syntheticUid,
-        sessionCode: sessionPlan.savedResult.sessionCode,
-        contextType: sessionPlan.savedResult.visibility.contextType,
+        sessionCode: coursePlan.savedResult.sessionCode,
+        contextType: coursePlan.savedResult.visibility.contextType,
       }),
     ).toThrow(/solo_practice/u);
 
     expect(() =>
       buildSoloPracticeCleanupPatch({
-        resultId: sessionPlan.resultId,
-        attemptId: sessionPlan.attemptId,
+        resultId: coursePlan.resultId,
+        attemptId: coursePlan.attemptId,
         syntheticUid,
-        sessionCode: sessionPlan.savedResult.sessionCode,
+        sessionCode: 'unexpected-session',
         contextType: 'solo_practice',
       }),
     ).toThrow(/sessionCode/u);

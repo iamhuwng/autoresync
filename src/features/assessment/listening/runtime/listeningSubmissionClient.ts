@@ -97,26 +97,3 @@ export async function startListeningHomework(input: { homeworkId: string; operat
   }
   return submission as HomeworkSubmission;
 }
-
-export async function pinListeningLiveTest(input: { sessionCode: string; testId: string; versionId: string }, dependencies: Dependencies = {}): Promise<{ startTime: number; runId: string }> {
-  const pin = await post('live-pin', { ...input, operationId: crypto.randomUUID() }, dependencies);
-  if (!pin || !Number.isSafeInteger(pin.startTime) || typeof pin.runId !== 'string') throw new Error('The Listening test could not be prepared.');
-  return pin;
-}
-
-export async function submitListeningLiveTest(input: {
-  sessionCode: string; testId: string; answers?: Record<number, ListeningAnswer>;
-  studentId?: string; assignmentId?: string; timeElapsed?: number; integrity?: unknown;
-}): Promise<ListeningSubmissionResult> {
-  const snapshot = await get(ref(database, `game_sessions/${input.sessionCode}/listeningTestPin`));
-  const pin = snapshot.val();
-  if (!pin || pin.testId !== input.testId || typeof pin.versionId !== 'string' || typeof pin.runId !== 'string') {
-    throw new Error('The Listening test has no verified published version. Ask the teacher to restart it.');
-  }
-  return submitListeningTest({
-    ...input,
-    mode: 'live', testId: input.testId, versionId: pin.versionId,
-    operationId: `live__${pin.runId}__${input.studentId ?? getAuth().currentUser?.uid ?? ''}`,
-    answers: input.answers ?? {},
-  });
-}

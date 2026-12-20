@@ -4,17 +4,17 @@ import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestE
 
 let environment: RulesTestEnvironment;
 const now = 1_700_000_000_000;
-const pin = { testId: 'listening', versionId: 'version-1', startTime: now, runId: 'run-1' };
-const player = { studentId: 'student-1', name: 'Student', answers: { 1: 'A' }, hasSubmitted: false };
-const session = {
-  sessionCode: 'LIVE', createdByUserId: 'teacher-1', createdAt: now,
-  status: 'waiting', testId: 'listening', expiresAt: 9_000_000_000_000,
-  listeningTestPin: pin, players: { 'student-1': player }, students: { 'student-1': player },
+const activeClass = {
+  name: 'Surviving Class',
+  createdBy: 'teacher-1',
+  courseId: 'course-1',
+  status: 'active',
+  students: { 'student-1': { status: 'active' } },
 };
 const result = {
   resultId: 'trusted-result', studentId: 'student-1', testId: 'listening',
   testType: 'IELTS', testSkill: 'Listening', deliveryEngine: 'listening', materialVersionId: 'version-1',
-  sessionCode: 'LIVE',
+  sessionCode: 'course_practice_1',
   totalScore: 1, maxScore: 1, percentage: 100, bandScore: 9, correct: 1, totalQuestions: 1,
   createdAt: now, submittedAt: now, isGuest: false,
   questionResults: [{ questionId: 'q1', questionNumber: 1, questionType: 'completion', studentAnswer: 'A', correctAnswer: 'A', isCorrect: true, score: 1, maxScore: 1, feedback: 'Correct!' }],
@@ -47,11 +47,13 @@ describe('Listening trusted scoring rules', () => {
         listening_authoring: { versions: { 'version-1': { testId: 'listening' } } },
         student_safe_tests: { listening: { skill: 'Listening', questions: [{ number: 1 }] } },
         homework_test_access: { listening: { 'student-1': { 'homework-1': true } } },
-        game_sessions: { LIVE: session },
+        classes: { 'class-1': activeClass },
+        courses: { 'course-1': { ownerId: 'teacher-1' } },
+        game_sessions: { LIVE: { sessionCode: 'LIVE' } },
         session_test_payloads: { LIVE: { testId: 'listening', testData: { skill: 'Listening', questions: [{ number: 1 }] } } },
         test_results: { 'trusted-result': result },
         test_results_by_student: { 'student-1': { 'trusted-result': { resultId: result.resultId, testId: result.testId, percentage: 100 } } },
-        test_results_by_session: { LIVE: { 'trusted-result': { resultId: result.resultId, studentId: result.studentId, percentage: 100 } } },
+        test_results_by_session: { course_practice_1: { 'trusted-result': { resultId: result.resultId, studentId: result.studentId, percentage: 100 } } },
         test_results_by_teacher: { 'teacher-1': { 'trusted-result': { resultId: result.resultId, studentId: result.studentId, percentage: 100 } } },
       });
       const firestore = context.firestore();
@@ -79,8 +81,8 @@ describe('Listening trusted scoring rules', () => {
 
   it('saves the student’s generated feedback while keeping trusted Listening grading immutable', async () => {
     await environment.withSecurityRulesDisabled(context => context.database().ref('test_results/trusted-result').update({
-      teacherId: 'teacher-1', visibility: { ownershipResolved: true, contextType: 'class_session', sourceType: 'session',
-        sourceId: 'LIVE', sessionCode: 'LIVE', visibilityOwnerTeacherId: 'teacher-1' },
+      teacherId: 'teacher-1', visibility: { ownershipResolved: true, contextType: 'course_material', sourceType: 'class',
+        sourceId: 'class-1', classId: 'class-1', courseId: 'course-1', visibilityOwnerTeacherId: 'teacher-1' },
     }));
     const student = environment.authenticatedContext('student-1').database();
     const feedback = { formativeFeedback: { summary: 'Review the recording.' },
@@ -119,50 +121,18 @@ describe('Listening trusted scoring rules', () => {
     await assertSucceeds(environment.authenticatedContext('student-1').database().ref('student_safe_tests/reading').set({ skill: 'Reading' }));
   });
 
-  it('denies forged pins through direct, ancestor and new-session writes', async () => {
+  it('denies non-admin reads and all client writes on retired game_sessions and top-level session_test_payloads', async () => {
     for (const uid of ['student-1', 'teacher-1']) {
       const db = environment.authenticatedContext(uid).database();
-      await assertFails(db.ref('game_sessions/LIVE/listeningTestPin').update({ versionId: 'forged' }));
-      await assertFails(db.ref('game_sessions/LIVE').update({ listeningTestPin: { ...pin, versionId: 'forged' } }));
-      await assertFails(db.ref().update({ 'game_sessions/LIVE/listeningTestPin': null }));
+      await assertFails(db.ref('game_sessions/LIVE').once('value'));
+      await assertFails(db.ref('game_sessions/NEW').set({ sessionCode: 'NEW', testId: 'listening' }));
+      await assertFails(db.ref('session_test_payloads/LIVE').once('value'));
+      await assertFails(db.ref('session_test_payloads/LIVE').remove());
     }
-    await assertFails(environment.authenticatedContext('admin-1').database().ref('game_sessions/LIVE').set({
-      ...session, listeningTestPin: { ...pin, versionId: 'forged' },
-    }));
-    await assertFails(environment.authenticatedContext('teacher-1').database().ref('game_sessions/NEW').set({
-      ...session, sessionCode: 'NEW',
-    }));
-  });
-
-  it('requires the pinned initial start, permits time extensions, and permits teacher reset', async () => {
-    const teacher = environment.authenticatedContext('teacher-1').database();
-    await assertFails(teacher.ref('game_sessions/LIVE').update({ status: 'in-progress', startTime: now + 1 }));
-    await assertSucceeds(teacher.ref('game_sessions/LIVE').update({ status: 'in-progress', startTime: pin.startTime }));
-    await assertSucceeds(teacher.ref('game_sessions/LIVE/startTime').set(now + 60_000));
-    await assertSucceeds(teacher.ref('game_sessions/LIVE').update({
-      status: 'waiting', testId: null, startTime: null, listeningTestPin: null, lastTestId: 'listening',
-    }));
-    await assertSucceeds(teacher.ref('session_test_payloads/LIVE').remove());
-  });
-
-  it('permits answers/presence but rejects player grading, submitted flags and row deletion', async () => {
-    const student = environment.authenticatedContext('student-1').database();
-    await assertSucceeds(student.ref('game_sessions/LIVE/players/student-1').update({ answers: { 1: 'B' }, lastActivity: now + 1 }));
-    for (const field of ['score', 'bandScore', 'correctCount', 'percentage', 'submittedAt', 'latestResultId', 'resultId']) {
-      await assertFails(student.ref('game_sessions/LIVE').update({ [`players/student-1/${field}`]: field.endsWith('Id') ? 'forged' : 9 }));
-    }
-    await assertFails(student.ref('game_sessions/LIVE/players/student-1').update({ isSubmitted: true, hasSubmitted: true }));
-    await assertFails(student.ref('game_sessions/LIVE/students/student-1').update({ score: 9, hasCompletedTest: true }));
-    await assertFails(student.ref('game_sessions/LIVE/players/student-1').remove());
-    await assertFails(student.ref('game_sessions/LIVE/students/student-1').remove());
-    const teacher = environment.authenticatedContext('teacher-1').database();
-    await assertFails(teacher.ref('game_sessions/LIVE/players/student-1').update({ score: 9, isSubmitted: true }));
-    await assertSucceeds(teacher.ref('game_sessions/LIVE/players/student-1').update({ score: null, isSubmitted: null, hasSubmitted: false }));
-    await assertSucceeds(environment.authenticatedContext('student-2').database().ref('game_sessions/LIVE/players/student-2').set({ name: 'New student', score: 0 }));
-    await assertFails(teacher.ref('game_sessions/NEW').set({
-      ...session, sessionCode: 'NEW', listeningTestPin: null,
-      players: { 'student-1': { ...player, score: 9 } },
-    }));
+    const admin = environment.authenticatedContext('admin-1').database();
+    await assertFails(admin.ref('game_sessions/NEW').set({ sessionCode: 'NEW', testId: 'listening' }));
+    await assertFails(admin.ref('game_sessions/LIVE').remove());
+    await assertFails(admin.ref('session_test_payloads/LIVE').remove());
   });
 
   it('rejects Listening result creation with disguised skill and rejects trusted-result replacement', async () => {
@@ -189,10 +159,9 @@ describe('Listening trusted scoring rules', () => {
       const db = context.database();
       await db.ref('test_results/trusted-result').update({
         classId: 'class-1', courseId: 'course-1',
-        visibility: { ownershipResolved: true, contextType: 'class_session', sourceType: 'session', sourceId: 'LIVE',
-          sessionCode: 'LIVE', visibilityOwnerTeacherId: 'teacher-1', classId: 'class-1', courseId: 'course-1' },
+        visibility: { ownershipResolved: true, contextType: 'course_material', sourceType: 'class', sourceId: 'class-1',
+          visibilityOwnerTeacherId: 'teacher-1', classId: 'class-1', courseId: 'course-1' },
       });
-      await db.ref('game_sessions/LIVE').update({ linkedClassId: 'class-1', courseId: 'course-1' });
       await db.ref('test_results/trusted-solo').set({ ...result, resultId: 'trusted-solo', visibility: { contextType: 'solo_practice' } });
       await db.ref('test_results_solo_practice_by_student/student-1/trusted-solo').set({ resultId: 'trusted-solo', percentage: 100, submittedAt: now });
       for (const scope of ['course', 'class']) {
@@ -201,7 +170,7 @@ describe('Listening trusted scoring rules', () => {
     });
     const paths = [
       'test_results_by_student/student-1/trusted-result',
-      'test_results_by_session/LIVE/trusted-result',
+      'test_results_by_session/course_practice_1/trusted-result',
       'test_results_by_teacher/teacher-1/trusted-result',
       'test_results_solo_practice_by_student/student-1/trusted-solo',
       'test_results_by_course/course-1/student-1/trusted-result',
@@ -228,25 +197,20 @@ describe('Listening trusted scoring rules', () => {
     await assertSucceeds(student.ref('test_results_by_student/student-1/reading-result').set({ resultId: 'reading-result', percentage: 1 }));
   });
 
-  it('lets the owning teacher atomically delete a trusted live result and its indexes, then reset the player', async () => {
+  it('lets the owning teacher atomically delete a trusted course result and its indexes', async () => {
     await environment.withSecurityRulesDisabled(async context => {
       await context.database().ref().update({
         'test_results/trusted-result/visibility': {
-          ownershipResolved: true, contextType: 'class_session', sourceType: 'session', sourceId: 'LIVE',
-          sessionCode: 'LIVE', visibilityOwnerTeacherId: 'teacher-1',
+          ownershipResolved: true, contextType: 'course_material', sourceType: 'class', sourceId: 'class-1',
+          classId: 'class-1', courseId: 'course-1', visibilityOwnerTeacherId: 'teacher-1',
         },
         'teacher_result_keys/teacher-1/trusted-result': true,
-        'game_sessions/LIVE/players/student-1': {
-          ...player, hasCompletedTest: true, isSubmitted: true, submittedAt: now, submittedBy: 'student',
-          completedAt: now, correctCount: 1, totalQuestions: 1, percentage: 100, bandScore: 9,
-          score: 1, maxScore: 1, latestResultId: result.resultId, resultId: result.resultId,
-        },
       });
     });
     // Match deleteTestResult's root update so index rules see the canonical pre-write state.
     const deletion = {
       'test_results/trusted-result': null,
-      'test_results_by_session/LIVE/trusted-result': null,
+      'test_results_by_session/course_practice_1/trusted-result': null,
       'test_results_by_student/student-1/trusted-result': null,
       'teacher_result_keys/teacher-1/trusted-result': null,
     };
@@ -254,35 +218,10 @@ describe('Listening trusted scoring rules', () => {
     const teacher = environment.authenticatedContext('teacher-1').database();
     await assertSucceeds(teacher.ref('test_results/trusted-result').once('value'));
     await assertSucceeds(teacher.ref().update(deletion));
-    // Match resetStudentSessionSubmission after its linked result deletion succeeds.
-    await assertSucceeds(teacher.ref('game_sessions/LIVE/players/student-1').update({
-      hasCompletedTest: false,
-      isSubmitted: false,
-      submittedAt: null,
-      submittedBy: null,
-      forceSubmittedBy: null,
-      forceSubmitRequestedAt: null,
-      completedAt: null,
-      correctCount: null,
-      totalQuestions: null,
-      percentage: null,
-      bandScore: null,
-      score: null,
-      maxScore: null,
-      latestResultId: null,
-      resultId: null,
-      submissionResetAt: now + 1,
-    }));
     await environment.withSecurityRulesDisabled(async context => {
       for (const path of Object.keys(deletion)) {
         expect((await context.database().ref(path).once('value')).val()).toBeNull();
       }
-      const { answers, ...resetPlayer } = (await context.database().ref('game_sessions/LIVE/players/student-1').once('value')).val();
-      expect(answers[1]).toBe('A');
-      expect(resetPlayer).toEqual({
-        studentId: player.studentId, name: player.name, hasSubmitted: false,
-        hasCompletedTest: false, isSubmitted: false, submissionResetAt: now + 1,
-      });
     });
   });
 

@@ -323,12 +323,10 @@ describe('notification-command RetryFamilyGate cutover & structured logging', ()
 });
 
 describe('notification-command CORS X-Request-Id contract across active & entry modules', () => {
-  it('allows X-Request-Id on OPTIONS preflight for /session-notifications/action and other active routes', async () => {
+  it('allows X-Request-Id on OPTIONS preflight for active notification routes and returns 404 for retired /session-notifications/action', async () => {
     const activeRoutes = [
-      '/session-notifications/action',
       '/book-notifications/commands',
       '/writing-notifications/actions',
-      '/grading-notifications/manual',
     ];
     for (const path of activeRoutes) {
       const response = await activeWorker.fetch(

@@ -13,7 +13,6 @@ export type ThcsStudentReadMode =
   | 'homework'
   | 'course_material'
   | 'self_study'
-  | 'live_session'
   | 'course_summary'
   | 'source_review';
 
@@ -87,7 +86,7 @@ async function postThcsWorker(
 
 export async function readThcsStudentTest(
   input: {
-    readonly mode: 'homework' | 'course_material' | 'self_study' | 'live_session';
+    readonly mode: 'homework' | 'course_material' | 'self_study';
     readonly testId: string;
     readonly homeworkId?: string;
     readonly attemptId?: string;
@@ -160,7 +159,7 @@ export async function readThcsSourceReview(
 
 export async function submitThcsStudentAttempt(
   input: {
-    readonly mode: 'homework' | 'course_material' | 'self_study' | 'live_session';
+    readonly mode: 'homework' | 'course_material' | 'self_study';
     readonly testId: string;
     readonly answers: Record<string, string | string[]>;
     readonly timeElapsed: number;

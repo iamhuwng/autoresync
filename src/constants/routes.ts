@@ -4,7 +4,7 @@
  *
  * Usage:
  *   import { ROUTES, buildRoute } from '@/constants/routes';
- *   const path = buildRoute('STUDENT_TEST', { sessionCode: 'ABC123' });
+ *   const path = buildRoute('STUDENT_PRACTICE', { materialId: 'mat-123' });
  */
 
 import {
@@ -92,8 +92,8 @@ const UNRESOLVED_PARAM_PATTERN = /\/:[A-Za-z0-9_]+(?=\/|\?|#|$)/;
  * @returns Complete route path with parameters injected
  *
  * @example
- * buildRoute('STUDENT_TEST', { sessionCode: 'ABC123' })
- * // Returns: '/student-test/ABC123'
+ * buildRoute('STUDENT_PRACTICE', { materialId: 'mat-123' })
+ * // Returns: '/student/practice/mat-123'
  */
 export function buildRoute<R extends RouteName>(route: R, ...args: BuildRouteArgs<R>): string;
 export function buildRoute(
@@ -192,8 +192,8 @@ export const extractParamsFromTemplate = (
  * @returns Extracted parameters or null if no match
  *
  * @example
- * extractParams('STUDENT_TEST', '/student-test/ABC123')
- * // Returns: { sessionCode: 'ABC123' }
+ * extractParams('STUDENT_PRACTICE', '/student/practice/mat-123')
+ * // Returns: { materialId: 'mat-123' }
  */
 export const extractParams = (
   route: RouteName,

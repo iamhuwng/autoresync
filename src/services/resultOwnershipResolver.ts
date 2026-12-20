@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { getHomeworkById } from './homeworkManager';
-import { getSession } from './sessionManager.js';
 import { getClass } from './classManager';
 import { getCourse } from './courseManager';
 import { getSubmission } from './writingSubmissionService';
@@ -56,7 +55,7 @@ type WritingSubmissionRecord = {
     id?: string;
     studentId?: string;
     context?: {
-        type?: 'live-session' | 'solo-practice' | 'homework';
+        type?: 'solo-practice' | 'homework';
         sessionCode?: string;
         homeworkId?: string;
         classId?: string;
@@ -92,7 +91,6 @@ export interface ResultOwnershipResolutionResult {
 
 export interface ResultOwnershipResolverDependencies {
     getHomeworkById: (homeworkId: string) => Promise<HomeworkRecord | null>;
-    getSession: (sessionCode: string) => Promise<SessionRecord | null>;
     getClass: (classId: string) => Promise<ClassRecord | null>;
     getCourse: (courseId: string) => Promise<CourseRecord | null>;
     getSubmission: (
@@ -215,7 +213,6 @@ type ResolveUnresolvedArgs = {
 
 const defaultDependencies: ResultOwnershipResolverDependencies = {
     getHomeworkById: async (homeworkId) => getHomeworkById(homeworkId),
-    getSession: async (sessionCode) => getSession(sessionCode),
     getClass: async (classId) => getClass(classId),
     getCourse: async (courseId) => getCourse(courseId),
     getSubmission: async (submissionId) => getSubmission(submissionId),
@@ -238,8 +235,6 @@ export async function resolveResultOwnership(
     switch (identifiers.contextType) {
         case 'homework':
             return resolveHomeworkOwnership(identifiers, dependencies);
-        case 'class_session':
-            return resolveSessionOwnership(identifiers, dependencies, 'class_session');
         case 'course_material':
             return resolveCourseMaterialOwnership(identifiers, dependencies);
         case 'solo_practice':
@@ -318,15 +313,7 @@ async function resolveWritingLinkedOwnership(
         };
     }
 
-    if (linkedIdentifiers.contextType === 'class_session' && linkedIdentifiers.sessionCode) {
-        const result = await resolveSessionOwnership(linkedIdentifiers, dependencies, 'class_session');
-        return {
-            ...result,
-            strongestKnownSourceClue: clue,
-        };
-    }
-
-    if (linkedIdentifiers.classId || linkedIdentifiers.courseId || linkedIdentifiers.sessionCode) {
+    if (linkedIdentifiers.classId || linkedIdentifiers.courseId) {
         const result = await resolveCourseMaterialOwnership(linkedIdentifiers, dependencies);
         return {
             ...result,
@@ -406,136 +393,12 @@ async function resolveHomeworkOwnership(
     });
 }
 
-async function resolveSessionOwnership(
-    identifiers: NormalizedIdentifiers,
-    dependencies: ResultOwnershipResolverDependencies,
-    contextType: ResultVisibilityContextType
-): Promise<ResultOwnershipResolutionResult> {
-    if (!identifiers.sessionCode) {
-        return unresolvedResult({
-            identifiers: {
-                ...identifiers,
-                contextType,
-                sourceType: 'session',
-            },
-            unresolvedReason: 'missing_session_code',
-            strongestKnownSourceClue: buildSourceClue('session', identifiers.sourceId),
-            sourceLookupAttempted: false,
-        });
-    }
-
-    const session = await dependencies.getSession(identifiers.sessionCode);
-    if (!session) {
-        const fallbackTeacherId = sanitizeTeacherUid(identifiers.teacherId);
-        if (fallbackTeacherId) {
-            return resolvedResult({
-                identifiers: {
-                    ...identifiers,
-                    contextType,
-                    sourceType: 'session',
-                    sourceId: identifiers.sessionCode,
-                },
-                visibilityOwnerTeacherId: fallbackTeacherId,
-                ownerResolutionSource: 'result.teacherId',
-                currentSourceName: identifiers.sourceNameSnapshot,
-            });
-        }
-
-        return unresolvedResult({
-            identifiers: {
-                ...identifiers,
-                contextType,
-                sourceType: 'session',
-                sourceId: identifiers.sessionCode,
-            },
-            unresolvedReason: 'session_not_found',
-            strongestKnownSourceClue: buildSourceClue('session', identifiers.sessionCode),
-            sourceLookupAttempted: true,
-            sourceDeleted: true,
-        });
-    }
-
-    const createdByUserId = sanitizeTeacherUid(session.createdByUserId);
-    if (createdByUserId) {
-        return resolvedResult({
-            identifiers: {
-                ...identifiers,
-                contextType,
-                sourceType: 'session',
-                sourceId: identifiers.sessionCode,
-                classId: identifiers.classId ?? session.linkedClassId ?? session.classId ?? null,
-                courseId: identifiers.courseId ?? session.courseId ?? null,
-            },
-            visibilityOwnerTeacherId: createdByUserId,
-            ownerResolutionSource: 'session.createdByUserId',
-            currentSourceName: getDisplayName(session),
-        });
-    }
-
-    const createdBy = sanitizeLegacySessionOwner(session.createdBy);
-    if (createdBy) {
-        return resolvedResult({
-            identifiers: {
-                ...identifiers,
-                contextType,
-                sourceType: 'session',
-                sourceId: identifiers.sessionCode,
-                classId: identifiers.classId ?? session.linkedClassId ?? session.classId ?? null,
-                courseId: identifiers.courseId ?? session.courseId ?? null,
-            },
-            visibilityOwnerTeacherId: createdBy,
-            ownerResolutionSource: 'session.createdBy',
-            currentSourceName: getDisplayName(session),
-        });
-    }
-
-    const fallbackTeacherId = sanitizeTeacherUid(identifiers.teacherId);
-    if (fallbackTeacherId) {
-        return resolvedResult({
-            identifiers: {
-                ...identifiers,
-                contextType,
-                sourceType: 'session',
-                sourceId: identifiers.sessionCode,
-                classId: identifiers.classId ?? session.linkedClassId ?? session.classId ?? null,
-                courseId: identifiers.courseId ?? session.courseId ?? null,
-            },
-            visibilityOwnerTeacherId: fallbackTeacherId,
-            ownerResolutionSource: 'result.teacherId',
-            currentSourceName: getDisplayName(session),
-        });
-    }
-
-    return unresolvedResult({
-        identifiers: {
-            ...identifiers,
-            contextType,
-            sourceType: 'session',
-            sourceId: identifiers.sessionCode,
-            classId: identifiers.classId ?? session.linkedClassId ?? session.classId ?? null,
-            courseId: identifiers.courseId ?? session.courseId ?? null,
-        },
-        unresolvedReason: 'owner_not_resolved',
-        strongestKnownSourceClue: buildSourceClue('session', identifiers.sessionCode),
-        sourceLookupAttempted: true,
-        currentSourceName: getDisplayName(session),
-    });
-}
-
 async function resolveCourseMaterialOwnership(
     identifiers: NormalizedIdentifiers,
     dependencies: ResultOwnershipResolverDependencies
 ): Promise<ResultOwnershipResolutionResult> {
-    let resolvedClassId = identifiers.classId;
-    let sessionLookupAttempted = false;
-
-    if (!resolvedClassId && identifiers.sessionCode) {
-        sessionLookupAttempted = true;
-        const session = await dependencies.getSession(identifiers.sessionCode);
-        if (session) {
-            resolvedClassId = session.linkedClassId ?? session.classId ?? null;
-        }
-    }
+    const resolvedClassId = identifiers.classId;
+    const sessionLookupAttempted = false;
 
     if (resolvedClassId) {
         const classRecord = await dependencies.getClass(resolvedClassId);
@@ -860,7 +723,6 @@ function mapWritingContextType(
         : never
 ): ResultVisibilityContextType {
     if (writingContextType === 'homework') return 'homework';
-    if (writingContextType === 'live-session') return 'class_session';
     if (writingContextType === 'solo-practice') return 'solo_practice';
     return 'unresolved';
 }
@@ -916,7 +778,6 @@ function mapWritingSourceType(
         : never
 ): ResultVisibilitySourceType {
     if (writingContextType === 'homework') return 'homework';
-    if (writingContextType === 'live-session') return 'session';
     if (writingContextType === 'solo-practice') return 'solo_practice';
     return 'writing_submission';
 }

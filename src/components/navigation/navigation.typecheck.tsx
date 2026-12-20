@@ -90,7 +90,7 @@ export function AppLinkTypecheckCases() {
   const err4 = <AppLink to={mixedNarrow}>Mixed union missing classId</AppLink>;
 
   // @ts-expect-error ref must NOT erase generic narrowing on AppLink
-  const err5 = <AppLink to="STUDENT_TEST" ref={anchorRef}>Missing params with ref</AppLink>;
+  const err5 = <AppLink to="STUDENT_PRACTICE" ref={anchorRef}>Missing params with ref</AppLink>;
 
   // @ts-expect-error TEACHER_CLASS_DETAIL rejects unknown query key occurrenceId
   const err6 = <AppLink to="TEACHER_CLASS_DETAIL" params={{ classId: 'c1' }} query={{ occurrenceId: 'x' }}>Bad query key</AppLink>;
@@ -120,7 +120,7 @@ export function UseAppNavigateTypecheckCases() {
   // Positive cases
   navigateTo('LOGIN_PAGE');
   navigateTo('LOGIN_PAGE', undefined, { query: { invite: 'ABC123' }, replace: true, state: null });
-  navigateTo('STUDENT_TEST', { sessionCode: 'S1' });
+  navigateTo('RESULT_DETAIL', { resultId: 'R1' });
   navigateTo('TEACHER_SEARCH', undefined, { query: { q: 'grammar', types: ['Materials'] } });
   navigateTo('STUDENT_PRACTICE', { materialId: 'm1' }, { query: { bookSurface: 'homework', homeworkId: 'hw1' } });
   navigateTo(cond ? 'TEACHER_HOMEWORK_DETAIL' : 'STUDENT_HOMEWORK_DETAIL', { homeworkId: 'hw1' });
@@ -133,14 +133,14 @@ export function UseAppNavigateTypecheckCases() {
   goBack(studentReturnUnion);
 
   // Negative cases
-  // @ts-expect-error navigateTo requires sessionCode for STUDENT_TEST
-  navigateTo('STUDENT_TEST');
+  // @ts-expect-error navigateTo requires resultId for RESULT_DETAIL
+  navigateTo('RESULT_DETAIL');
 
   // @ts-expect-error navigateTo requires courseId for single-literal STUDENT_COURSE_DETAIL
   navigateTo('STUDENT_COURSE_DETAIL');
 
   // @ts-expect-error navigateTo rejects wrong param key
-  navigateTo('STUDENT_TEST', { classId: 'c1' });
+  navigateTo('RESULT_DETAIL', { classId: 'c1' });
 
   // @ts-expect-error navigateTo rejects read-only normalizedCode on TEACHER_INVITE
   navigateTo('TEACHER_INVITE', undefined, { query: { normalizedCode: 'ABC123' } });

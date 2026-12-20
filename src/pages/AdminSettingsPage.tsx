@@ -71,7 +71,6 @@ const ADMIN_SIDEBAR_ROUTES = {
   users: 'ADMIN_PEOPLE',
   courses: 'ADMIN_COURSES',
   classes: 'ADMIN_ACADEMICS',
-  sessions: 'ADMIN_SESSIONS',
   settings: 'ADMIN_SETTINGS',
   backup: 'ADMIN_BACKUP',
   reports: 'ADMIN_HEALTH',

@@ -40,11 +40,13 @@ describe('studentResumeService', () => {
   it('clears stale live_session resume records cleanly and returns null', async () => {
     const { studentResumeService } = await import('./studentResume.service');
 
-    await studentResumeService.saveLiveSessionResume({
+    storageHarness.data.set('student_activity_resume_v1', {
+      kind: 'live_session',
       studentId: 'student-1',
       playerId: 'student-1',
       playerName: 'Student One',
       sessionCode: 'LIVE123',
+      updatedAt: Date.now(),
     });
 
     const result = await studentResumeService.resolveResume('student-1');

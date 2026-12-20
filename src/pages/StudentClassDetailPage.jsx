@@ -562,11 +562,6 @@ const StudentClassDetailPage = () => {
     });
   };
 
-  const handleStartTest = (assignment) => {
-    trackAction('startClassAssignmentRetired', { classId, assignmentId: assignment.id });
-    toast.info('Live sessions are currently paused. Past test results remain available in your Academic Record.');
-  };
-
   const handleStartClassBook = async (assignment, placement) => {
     const membershipStatus = classData?.students?.[user?.uid]?.status;
     if (!classId || !user?.uid || !placement || (membershipStatus && membershipStatus !== 'active')) {
@@ -1361,15 +1356,6 @@ const StudentClassDetailPage = () => {
                                 disabled
                               >
                                 Result Pending
-                              </button>
-                            ) : assignment.status === 'available' || assignment.studentProgress?.status === 'in_progress' ? (
-                              <button
-                                type="button"
-                                className="student-btn student-btn--primary"
-                                style={touchActionStyle}
-                                onClick={() => handleStartTest(assignment)}
-                              >
-                                {assignment.studentProgress?.status === 'in_progress' ? 'Continue' : 'Start'}
                               </button>
                             ) : (
                               <button

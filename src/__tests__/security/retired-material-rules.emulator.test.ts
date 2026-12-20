@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   assertFails,
@@ -12,20 +12,14 @@ const describeEmulator = hasDatabaseEmulator ? describe : describe.skip;
 const DATABASE_RULES = readFileSync('database.rules.json', 'utf8');
 let testEnv: RulesTestEnvironment;
 
-const activeTestSession = {
-  sessionCode: 'TEST123',
-  status: 'waiting',
-  mode: 'test',
-  testId: 'test-1',
-  createdAt: 1_700_000_000_000,
-  expiresAt: 1_700_086_400_000,
-  createdByUserId: 'teacher-1',
-  settings: {
-    restrictToClassMembers: false,
-    allowLateJoin: true,
+const activeClass = {
+  name: 'Surviving Class',
+  createdBy: 'teacher-1',
+  courseId: 'course-1',
+  status: 'active',
+  students: {
+    'student-1': { status: 'active' },
   },
-  players: {},
-  students: {},
 };
 
 const privateTest = {
@@ -51,7 +45,6 @@ const readingV2Material = {
 const retainedResult = {
   resultId: 'result-1',
   studentId: 'student-1',
-  sessionCode: 'TEST123',
   testId: 'test-1',
   testTitle: 'Retained result',
   questionResults: {
@@ -65,30 +58,24 @@ const retainedResult = {
   visibility: {
     ownershipResolved: true,
     visibilityOwnerTeacherId: 'teacher-1',
-    contextType: 'session',
+    contextType: 'course_material',
+    sourceType: 'class',
+    sourceId: 'class-1',
+    classId: 'class-1',
+    courseId: 'course-1',
   },
   submittedAt: 1_700_000_010_000,
 };
 
 describe('retired material RTDB rules', () => {
-  it('locally freezes retired Quiz rules while preserving protected result and Reading V2 rules', () => {
+  it('locks retired Quiz and Live Session rules while preserving protected result and Reading V2 rules', () => {
     const rules = JSON.parse(DATABASE_RULES) as { rules: Record<string, any> };
 
-    expect(rules.rules['.write']).toContain(
-      "newData.child('quizzes').val() === data.child('quizzes').val()",
-    );
+    expect(rules.rules['.write']).toBe(false);
     expect(rules.rules.quizzes?.['.read']).toBe(false);
     expect(rules.rules.quizzes?.['.write']).toBe(false);
-    expect(rules.rules.game_sessions?.$sessionCode?.['.validate']).toContain(
-      "newData.child('mode').val() !== 'quiz'",
-    );
-    expect(rules.rules.game_sessions?.$sessionCode?.quizId?.['.validate']).toBe(false);
-    expect(rules.rules.game_sessions?.$sessionCode?.activeQuizzes?.['.validate']).toBe(false);
-    expect(
-      rules.rules.game_sessions?.$sessionCode?.students?.$studentId?.assignedQuizId?.[
-        '.validate'
-      ],
-    ).toBe(false);
+    expect(rules.rules.game_sessions?.['.read']).toBe(false);
+    expect(rules.rules.game_sessions?.['.write']).toBe(false);
     expect(rules.rules.tests?.$testId?.['.read']).toContain("data.child('ownerId').val() === auth.uid");
     expect(rules.rules.reading_v2?.material_metadata?.$materialId?.['.validate']).toContain(
       "newData.child('deliveryEngine').val() === 'reading-v2'",
@@ -99,25 +86,32 @@ describe('retired material RTDB rules', () => {
   });
 
   describeEmulator('emulator enforcement', () => {
-    beforeEach(async () => {
+    beforeAll(async () => {
       testEnv = await initializeTestEnvironment({
         projectId: 'demo-retired-material-rules',
         database: { rules: DATABASE_RULES },
       });
+    }, 30000);
+
+    beforeEach(async () => {
+      await testEnv.clearDatabase();
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const db = context.database();
-        await db.ref('users/teacher-1/role').set('teacher');
-        await db.ref('users/teacher-2/role').set('teacher');
-        await db.ref('users/student-1/role').set('student');
-        await db.ref('users/admin-1/role').set('super_admin');
-        await db.ref('tests/test-1').set(privateTest);
-        await db.ref('reading_v2/material_metadata/reading-v2-1').set(readingV2Material);
-        await db.ref('test_results/result-1').set(retainedResult);
-        await db.ref('test_results_by_student/student-1/result-1').set({
-          resultId: 'result-1',
-          submittedAt: retainedResult.submittedAt,
+        await db.ref().update({
+          'users/teacher-1/role': 'teacher',
+          'users/teacher-2/role': 'teacher',
+          'users/student-1/role': 'student',
+          'users/admin-1/role': 'super_admin',
+          'tests/test-1': privateTest,
+          'reading_v2/material_metadata/reading-v2-1': readingV2Material,
+          'test_results/result-1': retainedResult,
+          'test_results_by_student/student-1/result-1': {
+            resultId: 'result-1',
+            submittedAt: retainedResult.submittedAt,
+          },
+          'classes/class-1': activeClass,
+          'game_sessions/TEST123': { sessionCode: 'TEST123' },
         });
-        await db.ref('game_sessions/TEST123').set(activeTestSession);
       });
     });
 
@@ -162,10 +156,23 @@ describe('retired material RTDB rules', () => {
       await assertSucceeds(owner.ref('reading_v2/material_metadata/reading-v2-1').once('value'));
       await assertSucceeds(admin.ref('reading_v2/material_metadata/reading-v2-1').once('value'));
       await assertFails(otherTeacher.ref('reading_v2/material_metadata/reading-v2-1').once('value'));
-      await assertSucceeds(owner.ref('reading_v2/material_metadata/reading-v2-new').set({
-        ...readingV2Material,
-        materialId: 'reading-v2-new',
+      await assertSucceeds(owner.ref('reading_v2/drafts/draft-new').set({
+        draftId: 'draft-new',
+        ownerId: 'teacher-1',
+        document: {
+          documentId: 'doc-new',
+          deliveryEngine: 'reading-v2',
+          plane: 'canonical',
+          schemaVersion: 1,
+          title: 'Reading V2 draft',
+        },
+        revision: 1,
+        lastOperationId: 'op-1',
+        state: 'draft',
+        createdAt: '2026-04-25T00:00:00.000Z',
+        updatedAt: '2026-04-25T00:00:00.000Z',
       }));
+      await assertFails(otherTeacher.ref('reading_v2/drafts/draft-new').once('value'));
       await assertFails(owner.ref('reading_v2/material_metadata/reading-v2-bad').set({
         ...readingV2Material,
         materialId: 'reading-v2-bad',
@@ -187,40 +194,26 @@ describe('retired material RTDB rules', () => {
       await assertFails(otherTeacher.ref('test_results_by_student/student-1/result-1').once('value'));
     });
 
-    it('allows test-mode session creation while rejecting retired Quiz session fields', async () => {
+    it('denies non-admin reads and all client writes to retired /game_sessions', async () => {
       const teacher = testEnv.authenticatedContext('teacher-1').database();
+      const student = testEnv.authenticatedContext('student-1').database();
+      const admin = testEnv.authenticatedContext('admin-1').database();
 
-      await assertSucceeds(teacher.ref('game_sessions/TESTNEW').set({
-        ...activeTestSession,
+      await assertFails(teacher.ref('game_sessions/TEST123').once('value'));
+      await assertFails(student.ref('game_sessions/TEST123').once('value'));
+      await assertFails(teacher.ref('game_sessions/TESTNEW').set({
         sessionCode: 'TESTNEW',
         testId: 'test-new',
       }));
-      await assertFails(teacher.ref('game_sessions/QUIZMODE').set({
-        ...activeTestSession,
-        sessionCode: 'QUIZMODE',
-        mode: 'quiz',
+      await assertFails(student.ref('game_sessions/TESTNEW').set({
+        sessionCode: 'TESTNEW',
+        testId: 'test-new',
       }));
-      await assertFails(teacher.ref('game_sessions/QUIZID').set({
-        ...activeTestSession,
-        sessionCode: 'QUIZID',
-        quizId: 'quiz-1',
+      await assertFails(admin.ref('game_sessions/TESTNEW').set({
+        sessionCode: 'TESTNEW',
+        testId: 'test-new',
       }));
-      await assertFails(teacher.ref('game_sessions/ACTIVEQUIZZES').set({
-        ...activeTestSession,
-        sessionCode: 'ACTIVEQUIZZES',
-        activeQuizzes: {
-          assignment: true,
-        },
-      }));
-      await assertFails(teacher.ref('game_sessions/ASSIGNEDQUIZ').set({
-        ...activeTestSession,
-        sessionCode: 'ASSIGNEDQUIZ',
-        students: {
-          'student-1': {
-            assignedQuizId: 'quiz-1',
-          },
-        },
-      }));
+      await assertFails(admin.ref('game_sessions/TEST123').remove());
     });
   });
 });

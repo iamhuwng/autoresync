@@ -525,21 +525,9 @@ export function createUploadWorker({
         if (request.method === 'POST' && url.pathname === '/listening-delivery/homework-start') {
           return respond(await listeningSubmitHandlers.homeworkStart({ request, env, uid, now }));
         }
-        if (request.method === 'POST' && url.pathname === '/listening-delivery/live-pin') {
-          return respond(await listeningSubmitHandlers.livePin({ request, env, uid, now }));
-        }
 
         if (request.method === 'POST' && url.pathname === '/listening-delivery/solo') {
           return respond(await listeningDeliveryHandlers.solo({
-            request,
-            env,
-            uid,
-            now,
-          }));
-        }
-
-        if (request.method === 'POST' && url.pathname === '/listening-delivery/live') {
-          return respond(await listeningDeliveryHandlers.live({
             request,
             env,
             uid,

@@ -5,7 +5,6 @@
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { ROUTES } from '../../constants/routes';
-import { sessionService } from '../../services/sessionService';
 
 interface Props {
   children: ReactNode;
@@ -45,7 +44,6 @@ export class TestErrorBoundary extends Component<Props, State> {
     // Log error with context
     const errorContext = {
       sessionCode: this.props.sessionCode,
-      playerId: sessionService.getPlayerId(),
       timestamp: new Date().toISOString(),
       error: error.toString(),
       stack: errorInfo.componentStack,
@@ -64,9 +62,7 @@ export class TestErrorBoundary extends Component<Props, State> {
   };
 
   handleReturnHome = () => {
-    // Clear session and return to login
-    sessionService.clearSession();
-    window.location.href = ROUTES.LOGIN;
+    window.location.href = ROUTES.STUDENT_DASHBOARD;
   };
 
   handleRetry = () => {
@@ -142,7 +138,7 @@ export class TestErrorBoundary extends Component<Props, State> {
                 : "Something went wrong with the test. Don't worry, your progress is safe."}
             </p>
 
-            {/* Session Info */}
+            {/* Material / Session Info */}
             {this.props.sessionCode && (
               <div style={{
                 background: '#f1f5f9',
@@ -150,11 +146,8 @@ export class TestErrorBoundary extends Component<Props, State> {
                 padding: '1rem',
                 marginBottom: '2rem',
               }}>
-                <div style={{ fontSize: '0.875rem', color: '#475569', marginBottom: '0.5rem' }}>
-                  Session Code: <strong>{this.props.sessionCode}</strong>
-                </div>
                 <div style={{ fontSize: '0.875rem', color: '#475569' }}>
-                  Student: <strong>{sessionService.getPlayerName() || 'Unknown'}</strong>
+                  Test ID: <strong>{this.props.sessionCode}</strong>
                 </div>
               </div>
             )}

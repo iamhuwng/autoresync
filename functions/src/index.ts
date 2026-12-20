@@ -187,7 +187,6 @@ export const readingV2Submit = functions.https.onRequest(async (request: any, re
     const submitRequest = parseReadingV2TrustedSubmissionRequest(request.body);
     const materialId = getMaterialIdFromRequest(submitRequest);
     const snapshotVersionId = submitRequest.sourceSnapshotVersionId;
-    const sessionCode = submitRequest.context?.sessionCode;
     const now = new Date();
     const trustedRecordsPromise = isReadingPassageSetSubmit(submitRequest, materialId)
       ? loadReadingPassageSetRecords({
@@ -208,12 +207,10 @@ export const readingV2Submit = functions.https.onRequest(async (request: any, re
     const [
       trustedRecords,
       studentProfile,
-      session,
       homework,
     ] = await Promise.all([
       trustedRecordsPromise,
       readRtdbValue(`users/${decodedToken.uid}`),
-      sessionCode ? readRtdbValue(`game_sessions/${sessionCode}`) : Promise.resolve(null),
       submitRequest.context?.surface === 'homework' && submitRequest.context.homeworkId
         && !isReadingPassageSetSubmit(submitRequest, materialId)
         ? readFirestoreDoc(`homework_assignments/${submitRequest.context.homeworkId}`)
@@ -244,7 +241,6 @@ export const readingV2Submit = functions.https.onRequest(async (request: any, re
       records: {
         ...trustedRecords,
         studentProfile,
-        session,
         homework: trustedRecords.homework ?? (homework ? { ...homework, id: homework.id ?? submitRequest.context?.homeworkId } : null),
       },
       identity: {

@@ -89,24 +89,15 @@ export async function getAuthorizedTeacherResult(resultId: string, teacherId = g
     const visibility = result.visibility;
     if (actor?.role !== 'teacher') throw new Error('Result action forbidden');
     if (visibility?.ownershipResolved && visibility.visibilityOwnerTeacherId === uid
-        && ['session', 'class'].includes(visibility.sourceType)) {
+        && visibility.sourceType === 'class') {
         const sharedSolo = visibility.contextType === 'solo_practice';
-        const source = (await get(ref(database, visibility.sourceType === 'session'
-            ? `game_sessions/${result.sessionCode}` : `classes/${visibility.classId}`))).val();
-        const sourceOwner = visibility.sourceType === 'session'
-            ? (typeof source?.createdByUserId === 'string' ? source.createdByUserId : source?.createdBy) : source?.createdBy;
-        const sourceMatches = visibility.sourceType === 'session'
-            ? visibility.contextType === 'class_session' && visibility.sourceId === result.sessionCode
-                && visibility.sessionCode === result.sessionCode && ID.test(result.testId)
-                && [source?.testId, source?.lastTestId].includes(result.testId)
-                && (visibility.classId ?? null) === (source?.linkedClassId ?? source?.classId ?? null)
-                && (visibility.courseId ?? null) === (source?.courseId ?? null)
-                && Boolean(source?.players?.[result.studentId] || source?.students?.[result.studentId])
-            : source?.status === 'active' && source.students?.[result.studentId]?.status === 'active'
-                && visibility.sourceId === visibility.classId
-                && (visibility.courseId ?? null) === (source?.courseId ?? null)
-                && (visibility.contextType === 'course_material' || (sharedSolo
-                    && result.context?.selectedTeacherId === uid && result.context.classId === visibility.classId));
+        const source = (await get(ref(database, `classes/${visibility.classId}`))).val();
+        const sourceOwner = source?.createdBy;
+        const sourceMatches = source?.status === 'active' && source.students?.[result.studentId]?.status === 'active'
+            && visibility.sourceId === visibility.classId
+            && (visibility.courseId ?? null) === (source?.courseId ?? null)
+            && (visibility.contextType === 'course_material' || (sharedSolo
+                && result.context?.selectedTeacherId === uid && result.context.classId === visibility.classId));
         if (!source || sourceOwner !== uid || !sourceMatches) throw new Error('Result action forbidden');
         return { result, actor, teacherId: uid };
     }

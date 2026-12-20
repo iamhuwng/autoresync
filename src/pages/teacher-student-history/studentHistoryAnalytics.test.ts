@@ -143,9 +143,9 @@ describe('practice and review',()=>{
  expect(snapshot(rows.filter(r=>!r.visibility))).toMatchObject(counts);
  });
  it('uses different denominators for duration and utilization and retains overtime',()=>{
- const rows=([ 'homework','course_material','class_session','solo_practice','unresolved'] as const).map((key,i)=>result({visibility:context(key),timeElapsed:[180,60,0,-1,0][i],testDuration:i===0?1:0}));
+ const rows=([ 'homework','course_material','solo_practice','unresolved'] as const).map((key,i)=>result({visibility:context(key),timeElapsed:[180,60,-1,0][i],testDuration:i===0?1:0}));
  const mix=computePracticeMixAndPacing(rows);
- expect(Object.values(mix.contextBreakdown)).toEqual(Array(5).fill({count:1,share:20}));
+ expect(Object.values(mix.contextBreakdown)).toEqual(Array(4).fill({count:1,share:25}));
  expect(mix).toMatchObject({timedAttemptCount:2,avgDurationSeconds:120,avgDurationUtilizationPercent:300});
  expect(computePracticeMixAndPacing([])).toMatchObject({avgDurationSeconds:null,avgDurationUtilizationPercent:null});
  });
@@ -219,7 +219,7 @@ it('formats objective skills and practice contexts without raw identifiers', () 
   }
   expect((['homework', 'class_session', 'course_material', 'solo_practice', 'unresolved'] as const)
     .map(key => formatContextDisplay({ visibility: context(key) })))
-    .toEqual(['Homework', 'Class Session', 'Course', 'Solo Practice', null]);
+    .toEqual(['Homework', null, 'Course', 'Solo Practice', null]);
 });
 
 describe('assessment standards', () => {

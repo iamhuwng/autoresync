@@ -326,7 +326,7 @@ describe('class schedule & attendance worker suite', () => {
     expect(first.data.classCode).toBe('FRESH3');
     expect(h.rtdb.classes.FRESH3.status).toBe('active');
     expect(h.rtdb.classes.FRESH3.scheduleRevision).toBe(1);
-    expect(h.rtdb.game_sessions.FRESH3.classId).toBe('FRESH3');
+    expect(h.rtdb.game_sessions.FRESH3).toBeUndefined();
 
     // Exact replay returns 201 with same classCode
     const replay = await h.call('t1', '/schedule/classes/create', payload);
@@ -503,7 +503,7 @@ describe('class schedule & attendance worker suite', () => {
     expect(crashReq.operationId).toBe(crashOpId);
   });
 
-  it('lifecycle pause->resume & archive->restore materialize off exceptions preserving attended sessions, and delete cleans student_classes while keeping game_sessions', async () => {
+  it('lifecycle pause->resume & archive->restore materialize off exceptions preserving attended sessions, and delete cleans student_classes without touching game_sessions', async () => {
     const h = createMockFirebaseHarness();
     const created = await h.call('t1', '/schedule/classes/create', {
       operationId: 'op-life-create',
@@ -583,7 +583,7 @@ describe('class schedule & attendance worker suite', () => {
     expect(deleted.data.status).toBe('deleted');
     expect(h.rtdb.classes.LIFE01.status).toBe('deleted');
     expect(h.rtdb.student_classes.s1.LIFE01).toBeUndefined();
-    expect(h.rtdb.game_sessions.LIFE01).toBeDefined();
+    expect(h.rtdb.game_sessions.LIFE01).toBeUndefined();
   });
 
   it('POST /schedule/classes/:id/extend atomically updates expiring links & reactivates course_enrollments while preserving expiresAt === 0', async () => {

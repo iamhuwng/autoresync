@@ -156,8 +156,8 @@ export interface WritingSubmission {
 
     // Context: how this submission originated
     context: {
-        type: 'live-session' | 'solo-practice' | 'homework';
-        sessionCode?: string;          // Live session only
+        type: 'solo-practice' | 'homework';
+        sessionCode?: string;          // Optional saved-result correlation key
         homeworkId?: string;           // Homework only
         homeworkSubmissionId?: string; // Homework attempt record in homework_submissions
         assigningTeacherId?: string;   // Homework: auto-assigned teacher

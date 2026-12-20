@@ -40,13 +40,7 @@ interface ContextConfig {
     colorClass: string;
 }
 
-const CONTEXT_CONFIG: Record<ResultContextType, ContextConfig> = {
-    class_session: {
-        icon: '🏫',
-        label: 'Live Session',
-        shortLabel: 'Live',
-        colorClass: 'context-badge--live'
-    },
+const CONTEXT_CONFIG: Record<string, ContextConfig> = {
     homework: {
         icon: '📋',
         label: 'Homework',
@@ -77,7 +71,7 @@ export const ResultContextBadge: React.FC<ResultContextBadgeProps> = ({
     showLabel = true,
     className = ''
 }) => {
-    const config = CONTEXT_CONFIG[contextType] || CONTEXT_CONFIG.class_session;
+    const config = CONTEXT_CONFIG[contextType] || CONTEXT_CONFIG.self_study;
 
     const badgeClasses = [
         'context-badge',
@@ -118,7 +112,7 @@ interface ContextFilterTabsProps {
 export const ContextFilterTabs: React.FC<ContextFilterTabsProps> = ({
     selected,
     onSelect,
-    contexts = ['class_session', 'homework', 'self_study', 'course_material'],
+    contexts = ['homework', 'self_study', 'course_material'],
     counts
 }) => {
     return (
@@ -139,7 +133,7 @@ export const ContextFilterTabs: React.FC<ContextFilterTabsProps> = ({
 
             {/* Context tabs */}
             {contexts.map(ctx => {
-                const config = CONTEXT_CONFIG[ctx];
+                const config = CONTEXT_CONFIG[ctx] || CONTEXT_CONFIG.self_study;
                 return (
                     <button
                         key={ctx}

@@ -41,7 +41,6 @@ vi.mock('../pages/TeacherLobbyPage.jsx', () => ({ default: () => <div data-testi
 vi.mock('../pages/TeacherGradingPage.tsx', () => ({ default: () => <div data-testid="teacher-grading">Teacher Grading</div> }));
 vi.mock('../pages/StudentDashboardPage.jsx', () => ({ default: () => <div data-testid="student-dashboard">Student Dashboard</div> }));
 vi.mock('../pages/StudentPracticePage.tsx', () => ({ default: () => <div data-testid="student-practice">Student Practice</div> }));
-vi.mock('../pages/StudentTestResultsPage.tsx', () => ({ default: () => <div data-testid="student-results">Student Results</div> }));
 
 import { adminRoutes } from './adminRoutes';
 import { createTeacherRoutes } from './teacherRoutes';
@@ -250,7 +249,7 @@ describe('LegacyRedirectRoute', () => {
     });
   });
 
-  it('redirects /student/solo-test/:materialId and /student-test-results/:sessionCode preserving params, search, hash, and state', async () => {
+  it('redirects /student/solo-test/:materialId preserving params, search, hash, and state', async () => {
     authState.profile = { role: 'student', status: 'active' };
 
     const soloView = renderRoleTree(studentRoutes, {
@@ -267,21 +266,6 @@ describe('LegacyRedirectRoute', () => {
       fromLibrary: true,
     });
     soloView.unmount();
-
-    const resultsView = renderRoleTree(studentRoutes, {
-      pathname: '/student-test-results/SESSION-42',
-      search: '?review=answers',
-      hash: '#q5',
-      state: { source: 'notification' },
-    });
-    expect(await screen.findByTestId('student-results')).toBeInTheDocument();
-    expect(screen.getByTestId('current-path')).toHaveTextContent('/student/results/SESSION-42');
-    expect(screen.getByTestId('current-search')).toHaveTextContent('?review=answers');
-    expect(screen.getByTestId('current-hash')).toHaveTextContent('#q5');
-    expect(JSON.parse(screen.getByTestId('current-state').textContent || 'null')).toEqual({
-      source: 'notification',
-    });
-    resultsView.unmount();
   });
 
   it('preserves percent-encoded route params without double-encoding across single-pass redirects', async () => {
@@ -326,20 +310,20 @@ describe('LegacyRedirectRoute', () => {
         expectedParams: { materialId: '100%' },
       },
       {
-        fromPattern: '/student-test-results/:sessionCode',
-        toPattern: '/student/results/:sessionCode',
-        entry: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS,
-        initialUrl: '/student-test-results/res%252E1',
-        expectedPathname: '/student/results/res%252E1',
-        expectedParams: { sessionCode: 'res%2E1' },
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/mat%252E1',
+        expectedPathname: '/student/practice/mat%252E1',
+        expectedParams: { materialId: 'mat%2E1' },
       },
       {
-        fromPattern: '/student-test-results/:sessionCode',
-        toPattern: '/student/results/:sessionCode',
-        entry: LEGACY_REDIRECTS.STUDENT_LEGACY_TEST_RESULTS,
-        initialUrl: '/student-test-results/res%2E1',
-        expectedPathname: '/student/results/res.1',
-        expectedParams: { sessionCode: 'res.1' },
+        fromPattern: '/student/solo-test/:materialId',
+        toPattern: '/student/practice/:materialId',
+        entry: LEGACY_REDIRECTS.STUDENT_SOLO_TEST,
+        initialUrl: '/student/solo-test/mat%2E1',
+        expectedPathname: '/student/practice/mat.1',
+        expectedParams: { materialId: 'mat.1' },
       },
     ];
 
@@ -374,7 +358,6 @@ describe('LegacyRedirectRoute', () => {
       [teacherRoutes, '/teacher/grading/writing#pending', '/teacher/grading/writing', '', '#pending'],
       [studentRoutes, '/student?ref=home', '/student', '?ref=home', ''],
       [studentRoutes, '/student/solo-test/mat-9?bookSurface=public', '/student/solo-test/mat-9', '?bookSurface=public', ''],
-      [studentRoutes, '/student-test-results/S-1#summary', '/student-test-results/S-1', '', '#summary'],
     ];
 
     for (const [routes, initialUrl, expectedPathname, expectedSearch, expectedHash] of cases) {
@@ -400,7 +383,7 @@ describe('LegacyRedirectRoute', () => {
       [teacherRoutes, 'teacher', '/lobby'],
       [teacherRoutes, 'teacher', '/teacher/test/create'],
       [studentRoutes, 'student', '/student'],
-      [studentRoutes, 'student', '/student-test-results/S-9'],
+      [studentRoutes, 'student', '/student/solo-test/mat-9'],
     ];
 
     for (const [routes, role, initialPath] of cases) {

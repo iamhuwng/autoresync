@@ -68,8 +68,7 @@ export const TeacherNavigation: React.FC<TeacherNavigationProps> = ({
     };
 
     // Materials is the root materials workspace page
-    const isMaterialsActive = currentPath === ROUTES.TEACHER_MATERIALS ||
-        currentPath.startsWith('/teacher-lobby');
+    const isMaterialsActive = currentPath === ROUTES.TEACHER_MATERIALS;
 
     const handleClickOutside = useCallback((event: MouseEvent) => {
         if (menuRef.current && !menuRef.current.contains(event.target as Node)) {

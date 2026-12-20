@@ -102,3 +102,4 @@ sub2api-account-*.cliproxyapi.json
 /log.txt
 /log_utf8.txt
 /commit_msg.txt
+/book-pdf-preview/

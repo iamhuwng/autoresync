@@ -1711,13 +1711,6 @@ const TeacherClassDetailPage: React.FC = () => {
                                     });
                                 })
                             }
-                            onViewResults={() =>
-                                runGuardedNavigation(() => {
-                                    navigateTo('TEACHER_TEST_RESULTS', { sessionCode: classData.id }, {
-                                        state: buildClassOriginState('assignments'),
-                                    });
-                                })
-                            }
                         />
                     </div>
                 )}

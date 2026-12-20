@@ -940,27 +940,6 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     description: 'Teacher student roster, class enrollment, release, and request workflows',
   },
   {
-    id: FEATURE_IDS.liveSessions,
-    name: 'Live Sessions',
-    routes: getManifestRoutesForFeature(FEATURE_IDS.liveSessions),
-    actions: [
-      'createSession',
-      'joinSession',
-      'startSession',
-      'endSession',
-      'forceSubmitStudent',
-      'viewIntegrityDetails',
-      'refreshIntegrityLogs',
-      'resetStudentSubmission',
-      'listeningLive.pauseAudio',
-      'listeningLive.resumeAudio',
-      'listeningLive.seekAudio',
-      'listeningLive.skipSection',
-      'listeningLive.changeSpeed',
-    ],
-    description: 'Real-time test sessions',
-  },
-  {
     id: FEATURE_IDS.antiCheat,
     name: 'Anti-Cheat',
     routes: getManifestRoutesForFeature(FEATURE_IDS.antiCheat),
@@ -1403,17 +1382,6 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
       'editMaterial',
     ],
     description: 'Material browsing and library access',
-  },
-  {
-    id: FEATURE_IDS.sessions,
-    name: 'Session Management',
-    routes: getManifestRoutesForFeature(FEATURE_IDS.sessions),
-    actions: [
-      'viewSessions',
-      'archiveSession',
-      'deleteSession',
-    ],
-    description: 'Teacher session management',
   },
   // DEVELOPER NOTE: When adding a new feature:
   // 1. Add its key to FEATURE_IDS and matching entry in FEATURE_REGISTRY (enforced by FeatureId type + repo-policy-guardrails test)

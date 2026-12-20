@@ -4,7 +4,6 @@ import {
   IconActivityHeartbeat,
   IconAlertTriangle,
   IconBook2,
-  IconBroadcast,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
@@ -45,8 +44,6 @@ function renderWorkspaceIcon(id: AdminWorkspaceId): React.ReactNode {
       return <IconBook2 size={18} stroke={1.8} aria-hidden="true" />;
     case 'materials':
       return <IconFileText size={18} stroke={1.8} aria-hidden="true" />;
-    case 'sessions':
-      return <IconBroadcast size={18} stroke={1.8} aria-hidden="true" />;
     case 'health':
       return <IconActivityHeartbeat size={18} stroke={1.8} aria-hidden="true" />;
     case 'backup':
@@ -67,7 +64,6 @@ const WORKSPACE_TITLES: Record<AdminWorkspaceId, string> = {
   people: 'People & Access',
   academics: 'Classes & Courses',
   materials: 'Materials & Reviews',
-  sessions: 'Live Sessions',
   health: 'Health & Audit',
   backup: 'Backup & Recovery',
   settings: 'Platform Config',

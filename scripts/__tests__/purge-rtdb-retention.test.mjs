@@ -551,7 +551,6 @@ test('live purge executes steps (a)-(e) accurately, preserves recent/non-PII dat
         'r-fresh': { resultId: 'r-fresh', sessionCode: 'reading-v2', submittedAt: nowMs - 15 * 60 * 1000 },
       },
     },
-    game_sessions: { CLASS42: { status: 'ended' } },
     teacher_result_keys: { 't-1': { 'r-real-student': true } },
     test_results_by_course: { 'course-1': { 'real-student-1': { 'r-real-student': { resultId: 'r-real-student' } } } },
     test_results_by_class: { 'class-1': { 'real-student-1': { 'r-real-student': { resultId: 'r-real-student' } } } },
@@ -627,7 +626,6 @@ test('live purge executes steps (a)-(e) accurately, preserves recent/non-PII dat
   assert.ok(mock.state.test_results['r-real-student']);
   assert.ok(mock.state.reading_v2.attempts['att-fresh']);
   assert.ok(mock.state.reading_v2.attempts['att-other-student']);
-  assert.deepEqual(mock.state.game_sessions, { CLASS42: { status: 'ended' } });
   assert.deepEqual(mock.state.teacher_result_keys, { 't-1': { 'r-real-student': true } });
   assert.ok(mock.state.test_results_by_course['course-1']['real-student-1']['r-real-student']);
   assert.ok(mock.state.test_results_by_class['class-1']['real-student-1']['r-real-student']);
@@ -715,7 +713,6 @@ test('step (e) aborts loudly with zero writes when a synthetic record references
             visibility: { contextType: 'solo_practice', ownershipResolved: true },
           },
         },
-        game_sessions: { LIVE99: { status: 'active' } },
       },
       pattern: /non-solo sessionCode/u,
     },

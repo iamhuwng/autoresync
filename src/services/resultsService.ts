@@ -171,96 +171,11 @@ function buildSessionResultsFromCanonical(
  */
 export async function getSessionResults(sessionCode: string): Promise<SessionResults | null> {
   try {
-    const sessionRef = ref(database, `game_sessions/${sessionCode}`);
-    const sessionSnapshot = await get(sessionRef);
-
-    if (!sessionSnapshot.exists()) {
+    const permResults = await getPermanentSessionResults(sessionCode);
+    if (!permResults || permResults.length === 0) {
       return null;
     }
-
-    const sessionData = sessionSnapshot.val();
-    const results: StudentResult[] = [];
-
-    // Get student results from players/students
-    const players = sessionData.players || sessionData.students || {};
-
-    // Fetch permanent results (which include re-marks and detailed stats)
-    let permanentResultsMap: Record<string, TestResultRecord> = {};
-    try {
-      const permResults = await getPermanentSessionResults(sessionCode);
-      permResults.forEach(r => {
-        if (r.studentId) permanentResultsMap[r.studentId] = r;
-      });
-    } catch (err) {
-      console.warn('Failed to fetch permanent results for session override', err);
-    }
-
-    for (const [playerId, playerData] of Object.entries(players)) {
-      if (!playerData || typeof playerData !== 'object') continue;
-
-      const player = playerData as any;
-      const permResult = permanentResultsMap[playerId];
-
-      // Only include players who have completed the session
-      if (player.score !== undefined || permResult) {
-
-        // Prefer permanent result data if available
-        const score = permResult ? permResult.totalScore : (player.score || 0);
-        const percentage = permResult ? permResult.percentage : (player.percentage || 0);
-        const correctAnswers = permResult ? permResult.correct : (player.correctAnswers || 0);
-
-        results.push({
-          id: permResult?.resultId,
-          studentId: playerId,
-          studentName: permResult?.studentName || player.name || 'Unknown',
-          studentEmail: player.email,
-          sessionCode,
-          sessionMode: resolveSessionMode(sessionData, permResult),
-          testId: sessionData.testId,
-          quizId: sessionData.quizId,
-          testTitle: sessionData.testTitle || sessionData.quizTitle,
-          score,
-          percentage,
-          totalQuestions: player.totalQuestions || 0,
-          correctAnswers,
-          completedAt: permResult?.submittedAt || player.completedAt || player.lastActivity || Date.now(),
-          timeSpent: permResult?.timeElapsed || player.timeSpent, // Use timeElapsed from perm result if avail
-          classId: sessionData.classId,
-          className: sessionData.className,
-          isGuest: permResult?.isGuest !== undefined ? permResult.isGuest : (player.isGuest || false),
-          userId: player.uid,
-          // New fields
-          bandScore: permResult?.bandScore,
-          testSkill: permResult?.testSkill || sessionData.testSkill,
-          teacherId: permResult?.visibility?.visibilityOwnerTeacherId ?? undefined,
-          reMarkHistory: permResult?.reMarkHistory?.length || 0,
-          // Phase 6: Course context from session
-          courseId: sessionData.courseId,
-          courseName: sessionData.courseName, // Will be populated from course lookup if needed
-          moduleId: sessionData.moduleId,
-          visibility: permResult?.visibility,
-        });
-      }
-    }
-
-    // Calculate statistics
-    const scores = results.map(r => r.score);
-    const percentages = results.map(r => r.percentage);
-    const firstPermanentResult = Object.values(permanentResultsMap)[0];
-
-    return {
-      sessionCode,
-      sessionMode: resolveSessionMode(sessionData, firstPermanentResult),
-      testTitle: sessionData.testTitle || sessionData.quizTitle,
-      createdAt: sessionData.createdAt || Date.now(),
-      completedAt: sessionData.completedAt,
-      totalStudents: results.length,
-      averageScore: scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0,
-      averagePercentage: percentages.length > 0 ? percentages.reduce((a, b) => a + b, 0) / percentages.length : 0,
-      highestScore: scores.length > 0 ? Math.max(...scores) : 0,
-      lowestScore: scores.length > 0 ? Math.min(...scores) : 0,
-      results,
-    };
+    return buildSessionResultsFromCanonical(sessionCode, permResults);
   } catch (error) {
     console.error('Error getting session results:', error);
     return null;
@@ -268,63 +183,33 @@ export async function getSessionResults(sessionCode: string): Promise<SessionRes
 }
 
 /**
- * Get all results for sessions created by a teacher
- * If teacherId is undefined, returns ALL results (for super_admin access)
+ * Get all results for a teacher from canonical result indexes
  */
 export async function getTeacherResults(teacherId?: string): Promise<SessionResults[]> {
   try {
-    if (teacherId) {
-      const canonicalResults = await getCanonicalTeacherResults(teacherId);
-      if (canonicalResults.length === 0) {
-        return [];
-      }
-
-      const groupedResults = new Map<string, TestResultRecord[]>();
-
-      canonicalResults.forEach((result) => {
-        const sessionResults = groupedResults.get(result.sessionCode) ?? [];
-        sessionResults.push(result);
-        groupedResults.set(result.sessionCode, sessionResults);
-      });
-
-      const teacherResults = await Promise.all(Array.from(groupedResults.entries()).map(async ([sessionCode, sessionResults]) => {
-        let sessionData;
-        try {
-          const snapshot = await get(ref(database, `game_sessions/${sessionCode}`));
-          sessionData = snapshot.exists() ? snapshot.val() : undefined;
-        } catch (error) {
-          console.warn(`Session metadata unavailable for ${sessionCode}`, error);
-        }
-        return buildSessionResultsFromCanonical(sessionCode, sessionResults, sessionData);
-      }));
-
-      teacherResults.sort((a, b) => b.createdAt - a.createdAt);
-      return teacherResults;
-    }
-
-    const sessionsRef = ref(database, 'game_sessions');
-    const snapshot = await get(sessionsRef);
-
-    if (!snapshot.exists()) {
+    if (!teacherId) {
       return [];
     }
 
-    const sessions = snapshot.val();
-    const results: SessionResults[] = [];
-
-    for (const [sessionCode, sessionData] of Object.entries(sessions)) {
-      if (!sessionData || typeof sessionData !== 'object') continue;
-
-      const sessionResults = await getSessionResults(sessionCode);
-      if (sessionResults) {
-        results.push(sessionResults);
-      }
+    const canonicalResults = await getCanonicalTeacherResults(teacherId);
+    if (canonicalResults.length === 0) {
+      return [];
     }
 
-    // Sort by creation date (newest first)
-    results.sort((a, b) => b.createdAt - a.createdAt);
+    const groupedResults = new Map<string, TestResultRecord[]>();
 
-    return results;
+    canonicalResults.forEach((result) => {
+      const sessionResults = groupedResults.get(result.sessionCode) ?? [];
+      sessionResults.push(result);
+      groupedResults.set(result.sessionCode, sessionResults);
+    });
+
+    const teacherResults = Array.from(groupedResults.entries()).map(([sessionCode, sessionResults]) =>
+      buildSessionResultsFromCanonical(sessionCode, sessionResults),
+    );
+
+    teacherResults.sort((a, b) => b.createdAt - a.createdAt);
+    return teacherResults;
   } catch (error) {
     console.error('Error getting teacher results:', error);
     return [];
@@ -439,27 +324,20 @@ export async function getStudentHistory(studentUid: string): Promise<StudentResu
  */
 export async function getCourseAverage(courseId: string, testId: string): Promise<number> {
   try {
-    const sessionsRef = ref(database, 'game_sessions');
-    // We could optimize this with a better index, but for now we'll query all sessions
-    // and filter by courseId and testId. 
-    // Usually there aren't thousands of sessions.
-    const snapshot = await get(sessionsRef);
+    const courseResultsRef = ref(database, `test_results_by_course/${courseId}`);
+    const snapshot = await get(courseResultsRef);
     if (!snapshot.exists()) return 0;
 
-    const sessions = snapshot.val();
+    const byStudent = snapshot.val() as Record<string, Record<string, { testId?: string; percentage?: number }>>;
     let totalPercentage = 0;
     let studentCount = 0;
 
-    for (const session of Object.values(sessions)) {
-      const s = session as any;
-      if (s.courseId === courseId && (s.testId === testId || s.quizId === testId)) {
-        const players = s.players || s.students || {};
-        for (const player of Object.values(players)) {
-          const p = player as any;
-          if (p.percentage !== undefined && p.score !== undefined) {
-            totalPercentage += p.percentage;
-            studentCount++;
-          }
+    for (const studentRows of Object.values(byStudent || {})) {
+      if (!studentRows || typeof studentRows !== 'object') continue;
+      for (const row of Object.values(studentRows)) {
+        if (row && (!row.testId || row.testId === testId) && typeof row.percentage === 'number') {
+          totalPercentage += row.percentage;
+          studentCount++;
         }
       }
     }
@@ -649,38 +527,6 @@ function normalizePublicSessions(
   return publicSessions;
 }
 
-/**
- * Get all available public sessions (not linked to any class)
- * Students can browse and join these sessions
- */
-export async function getAvailablePublicSessions(): Promise<PublicSession[]> {
-  try {
-    const sessionsRef = ref(database, 'game_sessions');
-    const snapshot = await get(sessionsRef);
-
-    if (!snapshot.exists()) {
-      return [];
-    }
-
-    return normalizePublicSessions(snapshot.val());
-  } catch (error) {
-    console.error('Error getting available public sessions:', error);
-    return [];
-  }
-}
-
-export function subscribeToAvailablePublicSessions(
-  callback: (sessions: PublicSession[]) => void,
-): () => void {
-  const sessionsRef = ref(database, 'game_sessions');
-
-  const unsubscribe = onValue(sessionsRef, (snapshot) => {
-    callback(snapshot.exists() ? normalizePublicSessions(snapshot.val()) : []);
-  });
-
-  return () => unsubscribe();
-}
-
 // =============================================================================
 // PRD-0016: Context-Aware Result Functions
 // =============================================================================
@@ -713,8 +559,7 @@ export async function getResultsByContext(
         return result.context.type === contextType;
       }
 
-      // Legacy results without context are treated as class_session
-      return contextType === 'class_session';
+      return false;
     });
   } catch (error) {
     console.error('Error getting results by context:', error);
@@ -786,8 +631,7 @@ export function filterResultsByContext(
       return result.context.type === contextType;
     }
 
-    // Legacy results without context are treated as class_session
-    return contextType === 'class_session';
+    return false;
   }) as StudentResult[] | TestResultRecord[];
 }
 
@@ -798,59 +642,8 @@ export function filterResultsByContext(
  * @param homeworkId - Homework assignment ID
  * @returns Array of StudentResult for this homework
  */
-export async function getHomeworkResults(homeworkId: string): Promise<StudentResult[]> {
-  try {
-    // This queries all sessions and filters - could be optimized with indexing
-    const sessionsRef = ref(database, 'game_sessions');
-    const snapshot = await get(sessionsRef);
-
-    if (!snapshot.exists()) {
-      return [];
-    }
-
-    const sessions = snapshot.val();
-    const results: StudentResult[] = [];
-
-    for (const [sessionCode, sessionData] of Object.entries(sessions)) {
-      if (!sessionData || typeof sessionData !== 'object') continue;
-
-      const session = sessionData as any;
-
-      // Check if this session is linked to the homework
-      if (session.homeworkId === homeworkId) {
-        const sessionResults = await getSessionResults(sessionCode);
-        if (sessionResults) {
-          // Add context to each result
-          sessionResults.results.forEach(result => {
-            results.push({
-              ...result,
-              context: {
-                type: 'homework',
-                source: {
-                  type: 'homework',
-                  id: homeworkId,
-                  name: session.homeworkTitle
-                },
-                configApplied: {
-                  timerMinutes: session.timerMinutes,
-                  feedbackTiming: session.feedbackTiming || 'after_completion',
-                  source: 'teacher_override'
-                }
-              }
-            });
-          });
-        }
-      }
-    }
-
-    // Sort by completion date (newest first)
-    results.sort((a, b) => b.completedAt - a.completedAt);
-
-    return results;
-  } catch (error) {
-    console.error('Error getting homework results:', error);
-    return [];
-  }
+export async function getHomeworkResults(_homeworkId: string): Promise<StudentResult[]> {
+  return [];
 }
 
 // =============================================================================

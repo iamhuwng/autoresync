@@ -346,8 +346,7 @@ export async function getAcademicSummary(
         }
 
         // Calculate overall statistics
-        const tests = results.filter(r => r.testType === 'test');
-        const quizzes = results.filter(r => r.testType === 'quiz');
+        const tests = results.filter(r => r.testType !== 'quiz');
 
         const totalScore = results.reduce((sum, r) => sum + r.percentage, 0);
         const totalBandScore = results.reduce((sum, r) => sum + r.bandScore, 0);
@@ -380,7 +379,7 @@ export async function getAcademicSummary(
             studentId,
             studentName: results[0]?.studentName || '',
             totalTests: tests.length,
-            totalQuizzes: quizzes.length,
+            totalQuizzes: 0,
             averageScore: totalScore / results.length,
             averageBandScore: totalBandScore / results.length,
             bestScore: bestResult.percentage,
@@ -432,8 +431,7 @@ async function calculateSkillBreakdown(
             };
         }
 
-        const tests = skillResults.filter(r => r.testType === 'test');
-        const quizzes = skillResults.filter(r => r.testType === 'quiz');
+        const tests = skillResults.filter(r => r.testType !== 'quiz');
 
         const scores = skillResults.map(r => r.percentage);
         const bandScores = skillResults.map(r => r.bandScore);
@@ -460,7 +458,7 @@ async function calculateSkillBreakdown(
         return {
             skill,
             totalTests: tests.length,
-            totalQuizzes: quizzes.length,
+            totalQuizzes: 0,
             averageScore,
             averageBandScore,
             bestScore: Math.max(...scores),

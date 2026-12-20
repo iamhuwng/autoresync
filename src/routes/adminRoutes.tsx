@@ -11,7 +11,6 @@ import { withTrackedRoute } from './routeHelpers.tsx';
 
 const AdminDashboardPage = lazyWithRetry(() => import('../pages/AdminDashboardPage.tsx'));
 const AdminMaterialsPage = lazyWithRetry(() => import('../pages/AdminMaterialsPage.tsx'));
-const AdminSessionsPage = lazyWithRetry(() => import('../pages/AdminSessionsPage.tsx'));
 const AdminCoursesPage = lazyWithRetry(() => import('../pages/AdminCoursesPage.tsx'));
 const AdminClassesPage = lazyWithRetry(() => import('../pages/AdminClassesPage.tsx'));
 const AdminSettingsPage = lazyWithRetry(() => import('../pages/AdminSettingsPage.tsx'));
@@ -59,8 +58,6 @@ export async function preloadAdminRoute(pathname?: string): Promise<void> {
     target = AdminCoursesPage;
   } else if (normalized === ROUTES.ADMIN_MATERIALS) {
     target = AdminMaterialsPage;
-  } else if (normalized === ROUTES.ADMIN_SESSIONS) {
-    target = AdminSessionsPage;
   } else if (
     normalized === ROUTES.ADMIN_HEALTH
     || normalized === LEGACY_REDIRECTS.ADMIN_REPORTS.from
@@ -124,10 +121,6 @@ export const adminRoutes: RouteObject[] = [
   {
     path: ROUTES.ADMIN_MATERIALS,
     element: asAdminPage(<AdminMaterialsPage />),
-  },
-  {
-    path: ROUTES.ADMIN_SESSIONS,
-    element: asAdminPage(<AdminSessionsPage />),
   },
   {
     path: ROUTES.ADMIN_HEALTH,
