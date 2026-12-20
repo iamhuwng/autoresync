@@ -49,11 +49,32 @@ const RETIRED_CONTEXT_TYPES = new Set([
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
+function parseCsvFlagValues(raw, flagName) {
+  if (!raw || raw.startsWith('--')) {
+    throw new Error(`Missing value for ${flagName}.`);
+  }
+  const values = raw
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (values.length === 0) {
+    throw new Error(`${flagName} must include at least one non-empty identifier.`);
+  }
+  for (const val of values) {
+    if (/[/*?#[\].]/.test(val)) {
+      throw new Error(`Invalid identifier "${val}" in ${flagName}.`);
+    }
+  }
+  return values;
+}
+
 export function parseR9PurgeArgs(argv = []) {
   let project = null;
   let apply = false;
   let confirmProductionPurge = false;
   let json = false;
+  const retireSessionCodes = new Set();
+  const preserveResultIds = new Set();
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -68,6 +89,22 @@ export function parseR9PurgeArgs(argv = []) {
       confirmProductionPurge = true;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--retire-session-codes') {
+      for (const code of parseCsvFlagValues(argv[++i], '--retire-session-codes')) {
+        retireSessionCodes.add(code);
+      }
+    } else if (arg.startsWith('--retire-session-codes=')) {
+      for (const code of parseCsvFlagValues(arg.slice('--retire-session-codes='.length), '--retire-session-codes')) {
+        retireSessionCodes.add(code);
+      }
+    } else if (arg === '--preserve-result-ids') {
+      for (const id of parseCsvFlagValues(argv[++i], '--preserve-result-ids')) {
+        preserveResultIds.add(id);
+      }
+    } else if (arg.startsWith('--preserve-result-ids=')) {
+      for (const id of parseCsvFlagValues(arg.slice('--preserve-result-ids='.length), '--preserve-result-ids')) {
+        preserveResultIds.add(id);
+      }
     } else {
       throw new Error(`Unknown flag: ${arg}`);
     }
@@ -83,6 +120,8 @@ export function parseR9PurgeArgs(argv = []) {
     apply,
     confirmProductionPurge,
     json,
+    retireSessionCodes: [...retireSessionCodes],
+    preserveResultIds: [...preserveResultIds],
   };
 }
 
@@ -118,13 +157,21 @@ function hasSurvivingResultMarker(record, sessionCode = '') {
 /**
  * Strictly fail-closed 3-way classifier for RTDB test_results/{resultId}:
  * - 'retired': unambiguously Quiz, Guest, or Live Session (including legacy records
- *   whose sessionCode is proven to exist in `existingGameSessionCodes` with zero surviving markers).
- * - 'surviving': unambiguously Homework, Course, Solo (including UUID solo_practice),
- *   Book, Reading V2, Listening non-live, Writing non-live, or THCS non-live.
+ *   whose sessionCode is proven to exist in `existingGameSessionCodes` or explicitly
+ *   adjudicated via `adjudication.retireSessionCodes` with zero surviving markers).
+ * - 'surviving': unambiguously Homework, Course, Solo (including UUID solo_practice
+ *   and non-live `testType: "practice"` without sessionCode), Book, Reading V2,
+ *   Listening non-live, Writing non-live, THCS non-live, or explicitly preserved via
+ *   `adjudication.preserveResultIds`.
  * - 'ambiguous': anything else (including any unclassified 6-char code NOT proven in game_sessions).
  *   Ambiguous rows block --apply with 0 writes.
  */
-export function classifyTestResultForR9Purge(resultId, record, existingGameSessionCodes = new Set()) {
+export function classifyTestResultForR9Purge(
+  resultId,
+  record,
+  existingGameSessionCodes = new Set(),
+  adjudication = {},
+) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     return { classification: 'ambiguous', retired: false, reason: 'invalid-or-empty' };
   }
@@ -134,6 +181,12 @@ export function classifyTestResultForR9Purge(resultId, record, existingGameSessi
   const visibilitySourceType = typeof record.visibility?.sourceType === 'string' ? record.visibility.sourceType : '';
   const testType = typeof record.testType === 'string' ? record.testType.toLowerCase() : '';
   const sessionCode = typeof record.sessionCode === 'string' ? record.sessionCode : '';
+  const retireSessionCodes = adjudication.retireSessionCodes instanceof Set
+    ? adjudication.retireSessionCodes
+    : new Set(adjudication.retireSessionCodes || []);
+  const preserveResultIds = adjudication.preserveResultIds instanceof Set
+    ? adjudication.preserveResultIds
+    : new Set(adjudication.preserveResultIds || []);
 
   if (record.isGuest === true) {
     return { classification: 'retired', retired: true, reason: 'guest-result' };
@@ -168,8 +221,20 @@ export function classifyTestResultForR9Purge(resultId, record, existingGameSessi
     return { classification: 'surviving', retired: false, reason: 'surviving-marker' };
   }
 
+  if (testType === 'practice' && !sessionCode && Boolean(record.studentId) && Boolean(record.testId)) {
+    return { classification: 'surviving', retired: false, reason: 'surviving-practice-no-session' };
+  }
+
   if (sessionCode && existingGameSessionCodes.has(sessionCode)) {
     return { classification: 'retired', retired: true, reason: 'proven-game-session-key' };
+  }
+
+  // Explicit operator adjudication applies ONLY to records that would otherwise be ambiguous.
+  if (preserveResultIds.has(resultId)) {
+    return { classification: 'surviving', retired: false, reason: 'operator-preserved-result-id' };
+  }
+  if (sessionCode && retireSessionCodes.has(sessionCode)) {
+    return { classification: 'retired', retired: true, reason: 'operator-retired-session-code' };
   }
 
   return {
@@ -422,7 +487,7 @@ export function planIndexDeletions(indexTrees, {
   };
 }
 
-async function inspectProjectState({ rtdb, firestore }) {
+async function inspectProjectState({ rtdb, firestore, adjudication = {} }) {
   // 1. Retired RTDB roots (excluding generic `results`, which is classified separately)
   const rtdbRoots = {};
   let existingGameSessionCodes = new Set();
@@ -467,6 +532,11 @@ async function inspectProjectState({ rtdb, firestore }) {
     }
   }
 
+  const retireSessionCodes = new Set(adjudication.retireSessionCodes || []);
+  const preserveResultIds = new Set(adjudication.preserveResultIds || []);
+  const resolvedAdjudication = { retireSessionCodes, preserveResultIds };
+  const provenOrAdjudicatedSessionCodes = new Set([...existingGameSessionCodes, ...retireSessionCodes]);
+
   // 4. Fail-closed 3-way classification of test_results & all 7 indexes
   const testResults = (await rtdb.get('/test_results.json')) || {};
   const retiredResultIds = new Set();
@@ -476,7 +546,7 @@ async function inspectProjectState({ rtdb, firestore }) {
   const retiredReasons = {};
   const survivingReasons = {};
   for (const [resultId, record] of Object.entries(testResults)) {
-    const cls = classifyTestResultForR9Purge(resultId, record, existingGameSessionCodes);
+    const cls = classifyTestResultForR9Purge(resultId, record, existingGameSessionCodes, resolvedAdjudication);
     if (cls.classification === 'retired') {
       retiredResultIds.add(resultId);
       retiredReasons[cls.reason] = (retiredReasons[cls.reason] || 0) + 1;
@@ -506,7 +576,7 @@ async function inspectProjectState({ rtdb, firestore }) {
     retiredResultIds,
     survivingResultIds,
     ambiguousResultIds,
-    existingGameSessionCodes,
+    existingGameSessionCodes: provenOrAdjudicatedSessionCodes,
   });
 
   // 5. Firestore retired collections + fail-closed generic `results` + `writing_submissions`
@@ -608,7 +678,11 @@ export async function runR9Purge(options, deps = {}) {
   const rtdb = createRtdbClient({ databaseUrl, token, fetchImpl, readOnly: options.dryRun, timeoutMs });
   const firestore = createFirestoreClient({ project: options.project, token, fetchImpl, readOnly: options.dryRun, timeoutMs });
 
-  const before = await inspectProjectState({ rtdb, firestore });
+  const adjudication = {
+    retireSessionCodes: options.retireSessionCodes || [],
+    preserveResultIds: options.preserveResultIds || [],
+  };
+  const before = await inspectProjectState({ rtdb, firestore, adjudication });
 
   if (options.dryRun) {
     return {
@@ -669,7 +743,7 @@ export async function runR9Purge(options, deps = {}) {
   // Fresh read-only readback verification
   const readOnlyRtdb = createRtdbClient({ databaseUrl, token, fetchImpl, readOnly: true, timeoutMs });
   const readOnlyFs = createFirestoreClient({ project: options.project, token, fetchImpl, readOnly: true, timeoutMs });
-  const after = await inspectProjectState({ rtdb: readOnlyRtdb, firestore: readOnlyFs });
+  const after = await inspectProjectState({ rtdb: readOnlyRtdb, firestore: readOnlyFs, adjudication });
 
   const residualRetiredRoots = RETIRED_RTDB_ROOTS.filter((root) => after.rtdb.roots[root].exists);
   const residualFirestoreCols = RETIRED_FIRESTORE_COLLECTIONS.filter(

@@ -17,11 +17,33 @@ test('parseR9PurgeArgs defaults to dry-run and requires --project', () => {
   assert.equal(dry.dryRun, true);
   assert.equal(dry.apply, false);
 
-  const apply = parseR9PurgeArgs(['--project', 'temp-a1437', '--apply', '--confirm-production-purge', '--json']);
+  const apply = parseR9PurgeArgs([
+    '--project', 'temp-a1437',
+    '--apply',
+    '--confirm-production-purge',
+    '--json',
+    '--retire-session-codes=FQYU0D,NFFWY6',
+    '--preserve-result-ids=-OoWxpZ80hOe3zKIn_AD',
+  ]);
   assert.equal(apply.dryRun, false);
   assert.equal(apply.apply, true);
   assert.equal(apply.confirmProductionPurge, true);
   assert.equal(apply.json, true);
+  assert.deepEqual(apply.retireSessionCodes, ['FQYU0D', 'NFFWY6']);
+  assert.deepEqual(apply.preserveResultIds, ['-OoWxpZ80hOe3zKIn_AD']);
+
+  assert.throws(
+    () => parseR9PurgeArgs(['--project', 'temp-a1437', '--retire-session-codes=../bad']),
+    /Invalid identifier/,
+  );
+  assert.throws(
+    () => parseR9PurgeArgs(['--project', 'temp-a1437', '--preserve-result-ids=']),
+    /Missing value for --preserve-result-ids/,
+  );
+  assert.throws(
+    () => parseR9PurgeArgs(['--project', 'temp-a1437', '--preserve-result-ids=,,,']),
+    /must include at least one/,
+  );
 });
 
 test('generic results is NOT in unconditional retired root/collection lists', () => {
@@ -77,6 +99,39 @@ test('classifyTestResultForR9Purge is fail-closed for unclassified 6-char sessio
     sessionCode: 'reading-v2',
     deliveryEngine: 'reading-v2',
   }, knownSessions).classification, 'surviving');
+  assert.equal(classifyTestResultForR9Purge('s5', {
+    testType: 'practice',
+    testSkill: 'writing',
+    studentId: 'stu-1',
+    testId: 'test-1',
+  }, knownSessions).classification, 'surviving');
+
+  // Explicit operator adjudication resolves ONLY otherwise-ambiguous rows (never overrides surviving/retired)
+  const adjudicatedRetire = classifyTestResultForR9Purge(
+    'a1',
+    { sessionCode: 'FQYU0D', testType: 'THCS-THPT' },
+    knownSessions,
+    { retireSessionCodes: ['FQYU0D'] },
+  );
+  assert.equal(adjudicatedRetire.classification, 'retired');
+  assert.equal(adjudicatedRetire.reason, 'operator-retired-session-code');
+
+  const adjudicatedPreserve = classifyTestResultForR9Purge(
+    'stub-1',
+    { formativeFeedback: { summary: 'old' } },
+    knownSessions,
+    { preserveResultIds: ['stub-1'] },
+  );
+  assert.equal(adjudicatedPreserve.classification, 'surviving');
+  assert.equal(adjudicatedPreserve.reason, 'operator-preserved-result-id');
+
+  // Explicit retireSessionCodes MUST NOT override surviving markers
+  assert.equal(classifyTestResultForR9Purge(
+    's-hw',
+    { sessionCode: 'FQYU0D', homeworkId: 'hw-1' },
+    knownSessions,
+    { retireSessionCodes: ['FQYU0D'] },
+  ).classification, 'surviving');
 });
 
 test('classifyGenericResultEntry blocks unclassified or surviving generic results records', () => {
@@ -197,6 +252,51 @@ test('runR9Purge aborts with 0 writes when ambiguous test_results or unclassifie
   assert.ok(rtdbStore.game_sessions.LIVE01);
   assert.ok(rtdbStore.results.unknown1);
   assert.ok(rtdbStore.test_results['ambig-r1']);
+});
+
+test('runR9Purge honors explicit operator adjudication flags end-to-end while keeping readback verified', async () => {
+  const rtdbStore = {
+    test_results: {
+      'legacy-thcs-1': { sessionCode: 'FQYU0D', testType: 'THCS-THPT', studentId: 's1', testId: 't1' },
+      'practice-writing-1': { testType: 'practice', testSkill: 'writing', studentId: 's1', testId: 't2' },
+      'dangling-stub-1': { formativeFeedback: { summary: 'orphan' } },
+    },
+    test_results_by_session: {
+      FQYU0D: { 'legacy-thcs-1': { ok: true } },
+    },
+    test_results_by_student: {
+      s1: { 'legacy-thcs-1': { ok: true }, 'practice-writing-1': { ok: true } },
+    },
+  };
+  const firestoreStore = { sessions: [], game_sessions: [], results: [], writing_submissions: [] };
+  const { mockFetch, getWriteCount } = createMockHarness(rtdbStore, firestoreStore);
+
+  // Without flags, still aborts fail-closed with 0 writes
+  await assert.rejects(
+    () => runR9Purge(
+      { project: 'luyentap-pdf-qa-20261021', dryRun: false, apply: true, confirmProductionPurge: false },
+      { fetchImpl: mockFetch, getAccessToken: async () => 'fake-token' },
+    ),
+    /fail-closed, 0 writes performed/,
+  );
+  assert.equal(getWriteCount(), 0);
+
+  // With explicit operator adjudication, retires FQYU0D and preserves writing practice + stub
+  const applied = await runR9Purge(
+    {
+      project: 'luyentap-pdf-qa-20261021',
+      dryRun: false,
+      apply: true,
+      confirmProductionPurge: false,
+      retireSessionCodes: ['FQYU0D'],
+      preserveResultIds: ['dangling-stub-1'],
+    },
+    { fetchImpl: mockFetch, getAccessToken: async () => 'fake-token' },
+  );
+  assert.equal(applied.status, 'PURGED_AND_VERIFIED');
+  assert.deepEqual(Object.keys(rtdbStore.test_results).sort(), ['dangling-stub-1', 'practice-writing-1']);
+  assert.deepEqual(Object.keys(rtdbStore.test_results_by_student.s1), ['practice-writing-1']);
+  assert.equal(rtdbStore.test_results_by_session.FQYU0D['legacy-thcs-1'], undefined);
 });
 
 test('runR9Purge executes zero writes in dry-run and purges + verifies on apply without touching surviving data', async () => {
