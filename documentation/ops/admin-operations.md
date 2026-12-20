@@ -25,11 +25,11 @@ Every `FeatureId` must declare an explicit posture and accurate `backupCovered` 
 
 All state-changing Admin confirmations must use `AdminDangerConfirmDialog` (built on `NativeDialog`, backdrop click locked, **Cancel** autofocused, fixed-height busy slot so buttons never shift under the pointer). Never use browser `alert()`/`confirm()`/`prompt()` (blocked by `check:teacher-legacy`).
 
-- **Tier 1 (`tier="standard"`):** Reversible or narrowly scoped privilege actions (role changes, block/unblock, revoke invitation, approve/reject request, disable an AI model switch, Session Closure that preserves results, non-off telemetry mode switches). Always show structured `impactItems` and an honest `safetyNotice` when side effects cross boundaries.
+- **Tier 1 (`tier="standard"`):** Reversible or narrowly scoped privilege actions (role changes, block/unblock, revoke invitation, approve/reject request, disable an AI model switch, non-off telemetry mode switches). Always show structured `impactItems` and an honest `safetyNotice` when side effects cross boundaries.
 - **Tier 2 (`tier="high-impact"` + exact monospace `confirmationPhrase`):** Required for irreversible, wide-blast-radius, or destructive operations:
   - **Schedule user deletion:** `SCHEDULE DELETE <target>` (`AdminPeopleWorkspace` / `AdminPersonInspector`).
   - **RTDB hard delete (`AdminDeletionsTab`):** `DELETE <target>` — `safetyNotice` must honestly state that execution purges RTDB nodes only (`users`, `notifications`, etc.) and does **not** delete Firebase Auth accounts, Firestore homework/submissions, or R2/B2 media.
-  - **Permanent entity deletion:** `DELETE <name>` (`AdminAcademicsWorkspace`), `DELETE <rawId>` (`AdminMaterialsWorkspace`), `DELETE <sessionCode>` (`AdminSessionsPage`).
+  - **Permanent entity deletion:** `DELETE <name>` (`AdminAcademicsWorkspace`), `DELETE <rawId>` (`AdminMaterialsWorkspace`).
   - **Disable telemetry kill switch (`AdminReportsPage`):** `DISABLE REPORTING` (sets `/reports/config/mode` to `'off'`).
   - **Backup restore (`AdminBackupPage`):** `RESTORE <backupId>` (only after inspecting Restore Preview counts, GDPR exclusions, and Firestore merge availability).
   - **AI Gateway & migrations (`AiGatewayControlsPanel` / `AdminSettingsPage`):** `RECONCILE KEYS` (`POST /ai/keys/reconcile` on `thcs-gemma`) and `MIGRATE LEGACY OWNERSHIP`.

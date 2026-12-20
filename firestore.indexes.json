@@ -201,24 +201,6 @@
                     "order": "ASCENDING"
                 }
             ]
-        },
-        {
-            "collectionGroup": "writing_submissions",
-            "queryScope": "COLLECTION",
-            "fields": [
-                {
-                    "fieldPath": "context.type",
-                    "order": "ASCENDING"
-                },
-                {
-                    "fieldPath": "context.sessionCode",
-                    "order": "ASCENDING"
-                },
-                {
-                    "fieldPath": "submittedAt",
-                    "order": "DESCENDING"
-                }
-            ]
         }
     ],
     "fieldOverrides": []
