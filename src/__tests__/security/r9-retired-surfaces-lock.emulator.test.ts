@@ -295,7 +295,8 @@ describe('R9 retired Quiz and Live Session security lock rules', () => {
         context: { type: 'solo-practice' },
         submittedAt: Date.now(),
       }));
-      await assertSucceeds(student.doc('writing_submissions/hw-1').set({
+      // Stage 3.2 keeps Homework Writing submission creation under Worker authority.
+      await assertFails(student.doc('writing_submissions/hw-1').set({
         id: 'hw-1',
         studentId: 'student-1',
         context: { type: 'homework', homeworkId: 'hw-assignment-1' },
