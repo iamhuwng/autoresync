@@ -660,16 +660,6 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // A self-writable Firestore profile cannot certify a teacher role. These candidate
-    // fixtures use a signed role claim for settings without an assignment owner.
-    function isSettingOwner(data, docId) {
-      return request.auth.token.get('role', '') == 'teacher' && data.teacherId == request.auth.uid
-        && docId == data.teacherId + '_' + data.studentId;
-    }
-    function isOverrideOwner(data, docId) {
-      return data.teacherId == request.auth.uid && docId == data.homeworkId + '_' + data.studentId
-        && ownsAssignment(data.homeworkId);
-    }
     match /teacher_student_accommodations/{docId} {
       allow get: if request.auth != null && (
         (resource != null && resource.data.teacherId == request.auth.uid)
@@ -973,7 +963,7 @@ service cloud.firestore {
     }
     match /writing_submissions/{submissionId} {
       allow get: if request.auth != null && (resource == null || (!isLiveSessionWritingSubmission(resource.data) && canReadWriting(resource.data)));
-      allow list: if request.auth != null && !isLiveSessionWritingSubmission(resource.data) && canReadWriting(resource.data);
+      allow list: if request.auth != null && canReadWriting(resource.data);
       allow create: if request.auth != null && request.resource.data.id == submissionId
         && !isLiveSessionWritingSubmission(request.resource.data)
         && writingCreate(request.resource.data);
