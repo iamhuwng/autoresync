@@ -8,14 +8,6 @@ This glossary defines the product language for LuyenTap. It describes product co
 A meaningful product occurrence that may inform one or more people, such as homework being assigned, a deadline approaching, or feedback being released.
 _Avoid_: Trigger, webhook
 
-**Message**:
-The rendered text and link sent to a destination for a notification event.
-_Avoid_: Payload, raw event
-
-**Audience**:
-The people or group that an event is intended to reach.
-_Avoid_: Target list, recipient dump
-
 **Destination**:
 A specific conversation or delivery address associated with an audience, such as a linked Zalo group, a student's verified private Zalo account, or a verified email address.
 _Avoid_: Channel, endpoint
@@ -75,10 +67,6 @@ _Avoid_: Repeated alert, overdue notice
 **Pilot allowlist**:
 An explicit list of consenting test Zalo destinations and team-controlled email inboxes permitted to receive outbound messages during a local pilot, preventing any send to `@test.com` or synced live accounts.
 _Avoid_: Dev bypass
-
-**Local pilot**:
-A controlled trial using seeded development accounts (at least 3 test students), consenting test destinations on a pilot allowlist, and non-production data before wider classroom use.
-_Avoid_: Production rollout, live classroom test
 
 ## Student workspace
 
@@ -182,21 +170,9 @@ _Avoid_: Removed feature, deprecated feature
 A static page explaining that a requested feature is retired and directing the user to a supported destination.
 _Avoid_: Error page, tombstone
 
-**Obsolete Source**:
-A stored media source that is no longer authorized for upload, playback, validation, or new use.
-_Avoid_: Deprecated source, legacy source
-
 **Application Purge**:
 Permanent deletion of a material and its references from LuyenTap-owned storage. Externally owned source files are outside this boundary.
 _Avoid_: Asset purge, provider cleanup
-
-**Reading V1**:
-The retired IELTS Reading implementation that predates the explicit Reading V2 delivery engine.
-_Avoid_: Reading, legacy Reading
-
-**Reading V2**:
-The supported IELTS Reading implementation identified by an explicit Reading V2 source or delivery-engine marker.
-_Avoid_: New Reading, current Reading
 
 **Historical Record**:
 Data retained from a retired feature only when required by the active Project Lifecycle Posture or owner, unavailable through active product runtime flows.

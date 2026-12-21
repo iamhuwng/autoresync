@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { COMPAT_ROUTE_PATHS, ROUTES } from '../../src/constants/routes.ts';
+import { parseJsonc } from '../release-evidence.mjs';
 import { ROUTE_MANIFEST } from '../../src/constants/routeManifest.ts';
 import { ROUTE_SECURITY_CONFIG } from '../../src/config/routeSecurity.ts';
 import {
@@ -348,4 +349,103 @@ test('Playwright tests and scripts ban networkidle waits (persistent Vite HMR / 
     [],
     `Do not use Playwright 'networkidle' waits (hangs on Vite HMR / Firebase RTDB WebSockets); use 'domcontentloaded' + explicit element waits: ${offenders.join(', ')}`,
   );
+});
+
+function parseTomlSections(source) {
+  const sections = { '': [] };
+  let current = '';
+  for (const rawLine of source.split(/\r?\n/u)) {
+    const line = rawLine.replace(/#.*$/u, '').trim();
+    if (!line) continue;
+    const sectionMatch = line.match(/^\[([^\]]+)\]$/u);
+    if (sectionMatch) {
+      current = sectionMatch[1].trim();
+      sections[current] ??= [];
+      continue;
+    }
+    const kvMatch = line.match(/^([A-Za-z0-9_.-]+)\s*=\s*(.+)$/u);
+    if (kvMatch) {
+      sections[current] ??= [];
+      sections[current].push([kvMatch[1].trim(), kvMatch[2].trim()]);
+    }
+  }
+  return sections;
+}
+
+test('Cloudflare Wrangler configs obey Workers Free $0 limits (<=64 vars+secrets, no paid CPU override) and disable invocation logs on sensitive Workers', () => {
+  const cfDir = path.join(REPO_ROOT, 'cloudflare');
+  const wranglerFiles = fs.readdirSync(cfDir).filter((name) => /^wrangler.*\.jsonc$/u.test(name)).sort();
+  assert.ok(wranglerFiles.length >= 10, 'expected cloudflare/wrangler*.jsonc files');
+
+  const sensitiveNoInvocationLogs = new Set([
+    'wrangler.jsonc',
+    'wrangler.book-pdf.jsonc',
+    'wrangler.qualification.jsonc',
+    'wrangler.thcs-gemma.jsonc',
+    'wrangler.thcs-gemma-spare.jsonc',
+  ]);
+
+  const checkConfigBlock = (label, cfg, inherited, requirePrivateLogs) => {
+    const varCount = Object.keys(cfg.vars ?? {}).length;
+    const secretCount = Array.isArray(cfg.secrets?.required) ? cfg.secrets.required.length : 0;
+    assert.ok(
+      varCount + secretCount <= 64,
+      `${label} exceeds Cloudflare Workers Free 64 vars+secrets cap (${varCount} vars + ${secretCount} secrets = ${varCount + secretCount})`,
+    );
+    const effectiveLimits = cfg.limits ?? inherited?.limits;
+    const cpuMs = effectiveLimits?.cpu_ms;
+    assert.ok(
+      cpuMs === undefined || cpuMs <= 10,
+      `${label} sets paid limits.cpu_ms=${cpuMs} (>10ms Workers Free limit)`,
+    );
+    if (requirePrivateLogs) {
+      const effectiveObs = cfg.observability ?? inherited?.observability;
+      assert.equal(effectiveObs?.logs?.invocation_logs, false, `${label} must set observability.logs.invocation_logs = false`);
+      assert.equal(effectiveObs?.traces?.enabled, false, `${label} must set observability.traces.enabled = false`);
+    }
+  };
+
+  for (const file of wranglerFiles) {
+    const cfg = parseJsonc(fs.readFileSync(path.join(cfDir, file), 'utf8'));
+    const isSensitive = sensitiveNoInvocationLogs.has(file);
+    checkConfigBlock(`cloudflare/${file}`, cfg, null, isSensitive);
+    for (const [envName, envCfg] of Object.entries(cfg.env ?? {})) {
+      if (envCfg && typeof envCfg === 'object') {
+        checkConfigBlock(`cloudflare/${file}#env.${envName}`, envCfg, cfg, isSensitive);
+      }
+    }
+  }
+
+  const backupSections = parseTomlSections(read('r2-backup-worker/wrangler.toml'));
+  const backupVarsCount = (backupSections.vars ?? []).length;
+  assert.ok(backupVarsCount <= 64, `r2-backup-worker/wrangler.toml [vars] exceeds 64 Free cap (${backupVarsCount})`);
+  for (const [sectionName, entries] of Object.entries(backupSections)) {
+    if (sectionName === 'limits' || sectionName.endsWith('.limits')) {
+      for (const [key, value] of entries) {
+        if (key === 'cpu_ms') {
+          const parsed = Number(value);
+          assert.ok(Number.isFinite(parsed) && parsed <= 10, `r2-backup-worker/wrangler.toml sets paid cpu_ms=${value}`);
+        }
+      }
+    }
+  }
+  const logEntries = new Map(backupSections['observability.logs'] ?? []);
+  const traceEntries = new Map(backupSections['observability.traces'] ?? []);
+  assert.equal(logEntries.get('invocation_logs'), 'false', 'r2-backup-worker/wrangler.toml must set invocation_logs = false');
+  assert.equal(traceEntries.get('enabled'), 'false', 'r2-backup-worker/wrangler.toml must set [observability.traces] enabled = false');
+});
+
+test('committed public/ static assets stay within Cloudflare Workers Static Assets Free 25 MiB per-file limit', () => {
+  const maxBytes = 25 * 1024 * 1024;
+  const oversized = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && fs.lstatSync(full).size > maxBytes) oversized.push(path.relative(REPO_ROOT, full));
+    }
+  };
+  walk(path.join(REPO_ROOT, 'public'));
+  assert.deepEqual(oversized, [], `Files in public/ exceed Cloudflare Free 25 MiB cap: ${oversized.join(', ')}`);
 });

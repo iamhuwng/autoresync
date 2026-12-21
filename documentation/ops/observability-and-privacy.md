@@ -1,13 +1,12 @@
 # Observability, Telemetry Privacy & Operational Governance
 
-External privacy, spend, retention, compliance, and runtime telemetry boundaries. Inherits the active **Project Lifecycle Posture** in [`AGENTS.md`](../../AGENTS.md): PII redaction, zero-client-secrets, hard spend caps, and Decree 13 boundaries apply in **every posture**. For deploy mechanics, see [`release-and-environments.md`](release-and-environments.md).
+External privacy, spend, retention, compliance, and runtime telemetry boundaries. Inherits [`AGENTS.md`](../../AGENTS.md): PII redaction, zero-client-secrets, `$0/mo` free tiers, and Decree 13 boundaries apply in **every posture**. For deploy mechanics, see [`release-and-environments.md`](release-and-environments.md).
 
 ## 1. Ownership & Budget Cap
 
 - **Primary Owner:** `iamhuwng` (`iamhuwng@gmail.com`).
-- **Hard Spend Cap:** **`$0/mo` strict free tiers only** (zero paid plans, zero metered overages, zero self-hosted stack; Session Replay permanently **OFF**; any paid tier requires explicit owner approval).
-- **Canonical Probe Origin:** `https://hocthem.net` (legacy `https://kahut1.web.app` 301-redirects).
-- **Alerting Posture (Solo Owner):** Business-hours dual-channel (`07:00–22:00 Asia/Ho_Chi_Minh`); email-only overnight until a second human backup owner exists.
+- **Hard Spend Cap:** **`$0/mo` strict free tiers only** (zero paid plans, zero metered overages, Session Replay permanently **OFF**; any paid tier requires explicit owner approval).
+- **Probe Origin & Solo-Owner Alerting:** `https://hocthem.net`; business-hours dual-channel (`07:00–22:00 Asia/Ho_Chi_Minh`), email-only overnight until a second owner exists.
 
 ## 2. Telemetry Data Classes & Redaction Boundary
 
@@ -17,37 +16,37 @@ External privacy, spend, retention, compliance, and runtime telemetry boundaries
 | **Pseudonymous** | Opaque Firebase UID in `/audit_logs` and Sentry (`sendDefaultPii: false`, IP scrubbing ON); **server-side keyed HMAC-SHA256 `actorHash`** in Cloudflare Workers (90-day rotated Worker secret) | Workers never log raw UIDs (`actorId`) or unsalted client hashes |
 | **Forbidden** | Names (`userName`, `playerName`, `studentName`), emails, phone numbers, query strings (`searchParams`), raw DOM text, answers/essays/prompts, Bearer/JWT tokens, `diagnosticUrl`, console/`localStorage` dumps, IP addresses | Blocked in client redaction, Worker logs, and `database.rules.json` `.validate` rules |
 
-## 3. Vendor-Accurate Retention Schedule
+## 3. Retention Schedule
 
 | Surface / Vendor | Active Tier | Retention | Notes |
 |---|---|---|---|
-| **Sentry** | Developer Free (`hocthem/luyentap-web`, US) | **30 days** (Free) / **90 days** (Team) | Session Replay `0%`; `sendDefaultPii: false`; server IP scrubbing ON |
-| **Cloudflare Workers Logs** | Free plan | **3 days** | **7 days** only if Workers Paid (`$5/mo`) is enabled |
-| **Interim RTDB `/reports/errors`** | Firebase RTDB | **30 days** | Fallback-only while Sentry is live; remove rule & legacy writes once supported writers are absent and emulator/Spare checks pass (`#464`) |
-| **Durable RTDB `/audit_logs`** | Firebase RTDB | **365 days** | Append-only leaf writes; zero emails (nested PII negated in rules; historical emails scrubbed) |
-| **Homework Integrity Timelines** (`homework_integrity_timelines`) | Firebase Firestore | **90 days** | Purged via `scripts/purge-integrity-timelines.mjs` (weekly Spark workflow); excluded from R2 backups & restores |
-| **AI Inference Sub-Processors (Workers AI, Gemini via `iad1` Relay / `GEMINI_DIRECT`, Groq)** | Transient inference | **Vendor transient / zero app retention** | De-identified essays/prompts only (zero PII); `thcs-gemma` logs use `actorHash` and omit payloads |
-| **Firebase Analytics (GA4)** | Parked (`#466`) | **2 months** | Google Signals & Ads Personalization **OFF**; disabled on `isSyntheticProbe === true`; gated on Google Cloud DPA |
+| **Sentry** (`hocthem/luyentap-web`, US) | Developer Free | **30 days** | Replay `0%`; `sendDefaultPii: false`; server IP scrubbing ON |
+| **Cloudflare Workers Logs** | Free plan | **3 days** | Query-token/AI Workers disable `invocation_logs` & `traces` (`repo-policy-guardrails.test.mjs`) |
+| **Interim RTDB `/reports/errors`** | Firebase Spark | **30 days** | Fallback-only; ready for direct deletion once writers absent & verified (`#464`) |
+| **Durable RTDB `/audit_logs`** | Firebase Spark | **365 days** | Append-only; zero-PII enforced in `database.rules.json` |
+| **Homework Integrity Timelines** | Firebase Spark | **90 days** | Weekly Spark purge (`scripts/purge-integrity-timelines.mjs`); excluded from R2 backups/restores |
+| **AI Sub-Processors** (Workers AI, Gemini `iad1`/direct, Groq) | Transient | **Zero app retention** | De-identified text only; `thcs-gemma` uses `actorHash`, omits payloads |
+| **Firebase Analytics (GA4)** | Parked (`#466`) | **2 months** | Signals/Ads OFF; disabled for `isSyntheticProbe`; gated on Google Cloud DPA |
 
 ## 4. Runtime Kill Switch & `AdminReportsPage` Semantics
 
-- **Single Authoritative Kill Switch:** RTDB `/reports/config/mode` (`'full' | 'errors-only' | 'off'`), writable only by `super_admin` without redeploy. Defaults to **`'errors-only'`** whenever unreadable, unset, pre-auth, or offline.
-- **4-State Pipeline Status (`AdminReportsPage.tsx`, `Asia/Ho_Chi_Minh` timestamps, 60s live clock tick):**
+- **Kill Switch:** RTDB `/reports/config/mode` (`'full' | 'errors-only' | 'off'`, `super_admin`-only; defaults to `'errors-only'` when unreadable/pre-auth/offline).
+- **4-State Status (`AdminReportsPage.tsx`, `Asia/Ho_Chi_Minh`, 60s live clock tick):**
   1. **`Reporting unavailable`:** `mode === 'off'` OR RTDB read error on `/reports/config/mode`, `/reports/synthetic_status`, or `/reports/errors`.
-  2. **`Degraded`:** `mode !== 'off'` AND (`check2` or `check3` under `/reports/synthetic_status` is not `'passing'`, OR rolling 24h UTC interim error count `>= 1`).
-  3. **`No telemetry` (neutral — never green):** `mode !== 'off'`, not Degraded, AND (`check2` missing/`> 15m` old OR `check3` missing/`> 30m` old).
-  4. **`Healthy`:** `mode !== 'off'`, `0` rolling 24h UTC interim errors, AND both `check2` (`<= 15m`) and `check3` (`<= 30m`) passing.
-- **Preserved Domain Monitors:** `/reports/result_visibility/unresolved` and `reading_v2/audit_events` remain first-class surfaces in `AdminReportsPage.tsx`; `r2-backup-worker` backs up only `/reports/config` and `/reports/result_visibility`.
+  2. **`Degraded`:** `check2`/`check3` under `/reports/synthetic_status` not `'passing'` OR rolling 24h UTC interim errors `>= 1`.
+  3. **`No telemetry` (neutral, never green):** not Degraded, AND `check2 > 15m` or `check3 > 30m` old/missing.
+  4. **`Healthy`:** `mode !== 'off'`, `0` interim errors, AND both checks fresh & passing.
+- **Domain monitors:** Keep `/reports/result_visibility/unresolved` and `reading_v2/audit_events` in `AdminReportsPage.tsx`; `r2-backup-worker` backs up only `/reports/config` and `/reports/result_visibility`.
 
 ## 5. Sentry & Source-Map Security Boundaries
 
-- **Environment & privacy (`src/services/sentryClient.ts`):** Dynamically loaded ONLY in `production` / `spare` when `VITE_SENTRY_DSN` is set (hard-disabled in local dev/test). Keep `sendDefaultPii: false`, Session Replay `0%`, `BrowserSession` removed (zero envelopes when `mode === 'off'`), and `traceLifecycle: 'static'` (`@sentry/react@11+` ignores `beforeSendTransaction` otherwise).
-- **Hidden source maps:** `scripts/sentry-sourcemaps.mjs` injects Debug IDs and deletes every `.map` file from `dist/` before Hosting publication; CI upload in `.github/workflows/release-promotion-phase3.yml` stays `continue-on-error: true` so Sentry outages never block deploy.
+- **Sentry (`src/services/sentryClient.ts`):** Dynamic load ONLY in `production`/`spare` with `VITE_SENTRY_DSN` (disabled in dev/test). Keep `sendDefaultPii: false`, Replay `0%`, `BrowserSession` removed, and `traceLifecycle: 'static'` (`@sentry/react@11+` ignores `beforeSendTransaction` otherwise).
+- **Hidden source maps:** `scripts/sentry-sourcemaps.mjs` injects Debug IDs and deletes `.map` files from `dist/` before deploy; CI upload stays `continue-on-error: true`.
 
 ## 6. Worker Correlation & Logging Privacy
 
-- **CORS & proxy boundary:** Never send `X-Request-Id` to `luyentap-notification-firestore-qa.iamhuwng.workers.dev`. Core prod Workers (`r2-backup-worker`, `r2-upload-signer`, `luyentap-book-pdf-prod`, `luyentap-notification-command`, `thcs-gemma`) must preserve `x-request-id` CORS allow-headers (pre-correlation versions are an incompatible rollback floor).
-- **Zero raw UIDs or secret query tokens in Worker logs:** Workers compute keyed HMAC-SHA256 `actorHash` via `TELEMETRY_HMAC_SECRET` (falling back to ephemeral per-isolate CSPRNG HMAC when unset). Query-token/grant and AI Workers keep `observability.logs.invocation_logs = false` and `observability.traces.enabled = false` so `?token=`, `?grant=`, `?key=`, and AI prompts never enter automatic Cloudflare logs.
+- **CORS & proxy boundary:** Never send `X-Request-Id` to `luyentap-notification-firestore-qa.iamhuwng.workers.dev`. Core prod Workers (`r2-backup-worker`, `r2-upload-signer`, `luyentap-book-pdf-prod`, `luyentap-notification-command`, `thcs-gemma`) must preserve `x-request-id` CORS allow-headers.
+- **Zero raw UIDs in Worker logs:** Workers log keyed HMAC-SHA256 `actorHash` via `TELEMETRY_HMAC_SECRET` (ephemeral CSPRNG HMAC fallback when unset); sensitive-Worker `invocation_logs: false` / `traces.enabled: false` are enforced by `repo-policy-guardrails.test.mjs`.
 
 ## 7. Launch-Readiness Reference: Synthetics & Monitoring
 

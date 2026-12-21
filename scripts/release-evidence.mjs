@@ -115,7 +115,7 @@ export async function assertHostingArtifact(cwd, expectedManifest) {
       if (!entry.isFile() || (!expected.has(name) && !isControlFile)) failArtifact(`unexpected artifact entry ${name}`);
       const size = (await lstat(file)).size;
       total += size;
-      if (size > 32 * 1024 * 1024 || total > 256 * 1024 * 1024) failArtifact('artifact exceeds size bound');
+      if (size > 25 * 1024 * 1024 || total > 256 * 1024 * 1024) failArtifact('artifact exceeds size bound');
       if (isControlFile) continue;
       const bytes = await readFile(file);
       if (name === manifestPath.slice(1)) {
