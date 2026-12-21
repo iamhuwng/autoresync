@@ -47,6 +47,7 @@ const notificationEndpointPaths = {
   VITE_COURSE_ENROLLMENT_APPROVAL_URL: '/course-enrollment-approval',
 };
 export const requiredProductionModes = Object.freeze({
+  VITE_HOMEWORK_SERVER_AUTHORITY: 'enabled',
   VITE_READING_V2_ROLLOUT_MODE: 'public',
   VITE_READING_V2_PASSAGE_ASSET_LOBBY_VISIBILITY: 'opt-in',
   VITE_READING_PASSAGE_LIBRARY: 'enabled',

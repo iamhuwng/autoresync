@@ -1,44 +1,6 @@
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { describe, expect, it } from 'vitest';
 
-const role = "root.child('users').child(auth.uid).child('role').val()";
-const staff = `(auth != null && (${role} === 'teacher' || ${role} === 'super_admin'))`;
-
-// Conjoin with each current grant. This cannot confer a new permission on staff
-// and it keeps Listening, restore and result visibility checks in force.
-function restrict(node: Record<string, unknown>, key: '.write' | '.read', condition: string) {
-    const current = node[key];
-    if (typeof current !== 'string') throw Error(`Missing RTDB ${key} grant`);
-    node[key] = `(${condition}) && (${current})`;
-}
-
-function unprotectedResult(snapshot: string) {
-    return `${snapshot}.child('testType').val() !== 'THCS-THPT' && ${snapshot}.child('context/type').val() !== 'homework'`;
-}
-
-/** Proposed Stage 3 restrictions only. Never persist this overlay to database.rules.json. */
-export function buildHomeworkTargetDatabaseRules(source: string): string {
-    const document = JSON.parse(source);
-    const { tests, test_results: results, reading_v2: reading } = document.rules;
-    // Any allowed parent query returns the whole matching test, including answer keys.
-    restrict(tests, '.read', staff);
-    restrict(tests.$testId, '.read', `${staff} || data.child('testType').val() !== 'THCS-THPT'`);
-
-    const result = results.$resultId;
-    restrict(result, '.write', `${staff} || (${unprotectedResult('data')} && ${unprotectedResult('newData')})`);
-    // This wildcard grants students independent writes to fields like studentName.
-    restrict(result.$resultField, '.write',
-        `${staff} || (${unprotectedResult('data.parent()')} && ${unprotectedResult('newData.parent()')})`);
-
-    // ReadingV2ResultAdapter persists context on attempts and attemptContext on results.
-    for (const [node, context] of [[reading.attempts.$attemptId, 'context'], [reading.results.$resultId, 'attemptContext']]) {
-        const outsideHomework = (snapshot: string) =>
-            `${snapshot}.child('${context}/mode').val() !== 'homework' && !${snapshot}.child('${context}/homeworkId').exists()`;
-        restrict(node, '.write', `${staff} || (${outsideHomework('data')} && ${outsideHomework('newData')})`);
-    }
-    return JSON.stringify(document);
-}
-
 const studentId = 'integrity-rtdb-student';
 const peerId = 'integrity-rtdb-peer';
 const teacherId = 'integrity-rtdb-teacher';
@@ -71,7 +33,7 @@ function resultRow(resultId: string, testType: string, testSkill: string, type: 
 }
 
 export function registerHomeworkRtdbContracts(getEnvironment: () => RulesTestEnvironment) {
-    describe('Stage 3 candidate Realtime Database boundaries', () => {
+    describe('Stage 3 Realtime Database boundaries', () => {
         it('blocks cascading student queries and direct THCS reads while retaining staff and public Writing access', async () => {
             const env = getEnvironment();
             const student = await fixture(env);

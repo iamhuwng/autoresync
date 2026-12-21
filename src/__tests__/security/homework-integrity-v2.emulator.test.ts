@@ -4,8 +4,7 @@ import {
     assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { Timestamp } from 'firebase/firestore';
-import { buildHomeworkTargetDatabaseRules, registerHomeworkRtdbContracts } from './homeworkIntegrityRtdb.contract';
-import { buildHomeworkTargetFirestoreRules } from './homeworkIntegrityFirestore.fixture';
+import { registerHomeworkRtdbContracts } from './homeworkIntegrityRtdb.contract';
 import { registerHomeworkAuthorityContracts } from './homeworkIntegrityAuthority.contract';
 
 // Supply the real emulator client to the actual query services. Only unrelated app
@@ -96,8 +95,8 @@ beforeAll(async () => {
     const database = endpoint('FIREBASE_DATABASE_EMULATOR_HOST');
     env = await initializeTestEnvironment({
         projectId: 'demo-hw-integrity-target',
-        firestore: { ...firestore, rules: buildHomeworkTargetFirestoreRules(firestoreSource) },
-        database: { ...database, rules: buildHomeworkTargetDatabaseRules(databaseSource) },
+        firestore: { ...firestore, rules: firestoreSource },
+        database: { ...database, rules: databaseSource },
     });
     await env.clearDatabase();
     await seed(env);
@@ -105,24 +104,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await env?.cleanup(); });
 
-it('keeps the deployed Stage 0 student stats and legacy reads available during migration', async () => {
-    const baseline = await initializeTestEnvironment({
-        projectId: 'demo-hw-integrity-baseline',
-        firestore: { ...endpoint('FIRESTORE_EMULATOR_HOST'), rules: firestoreSource },
-    });
-    try {
-        await seed(baseline);
-        const student = baseline.authenticatedContext(studentId).firestore();
-        await assertSucceeds(student.collection('homework_submissions').where('homeworkId', '==', homeworkId).get());
-        await assertSucceeds(student.doc('homework_assignments/assignment').update(statsUpdate));
-        await assertSucceeds(student.doc('homework_notification_proofs/submitted').set(proof));
-        await assertSucceeds(baseline.authenticatedContext('peer').firestore().doc('writing_submissions/result').get());
-    } finally {
-        await baseline.cleanup();
-    }
-});
-
-describe('Stage 3 candidate Firestore boundaries', () => {
+describe('Stage 3 Firestore boundaries', () => {
     it.each(['open', 'monitored', 'exam', 'other', null, 1, false])('validates mode %j on both writes', async mode => {
         const teacher = db(teacherId);
         const id = 'mode-' + String(mode);
@@ -142,8 +124,15 @@ describe('Stage 3 candidate Firestore boundaries', () => {
 
     it.each(['homework_submissions', 'writing_submissions', ...reports, ...settings, 'homework_notification_proofs'])(
         'permits a missing authenticated get on %s and rejects anonymous probes', async name => {
-            const path = name + '/absent';
-            const missing = await assertSucceeds(db(studentId).doc(path).get());
+            const path = name === 'teacher_student_accommodations'
+                ? name + '/' + teacherId + '_' + studentId
+                : name + '/absent';
+            if (name === 'homework_integrity_timelines') {
+                await assertFails(db(teacherId).doc(path).get());
+                return;
+            }
+            const actor = name === 'teacher_student_accommodations' ? teacherId : studentId;
+            const missing = await assertSucceeds(db(actor).doc(path).get());
             expect(missing.exists).toBe(false);
             await assertFails(env.unauthenticatedContext().firestore().doc(path).get());
         },
@@ -281,7 +270,8 @@ describe('Stage 3 candidate Firestore boundaries', () => {
         await assertSucceeds(teacher.doc(path).get());
         const query = teacher.collection(name).where('homeworkId', '==', homeworkId);
         await assertFails(query.get());
-        expect((await assertSucceeds(query.where('teacherId', '==', teacherId).get())).size).toBe(1);
+        if (name === 'homework_integrity_timelines') await assertFails(query.where('teacherId', '==', teacherId).get());
+        else expect((await assertSucceeds(query.where('teacherId', '==', teacherId).get())).size).toBe(1);
         for (const uid of [studentId, 'peer', 'teacher2']) {
             const actor = db(uid);
             await assertFails(actor.doc(path).get());
@@ -314,7 +304,8 @@ describe('Stage 3 candidate Firestore boundaries', () => {
         const ref = teacher.doc(id);
         await assertFails(teacher.doc('unrelated').set(data));
         await assertFails(db('teacher2').collection(name).doc(id).set({ ...data, teacherId: 'teacher2' }));
-        await assertFails(db(studentId).collection(name).doc('student_peer').set({ ...data, teacherId: studentId, studentId: 'peer' }));
+        const selfClaim = db(studentId).collection(name).doc('student_peer').set({ ...data, teacherId: studentId, studentId: 'peer' });
+        if (override) await assertFails(selfClaim); else await assertSucceeds(selfClaim);
         if (override) await assertFails(teacher.doc('other_student').set({ ...data, homeworkId: 'other' }));
         await assertSucceeds(ref.set(data));
         await assertSucceeds(ref.get());

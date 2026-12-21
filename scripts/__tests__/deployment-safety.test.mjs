@@ -88,6 +88,7 @@ VITE_WRITING_NOTIFICATION_URL=https://luyentap-notification-firestore-qa.iamhuwn
 VITE_HOMEWORK_RESULT_AUTHORITY_URL=https://luyentap-notification-firestore-qa.iamhuwng.workers.dev
 VITE_COURSE_ENROLLMENT_APPROVAL_URL=https://luyentap-notification-firestore-qa.iamhuwng.workers.dev/course-enrollment-approval
 VITE_THCS_GEMMA_WORKER_URL=https://thcs-gemma.iamhuwng.workers.dev
+VITE_HOMEWORK_SERVER_AUTHORITY=enabled
 VITE_READING_V2_ROLLOUT_MODE=public
 VITE_READING_V2_PASSAGE_ASSET_LOBBY_VISIBILITY=opt-in
 VITE_READING_PASSAGE_LIBRARY=enabled
@@ -178,6 +179,12 @@ test('production route preserves public Reading V2 before building', async () =>
   for (const mode of ['', 'off', 'teacher-preview', 'internal-only', 'publc']) {
     await assertBlocked(`VITE_READING_V2_ROLLOUT_MODE=${mode}`, expected);
   }
+});
+
+test('production route requires server-authoritative homework submissions', async () => {
+  const expected = /VITE_HOMEWORK_SERVER_AUTHORITY must be enabled/u;
+  await assertBlocked('', expected, validFirebaseEnv.replace('VITE_HOMEWORK_SERVER_AUTHORITY=enabled', ''));
+  await assertBlocked('VITE_HOMEWORK_SERVER_AUTHORITY=disabled', expected);
 });
 
 test('production route preserves existing Reading passage capabilities', async () => {
