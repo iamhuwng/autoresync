@@ -83,11 +83,11 @@ _Avoid_: Production rollout, live classroom test
 ## Student workspace
 
 **Agenda**:
-A student's personal schedule combining read-only homework deadline markers with student-created personal events; it never includes teacher timetables or pre-scheduled live sessions.
+A student's personal schedule combining read-only homework deadline markers with student-created personal events; it never includes teacher timetables.
 _Avoid_: Class schedule, teacher calendar
 
 **Attention item**:
-An urgent or actionable academic obligation or feedback—such as a joinable live session, overdue or due-today homework, or unreviewed feedback—derived from current state and surfaced on Home for immediate action, distinct from a recorded notification event.
+An urgent or actionable academic obligation or feedback—such as overdue or due-today homework or unreviewed feedback—derived from current state and surfaced on Home for immediate action, distinct from a recorded notification event.
 _Avoid_: Notification card, alert, activity item
 
 **Personal event**:
@@ -175,7 +175,7 @@ _Avoid_: Student attendance note, class description
 ## Retirement & review boundaries
 
 **Retired Feature**:
-A former product capability that cannot create, assign, launch, or review new work. Historical records may remain for retention purposes.
+A former product capability removed from creation, assignment, launch, and active flows (deletion vs retention follows the active Project Lifecycle Posture in [`AGENTS.md`](AGENTS.md)).
 _Avoid_: Removed feature, deprecated feature
 
 **Retirement Notice**:
@@ -199,16 +199,12 @@ The supported IELTS Reading implementation identified by an explicit Reading V2 
 _Avoid_: New Reading, current Reading
 
 **Historical Record**:
-Retained data from a retired feature that is not available through active product runtime or result-review flows.
+Data retained from a retired feature only when required by the active Project Lifecycle Posture or owner, unavailable through active product runtime flows.
 _Avoid_: Orphaned data, dead data
 
 **Academic Result**:
-A completed student submission retained as an academic record independently of the continued availability of its source material.
+A completed student submission (retained independently of source material when required by the active posture in [`AGENTS.md`](AGENTS.md)).
 _Avoid_: Material result, session artifact
-
-**Session Closure**:
-The transition of an active live session to its normal ended state without deleting its record or completed results.
-_Avoid_: Session purge, session deletion
 
 **Answer Review**:
 A review reconstructed from a saved academic result, including recorded answers, correctness, scores, and feedback.

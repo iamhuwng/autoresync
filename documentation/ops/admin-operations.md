@@ -1,6 +1,6 @@
 # Admin Operations & Governance Boundaries
 
-Living operational safety contract for the LuyenTap Admin console (`AdminShellRoute`, `/admin/*`). Structural route, navigation, and per-feature capability bindings live in `src/config/adminCapabilityRegistry.ts` and are mechanically enforced by `scripts/__tests__/repo-policy-guardrails.test.mjs`; visual tokens live in [`DESIGN.md`](../../DESIGN.md); telemetry pipeline semantics live in [`observability-and-privacy.md`](observability-and-privacy.md).
+Operational safety contract for the LuyenTap Admin console (`AdminShellRoute`, `/admin/*`). Inherits [`AGENTS.md`](../../AGENTS.md): keep privilege, self-lockout, `ADMIN_UID`, danger-confirmation, and zero-PII `/audit_logs` boundaries strict in every posture, and do not build unrequested archive, export, or legacy-migration UIs for posture-disposable data or retired features. Structural bindings live in `src/config/adminCapabilityRegistry.ts` (enforced by `repo-policy-guardrails.test.mjs`); tokens live in [`DESIGN.md`](../../DESIGN.md); telemetry semantics live in [`observability-and-privacy.md`](observability-and-privacy.md).
 
 ## 1. Access, Bootstrap & Privilege Boundaries
 
@@ -19,7 +19,7 @@ Every `FeatureId` must declare an explicit posture and accurate `backupCovered` 
 | `monitored` | Feature is owned elsewhere or automated, but operators need read-only health/visibility diagnostics | Surface diagnostics in `health` or `academics`; avoid duplicating domain authoring UIs |
 | `teacher-owned` / `student-owned` | Day-to-day workflows belong strictly to Teacher or Student shells | Do not build parallel authoring, grading, or student runtime forms in Admin |
 | `cli-only` | High-risk infrastructure or bootstrap actions intentionally kept out of browser UI | Keep in reviewed CLI scripts/workflows (rules deploys, Worker deploys, initial `super_admin` bootstrap) |
-| `retired` | Permanently retired product family (Quiz, Reading V1, Google Drive, Legacy Listening Text) | Never add creation, launch, or reactivation controls (see [`traps-and-invariants.md`](../rules/traps-and-invariants.md)) |
+| `retired` | Permanently retired product family (Quiz, dedicated Live Sessions, Reading V1, Google Drive, Legacy Listening Text) | Never add creation, launch, reactivation, or unrequested archival controls (see [`traps-and-invariants.md`](../rules/traps-and-invariants.md)) |
 
 ## 3. Two-Tier Confirmation Contract (`AdminDangerConfirmDialog`)
 

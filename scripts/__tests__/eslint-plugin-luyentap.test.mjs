@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
 import { Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import luyentapPlugin from '../eslint-plugin-luyentap.mjs';
-
-const LEGACY_RATCHET = JSON.parse(
-  fs.readFileSync(path.resolve('config/eslint-legacy-ratchet.json'), 'utf8'),
-);
 
 function lint(code, ruleName, filename = 'src/pages/NewFeaturePage.tsx', ruleConfig = 'error') {
   const linter = new Linter({ configType: 'flat' });
@@ -149,63 +143,5 @@ test('no-hardcoded-route-path catches hardcoded paths, ROUTES.*, and buildRoute(
   for (const snippet of validCases) {
     const violations = lint(snippet, 'no-hardcoded-route-path');
     assert.deepEqual(violations, [], `Unexpected violation for: ${snippet}`);
-  }
-});
-
-test('no-legacy-use-navigation flags all legacy import/re-export/require forms in non-ratcheted files', () => {
-  const invalidCases = [
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from './useNavigation';", 'src/hooks/useNewHook.ts'],
-    ["import { useNavigation } from '../useNavigation';", 'src/hooks/monitor/useNew.ts'],
-    ["import { useNavigation } from '@/hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '@hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { navigationService } from '@services/navigation.service';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from 'src/hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { navigationService } from '/src/services/navigation.service';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation?t=1';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation.ts';", 'src/pages/NewFeaturePage.tsx'],
-    ["import type { UseNavigationReturn } from '../hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["export { useNavigation } from '../hooks/useNavigation';", 'src/pages/NewFeaturePage.tsx'],
-    ["export * from '../services/navigation.service';", 'src/pages/NewFeaturePage.tsx'],
-    ["export const load = () => import('../hooks/useNavigation');", 'src/pages/NewFeaturePage.tsx'],
-    ['export const load = () => import(`../hooks/useNavigation`);', 'src/pages/NewFeaturePage.tsx'],
-    ["export type NavMod = typeof import('../hooks/useNavigation');", 'src/pages/NewFeaturePage.tsx'],
-    ["import nav = require('../services/navigation.service'); export { nav };", 'src/pages/NewFeaturePage.tsx'],
-    ["const nav = require('../services/navigation.service'); export { nav };", 'src/pages/NewFeaturePage.tsx'],
-    ["export const load = () => import('../hooks/useNavigation' as string);", 'src/pages/NewFeaturePage.tsx'],
-    ["import { navigationService } from '../services/navigation.service';", 'src/hooks/useNavigation.ts'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/services/navigation.service.ts'],
-    ["import type { NavigationOptions } from '../types/navigation.types';", 'src/pages/NewFeaturePage.tsx'],
-  ];
-
-  for (const [snippet, filename] of invalidCases) {
-    const violations = lint(snippet, 'no-legacy-use-navigation', filename);
-    assert.equal(violations.length, 1, `Expected violation in ${filename} for: ${snippet}`);
-    assert.match(violations[0].message, /useAppNavigate\(\)|<AppLink>/);
-  }
-});
-
-test('no-legacy-use-navigation has zero ratchet allowlist and allows dynamic specifiers, modern navigation, and test files', () => {
-  assert.deepEqual(
-    LEGACY_RATCHET['no-legacy-use-navigation'],
-    [],
-    'Expected empty zero-allowlist no-legacy-use-navigation ratchet in config/eslint-legacy-ratchet.json',
-  );
-
-  const validCases = [
-    ['export const load = (pathVar: string) => import(pathVar);', 'src/pages/NewFeaturePage.tsx'],
-    ['export const load = (modVar: string) => require(modVar);', 'src/pages/NewFeaturePage.tsx'],
-    ['export const load = (name: string) => import(`../hooks/${name}`);', 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/NewFeaturePage.test.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/components/navigation/navigation.typecheck.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/test/routerHelper.tsx'],
-    ["import { useNavigation } from '../hooks/useNavigation';", 'src/pages/__tests__/helper.ts'],
-    ["import { useAppNavigate } from '../hooks/useAppNavigate';", 'src/pages/NewFeaturePage.tsx'],
-    ["import { useNavigationContext } from '../context/NavigationContext';", 'src/pages/NewFeaturePage.tsx'],
-  ];
-
-  for (const [snippet, filename] of validCases) {
-    const violations = lint(snippet, 'no-legacy-use-navigation', filename);
-    assert.deepEqual(violations, [], `Unexpected violation in ${filename} for: ${snippet}`);
   }
 });

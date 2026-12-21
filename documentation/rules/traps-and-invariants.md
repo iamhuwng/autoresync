@@ -21,7 +21,7 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **Dedicated append-only & notification ports:**
   - Reading V2 archive/restore/repair/duplicate-decision audit events go exclusively to append-only `reading_v2/audit_events/{eventId}` (never legacy `audit_logs`).
   - Persistent user notifications go ONLY through `notifyCommittedEvent()` (`src/services/notificationProducerClient.ts`) passing only event kind + record identity—copy is rendered server-side in `NotificationBridgeObject` via `src/services/notificationTemplates.ts`. Never author title/message/audience in browser callers.
-- **New RTDB/Firestore paths:** Any new collection/node requires rules (`database.rules.json` / `firestore.rules`—use `request.resource.data` on Firestore `create`, never `resource.data`) AND backup/restore coverage in `r2-backup-worker/src/backup/data-backup.ts` (`RTDB_REQUIRED_NODES`) and `restore/restore-execute.ts` (`RTDB_RESTORE_ORDER` and `RTDB_REQUIRED_SNAPSHOT_NODES`).
+- **New RTDB/Firestore paths:** Every new collection/node requires security rules (`database.rules.json` / `firestore.rules`—use `request.resource.data` on Firestore `create`, never `resource.data`). Wire backup/restore coverage in `r2-backup-worker` (`RTDB_REQUIRED_NODES`, `RTDB_RESTORE_ORDER`, `RTDB_REQUIRED_SNAPSHOT_NODES`) strictly for **posture-protected** paths (see [`AGENTS.md`](../../AGENTS.md)); put posture-disposable, ephemeral, or retired paths in `RTDB_EXCLUDE` / `FIRESTORE_EXCLUDE`.
 - **External credentials isolated from main RTDB:** Never store user/teacher external credentials (even encrypted) in `temp-a1437` RTDB (`r2-backup-worker` and `spare:sync-from-live` snapshot RTDB root); isolate in dedicated Firebase projects (e.g., `credential-store.ts`) or sealed Worker DO SQLite.
 - **Canonical versioned writers & relative URL validation:** Never bypass canonical Reading V2, Listening V2, or Books archive/restore/delete services with direct RTDB writes. Relative asset URL resolvers must reject URI schemes (`https:`) and percent-encoded traversal (`%2e%2e`), not just literal `..`.
 - **Cloudflare DO `SqlStorageCursor` & rate-limit buckets:** DO `SqlStorageCursor` has no `.changes` property—query `SELECT changes() AS n` inside `transactionSync()`. Never share single-request 10-req/min rate-limit buckets with per-page/per-document pipelines (e.g., OCR).
@@ -50,10 +50,11 @@ Irreducible domain traps and "why" decisions that TypeScript and ESLint (`script
 - **RTDB empty-container omission:** Firebase RTDB strips empty objects/arrays (including empty `reviewLabel`). Canonical snapshot readers in Studio and the trusted submission Worker must normalize via `src/services/reading-v2/readingV2FirebaseDocument.service.ts` before validation without fabricating answer keys or marks.
 - **Scoring authority:** Trusted submit and local scoring share `src/services/reading-v2/readingV2AnswerScoring.ts` and `calculateIELTSReadingBandScore` (explicit zero-total guard; never derive IELTS bands as `percentage / 10`).
 
-## 6. Retired Material Purge Boundary (ADR)
+## 6. Retired Feature Deletion Boundaries
 
-- **Retired families:** Google Drive upload/playback/import, Reading V1, Quiz (`/quizzes`), and Legacy Listening Text Mode are permanently retired—never re-enable creation, assignment, launch, fallback, or `/quizzes` reads.
-- **Purge vs Academic Result retention:** Application Purge removes app-owned retired material records, drafts, assignments, and catalog rows, while **retaining completed Academic Results** (and saved Answer Review snapshots). Dedicated Quiz routes render a static Retirement Notice; shared purged-material links fail closed with a generic unavailable-source state (no database tombstones). User-owned Google Drive files are outside LuyenTap deletion authority.
+- **Retired families:** Google Drive upload/playback/import, Reading V1, Quiz (`/quizzes`), dedicated Live Sessions (`/sessions`, `/teacher-test/*`, `/teacher-test-results/*`), and Legacy Listening Text Mode are permanently retired—never re-enable creation, assignment, launch, fallback, or retired-root reads.
+- **Deletion vs retention:** Follow the active **Project Lifecycle Posture** in [`AGENTS.md`](../../AGENTS.md). Hard-delete dead code, routes, security rules, and app-owned retired roots (keeping them in `r2-backup-worker` exclude/skip lists so restores never resurrect them). Retain completed Academic Results and Answer Review snapshots—and render unavailable-source fallbacks—only when the active posture or owner requires it.
+- **External boundary:** User-owned external Google Drive files remain outside LuyenTap deletion authority in every posture.
 
 ## 7. Class Schedule, Attendance & Term Authority
 
