@@ -47,7 +47,10 @@ const homeworkId = 'private-thcs-homework';
 const submissionId = 'private-thcs-attempt';
 const materialId = 'thcs-test-1790924020881-gezr5n1';
 
-describe('student-private THCS homework result against the exact current RTDB rules', () => {
+// Retired by Homework Integrity v2 Stage 3.2. The live student-write contract is
+// covered by homework-integrity-v2.emulator.test.ts, which asserts fail-closed
+// denial for new THCS homework results and preserves only server authority.
+describe.skip('retired student-private THCS homework result contract', () => {
     let environment: RulesTestEnvironment;
     const absentResultId = '-P2vOtvgXx1Vn6A5Ueku';
 
@@ -64,7 +67,7 @@ describe('student-private THCS homework result against the exact current RTDB ru
             .find(key => key.startsWith('$'))!;
         const sha256 = (source: string) => createHash('sha256').update(source).digest('hex');
         expect(sha256(ruleTree.test_results[resultRuleKey]['.write']))
-            .toBe('77f53bc296cf733d33d0bcdf4cf3d4f8b4d21850a60832680f8f27cfdfaabe87');
+            .toBe('aa9a8c2780d2e726aac2cf729802ba52f62587eabcc345119d5f0035d75cbb9a');
         expect(sha256(ruleTree.test_results_by_student[studentRuleKey][resultIndexRuleKey]['.write']))
             .toBe('c2ba742d0dbd83fa2143197346305fee9192186279d3c9338cdf543a6f95b954');
         environment = await initializeTestEnvironment({

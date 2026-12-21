@@ -283,7 +283,12 @@ describe('R9 retired Quiz and Live Session security lock rules', () => {
         markingStatus: 'graded',
         grading: { teacherId: 'teacher-1' },
       }));
-      await assertSucceeds(teacher.collection('writing_submissions').where('markingStatus', '==', 'pending-review').get());
+      await assertSucceeds(
+        teacher.collection('writing_submissions')
+          .where('context.assigningTeacherId', '==', 'teacher-1')
+          .where('markingStatus', '==', 'pending-review')
+          .get(),
+      );
       await assertSucceeds(student.doc('writing_submissions/solo-1').set({
         id: 'solo-1',
         studentId: 'student-1',

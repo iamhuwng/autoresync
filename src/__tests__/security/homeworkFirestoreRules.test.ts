@@ -286,13 +286,9 @@ describe('Homework Firestore rule contract', () => {
     expect(firestoreRules).toContain('isValidReadingPassageHomeworkPayload(request.resource.data)');
   });
 
-  it('allows only narrow student progress-stat updates on homework assignments', () => {
-    expect(firestoreRules).toContain('function isStudentStatsOnlyHomeworkUpdate()');
-    expect(firestoreRules).toContain("affectedKeys().hasOnly(['stats', 'updatedAt'])");
-    expect(firestoreRules).toContain('request.resource.data.stats.totalAssigned == resource.data.stats.totalAssigned');
-    expect(firestoreRules).toContain('request.resource.data.stats.started <= resource.data.stats.started + 1');
-    expect(firestoreRules).toContain('request.resource.data.stats.submitted <= resource.data.stats.submitted + 1');
-    expect(firestoreRules).toContain('request.resource.data.stats.lateSubmissions <= resource.data.stats.lateSubmissions + 1');
+  it('removes browser authority to mutate homework progress stats', () => {
+    expect(firestoreRules).not.toContain('function isStudentStatsOnlyHomeworkUpdate()');
+    expect(firestoreRules).not.toContain("affectedKeys().hasOnly(['stats', 'updatedAt'])");
   });
 
   it('recognizes single Reading Passage and Reading Passage set homework shapes', () => {
@@ -398,13 +394,13 @@ describeEmulator('Homework Firestore rule emulator behavior', () => {
     await assertFails(unauthenticated.firestore().doc('homework_assignments/assignment-1').get());
   });
 
-  it('allows narrow student progress-stat updates and rejects assignment-shape mutation', async () => {
+  it('rejects student progress-stat updates and assignment-shape mutation', async () => {
     const {
       student,
     } = makeHomeworkRuleContexts();
     const assignmentRef = student.firestore().doc('homework_assignments/assignment-1');
 
-    await assertSucceeds(
+    await assertFails(
       assignmentRef.update({
         stats: {
           totalAssigned: 1,

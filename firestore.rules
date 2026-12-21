@@ -402,43 +402,10 @@ service cloud.firestore {
         );
     }
 
-    function isSafeHomeworkStats(stats) {
-      return stats.keys().hasOnly([
-          'totalAssigned',
-          'started',
-          'submitted',
-          'lateSubmissions',
-          'completionRate'
-        ])
-        && stats.totalAssigned is int
-        && stats.started is int
-        && stats.submitted is int
-        && stats.lateSubmissions is int
-        && (!stats.keys().hasAny(['completionRate'])
-          || (stats.completionRate is int
-            && stats.completionRate >= 0
-            && stats.completionRate <= 100));
+    function validIntegrityMode(data) {
+      return data.get('integrityMode', 'open') in ['open', 'monitored'];
     }
 
-    function isStudentStatsOnlyHomeworkUpdate() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats', 'updatedAt'])
-        && !isBookHomework(resource.data)
-        && !isBookHomework(request.resource.data)
-        && request.resource.data.createdBy == resource.data.createdBy
-        && isSafeHomeworkStats(resource.data.stats)
-        && isSafeHomeworkStats(request.resource.data.stats)
-        && request.resource.data.stats.totalAssigned == resource.data.stats.totalAssigned
-        && request.resource.data.stats.started >= resource.data.stats.started
-        && request.resource.data.stats.started <= resource.data.stats.started + 1
-        && request.resource.data.stats.submitted >= resource.data.stats.submitted
-        && request.resource.data.stats.submitted <= resource.data.stats.submitted + 1
-        && request.resource.data.stats.lateSubmissions >= resource.data.stats.lateSubmissions
-        && request.resource.data.stats.lateSubmissions <= resource.data.stats.lateSubmissions + 1
-        && request.resource.data.updatedAt is int
-        && request.resource.data.updatedAt >= resource.data.updatedAt
-        && isValidReadingPassageHomeworkPayload(request.resource.data);
-    }
-    
     // Default rule: deny all access unless explicitly allowed below
     match /{document=**} {
       allow read, write: if false;
@@ -545,7 +512,7 @@ service cloud.firestore {
           && request.resource.data.id == assignmentId
           && !request.resource.data.keys().hasAny(['privateListeningPlayback'])
           && isValidOptionalIntegrityMode(request.resource.data)
-          && isValidReadingPassageHomeworkPayload(request.resource.data)
+          && validIntegrityMode(request.resource.data) && isValidReadingPassageHomeworkPayload(request.resource.data)
         ) || (
           isExactBookHomeworkCompatibilityService(assignmentId, request.resource.data.createdBy)
           && isValidBookHomeworkCompatibilityProjection(
@@ -567,9 +534,9 @@ service cloud.firestore {
             && request.resource.data.createdBy == resource.data.createdBy
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'createdAt', 'materialId', 'materialType', 'materialSkill', 'contentRef', 'target', 'assignmentKind'])
             && isValidOptionalIntegrityMode(request.resource.data)
-            && isValidReadingPassageHomeworkPayload(request.resource.data)
+            && validIntegrityMode(request.resource.data) && isValidReadingPassageHomeworkPayload(request.resource.data)
           )
-          || isStudentStatsOnlyHomeworkUpdate()
+
         ) || (
           isExactBookHomeworkCompatibilityService(assignmentId, resource.data.createdBy)
           && isValidBookHomeworkCompatibilityProjection(
@@ -636,46 +603,112 @@ service cloud.firestore {
           || assignment.get('contentRef', {}).get('contentKind', '') == 'ielts_listening');
     }
 
-    // Homework submissions — students create their own, teachers can reset
-    // SECURITY FIX (2026-03-12): Previously `allow delete: if false` blocked the
-    // teacher homework reset feature. Teachers (homework creators) need to delete
-    // submissions when resetting a student's homework. Each submission now stores
-    // a `teacherId` field (the homework creator's UID) set at creation time.
+    function ownsAssignment(homeworkId) {
+      return get(/databases/$(database)/documents/homework_assignments/$(homeworkId)).data.createdBy == request.auth.uid;
+    }
+    function canReadAttempt(data) {
+      return data.studentId == request.auth.uid || data.teacherId == request.auth.uid;
+    }
+    function teacherImport(data) {
+      return data.teacherId == request.auth.uid && ownsAssignment(data.homeworkId)
+        && !isListeningHomeworkSubmission(data)
+        && data.status == 'submitted'
+        && data.administrativeImport.source == 'external-admin-import'
+        && data.administrativeImport.importedByTeacherId == request.auth.uid
+        && data.submittedAt is int && data.resultId is string
+        && !data.keys().hasAny(['notificationIntent', 'notificationDelivery', 'integritySummary',
+          'accommodated', 'accommodationScope']);
+    }
     match /homework_submissions/{submissionId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && request.resource.data.id == submissionId
-        && request.resource.data.teacherId == get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy
-        && !isListeningHomeworkSubmission(request.resource.data)
-        && (request.resource.data.studentId == request.auth.uid
-            && request.resource.data.status == 'in_progress'
-            && !request.resource.data.keys().hasAny(['resultId', 'submittedAt', 'notificationIntent', 'notificationDelivery', 'administrativeImport'])
-            || (request.resource.data.teacherId == request.auth.uid
-                && request.resource.data.administrativeImport.source == 'external-admin-import'
-                && request.resource.data.administrativeImport.importedByTeacherId == request.auth.uid
-                && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid));
-      allow update: if request.auth != null
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'studentId', 'teacherId', 'homeworkId', 'startedAt', 'listeningVersionId'])
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['administrativeImport'])
-            || (resource.data.status == 'in_progress'
-                && !resource.data.keys().hasAny(['administrativeImport'])
-                && resource.data.teacherId == request.auth.uid
-                && request.resource.data.status == 'submitted'
-                && request.resource.data.administrativeImport.source == 'external-admin-import'
-                && request.resource.data.administrativeImport.importedByTeacherId == request.auth.uid))
-        && (!isListeningHomeworkSubmission(resource.data)
-          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'score', 'maxScore', 'percentage', 'bandScore', 'resultId', 'submittedAt', 'latePenaltyApplied']))
-        && (!resource.data.keys().hasAny(['submittedAt'])
-          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['resultId', 'submittedAt']))
-        && !request.resource.data.keys().hasAny(['notificationIntent', 'notificationDelivery'])
-        && (resource.data.studentId == request.auth.uid
-            || resource.data.teacherId == request.auth.uid);
-      // Only the homework creator (teacher) can delete submissions (for reset)
-      allow delete: if request.auth != null
-        && resource.data.teacherId == request.auth.uid;
+      allow get: if request.auth != null && (resource == null || canReadAttempt(resource.data));
+      allow list: if request.auth != null && canReadAttempt(resource.data);
+      allow create: if request.auth != null && request.resource.data.id == submissionId
+        && teacherImport(request.resource.data);
+      allow update: if request.auth != null && resource.data.teacherId == request.auth.uid
+        && ownsAssignment(resource.data.homeworkId)
+        && ((resource.data.status in ['submitted', 'graded'] && request.resource.data.status == 'graded'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'bandScore', 'score', 'maxScore', 'percentage']))
+          || (resource.data.status == 'in_progress' && !resource.data.keys().hasAny(['administrativeImport'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'studentName', 'status', 'resultId', 'submittedAt', 'timeSpent', 'isLate', 'administrativeImport'])
+            && teacherImport(request.resource.data)));
+      allow delete: if request.auth != null && resource.data.teacherId == request.auth.uid
+        && ownsAssignment(resource.data.homeworkId);
     }
 
-    // Optional post-commit proofs authenticate only their saved actor. No delivery state.
+    match /homework_integrity_reports/{attemptId} {
+      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow write: if false;
+    }
+    match /homework_integrity_timelines/{attemptId} {
+      allow get: if request.auth != null && (
+        (resource != null && resource.data.teacherId == request.auth.uid)
+        || (
+          exists(/databases/$(database)/documents/homework_integrity_reports/$(attemptId))
+          && get(/databases/$(database)/documents/homework_integrity_reports/$(attemptId)).data.teacherId == request.auth.uid
+        )
+      );
+      allow list, write: if false;
+    }
+
+    match /homework_assignment_student_stats/{docId} {
+      allow read, write: if false;
+    }
+    match /homework_start_idempotency/{docId} {
+      allow read, write: if false;
+    }
+
+    match /teacher_student_accommodations/{docId} {
+      allow get: if request.auth != null && (
+        (resource != null && resource.data.teacherId == request.auth.uid)
+        || (resource == null && docId.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$'))
+      );
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.studentId is string
+        && request.resource.data.studentId.size() > 0
+        && request.resource.data.studentId != request.auth.uid
+        && docId == request.auth.uid + '_' + request.resource.data.studentId;
+      allow update: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.studentId == resource.data.studentId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'studentId'])
+        && docId == request.auth.uid + '_' + resource.data.studentId;
+      allow delete: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && docId == request.auth.uid + '_' + resource.data.studentId;
+    }
+
+    match /homework_integrity_overrides/{docId} {
+      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.homeworkId is string
+        && request.resource.data.studentId is string
+        && request.resource.data.homeworkId.size() > 0
+        && request.resource.data.studentId.size() > 0
+        && docId == request.resource.data.homeworkId + '_' + request.resource.data.studentId
+        && exists(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId))
+        && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.homeworkId == resource.data.homeworkId
+        && request.resource.data.studentId == resource.data.studentId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'homeworkId', 'studentId'])
+        && docId == resource.data.homeworkId + '_' + resource.data.studentId
+        && exists(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId))
+        && get(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId)).data.createdBy == request.auth.uid;
+      allow delete: if request.auth != null
+        && resource.data.teacherId == request.auth.uid
+        && docId == resource.data.homeworkId + '_' + resource.data.studentId;
+    }
+
     match /homework_notification_proofs/{eventId} {
       allow get: if request.auth != null && (!exists(/databases/$(database)/documents/homework_notification_proofs/$(eventId)) || resource.data.actorUid == request.auth.uid);
       allow list, update, delete: if false;
@@ -690,15 +723,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/homework_assignments/$(eventId)).data.createdBy == request.auth.uid
           && get(/databases/$(database)/documents/homework_assignments/$(eventId)).data.materialType == 'thcs-test'
           && request.resource.data.occurredAt == get(/databases/$(database)/documents/homework_assignments/$(eventId)).data.createdAt)
-        || (request.resource.data.kind == 'homework-submitted'
-          && request.resource.data.keys().hasOnly(['eventId', 'kind', 'actorUid', 'homeworkId', 'studentId', 'resultId', 'occurredAt'])
-          && get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.studentId == request.auth.uid
-          && get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.status in ['submitted', 'graded']
-          && !get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.keys().hasAny(['administrativeImport'])
-          && request.resource.data.studentId == request.auth.uid
-          && request.resource.data.homeworkId == get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.homeworkId
-          && request.resource.data.resultId == get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.resultId
-          && request.resource.data.occurredAt == get(/databases/$(database)/documents/homework_submissions/$(eventId)).data.submittedAt));
+        );
     }
 
     match /homework_manual_reminder_intents/{eventId} {
@@ -919,28 +944,36 @@ service cloud.firestore {
         && data.context is map
         && data.context.get('type', '') == 'live-session';
     }
+    function writingTeacher(data) {
+      return data.context.get('assigningTeacherId', null) == request.auth.uid
+        || data.context.get('selectedTeacherId', null) == request.auth.uid;
+    }
+    function canReadWriting(data) {
+      return data.studentId == request.auth.uid
+        || writingTeacher(data);
+    }
+    function writingCreate(data) {
+      let ctx = data.context;
+      return (ctx.type == 'solo-practice' && data.studentId == request.auth.uid
+          && !ctx.keys().hasAny(['externalImport', 'homeworkId', 'homeworkSubmissionId']))
+        || (ctx.type == 'homework' && ctx.assigningTeacherId == request.auth.uid
+          && ctx.externalImport.source == 'external-admin-import'
+          && ctx.externalImport.importedByTeacherId == request.auth.uid
+          && ownsAssignment(ctx.homeworkId));
+    }
     match /writing_submissions/{submissionId} {
-      allow get: if request.auth != null
-        && (resource == null || !isLiveSessionWritingSubmission(resource.data));
-      allow list: if request.auth != null;
-      allow create: if request.auth != null
-        && !isLiveSessionWritingSubmission(request.resource.data);
+      allow get: if request.auth != null && (resource == null || (!isLiveSessionWritingSubmission(resource.data) && canReadWriting(resource.data)));
+      allow list: if request.auth != null && canReadWriting(resource.data);
+      allow create: if request.auth != null && request.resource.data.id == submissionId
+        && !isLiveSessionWritingSubmission(request.resource.data)
+        && writingCreate(request.resource.data);
       allow update: if request.auth != null
         && !isLiveSessionWritingSubmission(resource.data)
         && !isLiveSessionWritingSubmission(request.resource.data)
-        && (resource.data.studentId == request.auth.uid
-            || resource.data.context.assigningTeacherId == request.auth.uid
-            || resource.data.context.selectedTeacherId == request.auth.uid
-            || request.resource.data.context.assigningTeacherId == request.auth.uid
-            || request.resource.data.context.selectedTeacherId == request.auth.uid
-            || request.resource.data.grading.teacherId == request.auth.uid)
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.studentId == resource.data.studentId
-        && request.resource.data.submittedAt == resource.data.submittedAt
-        && request.resource.data.context.type == resource.data.context.type
-        && request.resource.data.context.get('selectedTeacherId', null) == resource.data.context.get('selectedTeacherId', null)
-        && request.resource.data.context.get('classId', null) == resource.data.context.get('classId', null);
-      allow delete: if false;  // Submissions are permanent records
+        && writingTeacher(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'gradingDraftMeta', 'publishedGrading', 'grading', 'annotations', 'markingStatus', 'auditTrail']);
+      allow delete: if false;
     }
 
     match /writing_notification_intents/{eventId} {
@@ -1006,83 +1039,5 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // HOMEWORK ASSESSMENT INTEGRITY V2 (Stage 2a additive, non-breaking rules)
-    // Strictly teacher-only reads on reports/timelines; zero client writes.
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    match /homework_integrity_reports/{attemptId} {
-      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
-      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
-      allow write: if false;
-    }
-
-    match /homework_integrity_timelines/{attemptId} {
-      allow get: if request.auth != null && (
-        (resource != null && resource.data.teacherId == request.auth.uid)
-        || (
-          exists(/databases/$(database)/documents/homework_integrity_reports/$(attemptId))
-          && get(/databases/$(database)/documents/homework_integrity_reports/$(attemptId)).data.teacherId == request.auth.uid
-        )
-      );
-      allow list, write: if false;
-    }
-
-    match /teacher_student_accommodations/{docId} {
-      allow get: if request.auth != null && (
-        (resource != null && resource.data.teacherId == request.auth.uid)
-        || (resource == null && docId.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$'))
-      );
-      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
-      allow create: if request.auth != null
-        && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.studentId is string
-        && request.resource.data.studentId.size() > 0
-        && request.resource.data.studentId != request.auth.uid
-        && docId == request.auth.uid + '_' + request.resource.data.studentId;
-      allow update: if request.auth != null
-        && resource.data.teacherId == request.auth.uid
-        && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.studentId == resource.data.studentId
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'studentId'])
-        && docId == request.auth.uid + '_' + resource.data.studentId;
-      allow delete: if request.auth != null
-        && resource.data.teacherId == request.auth.uid
-        && docId == request.auth.uid + '_' + resource.data.studentId;
-    }
-
-    match /homework_integrity_overrides/{docId} {
-      allow get: if request.auth != null && (resource == null || resource.data.teacherId == request.auth.uid);
-      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
-      allow create: if request.auth != null
-        && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.homeworkId is string
-        && request.resource.data.studentId is string
-        && request.resource.data.homeworkId.size() > 0
-        && request.resource.data.studentId.size() > 0
-        && docId == request.resource.data.homeworkId + '_' + request.resource.data.studentId
-        && exists(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId))
-        && get(/databases/$(database)/documents/homework_assignments/$(request.resource.data.homeworkId)).data.createdBy == request.auth.uid;
-      allow update: if request.auth != null
-        && resource.data.teacherId == request.auth.uid
-        && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.homeworkId == resource.data.homeworkId
-        && request.resource.data.studentId == resource.data.studentId
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'homeworkId', 'studentId'])
-        && docId == resource.data.homeworkId + '_' + resource.data.studentId
-        && exists(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId))
-        && get(/databases/$(database)/documents/homework_assignments/$(resource.data.homeworkId)).data.createdBy == request.auth.uid;
-      allow delete: if request.auth != null
-        && resource.data.teacherId == request.auth.uid
-        && docId == resource.data.homeworkId + '_' + resource.data.studentId;
-    }
-
-    match /homework_assignment_student_stats/{docId} {
-      allow read, write: if false;
-    }
-
-    match /homework_start_idempotency/{docId} {
-      allow read, write: if false;
-    }
   }
 }
