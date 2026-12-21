@@ -6,10 +6,10 @@ Only irreducible non-lintable design taste, domain traps, ADRs, and external ops
 
 | Document | Purpose |
 |---|---|
-| [`AGENTS.md`](../AGENTS.md) | Single canonical agent instruction router |
+| [`AGENTS.md`](../AGENTS.md) | Single canonical agent instruction router and Project Lifecycle Posture switch |
 | [`DESIGN.md`](../DESIGN.md) | Visual tokens, workspace taste, copy, and overlay standards |
 | [`GLOSSARY.md`](../GLOSSARY.md) | Canonical product language (notifications, student workspace, retirement/review) |
-| [`documentation/rules/traps-and-invariants.md`](rules/traps-and-invariants.md) | Non-lintable domain traps & retired-material purge boundary |
+| [`documentation/rules/traps-and-invariants.md`](rules/traps-and-invariants.md) | Non-lintable domain traps & retired-feature deletion boundaries |
 | [`documentation/ops/release-and-environments.md`](ops/release-and-environments.md) | External Firebase/Cloudflare boundaries, Spare QA, quotas, DO rollback floor, and remote-state proof |
 | [`documentation/ops/observability-and-privacy.md`](ops/observability-and-privacy.md) | Telemetry data classes, redaction, vendor retention, runtime kill switch, `AdminReportsPage` semantics, and Decree 13 sign-off gate |
 | [`documentation/ops/admin-operations.md`](ops/admin-operations.md) | Admin console privilege boundaries, governance postures, Tier-1/Tier-2 danger confirmations, `/audit_logs` contract, and backup/AI controls |
@@ -17,6 +17,8 @@ Only irreducible non-lintable design taste, domain traps, ADRs, and external ops
 | [`.agents/skills/imamanager/SKILL.md`](../.agents/skills/imamanager/SKILL.md) | Multi-slice implementation orchestration & independent review skill |
 
 ## Architecture Decision Records (`docs/adr/`)
+
+ADRs record architectural decisions. [`AGENTS.md`](../AGENTS.md) controls active lifecycle and proportionality; an ADR cannot make optional rollout ceremony mandatory.
 
 | ADR | Decision |
 |---|---|

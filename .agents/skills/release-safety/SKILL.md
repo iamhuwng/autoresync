@@ -5,7 +5,7 @@ description: Use this skill when preparing, assessing, deploying, recovering, or
 
 # LuyenTap Release Safety Commands
 
-Executable commands for Hosting, Cloudflare Workers, Firebase rules/indexes, and Spare QA. Read [`AGENTS.md`](../../../AGENTS.md) and [`release-and-environments.md`](../../../documentation/ops/release-and-environments.md) before mutating or claiming deployed state.
+Executable commands for Hosting, Cloudflare Workers, Firebase rules/indexes, and Spare QA. Inherit the active **Project Lifecycle Posture** in [`AGENTS.md`](../../../AGENTS.md) and read [`release-and-environments.md`](../../../documentation/ops/release-and-environments.md) before mutating or claiming deployed state.
 
 ## Hosting (`temp-a1437` / `https://hocthem.net` via Cloudflare `luyentap-web-prod`)
 
@@ -18,7 +18,7 @@ node scripts/release-check.mjs --mode release --target hosting --base <live_sha>
 - Routine publication: manual `publish` dispatch in `.github/workflows/release-promotion-phase3.yml` from protected `main` (builds once, reads back `http://localhost:5173`, publishes `npm run build:production` + `npm run deploy:hosting -- --deploy-built`).
 - Hotfix prep: `scripts/hotfix-prepare.mjs`; intentional non-main deploys require `--allow-non-main`.
 - Resume interrupted readback: `npm.cmd run release:verify-existing -- --operation-id <uuid> --expected-revision <40-hex-sha>`
-- Roll back Hosting FIRST (before any Worker rollback):
+- When rolling back both Hosting and a Worker together, roll back Hosting first:
 
 ```powershell
 node scripts/tooling-where.mjs --exec cloudflare-wrangler versions deploy <prior-version-id>@100% --config cloudflare/wrangler.web.jsonc --message rollback:<prior-version-id> --yes
@@ -35,7 +35,7 @@ npm.cmd run deploy:worker -- <service>
 - Live production deploys require clean `HEAD === origin/main` (`--allow-non-main` for authorized hotfixes); `--skip-tests`, `--allow-dirty`, and `--offline` are restricted to `--dry-run`.
 - `luyentap-notification-firestore-qa` is `deployable: false` — never overwrite.
 - New Worker bootstrap: append `--bootstrap-new-worker` (plus `--secrets-file <outside-checkout-path>` when `secrets.required` is declared).
-- New Durable Object class: append `--apply-do-migration <latest-tag>`, record `rollbackFloorVersionId`, and never roll back past that floor. Before `--apply-do-migration`, verify `pwd` and `git rev-parse HEAD` match the intended commit; if a pre-behavior rollback floor version was missed, recover zero-downtime with `wrangler versions upload` (NOT `deploy`) above the DO floor.
+- New Durable Object class: append `--apply-do-migration <latest-tag>`, record `rollbackFloorVersionId`, and never roll back past that floor (Cloudflare hard-rejects rollbacks across DO migrations). Before `--apply-do-migration`, verify `pwd` and `git rev-parse HEAD` match the intended commit; if a pre-behavior rollback floor version was missed, upload a forward fix above the DO floor with `wrangler versions upload` (NOT `deploy`).
 - Before deploying a Worker with shared request-parsing/middleware changes, run its full Worker Vitest suite (`node scripts/tooling-where.mjs --exec cloudflare-vitest run --config cloudflare/vitest.<worker>.config.mjs` on `C:`, keeping GREEN `cloudflare/__tests__/*.test.js` separate from RED negative-control `test/upload-worker-security.test.js`) and boot-check locally in `workerd` (pass `--persist-to "$env:TEMP\..."` on Windows to avoid SQLite `MAX_PATH` crashes).
 - Roll back a Worker from repo root:
 

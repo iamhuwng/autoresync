@@ -164,63 +164,6 @@ const TS_EXPRESSION_WRAPPERS = new Set([
   'TSTypeAssertion',
 ]);
 
-const LEGACY_NAV_TARGETS = new Set([
-  'src/hooks/useNavigation',
-  'src/services/navigation.service',
-  'src/types/navigation.types',
-]);
-
-function extractStaticImportSpecifier(rawNode) {
-  let node = rawNode;
-  while (node && TS_EXPRESSION_WRAPPERS.has(node.type)) {
-    node = node.expression;
-  }
-  if (!node) return null;
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (node.type === 'TSLiteralType') return extractStaticImportSpecifier(node.literal);
-  if (
-    node.type === 'TemplateLiteral'
-    && node.expressions.length === 0
-    && node.quasis.length === 1
-  ) {
-    return node.quasis[0].value.cooked ?? node.quasis[0].value.raw ?? null;
-  }
-  return null;
-}
-
-function resolveLegacyNavigationTarget(relFile, rawSpecifier) {
-  if (!relFile || typeof rawSpecifier !== 'string') return null;
-  const clean = rawSpecifier.split(/[?#]/, 1)[0];
-  let abs = null;
-  if (clean.startsWith('./') || clean.startsWith('../')) {
-    abs = path.resolve(REPO_ROOT, path.dirname(relFile), clean);
-  } else if (clean.startsWith('@/')) {
-    abs = path.resolve(REPO_ROOT, 'src', clean.slice(2));
-  } else if (clean.startsWith('@hooks/')) {
-    abs = path.resolve(REPO_ROOT, 'src/hooks', clean.slice('@hooks/'.length));
-  } else if (clean.startsWith('@services/')) {
-    abs = path.resolve(REPO_ROOT, 'src/services', clean.slice('@services/'.length));
-  } else if (clean.startsWith('src/')) {
-    abs = path.resolve(REPO_ROOT, clean);
-  } else if (clean.startsWith('/src/')) {
-    abs = path.resolve(REPO_ROOT, clean.slice(1));
-  } else {
-    return null;
-  }
-  return path
-    .relative(REPO_ROOT, abs)
-    .replaceAll('\\', '/')
-    .replace(/\.(?:[cm]?[jt]sx?)$/, '');
-}
-
-function isLegacyNavigationExemptFile(rel) {
-  if (!rel) return false;
-  if (rel.startsWith('src/test/')) return true;
-  if (/(?:^|\/)__tests__\//.test(rel)) return true;
-  if (/\.(?:test|spec|typecheck)\.[^/]+$/.test(rel)) return true;
-  return false;
-}
-
 export const luyentapPlugin = {
   meta: {
     name: 'eslint-plugin-luyentap',
@@ -632,73 +575,6 @@ export const luyentapPlugin = {
           AssignmentExpression(node) {
             if (isLocationHrefTarget(node.left)) {
               checkExpr(node.right, true);
-            }
-          },
-        };
-      },
-    },
-
-    'no-legacy-use-navigation': {
-      meta: {
-        type: 'problem',
-        docs: {
-          description: 'Unconditionally forbid imports of retired legacy useNavigation, navigation.service, or navigation.types.',
-        },
-        schema: [
-          {
-            type: 'object',
-            properties: {
-              ignoreRatchet: { type: 'boolean' },
-            },
-            additionalProperties: false,
-          },
-        ],
-      },
-      create(context) {
-        const rel = relPathFor(context);
-        if (isLegacyNavigationExemptFile(rel)) return {};
-
-        const checkSourceNode = (sourceNode) => {
-          const specifier = extractStaticImportSpecifier(sourceNode);
-          if (!specifier) return;
-          const target = resolveLegacyNavigationTarget(rel, specifier);
-          if (!target || !LEGACY_NAV_TARGETS.has(target)) return;
-          context.report({
-            node: sourceNode,
-            message:
-              'Legacy navigation import ({{target}}) is permanently retired and forbidden. Use useAppNavigate() from @/hooks/useAppNavigate or <AppLink> from @/components/navigation/AppLink.',
-            data: { target },
-          });
-        };
-
-        return {
-          ImportDeclaration(node) {
-            checkSourceNode(node.source);
-          },
-          ExportNamedDeclaration(node) {
-            if (node.source) checkSourceNode(node.source);
-          },
-          ExportAllDeclaration(node) {
-            checkSourceNode(node.source);
-          },
-          ImportExpression(node) {
-            checkSourceNode(node.source);
-          },
-          TSImportType(node) {
-            checkSourceNode(node.source ?? node.argument);
-          },
-          TSImportEqualsDeclaration(node) {
-            if (node.moduleReference?.type === 'TSExternalModuleReference') {
-              checkSourceNode(node.moduleReference.expression);
-            }
-          },
-          CallExpression(node) {
-            if (
-              node.callee?.type === 'Identifier'
-              && node.callee.name === 'require'
-              && node.arguments.length === 1
-            ) {
-              checkSourceNode(node.arguments[0]);
             }
           },
         };

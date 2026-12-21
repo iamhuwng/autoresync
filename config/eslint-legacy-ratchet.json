@@ -1,10 +1,9 @@
 {
-  "_note": "Downward-only legacy allowlists for prefer-with-restore-guard and no-legacy-use-navigation. Never add new files; remove entries as callers migrate.",
+  "_note": "Downward-only legacy allowlist for prefer-with-restore-guard. Never add new files; remove entries as callers migrate.",
   "prefer-with-restore-guard": [
     "src/services/externalNotifications/clientTransport.ts",
     "src/services/homeworkManager.ts",
     "src/services/listening-v2/listeningV2Repository.service.ts",
     "src/services/notificationProducerClient.ts"
-  ],
-  "no-legacy-use-navigation": []
+  ]
 }

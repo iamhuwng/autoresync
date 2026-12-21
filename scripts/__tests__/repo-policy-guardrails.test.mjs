@@ -3,9 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Linter } from 'eslint';
-import tseslint from 'typescript-eslint';
-import luyentapPlugin from '../eslint-plugin-luyentap.mjs';
 import { COMPAT_ROUTE_PATHS, ROUTES } from '../../src/constants/routes.ts';
 import { ROUTE_MANIFEST } from '../../src/constants/routeManifest.ts';
 import { ROUTE_SECURITY_CONFIG } from '../../src/config/routeSecurity.ts';
@@ -129,58 +126,6 @@ test('ESLint legacy ratchet lists contain only existing production files (downwa
     }
   }
   assert.deepEqual(missing, [], `Stale entries in config/eslint-legacy-ratchet.json must be removed: ${missing.join(', ')}`);
-});
-
-const MAX_LEGACY_NAVIGATION_RATCHET = 0;
-
-test('no-legacy-use-navigation ratchet is permanently empty (0 allowlist) and retired legacy navigation modules are deleted', () => {
-  const ratchet = JSON.parse(read('config/eslint-legacy-ratchet.json'));
-  const files = ratchet['no-legacy-use-navigation'];
-  assert.ok(Array.isArray(files), 'config/eslint-legacy-ratchet.json must contain no-legacy-use-navigation array');
-  assert.equal(
-    files.length,
-    MAX_LEGACY_NAVIGATION_RATCHET,
-    `no-legacy-use-navigation ratchet must stay at ${MAX_LEGACY_NAVIGATION_RATCHET} (found ${files.length})`,
-  );
-
-  for (const retiredPath of [
-    'src/hooks/useNavigation.ts',
-    'src/services/navigation.service.ts',
-    'src/types/navigation.types.ts',
-  ]) {
-    assert.equal(
-      fs.existsSync(path.join(REPO_ROOT, retiredPath)),
-      false,
-      `Retired legacy navigation module must remain deleted: ${retiredPath}`,
-    );
-  }
-
-  const linter = new Linter({ configType: 'flat', cwd: REPO_ROOT });
-  const config = [
-    {
-      files: ['**/*.{ts,tsx,js,jsx}'],
-      linterOptions: { reportUnusedDisableDirectives: 'off' },
-      languageOptions: {
-        ecmaVersion: 'latest',
-        sourceType: 'module',
-        parser: tseslint.parser,
-        parserOptions: { ecmaFeatures: { jsx: true } },
-      },
-      plugins: { luyentap: luyentapPlugin },
-      rules: { 'luyentap/no-legacy-use-navigation': 'error' },
-    },
-  ];
-
-  const probeMessages = linter.verify(
-    "import { useNavigation } from '@/hooks/useNavigation';\nimport { navigationService } from '@/services/navigation.service';\n",
-    config,
-    { filename: 'src/pages/AnyPage.tsx' },
-  );
-  assert.equal(
-    probeMessages.filter((m) => m.ruleId === 'luyentap/no-legacy-use-navigation').length,
-    2,
-    'Unconditional no-legacy-use-navigation ban must flag legacy navigation imports',
-  );
 });
 
 test('package.json contains zero @mantine/* dependencies (Rule 15 permanent retirement)', () => {

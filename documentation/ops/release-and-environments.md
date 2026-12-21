@@ -1,12 +1,12 @@
 # Release & External Environment Boundaries
 
-External cloud infrastructure, project boundaries, quota limits, and operational diagnostics that live outside the repository code. For exact deploy/rollback command syntax, see [`.agents/skills/release-safety/SKILL.md`](../../.agents/skills/release-safety/SKILL.md).
+External cloud infrastructure, project boundaries, quota limits, and remote-state rules outside repository code. Inherits the active **Project Lifecycle Posture** in [`AGENTS.md`](../../AGENTS.md). For deploy/rollback commands, see [`.agents/skills/release-safety/SKILL.md`](../../.agents/skills/release-safety/SKILL.md).
 
 ## 1. Firebase Projects & Local Dev / Spare QA
 
 | Environment | Firebase Project | Hosting / URL | Purpose |
 |---|---|---|---|
-| **Production** | `temp-a1437` | `https://hocthem.net` (`luyentap-web-prod`, Cloudflare Workers Static Assets) · legacy `https://kahut1.web.app` 301-redirects to `https://hocthem.net` | Live service — never target from feature branches or local dev (canonical probe origin in [`observability-and-privacy.md`](observability-and-privacy.md)) |
+| **Production** | `temp-a1437` | `https://hocthem.net` (`luyentap-web-prod`, Cloudflare Workers Static Assets) · legacy `https://kahut1.web.app` 301-redirects | Deployed app (posture in [`AGENTS.md`](../../AGENTS.md)) — protect Tier-1 `$0` billing, security rules, and working live behavior; never run destructive experiments from feature branches or local dev |
 | **Spare QA** | `luyentap-pdf-qa-20261021` | `http://localhost:5173–5182` | Default `npm.cmd run dev` & `preview:spare` target; avoids headless Google OAuth blocks (no hosted Spare site, no Spare `luyentap-release.json`, and no Spare `r2-backup-worker`) |
 | **Emulators** | Disposable local | `npm.cmd run dev:emulators` | Fully offline RTDB/Firestore/Auth emulator run (`npm.cmd run firebase:bootstrap-local`) |
 
@@ -16,21 +16,12 @@ External cloud infrastructure, project boundaries, quota limits, and operational
 ## 2. Hosting, Workers & Rules Promotion Boundaries
 
 - **Production Hosting:** Publishes `dist/` to Cloudflare Workers Static Assets (`luyentap-web-prod` on `https://hocthem.net`, `cloudflare/wrangler.web.jsonc`) exclusively from protected `main` via manual dispatch of `.github/workflows/release-promotion-phase3.yml` (never deploy prod Hosting directly from a feature branch; hotfixes require `scripts/hotfix-prepare.mjs` + `--allow-non-main`). Legacy `https://kahut1.web.app` runs the static 301 redirect config (`firebase.kahut1-redirect.json`).
-- **Cloudflare Workers:** Deploy exclusively via `npm.cmd run deploy:worker -- <service>` (`--list` shows all 8 deployable production and 4 registered spare Workers).
-  - **Reconciled Worker inventory (`scripts/deploy-worker.mjs` `WORKER_REGISTRY` + `cloudflare/` configs):**
-    - *Core student-journey production Workers (4):* `r2-backup-worker` (Production only), `r2-upload-signer`, `luyentap-book-pdf-prod` (`BOOK_HOMEWORK_ROUTES_ENABLED` & `BOOK_RUNTIME_ROUTES_ENABLED`), `luyentap-notification-command`.
-    - *Remaining deployable production Workers (4):* `luyentap-external-notifications`, `luyentap-student-agenda`, `luyentap-teacher-schedule`, `thcs-gemma`.
-    - *Non-deployable production proxy (1):* **`luyentap-notification-firestore-qa`** (`deployable: false`, external-DO public-entry proxy bound to Production `VITE_HOMEWORK_NOTIFICATION_URL`, `VITE_WRITING_NOTIFICATION_URL`, `VITE_HOMEWORK_RESULT_AUTHORITY_URL`, and `VITE_COURSE_ENROLLMENT_APPROVAL_URL` in `scripts/deploy-live.mjs`) — never overwrite via generic deploys and never send custom `X-Request-Id` HTTP headers to it.
-    - *Registered `workers_dev` spare Workers (4):* `luyentap-qualification-upload-signer`, `luyentap-student-agenda-spare`, `luyentap-teacher-schedule-spare`, `thcs-gemma-spare`.
-    - *Production static-assets Hosting Worker (1):* `luyentap-web-prod` (`https://hocthem.net`, `cloudflare/wrangler.web.jsonc`, deployed exclusively via `.github/workflows/release-promotion-phase3.yml`).
-    - *Unregistered `workers_dev: false` configs (2):* `luyentap-notification-command-spare` (`cloudflare/wrangler.notifications-spare.jsonc`) and `thcs-gemma-qualification` (`cloudflare/wrangler.thcs-gemma.jsonc` `env.qualification`, intentionally keyless with `secrets.required: []` so structured logs use ephemeral per-isolate HMAC fallback without cross-isolate actor correlation).
-  - **New Durable Object migrations** (`--apply-do-migration <tag>`) establish an irreversible `rollbackFloorVersionId`. Never roll a Worker back past its DO migration floor (for `thcs-gemma` `v1-ai-quota-ledger`, never restore pre-migration versions prior to `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run authenticated `POST /ai/keys/reconcile`).
-  - **Rollback order:** Roll Hosting back first and verify readback before rolling back any Worker.
-- **Firebase Rules & Indexes:** Deploy via `npm.cmd run deploy:rules -- --only <database|firestore:rules|firestore:indexes>` (enforces protected `origin/main` + zero-skip emulator suite + prior-state drift check + SHA-256 readback).
-- **Secret rotation:** `LUYENTAP_RELEASE_CLOUDFLARE_READ_TOKEN` (read-only Cloudflare Custom API Token) and `LUYENTAP_RELEASE_CLOUDFLARE_WEB_DEPLOY_TOKEN` (least-privilege deploy token for `luyentap-web-prod`) require manual 90–365 day rotation.
-- **`workerd` runtime parity (Worker code only — Node readback scripts may use `redirect: 'error'`):** Inside Cloudflare Workers (`workerd`), never invoke detached `fetch` (`TypeError: Illegal invocation`), always use `fetch(..., { redirect: 'manual' })` and check `response.ok` (pinned `workerd` rejects `redirect: 'error'`), return `503` (never `401`) on upstream OAuth/JWKS runtime failures, whitelist all canonical live origins (`hocthem.net`, `{www,app,kahoot,portal}.hocthem.net`, `mstu.work`, `kahut1.*`, `temp-a1437.*`), and send `Access-Control-Request-Method` on CORS `OPTIONS` probes (origin-only returns `405`).
-- **Wrangler `4.164.0` & Free binding cap (`scripts/deploy-worker.mjs`):** `--dry-run` masks first-deploy `secrets.required` failure (`--bootstrap-new-worker --secrets-file <outside-checkout>` required) and expands `$VAR` / overrides dotenv from ambient `process.env`. Keep Free Workers within the **64 `vars` + `secrets.required` cap** (error `10055`).
-- **Config, `no_bundle` & Spare sync:** Update `scripts/release-hosting-dependencies.mjs` when adding Worker-imported `*.domain.ts` files or bootstrapping `PENDING_BOOTSTRAP_WORKERS`, regenerate checked-in `cloudflare/notification-release/notification-command-active.mjs` when TS notification sources change, never point `scripts/spare-dev-config.mjs` at a new Worker URL before bootstrapping and live-probing it, and keep optional vars commented in `env.example.txt` (`scripts/dev-env.mjs` warns on uncommented optional vars).
+- **Cloudflare Workers (`npm.cmd run deploy:worker -- --list` for current registry):**
+  - **Non-deployable production proxy:** **`luyentap-notification-firestore-qa`** (`deployable: false`, external-DO proxy bound to Production notification/homework/enrollment URLs) — never overwrite via generic deploys and never send `X-Request-Id` headers to it.
+  - **Irreversible DO rollback floor:** `--apply-do-migration <tag>` sets a hard Cloudflare rollback floor (for `thcs-gemma` `v1-ai-quota-ledger`, never roll back past `f0148437-f752-45d2-b83d-b797b3c0e827`; on rollback/return run `POST /ai/keys/reconcile`).
+  - **Combined rollback order:** When rolling back both Hosting and a Worker together, roll Hosting back first and verify readback before rolling back the Worker.
+- **`workerd` & Wrangler hard traps:** Inside Workers (`workerd`), never invoke detached `fetch` (`TypeError: Illegal invocation`), use `fetch(..., { redirect: 'manual' })` (`workerd` rejects `redirect: 'error'`), return `503` (never `401`) on upstream OAuth/JWKS failures, and send `Access-Control-Request-Method` on CORS `OPTIONS` probes. Keep Free Workers within the **64 `vars` + `secrets.required` cap** (error `10055`); `--dry-run` masks first-deploy `secrets.required` failures.
+- **Sync traps:** Regenerate `cloudflare/notification-release/notification-command-active.mjs` when TS notification sources change; keep `scripts/release-hosting-dependencies.mjs` synced for Worker-imported `*.domain.ts` files; never point `scripts/spare-dev-config.mjs` at an unbootstrapped Worker URL; keep optional vars commented in `env.example.txt`.
 
 ## 3. External Platform Quotas & Sunsets
 

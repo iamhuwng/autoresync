@@ -1,6 +1,6 @@
 # LuyenTap — Learning & Assessment Platform
 
-> **Production:** `https://kahut1.web.app` / `https://hocthem.net` (Firebase `temp-a1437`). Local development and QA default to the isolated Spare project **`luyentap-pdf-qa-20261021`**.
+> **Deployed App:** `https://hocthem.net` (Firebase `temp-a1437`; legacy `https://kahut1.web.app` 301-redirects; active lifecycle posture in [`AGENTS.md`](AGENTS.md)). Local development and QA default to the isolated Spare project **`luyentap-pdf-qa-20261021`**.
 > - **Agent Instructions:** [`AGENTS.md`](AGENTS.md)
 > - **Design & Copy Standards:** [`DESIGN.md`](DESIGN.md) · **Product Language:** [`GLOSSARY.md`](GLOSSARY.md)
 > - **Documentation Index:** [`documentation/README.md`](documentation/README.md)
@@ -24,7 +24,7 @@ Open `http://localhost:<port>/login` (never `127.0.0.1`), click the bottom-right
 | Intent | Command |
 |---|---|
 | Typecheck | `npm.cmd run typecheck` |
-| Lint & policy AST rules | `npm.cmd run lint` (4 `luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`) |
+| Lint & policy AST rules | `npm.cmd run lint` (`luyentap/*` security/runtime-trap AST rules + `check:teacher-legacy`) |
 | Doc hygiene & links | `npm.cmd run check:doc-hygiene` |
 | Production build + budget | `npm.cmd run build` |
 | Unit & script tests | `npm.cmd test` · `npm.cmd run test:scripts:node` · `npm.cmd run test:r2` |
@@ -35,7 +35,7 @@ Open `http://localhost:<port>/login` (never `127.0.0.1`), click the bottom-right
 
 - **Styling:** Vanilla CSS and scoped tokens under `src/styles/`. `@mantine/*` is permanently retired and banned (`repo-policy-guardrails.test.mjs`).
 - **Releases:** Production Hosting publishes exclusively from protected `main` via `.github/workflows/release-promotion-phase3.yml`. See [`documentation/ops/release-and-environments.md`](documentation/ops/release-and-environments.md) and [`.agents/skills/release-safety/SKILL.md`](.agents/skills/release-safety/SKILL.md).
-- **Domain traps & purge boundaries:** See [`documentation/rules/traps-and-invariants.md`](documentation/rules/traps-and-invariants.md).
+- **Domain traps & deletion boundaries:** See [`documentation/rules/traps-and-invariants.md`](documentation/rules/traps-and-invariants.md).
 
 ## License
 

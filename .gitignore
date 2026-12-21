@@ -79,6 +79,9 @@ artifacts/
 .playwright-mcp/
 .superpowers/
 
+# Active local Markdown working plans (strictly gitignored)
+.plans/
+
 # Generated local evidence and credential exports
 output/
 work/
