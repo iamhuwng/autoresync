@@ -105,6 +105,54 @@ const logSecurityEventAsync = (eventName, ...args) => {
   });
 };
 
+const ACTIVE_AUTH_UID_STORAGE_KEY = 'luyentap:auth:active_uid';
+const SESSION_AUTH_STORAGE_KEYS = [
+  'kahoot_active_role',
+  'kahoot_last_role_switch',
+  'activeRole',
+];
+
+const readOriginActiveUid = () => {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(ACTIVE_AUTH_UID_STORAGE_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeOriginActiveUid = (uid) => {
+  try {
+    if (typeof localStorage === 'undefined' || !uid) return;
+    localStorage.setItem(ACTIVE_AUTH_UID_STORAGE_KEY, uid);
+  } catch {
+    // Storage can be restricted in incognito or embedded contexts.
+  }
+};
+
+const clearOriginActiveUidIfMatches = (uid) => {
+  try {
+    if (typeof localStorage === 'undefined' || !uid) return;
+    if (readOriginActiveUid() === uid) {
+      localStorage.removeItem(ACTIVE_AUTH_UID_STORAGE_KEY);
+    }
+  } catch {
+    // Storage can be restricted in incognito or embedded contexts.
+  }
+};
+
+const clearSessionAuthState = () => {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    SESSION_AUTH_STORAGE_KEYS.forEach((key) => {
+      sessionStorage.removeItem(key);
+    });
+  } catch {
+    // Ignore sessionStorage restrictions.
+  }
+};
+
 const AuthContext = createContext();
 
 /**
@@ -137,41 +185,128 @@ export function AuthProvider({ children }) {
     }
   });
 
-  // Track if we're in the process of force logout
-  const isForceLoggingOut = useRef(false);
+  // Track in-flight force-logout per session so a stale account never suppresses a newer session
+  const forceLogoutSessionRef = useRef(null);
   const isMountedRef = useRef(true);
   const authSessionRef = useRef(0);
+  const profileSessionRef = useRef(0);
   const activeAuthUidRef = useRef(null);
+  const unsubscribeProfileRef = useRef(null);
+  const unsubscribeStudentIdentifierRef = useRef(null);
+
+  const detachProfileListeners = useCallback(() => {
+    profileSessionRef.current += 1;
+    if (unsubscribeProfileRef.current) {
+      unsubscribeProfileRef.current();
+      unsubscribeProfileRef.current = null;
+    }
+    if (unsubscribeStudentIdentifierRef.current) {
+      unsubscribeStudentIdentifierRef.current();
+      unsubscribeStudentIdentifierRef.current = null;
+    }
+  }, []);
+
+  const deactivateStaleTabSession = useCallback(() => {
+    detachProfileListeners();
+    authSessionRef.current += 1;
+    activeAuthUidRef.current = null;
+    setUser(null);
+    setProfile(null);
+    setStudentId(null);
+    setActiveRoleState(null);
+    clearSessionAuthState();
+    setLoading(false);
+  }, [detachProfileListeners]);
+
+  const isStillActiveForUser = useCallback((targetUid, expectedAuthSession, expectedProfileSession) => {
+    if (!isMountedRef.current || !targetUid) return false;
+    if (authSessionRef.current !== expectedAuthSession) return false;
+    if (profileSessionRef.current !== expectedProfileSession) return false;
+    if (activeAuthUidRef.current !== targetUid) return false;
+    // Partial unit test mocks may leave auth.currentUser undefined; real Firebase Auth sets User or null.
+    if (auth.currentUser !== undefined && auth.currentUser?.uid !== targetUid) return false;
+    const originUid = readOriginActiveUid();
+    if (originUid && originUid !== targetUid) return false;
+    return true;
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      detachProfileListeners();
       authSessionRef.current += 1;
       activeAuthUidRef.current = null;
     };
-  }, []);
+  }, [detachProfileListeners]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return undefined;
+    }
+    const handleStorageEvent = (event) => {
+      if (event.key !== ACTIVE_AUTH_UID_STORAGE_KEY) return;
+      // Read the current persisted UID directly so delayed events can never deactivate a newer session.
+      const currentOriginUid = readOriginActiveUid();
+      if (currentOriginUid && activeAuthUidRef.current && activeAuthUidRef.current !== currentOriginUid) {
+        console.warn('[Security] Detected active account switch in another tab; detaching stale tab listeners');
+        deactivateStaleTabSession();
+      }
+    };
+    window.addEventListener('storage', handleStorageEvent);
+    return () => window.removeEventListener('storage', handleStorageEvent);
+  }, [deactivateStaleTabSession]);
 
 
   /**
    * Handle force logout with reason
    * Task 5.3, 5.4: Auto-logout when forceReauth or blocked
+   * Guards every step so a stale tab or mid-switch async race never signs out a newer account.
    */
-  const handleForceLogout = useCallback(async (reason, userId) => {
-    if (isForceLoggingOut.current) return;
-    isForceLoggingOut.current = true;
-    authSessionRef.current += 1;
-    activeAuthUidRef.current = null;
+  const handleForceLogout = useCallback(async (reason, userId, expectedAuthSession, expectedProfileSession) => {
+    const logoutKey = `${expectedAuthSession}:${expectedProfileSession}:${userId || ''}`;
+    if (forceLogoutSessionRef.current === logoutKey) return;
+    if (!isStillActiveForUser(userId, expectedAuthSession, expectedProfileSession)) {
+      console.warn('[Security] Ignoring stale force-logout event for inactive account');
+      if (
+        activeAuthUidRef.current === userId
+        && authSessionRef.current === expectedAuthSession
+        && profileSessionRef.current === expectedProfileSession
+      ) {
+        deactivateStaleTabSession();
+      }
+      return;
+    }
 
-    console.warn(`[Security] Force logout triggered: ${reason}`);
-    setForceLogoutReason(reason);
+    forceLogoutSessionRef.current = logoutKey;
 
     try {
-      // Clear forceReauth flag if that was the trigger (Task 5.4)
+      // Clear forceReauth flag if that was the trigger (Task 5.4), only while this account is still active.
       if (reason === 'account_updated' && userId) {
         const forceReauthRef = ref(database, `users/${userId}/forceReauth`);
         await remove(forceReauthRef).catch(() => { });
       }
+
+      // Re-verify after awaiting RTDB removal so a concurrent account switch is never signed out.
+      if (!isStillActiveForUser(userId, expectedAuthSession, expectedProfileSession)) {
+        console.warn('[Security] Aborting force logout because active account changed during cleanup');
+        if (
+          activeAuthUidRef.current === userId
+          && authSessionRef.current === expectedAuthSession
+          && profileSessionRef.current === expectedProfileSession
+        ) {
+          deactivateStaleTabSession();
+        }
+        return;
+      }
+
+      detachProfileListeners();
+      authSessionRef.current += 1;
+      activeAuthUidRef.current = null;
+      clearOriginActiveUidIfMatches(userId);
+
+      console.warn(`[Security] Force logout triggered: ${reason}`);
+      setForceLogoutReason(reason);
 
       // Perform logout
       await firebaseSignOut(auth);
@@ -180,52 +315,35 @@ export function AuthProvider({ children }) {
       setUser(null);
       setProfile(null);
       setStudentId(null);
+      setActiveRoleState(null);
       setIsBlocked(reason === 'blocked');
 
-      // Clear session storage
-      sessionStorage.clear();
-
-      // Clear Firebase localStorage cache
-      try {
-        Object.keys(localStorage).forEach(key => {
-          if (key.startsWith('firebase:')) {
-            localStorage.removeItem(key);
-          }
-        });
-      } catch (e) {
-        // Ignore localStorage errors
-      }
+      // Clear only auth/role session storage keys
+      clearSessionAuthState();
     } catch (err) {
       console.error('Force logout error:', err);
     } finally {
-      isForceLoggingOut.current = false;
-      setLoading(false);
+      if (forceLogoutSessionRef.current === logoutKey) {
+        forceLogoutSessionRef.current = null;
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [deactivateStaleTabSession, detachProfileListeners, isStillActiveForUser]);
 
   useEffect(() => {
-    let unsubscribeProfile = null;
-    let unsubscribeStudentIdentifier = null;
-    let session = 0;
-
     const unsubscribe = onAuthStateChanged(auth, async (authUser) => {
-      const currentSession = ++session;
+      detachProfileListeners();
+      const currentProfileSession = profileSessionRef.current;
       const nextUid = authUser?.uid ?? null;
       if (activeAuthUidRef.current !== nextUid) {
         authSessionRef.current += 1;
         activeAuthUidRef.current = nextUid;
       }
+      const currentAuthSession = authSessionRef.current;
       try {
-        if (unsubscribeProfile) {
-          unsubscribeProfile();
-          unsubscribeProfile = null;
-        }
-        if (unsubscribeStudentIdentifier) {
-          unsubscribeStudentIdentifier();
-          unsubscribeStudentIdentifier = null;
-        }
         // Firebase publishes sign-in before the verification-email request finishes.
         if (authUser && !authUser.emailVerified && !isDevVerifiedAccount(authUser.email)) {
+          activeAuthUidRef.current = null;
           setUser(null);
           setProfile(null);
           setStudentId(null);
@@ -233,6 +351,7 @@ export function AuthProvider({ children }) {
           return;
         }
         if (authUser) {
+          writeOriginActiveUid(authUser.uid);
           setUser(null);
           setProfile(null);
           setStudentId(null);
@@ -241,15 +360,15 @@ export function AuthProvider({ children }) {
           const userRef = ref(database, `users/${authUser.uid}`);
           const studentIdentifierRef = ref(database, `student_identifiers/${authUser.uid}`);
 
-          unsubscribeStudentIdentifier = onValue(studentIdentifierRef, (snapshot) => {
-            if (currentSession !== session) return;
+          unsubscribeStudentIdentifierRef.current = onValue(studentIdentifierRef, (snapshot) => {
+            if (currentProfileSession !== profileSessionRef.current) return;
             const identifier = snapshot.val();
             setStudentId(typeof identifier?.studentId === 'string' ? identifier.studentId : null);
           });
 
           // Real-time listener for profile changes (including security flags)
-          unsubscribeProfile = onValue(userRef, async (snapshot) => {
-            if (currentSession !== session) return;
+          unsubscribeProfileRef.current = onValue(userRef, async (snapshot) => {
+            if (currentProfileSession !== profileSessionRef.current) return;
             const data = snapshot.val();
 
             if (data) {
@@ -257,16 +376,20 @@ export function AuthProvider({ children }) {
 
               // Task 5.7: Check if user is blocked - immediate logout
               if (['blocked', 'disabled', 'inactive', 'suspended'].includes(String(data.status ?? 'active'))) {
+                if (!isStillActiveForUser(authUser.uid, currentAuthSession, currentProfileSession)) {
+                  deactivateStaleTabSession();
+                  return;
+                }
                 console.warn('[Security] User is blocked, triggering force logout');
                 setIsBlocked(true);
-                await handleForceLogout('blocked', authUser.uid);
+                await handleForceLogout('blocked', authUser.uid, currentAuthSession, currentProfileSession);
                 return;
               }
 
               // Task 5.2, 5.3: Check forceReauth flag
               if (data.forceReauth === true) {
                 console.warn('[Security] Force reauth flag detected');
-                await handleForceLogout('account_updated', authUser.uid);
+                await handleForceLogout('account_updated', authUser.uid, currentAuthSession, currentProfileSession);
                 return;
               }
 
@@ -289,7 +412,7 @@ export function AuthProvider({ children }) {
             setUser(authUser);
             setLoading(false);
           }, (profileError) => {
-            if (currentSession !== session) return;
+            if (currentProfileSession !== profileSessionRef.current) return;
             setError(profileError);
             setUser(null);
             setProfile(null);
@@ -311,16 +434,10 @@ export function AuthProvider({ children }) {
     });
 
     return () => {
-      session++;
+      detachProfileListeners();
       unsubscribe();
-      if (unsubscribeProfile) {
-        unsubscribeProfile();
-      }
-      if (unsubscribeStudentIdentifier) {
-        unsubscribeStudentIdentifier();
-      }
     };
-  }, [handleForceLogout]);
+  }, [deactivateStaleTabSession, detachProfileListeners, handleForceLogout, isStillActiveForUser]);
 
   const ensureStudentId = useCallback(async (authUser) => {
     if (!studentAuthWorkerUrl() || !authUser?.getIdToken) return null;
@@ -363,6 +480,17 @@ export function AuthProvider({ children }) {
 
   const finalizeAuthenticatedLogin = useCallback(async (result) => {
     const authUser = result.user;
+    const priorOriginUid = readOriginActiveUid();
+    const isStillCurrentLoginUser = () => {
+      if (!isMountedRef.current) return false;
+      if (auth.currentUser !== undefined && auth.currentUser?.uid !== authUser.uid) return false;
+      if (activeAuthUidRef.current && activeAuthUidRef.current !== authUser.uid) return false;
+      const currentOriginUid = readOriginActiveUid();
+      if (currentOriginUid && currentOriginUid !== authUser.uid && currentOriginUid !== priorOriginUid) {
+        return false;
+      }
+      return true;
+    };
 
     if (result.requireVerifiedEmail && authUser.email && !authUser.emailVerified && !isDevVerifiedAccount(authUser.email)) {
       try {
@@ -373,18 +501,25 @@ export function AuthProvider({ children }) {
       } catch (verificationError) {
         console.warn('[Auth] Verification email could not be sent:', verificationError?.code || 'unavailable');
       }
-      await firebaseSignOut(auth);
+      if (isStillCurrentLoginUser()) {
+        await firebaseSignOut(auth);
+      }
       throw createAuthError('auth/email-not-verified', 'Check your email and verify your address before signing in.');
     }
 
     const userRef = ref(database, `users/${authUser.uid}`);
     const snapshot = await get(userRef);
+    if (!isStillCurrentLoginUser()) {
+      return result;
+    }
     let userData = snapshot.exists() ? snapshot.val() : null;
 
     if (userData && ['blocked', 'disabled', 'inactive', 'suspended'].includes(String(userData.status ?? 'active'))) {
       console.warn('[Security] Unavailable user attempted to login');
-      setIsBlocked(true);
-      await firebaseSignOut(auth);
+      if (isStillCurrentLoginUser()) {
+        setIsBlocked(true);
+        await firebaseSignOut(auth);
+      }
       throw createAuthError('auth/user-disabled', 'Your account is unavailable. Please contact an administrator.');
     }
 
@@ -409,6 +544,9 @@ export function AuthProvider({ children }) {
         forceReauth: false,
       };
       await set(userRef, userData);
+      if (!isStillCurrentLoginUser()) {
+        return result;
+      }
     } else {
       void Promise.resolve(set(ref(database, `users/${authUser.uid}/lastLoginAt`), serverTimestamp())).catch(() => { });
       if (userData.forceReauth) {
@@ -428,6 +566,7 @@ export function AuthProvider({ children }) {
     if (userData?.isSyntheticProbe !== true) {
       logSecurityEventAsync('login', authUser.uid, userData.role || 'student');
     }
+    writeOriginActiveUid(authUser.uid);
     return result;
   }, [ensureStudentIdIfMissing]);
 
@@ -566,8 +705,25 @@ export function AuthProvider({ children }) {
    */
   const logout = async () => {
     try {
+      const signingOutUid = activeAuthUidRef.current || user?.uid || auth.currentUser?.uid || null;
+      const originUid = readOriginActiveUid();
+      const isStaleTab = Boolean(
+        signingOutUid
+        && (
+          (originUid && originUid !== signingOutUid)
+          || (auth.currentUser !== undefined && auth.currentUser?.uid && auth.currentUser.uid !== signingOutUid)
+        )
+      );
+
+      if (isStaleTab) {
+        deactivateStaleTabSession();
+        return;
+      }
+
+      detachProfileListeners();
       authSessionRef.current += 1;
       activeAuthUidRef.current = null;
+      clearOriginActiveUidIfMatches(signingOutUid);
 
       // Log logout event before signing out (Task 6.9)
       if (user?.uid && profile?.role && profile?.isSyntheticProbe !== true) {
@@ -580,22 +736,11 @@ export function AuthProvider({ children }) {
       setUser(null);
       setProfile(null);
       setStudentId(null);
+      setActiveRoleState(null);
       setForceLogoutReason(null);
 
-      // Clear all session storage
-      sessionStorage.clear();
-
-      // Clear any cached Firebase auth data
-      try {
-        localStorage.removeItem('firebase:authUser:' + import.meta.env.VITE_FIREBASE_API_KEY + ':[DEFAULT]');
-        Object.keys(localStorage).forEach(key => {
-          if (key.startsWith('firebase:')) {
-            localStorage.removeItem(key);
-          }
-        });
-      } catch (e) {
-        // Ignore if localStorage is not available
-      }
+      // Clear only auth/role session storage keys
+      clearSessionAuthState();
     } catch (err) {
       console.error("Logout error:", err);
       throw err;

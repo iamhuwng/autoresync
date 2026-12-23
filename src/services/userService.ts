@@ -5,6 +5,8 @@ import { validateAdminAccess, validateTeacherAccess, assertAccess } from './secu
 import { getAssignmentsByTeacher } from './assignmentManager';
 import { logDelete, logSecurityEvent } from './auditService';
 
+export type AssignableUserRole = 'student' | 'teacher';
+
 export interface UserProfile {
     uid: string;
     email: string;
@@ -219,32 +221,55 @@ export const updateUserProfileSecure = async (
 ): Promise<void> => {
     const userRef = ref(database, `users/${uid}`);
 
-    // Check if this is a sensitive change
-    const sensitiveFields = ['role', 'status'];
-    const hasSensitiveChange = Object.keys(updates).some(key => sensitiveFields.includes(key));
+    const isBlockingStatusChange = updates.status !== undefined && updates.status !== 'active';
+    const isUnblockingStatusChange = updates.status === 'active' && !updates.role && !triggersReauth;
+    const shouldForceReauth = Boolean(updates.role) || isBlockingStatusChange || triggersReauth;
 
-    // Set forceReauth if sensitive change or explicitly requested
+    // Set forceReauth only when blocking, changing role, or explicitly requested; clear on unblock.
     const finalUpdates = {
         ...updates,
-        ...(hasSensitiveChange || triggersReauth ? { forceReauth: true } : {})
+        ...(shouldForceReauth
+            ? { forceReauth: true }
+            : isUnblockingStatusChange
+                ? { forceReauth: false }
+                : {})
     };
 
     await update(userRef, finalUpdates);
-    console.log(`[Security] Updated user ${uid}`, { updates, forceReauth: hasSensitiveChange || triggersReauth });
+    console.log(`[Security] Updated user ${uid}`, { updates, forceReauth: shouldForceReauth });
 };
 
 /**
  * Update user role with forced re-authentication
  * PRD-0016 Task 5.5: Always sets forceReauth on role change
  * Task 6.5: Audit logging for role changes
+ * Governance: Only student <-> teacher transitions are allowed from client admin workflows;
+ * super_admin privileges are managed out-of-band via Firebase Admin.
  */
 export const updateUserRole = async (
     uid: string,
-    newRole: 'student' | 'teacher' | 'super_admin',
+    newRole: AssignableUserRole,
     authContext?: SecurityAuthContext | null
 ): Promise<void> => {
-    // Get old role for audit log
+    const validation = validateAdminAccess(authContext ?? null);
+    assertAccess(validation);
+
+    if (newRole !== 'student' && newRole !== 'teacher') {
+        throw new Error('Super Admin privileges can only be managed via Firebase Admin.');
+    }
+
+    if (authContext?.userId && uid === authContext.userId) {
+        throw new Error('Administrators cannot change their own account role.');
+    }
+
+    // Get old role for guard checks and audit log
     const oldProfile = await getUserById(uid);
+    if (oldProfile?.role === 'super_admin') {
+        throw new Error('Super Admin accounts can only be modified via Firebase Admin.');
+    }
+    if (oldProfile?.isSyntheticProbe === true) {
+        throw new Error('Synthetic probe account roles are locked.');
+    }
     const oldRole = oldProfile?.role || 'unknown';
 
     const userRef = ref(database, `users/${uid}`);
@@ -254,7 +279,7 @@ export const updateUserRole = async (
         roleUpdatedAt: Date.now()
     });
 
-    // Log role change event (Task 6.5)
+    // Log role change event (single canonical ROLE_CHANGE audit record)
     if (authContext) {
         logSecurityEvent.roleChange(authContext, uid, oldRole as any, newRole);
     }

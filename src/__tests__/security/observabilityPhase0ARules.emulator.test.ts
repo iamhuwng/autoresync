@@ -713,10 +713,109 @@ describe('Phase 0A observability & RTDB rules hardening', () => {
         existingStudentDb.ref(`users/${STUDENT_UID}/displayName`).set('Verified Student'),
       );
 
-      // 5. super_admin retains write authority
+      // 5. super_admin retains write authority for matching uid
       await assertSucceeds(
         adminDb.ref(`users/${STUDENT_UID}/uid`).set(STUDENT_UID),
       );
+      await assertFails(
+        adminDb.ref(`users/${STUDENT_UID}/uid`).set('victim-other-uid'),
+      );
+    });
+
+    it('blocks browser super_admin clients from promoting super_admin or mutating any super_admin account while preserving student <-> teacher transitions and hard delete', async () => {
+      const OTHER_ADMIN_UID = 'obs-other-super-admin';
+      const DISPOSABLE_STUDENT_UID = 'obs-disposable-student';
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.database().ref(`users/${OTHER_ADMIN_UID}`).set({
+          uid: OTHER_ADMIN_UID,
+          role: 'super_admin',
+          status: 'active',
+        });
+        await ctx.database().ref(`users/${DISPOSABLE_STUDENT_UID}`).set({
+          uid: DISPOSABLE_STUDENT_UID,
+          role: 'student',
+          status: 'active',
+        });
+      });
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).database();
+
+      // Cannot promote anyone to super_admin via role or roles (including scalar roles)
+      await assertFails(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}/role`).set('super_admin'));
+      await assertFails(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}/roles`).set(['super_admin']));
+      await assertFails(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}/roles`).set({ evil: 'super_admin' }));
+      await assertFails(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}/roles`).set('super_admin'));
+
+      // Cannot demote/block/delete self or another super_admin, nor mutate/unmark a synthetic probe
+      await assertFails(adminDb.ref(`users/${ADMIN_UID}/role`).set('student'));
+      await assertFails(adminDb.ref(`users/${ADMIN_UID}/status`).set('blocked'));
+      await assertFails(adminDb.ref(`users/${ADMIN_UID}/deletionRequested`).set(true));
+      await assertFails(adminDb.ref(`users/${ADMIN_UID}`).remove());
+      await assertFails(adminDb.ref(`deleted_users/${ADMIN_UID}`).set({ status: 'pending' }));
+      await assertFails(adminDb.ref(`users/${OTHER_ADMIN_UID}/role`).set('teacher'));
+      await assertFails(adminDb.ref(`users/${OTHER_ADMIN_UID}/status`).set('blocked'));
+      await assertFails(adminDb.ref(`users/${OTHER_ADMIN_UID}`).remove());
+      await assertFails(adminDb.ref(`deleted_users/${OTHER_ADMIN_UID}`).set({ status: 'pending' }));
+      await assertFails(adminDb.ref(`users/${PROBE_STUDENT_UID}/isSyntheticProbe`).set(false));
+      await assertFails(adminDb.ref(`users/${PROBE_STUDENT_UID}/isSyntheticProbe`).remove());
+      await assertFails(adminDb.ref(`users/${PROBE_STUDENT_UID}/role`).set('teacher'));
+      await assertFails(adminDb.ref(`users/${PROBE_STUDENT_UID}/status`).set('blocked'));
+      await assertFails(adminDb.ref(`users/${PROBE_STUDENT_UID}`).remove());
+      await assertFails(adminDb.ref(`deleted_users/${PROBE_STUDENT_UID}`).set({ status: 'pending' }));
+
+      // Self-service writes cannot forge block metadata or set forceReauth=true (neither on signup nor update)
+      const forgedSignupUid = 'obs-forged-lifecycle-signup';
+      const forgedSignupDb = testEnv.authenticatedContext(forgedSignupUid).database();
+      await assertFails(forgedSignupDb.ref(`users/${forgedSignupUid}`).set({
+        uid: forgedSignupUid,
+        role: 'student',
+        status: 'active',
+        forceReauth: true,
+      }));
+      await assertFails(forgedSignupDb.ref(`users/${forgedSignupUid}`).set({
+        uid: forgedSignupUid,
+        role: 'student',
+        status: 'active',
+        blockedAt: Date.now(),
+      }));
+      await assertFails(forgedSignupDb.ref(`users/${forgedSignupUid}`).set({
+        uid: forgedSignupUid,
+        role: 'student',
+        status: 'active',
+        upgradedFromInvite: true,
+      }));
+      await assertSucceeds(forgedSignupDb.ref(`users/${forgedSignupUid}`).set({
+        uid: forgedSignupUid,
+        role: 'student',
+        status: 'active',
+        forceReauth: false,
+      }));
+
+      const studentDb = testEnv.authenticatedContext(DISPOSABLE_STUDENT_UID).database();
+      await assertFails(studentDb.ref(`users/${DISPOSABLE_STUDENT_UID}/blockedAt`).set(Date.now()));
+      await assertFails(studentDb.ref(`users/${DISPOSABLE_STUDENT_UID}/forceReauth`).set(true));
+
+      // Can transition student <-> teacher, block/unblock, schedule deletion, and hard-delete disposable non-probe accounts
+      await assertSucceeds(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}`).update({
+        role: 'teacher',
+        forceReauth: true,
+        roleUpdatedAt: Date.now(),
+      }));
+      await assertSucceeds(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}`).update({
+        role: 'student',
+        forceReauth: true,
+        roleUpdatedAt: Date.now(),
+      }));
+      await assertSucceeds(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}`).update({
+        status: 'blocked',
+        forceReauth: true,
+      }));
+      await assertSucceeds(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}`).update({
+        status: 'active',
+        forceReauth: false,
+      }));
+      await assertSucceeds(adminDb.ref(`deleted_users/${DISPOSABLE_STUDENT_UID}`).set({ status: 'pending' }));
+      await assertSucceeds(adminDb.ref(`users/${DISPOSABLE_STUDENT_UID}`).remove());
     });
 
     it('allows super_admin writes and authenticated reads on /reports/config while denying non-admin writes', async () => {

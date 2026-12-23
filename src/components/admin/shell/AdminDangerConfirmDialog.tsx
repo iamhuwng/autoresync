@@ -26,6 +26,7 @@ export interface AdminDangerConfirmDialogProps {
     readonly confirmLabel: string;
     readonly cancelLabel?: string;
     readonly tone?: 'danger' | 'warning' | 'primary';
+    readonly confirmDisabled?: boolean;
     readonly busy?: boolean;
     readonly busyMessage?: string;
 }
@@ -50,6 +51,7 @@ export const AdminDangerConfirmDialog: React.FC<AdminDangerConfirmDialogProps> =
     confirmLabel,
     cancelLabel = 'Cancel',
     tone = 'danger',
+    confirmDisabled: confirmDisabledProp = false,
     busy = false,
     busyMessage,
 }) => {
@@ -66,7 +68,7 @@ export const AdminDangerConfirmDialog: React.FC<AdminDangerConfirmDialogProps> =
     const normalizedPhrase = confirmationPhrase?.trim() ?? '';
     const requiresPhrase = tier === 'high-impact' && normalizedPhrase.length > 0;
     const phraseMatches = !requiresPhrase || typedPhrase.trim() === normalizedPhrase;
-    const confirmDisabled = busy || !phraseMatches;
+    const confirmDisabled = busy || !phraseMatches || confirmDisabledProp;
 
     const iconBadgeToneClass =
         tone === 'danger'
