@@ -243,17 +243,24 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
         expect(screen.queryByText(/98%/)).not.toBeInTheDocument();
     });
 
-    it('opens Person Inspector from ?inspect=<uid> and invokes audited role and block mutations', async () => {
+    it('opens Person Inspector from ?inspect=<uid>, excludes super_admin promotion, and requires Tier-1 confirmation for role and block mutations', async () => {
         renderWorkspace('/admin/people?inspect=stu-1');
 
         const inspector = await screen.findByRole('dialog');
         expect(within(inspector).getByText('stu-1')).toBeInTheDocument();
         expect(await within(inspector).findByText('LT-2026-001')).toBeInTheDocument();
 
-        // Change role and save
+        // Only Student and Teacher roles are selectable (never super_admin)
         const roleSelect = within(inspector).getByLabelText('Role');
+        expect(within(roleSelect).queryByRole('option', { name: /Super Admin/i })).not.toBeInTheDocument();
+
+        // Change role and save -> opens Tier-1 confirmation dialog before mutating
         fireEvent.change(roleSelect, { target: { value: 'teacher' } });
         fireEvent.click(within(inspector).getByRole('button', { name: /Save Changes/i }));
+
+        expect(mockUpdateUserRole).not.toHaveBeenCalled();
+        const confirmRoleBtn = await screen.findByRole('button', { name: /^Confirm Role Change$/i });
+        fireEvent.click(confirmRoleBtn);
 
         await waitFor(() => {
             expect(mockUpdateUserRole).toHaveBeenCalledWith(
@@ -261,15 +268,12 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
                 'teacher',
                 expect.objectContaining({ userId: 'admin-1' })
             );
-            expect(mockLogAuditEvent).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    action: 'ROLE_CHANGE',
-                    target: 'user',
-                    targetId: 'stu-1',
-                }),
-                expect.anything()
-            );
         });
+        // updateUserRole owns the canonical ROLE_CHANGE audit log; caller must not duplicate it.
+        expect(mockLogAuditEvent).not.toHaveBeenCalledWith(
+            expect.objectContaining({ action: 'ROLE_CHANGE' }),
+            expect.anything()
+        );
 
         // Open Tier-1 Block dialog and confirm
         fireEvent.click(within(inspector).getByRole('button', { name: /Block Account/i }));
@@ -291,6 +295,46 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
                 expect.anything()
             );
         });
+    });
+
+    it('enforces self-account lockout and read-only super_admin governance inside AdminPersonInspector', async () => {
+        const selfAdmin: UserProfile = {
+            uid: 'admin-1',
+            email: 'admin@test.com',
+            displayName: 'Current Admin',
+            role: 'super_admin',
+            status: 'active',
+            createdAt: 1758000000000,
+        };
+        const otherAdmin: UserProfile = {
+            uid: 'admin-2',
+            email: 'other.admin@test.com',
+            displayName: 'Other Super Admin',
+            role: 'super_admin',
+            status: 'active',
+            createdAt: 1757000000000,
+        };
+        mockGetAllUsersSecure.mockResolvedValue([...SAMPLE_USERS, selfAdmin, otherAdmin]);
+
+        const { unmount } = renderWorkspace('/admin/people?inspect=admin-1');
+        const selfInspector = await screen.findByRole('dialog');
+        expect(within(selfInspector).getByTestId('self-account-guard-notice')).toBeInTheDocument();
+        expect(within(selfInspector).getByTestId('super-admin-role-readonly')).toHaveTextContent(
+            /Managed via Firebase Admin/i
+        );
+        expect(within(selfInspector).queryByLabelText('Role')).not.toBeInTheDocument();
+        expect(within(selfInspector).getByRole('button', { name: /Block Account/i })).toBeDisabled();
+        expect(within(selfInspector).getByRole('button', { name: /Schedule Account Deletion/i })).toBeDisabled();
+        unmount();
+
+        renderWorkspace('/admin/people?inspect=admin-2');
+        const otherInspector = await screen.findByRole('dialog');
+        expect(within(otherInspector).getByTestId('super-admin-guard-notice')).toBeInTheDocument();
+        expect(within(otherInspector).getByTestId('super-admin-role-readonly')).toHaveTextContent(
+            /Managed via Firebase Admin/i
+        );
+        expect(within(otherInspector).getByRole('button', { name: /Block Account/i })).toBeDisabled();
+        expect(within(otherInspector).getByRole('button', { name: /Schedule Account Deletion/i })).toBeDisabled();
     });
 
     it('reveals TeacherBulkDock when selecting accounts in the directory', async () => {
@@ -451,19 +495,29 @@ describe('AdminPeopleWorkspace (People & Access)', () => {
         const studentLink = await screen.findByRole('button', { name: 'Alice Nguyen' });
         const studentRow = studentLink.closest('tr')!;
 
-        // 1. Row overflow popover -> Change Role modal
+        // 1. Row overflow popover -> Tier-1 Change Role dialog (no super_admin option, no duplicate audit log)
         fireEvent.click(
             within(studentRow).getByRole('button', { name: 'More actions for Alice Nguyen' })
         );
         fireEvent.click(await screen.findByRole('button', { name: 'Change Role' }));
         const roleDialog = await screen.findByRole('dialog');
-        fireEvent.change(within(roleDialog).getByLabelText('Account Role'), {
+        const quickRoleSelect = within(roleDialog).getByLabelText('Account Role');
+        expect(within(quickRoleSelect).queryByRole('option', { name: /Super Admin/i })).not.toBeInTheDocument();
+        // Selecting the user's current role disables Save Role
+        fireEvent.change(quickRoleSelect, { target: { value: 'student' } });
+        expect(within(roleDialog).getByRole('button', { name: 'Save Role' })).toBeDisabled();
+        fireEvent.change(quickRoleSelect, {
             target: { value: 'teacher' },
         });
+        expect(within(roleDialog).getByRole('button', { name: 'Save Role' })).toBeEnabled();
         fireEvent.click(within(roleDialog).getByRole('button', { name: 'Save Role' }));
         await waitFor(() => {
             expect(mockUpdateUserRole).toHaveBeenCalledWith('stu-1', 'teacher', expect.anything());
         });
+        expect(mockLogAuditEvent).not.toHaveBeenCalledWith(
+            expect.objectContaining({ action: 'ROLE_CHANGE' }),
+            expect.anything()
+        );
 
         // 2. Bulk Block Selected skips synthetic probes while blocking regular accounts
         fireEvent.click(screen.getByLabelText('Select Alice Nguyen'));

@@ -45,6 +45,7 @@ import { database } from '../../services/firebase';
 import {
     updateUserProfileSecure,
     updateUserRole,
+    type AssignableUserRole,
     type UserProfile,
 } from '../../services/userService';
 import { AdminDeletionsTab } from './AdminDeletionsTab';
@@ -108,7 +109,7 @@ export const AdminPeopleWorkspace: React.FC = () => {
     // Quick inline row modals (assign, role change, block/unblock, schedule deletion, bulk status)
     const [quickAssignTarget, setQuickAssignTarget] = useState<UserProfile | null>(null);
     const [quickRoleTarget, setQuickRoleTarget] = useState<UserProfile | null>(null);
-    const [quickRoleValue, setQuickRoleValue] = useState<UserProfile['role']>('student');
+    const [quickRoleValue, setQuickRoleValue] = useState<AssignableUserRole>('student');
     const [quickStatusTarget, setQuickStatusTarget] = useState<{
         readonly targets: readonly UserProfile[];
         readonly nextStatus: 'active' | 'blocked';
@@ -366,7 +367,12 @@ export const AdminPeopleWorkspace: React.FC = () => {
         try {
             const usersByUid = new Map(directoryUsers.map((u) => [u.uid, u]));
             for (const uid of activeSelectedUids) {
-                if (uid === currentAdminUid || usersByUid.get(uid)?.isSyntheticProbe) {
+                const candidate = usersByUid.get(uid);
+                if (
+                    uid === currentAdminUid ||
+                    candidate?.isSyntheticProbe ||
+                    candidate?.role === 'super_admin'
+                ) {
                     continue;
                 }
                 const studentLinks = assignments.assignmentsByStudent[uid] || [];
@@ -418,7 +424,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
         let failed = 0;
         try {
             for (const target of targets) {
-                if (target.isSyntheticProbe || target.uid === currentAdminUid) {
+                if (
+                    target.isSyntheticProbe ||
+                    target.uid === currentAdminUid ||
+                    target.role === 'super_admin'
+                ) {
                     skipped += 1;
                     continue;
                 }
@@ -427,7 +437,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
                     continue;
                 }
                 try {
-                    await updateUserProfileSecure(target.uid, { status: nextStatus }, true);
+                    await updateUserProfileSecure(
+                        target.uid,
+                        { status: nextStatus },
+                        nextStatus === 'blocked'
+                    );
                     logAuditEvent(
                         {
                             action: 'STATUS_CHANGE',
@@ -467,7 +481,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
 
     const handleConfirmQuickRole = async () => {
         if (!quickRoleTarget) return;
-        if (quickRoleTarget.isSyntheticProbe || quickRoleTarget.uid === currentAdminUid) {
+        if (
+            quickRoleTarget.isSyntheticProbe ||
+            quickRoleTarget.uid === currentAdminUid ||
+            quickRoleTarget.role === 'super_admin'
+        ) {
             toast.error('This account role is locked.');
             setQuickRoleTarget(null);
             return;
@@ -479,15 +497,6 @@ export const AdminPeopleWorkspace: React.FC = () => {
         setQuickActionBusy(true);
         try {
             await updateUserRole(quickRoleTarget.uid, quickRoleValue, authContext);
-            logAuditEvent(
-                {
-                    action: 'ROLE_CHANGE',
-                    target: 'user',
-                    targetId: quickRoleTarget.uid,
-                    details: { oldRole: quickRoleTarget.role, newRole: quickRoleValue },
-                },
-                authContext
-            );
             toast.success(
                 `Updated role for ${quickRoleTarget.displayName || quickRoleTarget.email} to ${quickRoleValue}.`
             );
@@ -502,7 +511,11 @@ export const AdminPeopleWorkspace: React.FC = () => {
 
     const handleConfirmQuickDelete = async () => {
         if (!quickDeleteTarget) return;
-        if (quickDeleteTarget.isSyntheticProbe || quickDeleteTarget.uid === currentAdminUid) {
+        if (
+            quickDeleteTarget.isSyntheticProbe ||
+            quickDeleteTarget.uid === currentAdminUid ||
+            quickDeleteTarget.role === 'super_admin'
+        ) {
             toast.error('This account cannot be scheduled for deletion.');
             setQuickDeleteTarget(null);
             return;
@@ -819,7 +832,10 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                         const isChecked = activeSelectedUids.includes(person.uid);
                                         const sid = studentIdsByUid[person.uid];
                                         const isBlocked = person.status === 'blocked';
-                                        const isLocked = person.isSyntheticProbe === true || person.uid === currentAdminUid;
+                                        const isLocked =
+                                            person.isSyntheticProbe === true ||
+                                            person.uid === currentAdminUid ||
+                                            person.role === 'super_admin';
 
                                         const rowMenuItems: AdminRowActionItem[] = [
                                             {
@@ -835,7 +851,9 @@ export const AdminPeopleWorkspace: React.FC = () => {
                                                 disabled: isLocked,
                                                 onSelect: () => {
                                                     setQuickRoleTarget(person);
-                                                    setQuickRoleValue(person.role);
+                                                    setQuickRoleValue(
+                                                        person.role === 'teacher' ? 'student' : 'teacher'
+                                                    );
                                                 },
                                             },
                                             {
@@ -1118,63 +1136,69 @@ export const AdminPeopleWorkspace: React.FC = () => {
                 </div>
             </NativeDialog>
 
-            {/* Quick Change Role Dialog */}
-            <NativeDialog
+            {/* Tier-1 Quick Change Role Confirmation */}
+            <AdminDangerConfirmDialog
                 opened={Boolean(quickRoleTarget)}
                 onClose={() => setQuickRoleTarget(null)}
+                onConfirm={handleConfirmQuickRole}
+                tier="standard"
                 title={
                     quickRoleTarget
                         ? `Change Role — ${quickRoleTarget.displayName || quickRoleTarget.email}`
                         : 'Change Role'
                 }
-                size="sm"
-                busy={quickActionBusy}
-                footer={
-                    <div className="admin-wm-group admin-wm-group--end">
-                        <button
-                            type="button"
-                            className="admin-wm-btn"
-                            disabled={quickActionBusy}
-                            onClick={() => setQuickRoleTarget(null)}
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="button"
-                            className="admin-wm-btn admin-wm-btn--primary"
-                            disabled={
-                                quickActionBusy ||
-                                !quickRoleTarget ||
-                                quickRoleValue === quickRoleTarget.role
-                            }
-                            onClick={() => void handleConfirmQuickRole()}
-                        >
-                            {quickActionBusy ? 'Updating...' : 'Save Role'}
-                        </button>
+                description={
+                    <div className="admin-wm-stack">
+                        <p className="admin-wm-muted" style={{ margin: 0 }}>
+                            Select the target role for this account. Only Student and Teacher roles can be assigned from Admin.
+                        </p>
+                        <div className="admin-wm-field">
+                            <label htmlFor="quick-role-select" className="admin-wm-label">
+                                Account Role
+                            </label>
+                            <select
+                                id="quick-role-select"
+                                className="admin-wm-select"
+                                value={quickRoleValue}
+                                onChange={(event) =>
+                                    setQuickRoleValue(event.target.value as AssignableUserRole)
+                                }
+                                disabled={quickActionBusy}
+                            >
+                                <option value="student">Student</option>
+                                <option value="teacher">Teacher</option>
+                            </select>
+                        </div>
                     </div>
                 }
-            >
-                <div className="admin-wm-stack">
-                    <div className="admin-wm-field">
-                        <label htmlFor="quick-role-select" className="admin-wm-label">
-                            Account Role
-                        </label>
-                        <select
-                            id="quick-role-select"
-                            className="admin-wm-select"
-                            value={quickRoleValue}
-                            onChange={(event) =>
-                                setQuickRoleValue(event.target.value as UserProfile['role'])
-                            }
-                            disabled={quickActionBusy}
-                        >
-                            <option value="student">Student</option>
-                            <option value="teacher">Teacher</option>
-                            <option value="super_admin">Super Admin</option>
-                        </select>
-                    </div>
-                </div>
-            </NativeDialog>
+                impactItems={
+                    quickRoleTarget
+                        ? [
+                              {
+                                  label: 'Account',
+                                  value: quickRoleTarget.email || quickRoleTarget.uid,
+                              },
+                              {
+                                  label: 'Current Role',
+                                  value: getRolePillMeta(quickRoleTarget.role).label,
+                              },
+                              {
+                                  label: 'Next Role',
+                                  value: getRolePillMeta(quickRoleValue).label,
+                                  tone: quickRoleValue === 'teacher' ? 'warning' : 'neutral',
+                              },
+                          ]
+                        : undefined
+                }
+                safetyNotice="Forces re-authentication on active sessions for this account and records an audit entry. Super Admin privileges are managed via Firebase Admin only."
+                confirmLabel="Save Role"
+                confirmDisabled={
+                    !quickRoleTarget || quickRoleValue === quickRoleTarget.role
+                }
+                tone="warning"
+                busy={quickActionBusy}
+                busyMessage="Updating account role..."
+            />
 
             {/* Quick Single / Bulk Block & Unblock Confirmation */}
             <AdminDangerConfirmDialog

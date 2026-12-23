@@ -153,13 +153,21 @@ export function useUserManagement(options: UseUserManagementOptions): UseUserMan
         try {
             const role = updates.role;
             if (role) {
+                if (role !== 'student' && role !== 'teacher') {
+                    throw new Error('Super Admin privileges can only be managed via Firebase Admin.');
+                }
                 await updateUserRole(userId, role, authContext);
                 const { role: _role, ...profileUpdates } = updates as any;
-                if (Object.keys(profileUpdates).length) await updateUserProfileSecure(userId, profileUpdates, true);
+                if (Object.keys(profileUpdates).length) {
+                    // Role change already forces re-auth; keep triggersReauth=true so status:'active' cannot cancel it.
+                    await updateUserProfileSecure(userId, profileUpdates, true);
+                    logAuditEvent({ action: 'UPDATE', target: 'user', targetId: userId, details: { updates: profileUpdates } }, authContext);
+                }
             } else {
-                await updateUserProfileSecure(userId, updates as any, true);
+                const triggersReauth = updates.status !== undefined && updates.status !== 'active';
+                await updateUserProfileSecure(userId, updates as any, triggersReauth);
+                logAuditEvent({ action: 'UPDATE', target: 'user', targetId: userId, details: { updates } }, authContext);
             }
-            logAuditEvent({ action: 'UPDATE', target: 'user', targetId: userId, details: { updates } }, authContext);
             setSuccessMessage('User updated successfully');
             // Reload users after update
             await loadUsers();

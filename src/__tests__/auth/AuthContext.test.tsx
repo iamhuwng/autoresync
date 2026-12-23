@@ -72,6 +72,9 @@ describe('AuthContext', () => {
   beforeEach(() => {
     // Reset all mocks
     vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    delete (mockFirebaseCore.auth as Record<string, unknown>).currentUser;
     
     // Mock Firebase Auth functions
     mockOnAuthStateChanged = vi.fn((auth, callback) => {
@@ -959,5 +962,481 @@ describe('AuthContext', () => {
       'super_admin',
       'teacher',
     );
+  });
+
+  it('removes forceReauth and signs out when forceReauth triggers for the active account', async () => {
+    const teacherUser = {
+      uid: 'teacher-uid-1',
+      emailVerified: true,
+      email: 'teacher@school.test',
+      displayName: 'Teacher One',
+      photoURL: null,
+    };
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = teacherUser;
+
+    let profileCallback: ((snap: { val: () => unknown }) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(teacherUser);
+      return vi.fn();
+    });
+    mockOnValue.mockImplementation((_ref, callback) => {
+      profileCallback = callback;
+      callback({ val: () => ({ uid: teacherUser.uid, role: 'teacher', status: 'active' }) });
+      return vi.fn();
+    });
+    mockSignOut.mockResolvedValue(undefined);
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('teacher'));
+
+    await act(async () => {
+      await profileCallback?.({
+        val: () => ({ uid: teacherUser.uid, role: 'student', status: 'active', forceReauth: true }),
+      });
+    });
+
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('luyentap:auth:active_uid')).toBeNull();
+  });
+
+  it('detaches stale tab listeners on cross-tab account switch and never signs out the newer admin session', async () => {
+    const teacherUser = {
+      uid: 'teacher-uid-stale',
+      emailVerified: true,
+      email: 'teacher@school.test',
+      displayName: 'Stale Teacher',
+      photoURL: null,
+    };
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = teacherUser;
+
+    const profileUnsubscribe = vi.fn();
+    let profileCallback: ((snap: { val: () => unknown }) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(teacherUser);
+      return vi.fn();
+    });
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall === 2) {
+        profileCallback = callback;
+        callback({ val: () => ({ uid: teacherUser.uid, role: 'teacher', status: 'active' }) });
+        return profileUnsubscribe;
+      }
+      return vi.fn();
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('teacher'));
+
+    // Another tab signs in as super_admin on the same origin.
+    localStorage.setItem('luyentap:auth:active_uid', 'admin-uid-active');
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'luyentap:auth:active_uid',
+          newValue: 'admin-uid-active',
+        }),
+      );
+    });
+
+    expect(profileUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('user').textContent).toBe('no-user');
+
+    // Even if a late forceReauth snapshot fires on the old callback, it must NOT remove forceReauth or sign out.
+    await act(async () => {
+      await profileCallback?.({
+        val: () => ({ uid: teacherUser.uid, role: 'student', status: 'active', forceReauth: true }),
+      });
+    });
+
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('luyentap:auth:active_uid')).toBe('admin-uid-active');
+  });
+
+  it('aborts forceReauth sign-out without removing forceReauth when the origin marker already belongs to another account', async () => {
+    const teacherUser = {
+      uid: 'teacher-uid-frozen',
+      emailVerified: true,
+      email: 'teacher@school.test',
+      displayName: 'Frozen Tab Teacher',
+      photoURL: null,
+    };
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = teacherUser;
+
+    let profileCallback: ((snap: { val: () => unknown }) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(teacherUser);
+      return vi.fn();
+    });
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall === 2) {
+        profileCallback = callback;
+        callback({ val: () => ({ uid: teacherUser.uid, role: 'teacher', status: 'active' }) });
+      }
+      return vi.fn();
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('teacher'));
+
+    // Simulate a frozen tab that missed the storage event, but localStorage already holds the newer admin UID.
+    localStorage.setItem('luyentap:auth:active_uid', 'admin-uid-active');
+
+    await act(async () => {
+      await profileCallback?.({
+        val: () => ({ uid: teacherUser.uid, role: 'student', status: 'active', forceReauth: true }),
+      });
+    });
+
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('luyentap:auth:active_uid')).toBe('admin-uid-active');
+  });
+
+  it('aborts firebaseSignOut if auth.currentUser switches while forceReauth removal is awaiting', async () => {
+    const teacherUser = {
+      uid: 'teacher-uid-race',
+      emailVerified: true,
+      email: 'teacher@school.test',
+      displayName: 'Race Teacher',
+      photoURL: null,
+    };
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = teacherUser;
+
+    let resolveRemove: (() => void) | null = null;
+    mockRemove.mockImplementation(
+      () => new Promise<void>((resolve) => { resolveRemove = resolve; }),
+    );
+
+    let profileCallback: ((snap: { val: () => unknown }) => Promise<void>) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(teacherUser);
+      return vi.fn();
+    });
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall === 2) {
+        profileCallback = callback;
+        callback({ val: () => ({ uid: teacherUser.uid, role: 'teacher', status: 'active' }) });
+      }
+      return vi.fn();
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('teacher'));
+
+    const pendingForceLogout = profileCallback?.({
+      val: () => ({ uid: teacherUser.uid, role: 'student', status: 'active', forceReauth: true }),
+    });
+
+    // Switch auth.currentUser to super_admin before remove() resolves.
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = { uid: 'admin-uid-new' };
+
+    await act(async () => {
+      resolveRemove?.();
+      await pendingForceLogout;
+    });
+
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it('ignores stale cross-tab storage messages older than the active origin marker', async () => {
+    const adminUser = {
+      uid: 'admin-uid-current',
+      emailVerified: true,
+      email: 'admin@school.test',
+      displayName: 'Current Admin',
+      photoURL: null,
+    };
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = adminUser;
+
+    const profileUnsubscribe = vi.fn();
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      callback(adminUser);
+      return vi.fn();
+    });
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall === 2) {
+        callback({ val: () => ({ uid: adminUser.uid, role: 'super_admin', status: 'active' }) });
+        return profileUnsubscribe;
+      }
+      return vi.fn();
+    });
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('super_admin'));
+
+    // Dispatch a delayed/older message from another tab while localStorage still names admin-uid-current.
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'luyentap:auth:active_uid',
+          newValue: 'teacher-uid-old',
+        }),
+      );
+    });
+
+    expect(profileUnsubscribe).not.toHaveBeenCalled();
+    expect(screen.getByTestId('profile').textContent).toBe('super_admin');
+  });
+
+  it('does not let an in-flight force-logout from account A suppress force-logout for newly active account B', async () => {
+    const userA = {
+      uid: 'user-a',
+      emailVerified: true,
+      email: 'a@school.test',
+      displayName: 'User A',
+      photoURL: null,
+    };
+    const userB = {
+      uid: 'user-b',
+      emailVerified: true,
+      email: 'b@school.test',
+      displayName: 'User B',
+      photoURL: null,
+    };
+
+    let authChanged: ((user: unknown) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      authChanged = callback;
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = userA;
+      callback(userA);
+      return vi.fn();
+    });
+
+    const profileCallbacks: Array<(snap: { val: () => unknown }) => Promise<void>> = [];
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall % 2 === 0) {
+        profileCallbacks.push(callback);
+        const uid = profileCallbacks.length === 1 ? userA.uid : userB.uid;
+        callback({ val: () => ({ uid, role: 'teacher', status: 'active' }) });
+      }
+      return vi.fn();
+    });
+
+    let resolveRemoveA: (() => void) | null = null;
+    mockRemove
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { resolveRemoveA = resolve; }))
+      .mockResolvedValueOnce(undefined);
+    mockSignOut.mockResolvedValue(undefined);
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a@school.test'));
+
+    // Start forceReauth on user A; remove() stays pending.
+    const pendingForceA = profileCallbacks[0]({
+      val: () => ({ uid: userA.uid, role: 'student', status: 'active', forceReauth: true }),
+    });
+
+    // Switch to user B while A's remove() is still in flight.
+    await act(async () => {
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = userB;
+      authChanged?.(userB);
+    });
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('b@school.test'));
+
+    // User B receives forceReauth while A is still unresolved -> must NOT be suppressed!
+    await act(async () => {
+      await profileCallbacks[1]({
+        val: () => ({ uid: userB.uid, role: 'student', status: 'active', forceReauth: true }),
+      });
+    });
+
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+
+    // Resolving A afterward must not trigger a second sign-out.
+    await act(async () => {
+      resolveRemoveA?.();
+      await pendingForceA;
+    });
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents a stale finalizeAuthenticatedLogin from overwriting the marker or signing out a newer account', async () => {
+    const blockedStudent = {
+      uid: 'blocked-student-a',
+      emailVerified: true,
+      email: 'student@test.com',
+      displayName: 'Blocked Student',
+      photoURL: null,
+    };
+    const newerAdmin = {
+      uid: 'admin-b',
+      emailVerified: true,
+      email: 'admin@school.test',
+      displayName: 'Admin B',
+      photoURL: null,
+    };
+
+    let authChanged: ((user: unknown) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      authChanged = callback;
+      callback(null);
+      return vi.fn();
+    });
+    mockOnValue.mockImplementation((_ref, callback) => {
+      callback({ val: () => ({ uid: newerAdmin.uid, role: 'super_admin', status: 'active' }) });
+      return vi.fn();
+    });
+
+    let resolveProfileGet: ((snap: unknown) => void) | null = null;
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: blockedStudent });
+    mockGet.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveProfileGet = resolve; }),
+    );
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('ready'));
+
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = blockedStudent;
+    await act(async () => {
+      screen.getByTestId('email-login-btn').click();
+    });
+
+    // Wait for get(userRef) to start, then switch active auth to newerAdmin before get() resolves.
+    await waitFor(() => expect(resolveProfileGet).not.toBeNull());
+    await act(async () => {
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = newerAdmin;
+      authChanged?.(newerAdmin);
+    });
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('super_admin'));
+
+    // Now resolve the stale blocked-student profile read (handle expected auth/user-disabled rejection).
+    await act(async () => {
+      resolveProfileGet?.({
+        exists: () => true,
+        val: () => ({ uid: blockedStudent.uid, role: 'student', status: 'blocked' }),
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('luyentap:auth:active_uid')).toBe(newerAdmin.uid);
+  });
+
+  it('does not let an unverified fresh-tab login sign out a newer cross-tab admin session while verification email is pending', async () => {
+    const unverifiedUser = {
+      uid: 'unverified-student',
+      emailVerified: false,
+      email: 'unverified@student.test',
+      displayName: 'Unverified',
+      photoURL: null,
+    };
+
+    let resolveVerification: (() => void) | null = null;
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: unverifiedUser });
+    mockSendEmailVerification.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveVerification = resolve; }),
+    );
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('ready'));
+
+    (mockFirebaseCore.auth as Record<string, unknown>).currentUser = unverifiedUser;
+    await act(async () => {
+      screen.getByTestId('unverified-login-btn').click();
+    });
+    await waitFor(() => expect(resolveVerification).not.toBeNull());
+
+    // Another tab signs in as super_admin on this origin while sendEmailVerification is pending.
+    localStorage.setItem('luyentap:auth:active_uid', 'admin-fresh-other-tab');
+
+    await act(async () => {
+      resolveVerification?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('luyentap:auth:active_uid')).toBe('admin-fresh-other-tab');
+  });
+
+  it('does not deactivate a newly re-authenticated A session when an older A force-logout resolves after A -> B -> A', async () => {
+    const userA = {
+      uid: 'user-a-cycle',
+      emailVerified: true,
+      email: 'a@school.test',
+      displayName: 'User A',
+      photoURL: null,
+    };
+    const userB = {
+      uid: 'user-b-cycle',
+      emailVerified: true,
+      email: 'b@school.test',
+      displayName: 'User B',
+      photoURL: null,
+    };
+
+    let authChanged: ((user: unknown) => void) | null = null;
+    mockOnAuthStateChanged.mockImplementation((_auth, callback) => {
+      authChanged = callback;
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = userA;
+      callback(userA);
+      return vi.fn();
+    });
+
+    const profileCallbacks: Array<(snap: { val: () => unknown }) => Promise<void>> = [];
+    const profileUnsubs: Array<ReturnType<typeof vi.fn>> = [];
+    let onValueCall = 0;
+    mockOnValue.mockImplementation((_ref, callback) => {
+      onValueCall += 1;
+      if (onValueCall % 2 === 0) {
+        profileCallbacks.push(callback);
+        const unsub = vi.fn();
+        profileUnsubs.push(unsub);
+        const uid = profileCallbacks.length === 2 ? userB.uid : userA.uid;
+        callback({ val: () => ({ uid, role: 'teacher', status: 'active' }) });
+        return unsub;
+      }
+      return vi.fn();
+    });
+
+    let resolveRemoveA1: (() => void) | null = null;
+    mockRemove.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveRemoveA1 = resolve; }),
+    );
+
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a@school.test'));
+
+    // Start force-logout on A (session 1); remove() stays pending.
+    const pendingForceA1 = profileCallbacks[0]({
+      val: () => ({ uid: userA.uid, role: 'student', status: 'active', forceReauth: true }),
+    });
+
+    // Switch A -> B -> A before A (session 1)'s remove() resolves.
+    await act(async () => {
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = userB;
+      authChanged?.(userB);
+    });
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('b@school.test'));
+
+    await act(async () => {
+      (mockFirebaseCore.auth as Record<string, unknown>).currentUser = userA;
+      authChanged?.(userA);
+    });
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a@school.test'));
+
+    // Resolve stale A (session 1) removal -> must NOT sign out or detach the new A (session 3) listener!
+    await act(async () => {
+      resolveRemoveA1?.();
+      await pendingForceA1;
+    });
+
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(profileUnsubs[2]).not.toHaveBeenCalled();
+    expect(screen.getByTestId('user').textContent).toBe('a@school.test');
   });
 });

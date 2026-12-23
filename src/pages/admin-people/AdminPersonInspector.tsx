@@ -28,6 +28,7 @@ import { database } from '../../services/firebase';
 import {
     updateUserProfileSecure,
     updateUserRole,
+    type AssignableUserRole,
     type UserProfile,
 } from '../../services/userService';
 import type { StudentTeacherAssignment } from '../../types/assignment.types';
@@ -80,11 +81,12 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     const { writeText } = useClipboard();
 
     const [displayName, setDisplayName] = useState('');
-    const [selectedRole, setSelectedRole] = useState<UserProfile['role']>('student');
+    const [selectedRole, setSelectedRole] = useState<AssignableUserRole>('student');
     const [studentId, setStudentId] = useState<string | null>(initialStudentId);
     const [uidCopied, setUidCopied] = useState(false);
 
     const [profileBusy, setProfileBusy] = useState(false);
+    const [roleConfirmOpen, setRoleConfirmOpen] = useState(false);
     const [blockDialogOpen, setBlockDialogOpen] = useState(false);
     const [blockBusy, setBlockBusy] = useState(false);
 
@@ -102,7 +104,8 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     useEffect(() => {
         if (!person) return;
         setDisplayName(person.displayName || '');
-        setSelectedRole(person.role);
+        setSelectedRole(person.role === 'teacher' ? 'teacher' : 'student');
+        setRoleConfirmOpen(false);
         setSelectedTeacherId('');
         setSelectedClassId('');
         setStudentId(initialStudentId);
@@ -160,8 +163,12 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
         return null;
     }
 
+    const currentAdminUid = user?.uid || authContext?.userId || '';
     const isBlocked = person.status === 'blocked';
     const isSyntheticProbe = person.isSyntheticProbe === true;
+    const isSelf = Boolean(currentAdminUid && person.uid === currentAdminUid);
+    const isSuperAdminAccount = person.role === 'super_admin';
+    const isAccountLifecycleLocked = isSyntheticProbe || isSelf || isSuperAdminAccount;
     const roleMeta = getRolePillMeta(person.role);
     const statusMeta = getStatusPillMeta(person.status);
     const confirmationTarget = person.email || person.uid;
@@ -177,12 +184,12 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
         window.setTimeout(() => setUidCopied(false), 1800);
     };
 
-    const handleSaveProfileAndRole = async (event: React.FormEvent) => {
-        event.preventDefault();
+    const commitProfileAndRoleChanges = async () => {
         const trimmedName = displayName.trim();
         const nameChanged = trimmedName !== (person.displayName || '').trim();
-        const roleChanged = !isSyntheticProbe && selectedRole !== person.role;
+        const roleChanged = !isAccountLifecycleLocked && selectedRole !== person.role;
         if (!nameChanged && !roleChanged) {
+            setRoleConfirmOpen(false);
             return;
         }
 
@@ -195,22 +202,20 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                 await updateUserProfileSecure(
                     person.uid,
                     { displayName: trimmedName },
-                    roleChanged
+                    false
+                );
+                logAuditEvent(
+                    {
+                        action: 'UPDATE',
+                        target: 'user',
+                        targetId: person.uid,
+                        details: { displayName: trimmedName },
+                    },
+                    authContext
                 );
             }
-            logAuditEvent(
-                {
-                    action: roleChanged ? 'ROLE_CHANGE' : 'UPDATE',
-                    target: 'user',
-                    targetId: person.uid,
-                    details: {
-                        ...(nameChanged ? { displayName: trimmedName } : {}),
-                        ...(roleChanged ? { oldRole: person.role, newRole: selectedRole } : {}),
-                    },
-                },
-                authContext
-            );
             toast.success(`Updated account settings for ${trimmedName || person.email}.`);
+            setRoleConfirmOpen(false);
             await onPersonMutated();
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Failed to update account.');
@@ -219,9 +224,32 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
         }
     };
 
+    const handleSaveProfileAndRole = async (event: React.FormEvent) => {
+        event.preventDefault();
+        const trimmedName = displayName.trim();
+        const nameChanged = trimmedName !== (person.displayName || '').trim();
+        const roleChanged = !isAccountLifecycleLocked && selectedRole !== person.role;
+        if (!nameChanged && !roleChanged) {
+            return;
+        }
+
+        if (roleChanged) {
+            setRoleConfirmOpen(true);
+            return;
+        }
+
+        await commitProfileAndRoleChanges();
+    };
+
     const handleConfirmToggleBlock = async () => {
-        if (isSyntheticProbe) {
-            toast.error('Synthetic probe accounts cannot be blocked from People & Access.');
+        if (isAccountLifecycleLocked) {
+            toast.error(
+                isSelf
+                    ? 'You cannot block or unblock your own administrator account.'
+                    : isSuperAdminAccount
+                      ? 'Super Admin accounts can only be modified via Firebase Admin.'
+                      : 'Synthetic probe accounts cannot be blocked from People & Access.'
+            );
             setBlockDialogOpen(false);
             return;
         }
@@ -231,7 +259,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
             await updateUserProfileSecure(
                 person.uid,
                 { status: nextStatus },
-                true
+                nextStatus === 'blocked'
             );
             logAuditEvent(
                 {
@@ -361,8 +389,14 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
     };
 
     const handleScheduleDeletion = async () => {
-        if (isSyntheticProbe) {
-            toast.error('Synthetic probe accounts cannot be scheduled for deletion.');
+        if (isAccountLifecycleLocked) {
+            toast.error(
+                isSelf
+                    ? 'You cannot schedule deletion for your own administrator account.'
+                    : isSuperAdminAccount
+                      ? 'Super Admin accounts cannot be scheduled for deletion from People & Access.'
+                      : 'Synthetic probe accounts cannot be scheduled for deletion.'
+            );
             setDeleteDialogOpen(false);
             return;
         }
@@ -426,6 +460,26 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                                 Managed observability probe account (<code>isSyntheticProbe: true</code>). Role changes, teacher/class linking, blocking, and deletion are locked to protect live Check 2/3 monitoring.
                             </p>
                         )}
+                        {!isSyntheticProbe && isSelf && (
+                            <p
+                                className="admin-wm-muted"
+                                role="status"
+                                data-testid="self-account-guard-notice"
+                                style={{ margin: 0 }}
+                            >
+                                Signed-in administrator account. Role changes, blocking, and deletion are locked to prevent self-lockout.
+                            </p>
+                        )}
+                        {!isSyntheticProbe && !isSelf && isSuperAdminAccount && (
+                            <p
+                                className="admin-wm-muted"
+                                role="status"
+                                data-testid="super-admin-guard-notice"
+                                style={{ margin: 0 }}
+                            >
+                                Super Admin account. Role changes, blocking, and deletion are managed via Firebase Admin only.
+                            </p>
+                        )}
 
                         <dl className="admin-kv-grid">
                             <div>
@@ -482,20 +536,30 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                             <label htmlFor="inspector-role-select" className="admin-wm-label">
                                 Role
                             </label>
-                            <select
-                                id="inspector-role-select"
-                                aria-label="Role"
-                                className="admin-wm-select"
-                                value={selectedRole}
-                                onChange={(event) =>
-                                    setSelectedRole(event.target.value as UserProfile['role'])
-                                }
-                                disabled={profileBusy || isSyntheticProbe}
-                            >
-                                <option value="student">Student</option>
-                                <option value="teacher">Teacher</option>
-                                <option value="super_admin">Super Admin</option>
-                            </select>
+                            {isSuperAdminAccount ? (
+                                <p
+                                    id="inspector-role-select"
+                                    className="admin-wm-muted"
+                                    data-testid="super-admin-role-readonly"
+                                    style={{ margin: 0 }}
+                                >
+                                    Super Admin — Managed via Firebase Admin
+                                </p>
+                            ) : (
+                                <select
+                                    id="inspector-role-select"
+                                    aria-label="Role"
+                                    className="admin-wm-select"
+                                    value={selectedRole}
+                                    onChange={(event) =>
+                                        setSelectedRole(event.target.value as AssignableUserRole)
+                                    }
+                                    disabled={profileBusy || isAccountLifecycleLocked}
+                                >
+                                    <option value="student">Student</option>
+                                    <option value="teacher">Teacher</option>
+                                </select>
+                            )}
                         </div>
 
                         <div className="admin-wm-group">
@@ -505,7 +569,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                                 disabled={
                                     profileBusy ||
                                     (displayName.trim() === (person.displayName || '').trim() &&
-                                        selectedRole === person.role)
+                                        (isAccountLifecycleLocked || selectedRole === person.role))
                                 }
                             >
                                 <span>{profileBusy ? 'Saving...' : 'Save Changes'}</span>
@@ -635,7 +699,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                                         ? 'admin-wm-btn admin-wm-btn--primary'
                                         : 'admin-wm-btn admin-wm-btn--danger'
                                 }
-                                disabled={isSyntheticProbe}
+                                disabled={isAccountLifecycleLocked}
                                 onClick={() => setBlockDialogOpen(true)}
                             >
                                 {isBlocked ? (
@@ -649,7 +713,7 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                             <button
                                 type="button"
                                 className="admin-wm-btn admin-wm-btn--danger"
-                                disabled={isSyntheticProbe}
+                                disabled={isAccountLifecycleLocked}
                                 onClick={() => setDeleteDialogOpen(true)}
                             >
                                 <IconTrash size={15} stroke={1.85} aria-hidden="true" />
@@ -659,6 +723,30 @@ export const AdminPersonInspector: React.FC<AdminPersonInspectorProps> = ({
                     </section>
                 </div>
             </AdminContextualInspector>
+
+            {/* Tier-1 Role Change Confirmation */}
+            <AdminDangerConfirmDialog
+                opened={roleConfirmOpen}
+                onClose={() => setRoleConfirmOpen(false)}
+                onConfirm={commitProfileAndRoleChanges}
+                tier="standard"
+                title="Confirm Role Change"
+                description={`Updates the account role for ${person.email || person.uid}.`}
+                impactItems={[
+                    { label: 'Account', value: person.email || person.uid },
+                    { label: 'Current Role', value: roleMeta.label },
+                    {
+                        label: 'Next Role',
+                        value: getRolePillMeta(selectedRole).label,
+                        tone: selectedRole === 'teacher' ? 'warning' : 'neutral',
+                    },
+                ]}
+                safetyNotice="Forces re-authentication on active sessions for this account and records an audit entry. Super Admin privileges are managed via Firebase Admin only."
+                confirmLabel="Confirm Role Change"
+                tone="warning"
+                busy={profileBusy}
+                busyMessage="Updating account role..."
+            />
 
             {/* Tier-1 Block / Unblock Confirmation */}
             <AdminDangerConfirmDialog
