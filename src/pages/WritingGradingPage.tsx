@@ -35,9 +35,11 @@ import {
 import {
     WRITING_GRADING_LOCK_HEARTBEAT_MS,
     acquireWritingGradingLock,
+    cancelWritingGradingLockDisconnect,
     getWritingGradingLock,
     releaseWritingGradingLock,
     renewWritingGradingLock,
+    subscribeWritingGradingLock,
     type WritingGradingLock,
 } from '../services/writingGradingLockService';
 import {
@@ -919,20 +921,22 @@ export default function WritingGradingPage() {
     }, [clearTaskScopedTransientState]);
 
     const releaseLock = useCallback(async () => {
-        if (!submissionId || !user?.uid || !lockInfoRef.current) {
+        const currentLock = lockInfoRef.current;
+        if (!submissionId || !user?.uid || !currentLock) {
             return;
         }
 
         const owned = (
-            lockInfoRef.current.teacherId === user.uid
-            && lockInfoRef.current.sessionId === sessionIdRef.current
+            currentLock.teacherId === user.uid
+            && currentLock.sessionId === sessionIdRef.current
         );
         if (!owned) {
             return;
         }
 
-        await releaseWritingGradingLock(submissionId, user.uid, sessionIdRef.current).catch(() => undefined);
+        lockInfoRef.current = null;
         setLockInfo(null);
+        await releaseWritingGradingLock(submissionId, user.uid, sessionIdRef.current).catch(() => undefined);
     }, [submissionId, user?.uid]);
 
     const acquireLock = useCallback(async (options?: { forceSameTeacherTakeover?: boolean }) => {
@@ -1641,7 +1645,7 @@ export default function WritingGradingPage() {
         user?.uid,
     ]);
 
-    // Resilient lock heartbeat (Rule #6: uses refs for hot values; saves local backup + tolerates 1 transient blip)
+    // Live lock watch + resilient lock heartbeat (Rule #6: uses refs for hot values; saves local backup + tolerates 1 transient blip)
     useEffect(() => {
         if (mode !== 'editing') {
             if (heartbeatTimerRef.current) {
@@ -1655,6 +1659,28 @@ export default function WritingGradingPage() {
             return;
         }
 
+        let cancelled = false;
+        const unsubscribeLock = subscribeWritingGradingLock(submissionId, (liveLock) => {
+            if (cancelled || modeRef.current !== 'editing') {
+                return;
+            }
+
+            if (liveLock && (liveLock.teacherId !== user.uid || liveLock.sessionId !== sessionIdRef.current)) {
+                lockInfoRef.current = null;
+                setLockInfo(null);
+                setLockConflict(liveLock);
+                setMode('review');
+                void cancelWritingGradingLockDisconnect(submissionId).catch(() => undefined);
+                void saveLocalBackup().catch(() => undefined);
+                trackAction('lockExpired', { submissionId });
+                const takeoverMessage = liveLock.teacherId === user.uid
+                    ? 'This submission was opened in another browser tab. Unsaved edits were backed up locally.'
+                    : 'Another teacher took over grading this submission. Unsaved edits were backed up locally.';
+                showStatus(takeoverMessage);
+                toast.warning(takeoverMessage);
+            }
+        });
+
         if (!heartbeatTimerRef.current) {
             heartbeatTimerRef.current = setInterval(() => {
                 const currentLock = lockInfoRef.current;
@@ -1662,8 +1688,13 @@ export default function WritingGradingPage() {
                     return;
                 }
 
-                void renewWritingGradingLock(submissionId, user.uid, sessionIdRef.current)
+                const teacherName = currentLock.teacherName || user.displayName || user.email || 'Teacher';
+                void renewWritingGradingLock(submissionId, user.uid, sessionIdRef.current, teacherName)
                     .then(async (result) => {
+                        if (cancelled || modeRef.current !== 'editing') {
+                            return;
+                        }
+
                         if (result.success && result.lock) {
                             consecutiveHeartbeatFailuresRef.current = 0;
                             setLockInfo(result.lock);
@@ -1671,11 +1702,19 @@ export default function WritingGradingPage() {
                         }
 
                         await saveLocalBackup().catch(() => undefined);
+                        if (cancelled || modeRef.current !== 'editing') {
+                            return;
+                        }
+
                         consecutiveHeartbeatFailuresRef.current += 1;
                         const hardLoss = isHardLockLossError(result.error);
 
                         if (hardLoss || consecutiveHeartbeatFailuresRef.current >= 2) {
+                            lockInfoRef.current = null;
                             setLockInfo(null);
+                            if (result.conflict) {
+                                setLockConflict(result.conflict);
+                            }
                             setMode('review');
                             trackAction('lockExpired', { submissionId });
                             const lockError = result.error || 'Your grading lock expired. Unsaved edits were backed up locally.';
@@ -1686,9 +1725,18 @@ export default function WritingGradingPage() {
                         }
                     })
                     .catch(async () => {
+                        if (cancelled || modeRef.current !== 'editing') {
+                            return;
+                        }
+
                         await saveLocalBackup().catch(() => undefined);
+                        if (cancelled || modeRef.current !== 'editing') {
+                            return;
+                        }
+
                         consecutiveHeartbeatFailuresRef.current += 1;
                         if (consecutiveHeartbeatFailuresRef.current >= 2) {
+                            lockInfoRef.current = null;
                             setLockInfo(null);
                             setMode('review');
                             trackAction('lockExpired', { submissionId });
@@ -1699,12 +1747,14 @@ export default function WritingGradingPage() {
         }
 
         return () => {
+            cancelled = true;
+            unsubscribeLock();
             if (heartbeatTimerRef.current) {
                 clearInterval(heartbeatTimerRef.current);
                 heartbeatTimerRef.current = null;
             }
         };
-    }, [mode, saveLocalBackup, showStatus, submissionId, trackAction, user?.uid]);
+    }, [mode, saveLocalBackup, showStatus, submissionId, trackAction, user?.displayName, user?.email, user?.uid]);
 
     // Autosave with exponential-like retry backoff so failures don't silently kill autosave forever
     useEffect(() => {

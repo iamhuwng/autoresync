@@ -18,9 +18,12 @@ const {
     publishGradingMock,
     discardPrivateDraftMock,
     acquireWritingGradingLockMock,
+    cancelWritingGradingLockDisconnectMock,
     getWritingGradingLockMock,
     releaseWritingGradingLockMock,
     renewWritingGradingLockMock,
+    subscribeWritingGradingLockMock,
+    lockSubscriberRef,
     getTeacherQuickCommentPresetsMock,
     addTeacherQuickCommentPresetMock,
     updateTeacherQuickCommentPresetMock,
@@ -51,9 +54,12 @@ const {
     publishGradingMock: vi.fn(),
     discardPrivateDraftMock: vi.fn(),
     acquireWritingGradingLockMock: vi.fn(),
+    cancelWritingGradingLockDisconnectMock: vi.fn(),
     getWritingGradingLockMock: vi.fn(),
     releaseWritingGradingLockMock: vi.fn(),
     renewWritingGradingLockMock: vi.fn(),
+    subscribeWritingGradingLockMock: vi.fn(),
+    lockSubscriberRef: { current: null as ((lock: any) => void) | null },
     getTeacherQuickCommentPresetsMock: vi.fn(),
     addTeacherQuickCommentPresetMock: vi.fn(),
     updateTeacherQuickCommentPresetMock: vi.fn(),
@@ -147,9 +153,11 @@ vi.mock('../services/writingSubmissionService', () => ({
 vi.mock('../services/writingGradingLockService', () => ({
     WRITING_GRADING_LOCK_HEARTBEAT_MS: 10000,
     acquireWritingGradingLock: acquireWritingGradingLockMock,
+    cancelWritingGradingLockDisconnect: cancelWritingGradingLockDisconnectMock,
     getWritingGradingLock: getWritingGradingLockMock,
     releaseWritingGradingLock: releaseWritingGradingLockMock,
     renewWritingGradingLock: renewWritingGradingLockMock,
+    subscribeWritingGradingLock: subscribeWritingGradingLockMock,
 }));
 
 vi.mock('../services/writingQuickCommentPresetService', () => ({
@@ -487,18 +495,23 @@ describe('WritingGradingPage', () => {
             },
         }));
         getWritingGradingLockMock.mockResolvedValue(null);
-        releaseWritingGradingLockMock.mockResolvedValue(undefined);
-        renewWritingGradingLockMock.mockImplementation(async ({
-            submissionId,
-            teacherId,
-            teacherName,
-            sessionId,
-        }: {
-            submissionId: string;
-            teacherId: string;
-            teacherName: string;
-            sessionId: string;
-        }) => ({
+        releaseWritingGradingLockMock.mockResolvedValue({ success: true });
+        cancelWritingGradingLockDisconnectMock.mockResolvedValue(undefined);
+        lockSubscriberRef.current = null;
+        subscribeWritingGradingLockMock.mockImplementation((_submissionId: string, onChange: (lock: any) => void) => {
+            lockSubscriberRef.current = onChange;
+            return () => {
+                if (lockSubscriberRef.current === onChange) {
+                    lockSubscriberRef.current = null;
+                }
+            };
+        });
+        renewWritingGradingLockMock.mockImplementation(async (
+            submissionId: string,
+            teacherId: string,
+            sessionId: string,
+            teacherName?: string,
+        ) => ({
             success: true,
             lock: {
                 submissionId,
@@ -600,6 +613,39 @@ describe('WritingGradingPage', () => {
                 submissionId: 'submission-1',
                 forceSameTeacherTakeover: true,
             }));
+        });
+    });
+
+    it('keeps teacher in edit mode across heartbeat renewals and exits cleanly if another tab takes over via live lock subscription', async () => {
+        locationStateRef.current = { gradingIntent: 'grade' };
+        getWritingSubmissionForGradingMock.mockResolvedValue(createSubmissionForGrading({}));
+
+        render(<WritingGradingPage />);
+
+        expect(await screen.findByRole('button', { name: 'Submit Grading' })).toBeInTheDocument();
+        expect(subscribeWritingGradingLockMock).toHaveBeenCalledWith('submission-1', expect.any(Function));
+
+        // Receiving null (e.g., transient onDisconnect) must NOT kick teacher out of edit mode
+        act(() => {
+            lockSubscriberRef.current?.(null);
+        });
+        expect(screen.getByRole('button', { name: 'Submit Grading' })).toBeInTheDocument();
+
+        // Receiving another tab's takeover lock exits cleanly to review mode and cancels our onDisconnect
+        act(() => {
+            lockSubscriberRef.current?.({
+                submissionId: 'submission-1',
+                teacherId: 'teacher-1',
+                teacherName: 'Teacher One',
+                sessionId: 'other-tab-session',
+                heartbeatAt: Date.now(),
+                expiresAt: Date.now() + 60_000,
+            });
+        });
+
+        await waitFor(() => {
+            expect(cancelWritingGradingLockDisconnectMock).toHaveBeenCalledWith('submission-1');
+            expect(screen.getByRole('button', { name: 'Take Over From My Other Tab' })).toBeInTheDocument();
         });
     });
 
