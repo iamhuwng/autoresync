@@ -1,8 +1,9 @@
-import { get, onDisconnect, ref, runTransaction } from 'firebase/database';
+import { get, onDisconnect, onValue, ref, runTransaction, type DatabaseReference } from 'firebase/database';
 import { database } from './firebase';
 import { withRestoreGuard } from './restoreGuard';
 
 const LOCK_ROOT = 'writing_grading_locks';
+const LOCK_CACHE_PRIME_TIMEOUT_MS = 10_000;
 
 export const WRITING_GRADING_LOCK_HEARTBEAT_MS = 30_000;
 export const WRITING_GRADING_LOCK_TTL_MS = 10 * 60 * 1000;
@@ -27,6 +28,21 @@ interface AcquireWritingGradingLockInput {
      * Never overrides another teacher's unexpired lock.
      */
     forceSameTeacherTakeover?: boolean;
+}
+
+const submissionOpQueues = new Map<string, Promise<unknown>>();
+
+function enqueueSubmissionLockOp<T>(submissionId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = submissionOpQueues.get(submissionId) ?? Promise.resolve();
+    const next = previous.then(operation, operation);
+    const cleanup = next.then(() => undefined, () => undefined);
+    submissionOpQueues.set(submissionId, cleanup);
+    void cleanup.finally(() => {
+        if (submissionOpQueues.get(submissionId) === cleanup) {
+            submissionOpQueues.delete(submissionId);
+        }
+    });
+    return next;
 }
 
 function getLockRef(submissionId: string) {
@@ -61,7 +77,7 @@ async function attachDisconnectRemoval(submissionId: string): Promise<void> {
     }
 }
 
-async function cancelDisconnectRemoval(submissionId: string): Promise<void> {
+export async function cancelWritingGradingLockDisconnect(submissionId: string): Promise<void> {
     try {
         if (typeof onDisconnect === 'function') {
             await onDisconnect(getLockRef(submissionId)).cancel();
@@ -69,6 +85,98 @@ async function cancelDisconnectRemoval(submissionId: string): Promise<void> {
     } catch {
         // Non-fatal in mocked or offline environments.
     }
+}
+
+/**
+ * Firebase RTDB `runTransaction` runs its updater immediately against the local
+ * sync cache before fetching from the server. When no `onValue` listener is active
+ * on the lock path, the initial callback receives `null`, and returning `undefined`
+ * aborts the transaction locally without ever contacting the server.
+ *
+ * Holding a live `onValue` watch until the first server snapshot arrives (and while
+ * `runTransaction` executes) guarantees the updater sees authoritative server state.
+ */
+async function primeLockCache(lockRef: DatabaseReference): Promise<() => void> {
+    if (typeof onValue !== 'function') {
+        return () => undefined;
+    }
+
+    return new Promise<() => void>((resolve, reject) => {
+        let settled = false;
+        let failed = false;
+        let unsubscribe: (() => void) | null = null;
+
+        const cleanup = () => {
+            unsubscribe?.();
+            unsubscribe = null;
+        };
+
+        const timer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                failed = true;
+                cleanup();
+                reject(new Error('Timed out reading grading lock state'));
+            }
+        }, LOCK_CACHE_PRIME_TIMEOUT_MS);
+
+        const unsub = onValue(
+            lockRef,
+            () => {
+                if (!settled) {
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve(cleanup);
+                }
+            },
+            (error) => {
+                if (!settled) {
+                    settled = true;
+                    failed = true;
+                    clearTimeout(timer);
+                    cleanup();
+                    reject(error);
+                }
+            },
+        );
+
+        unsubscribe = unsub;
+        if (failed) {
+            cleanup();
+        }
+    });
+}
+
+async function runPrimedLockTransaction(
+    lockRef: DatabaseReference,
+    updater: (currentLock: WritingGradingLock | null) => WritingGradingLock | null | undefined,
+) {
+    const releaseWatch = await primeLockCache(lockRef);
+    try {
+        return await runTransaction(lockRef, updater);
+    } finally {
+        releaseWatch();
+    }
+}
+
+export function subscribeWritingGradingLock(
+    submissionId: string,
+    onChange: (lock: WritingGradingLock | null) => void,
+    onError?: (error: Error) => void,
+): () => void {
+    if (typeof onValue !== 'function') {
+        return () => undefined;
+    }
+
+    return onValue(
+        getLockRef(submissionId),
+        (snapshot) => {
+            onChange(snapshot.exists() ? (snapshot.val() as WritingGradingLock) : null);
+        },
+        (error) => {
+            onError?.(error);
+        },
+    );
 }
 
 export async function getWritingGradingLock(
@@ -86,12 +194,12 @@ export const acquireWritingGradingLock = withRestoreGuard<{
 }>(
     'WritingGradingLockAcquire',
     { success: false, error: 'Blocked by restore guard' }
-)(async (input: AcquireWritingGradingLockInput) => {
+)(async (input: AcquireWritingGradingLockInput) => enqueueSubmissionLockOp(input.submissionId, async () => {
     const now = Date.now();
     let conflict: WritingGradingLock | null = null;
     const nextLock = buildLock(input, now);
 
-    const result = await runTransaction(getLockRef(input.submissionId), (currentLock: WritingGradingLock | null) => {
+    const result = await runPrimedLockTransaction(getLockRef(input.submissionId), (currentLock: WritingGradingLock | null) => {
         const isExpired = !currentLock || typeof currentLock.expiresAt !== 'number' || currentLock.expiresAt <= now;
         const ownedBySameSession = currentLock?.teacherId === input.teacherId && currentLock?.sessionId === input.sessionId;
         const canTakeOverOwnOtherTab = Boolean(
@@ -132,11 +240,12 @@ export const acquireWritingGradingLock = withRestoreGuard<{
         success: true,
         lock: currentLock,
     };
-});
+}));
 
 export const renewWritingGradingLock = withRestoreGuard<{
     success: boolean;
     lock?: WritingGradingLock;
+    conflict?: WritingGradingLock | null;
     error?: string;
 }>(
     'WritingGradingLockRenew',
@@ -144,21 +253,29 @@ export const renewWritingGradingLock = withRestoreGuard<{
 )(async (
     submissionId: string,
     teacherId: string,
-    sessionId: string
-) => {
+    sessionId: string,
+    teacherName?: string
+) => enqueueSubmissionLockOp(submissionId, async () => {
     const now = Date.now();
     let failureReason: string | null = null;
+    let conflict: WritingGradingLock | null = null;
+    const fallbackLock = buildLock({ submissionId, teacherId, teacherName, sessionId }, now);
 
-    const result = await runTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
+    const result = await runPrimedLockTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
         if (!currentLock) {
-            failureReason = 'Lock not found';
-            return undefined;
+            // Re-establish our own uncontested lock if RTDB cleared it via onDisconnect()
+            // during a transient WebSocket drop and no other session claimed it.
+            failureReason = null;
+            conflict = null;
+            return fallbackLock;
         }
         if (currentLock.teacherId !== teacherId || currentLock.sessionId !== sessionId) {
             failureReason = 'Cannot renew another session lock';
+            conflict = currentLock;
             return undefined;
         }
         failureReason = null;
+        conflict = null;
         return {
             ...currentLock,
             heartbeatAt: now,
@@ -171,18 +288,22 @@ export const renewWritingGradingLock = withRestoreGuard<{
         : null;
 
     if (!result.committed || !renewed || renewed.teacherId !== teacherId || renewed.sessionId !== sessionId) {
-        await cancelDisconnectRemoval(submissionId);
+        await cancelWritingGradingLockDisconnect(submissionId);
         return {
             success: false,
+            conflict: conflict || (renewed && (renewed.teacherId !== teacherId || renewed.sessionId !== sessionId) ? renewed : null),
             error: failureReason || 'Unable to renew grading lock',
         };
     }
+
+    // Re-arm disconnect cleanup in case a previous reconnect or transient failure cleared it.
+    await attachDisconnectRemoval(submissionId);
 
     return {
         success: true,
         lock: renewed,
     };
-});
+}));
 
 export const releaseWritingGradingLock = withRestoreGuard<{
     success: boolean;
@@ -194,13 +315,13 @@ export const releaseWritingGradingLock = withRestoreGuard<{
     submissionId: string,
     teacherId: string,
     sessionId: string
-) => {
-    await cancelDisconnectRemoval(submissionId);
+) => enqueueSubmissionLockOp(submissionId, async () => {
+    await cancelWritingGradingLockDisconnect(submissionId);
 
     let foreignOwner = false;
     let lockExisted = false;
 
-    const result = await runTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
+    const result = await runPrimedLockTransaction(getLockRef(submissionId), (currentLock: WritingGradingLock | null) => {
         if (!currentLock) {
             lockExisted = false;
             return null;
@@ -223,11 +344,13 @@ export const releaseWritingGradingLock = withRestoreGuard<{
     }
 
     return { success: false, error: 'Unable to release grading lock' };
-});
+}));
 
 const writingGradingLockService = {
     WRITING_GRADING_LOCK_HEARTBEAT_MS,
     WRITING_GRADING_LOCK_TTL_MS,
+    subscribeWritingGradingLock,
+    cancelWritingGradingLockDisconnect,
     getWritingGradingLock,
     acquireWritingGradingLock,
     renewWritingGradingLock,
